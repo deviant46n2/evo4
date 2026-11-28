@@ -183,3 +183,4 @@
 .conversation-activity-row small{color:#8293a7;font-size:9px}
 .activity-error{padding:0 12px;color:#e0a49d;font-size:10px}
 @media(max-width:620px){.conversation-activity-row{grid-template-columns:auto minmax(0,1fr);}.conversation-activity-row small{grid-column:2}.conversation-activity-row button{grid-column:2;justify-self:start}}
+.conversation-approval-card{grid-column:1/-1;width:100%;box-sizing:border-box;margin:4px 0 8px}.conversation-approval-card>p{font-size:10px;color:#c2b28e;margin:0 0 8px}.conversation-approval-card button:disabled{opacity:.5;cursor:wait}
