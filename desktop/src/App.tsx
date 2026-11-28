@@ -44,6 +44,18 @@ function parseSseFrame(frame: string): StreamEvent | null {
 }
 
 
+function lifecycleEventSummary(payload: Record<string, unknown>): string {
+  const preferred = ["message", "reason", "error", "tool_name", "path", "outcome", "previous_status", "status"];
+  const entries = Object.entries(payload || {});
+  const selected = preferred
+    .map(key => entries.find(([name]) => name === key))
+    .filter((entry): entry is [string, unknown] => Boolean(entry))
+    .filter(([, value]) => ["string", "number", "boolean"].includes(typeof value))
+    .slice(0, 2);
+  if (!selected.length) return entries.length ? `${entries.length} additional detail fields` : "No additional details recorded";
+  return selected.map(([key, value]) => `${key.replaceAll("_", " ")}: ${String(value)}`).join(" · ");
+}
+
 function formatBuildTime(value: string): string {
   if (!value) return "unknown";
   const date = new Date(value);
@@ -610,7 +622,11 @@ export default function App() {
               <summary>Task progress · {(run.background_events ?? []).length} events</summary>
               {(run.background_events ?? []).slice(-8).map(event => <div className="conversation-run-event" key={event.id}>
                 <span><strong>{event.type.replaceAll("_", " ")}</strong><small>{new Date(event.created_at).toLocaleTimeString()}</small></span>
-                <p>{JSON.stringify(event.payload)}</p>
+                <p>{lifecycleEventSummary(event.payload)}</p>
+                {Object.keys(event.payload || {}).length > 0 && <details>
+                  <summary>Event details</summary>
+                  <pre>{JSON.stringify(event.payload, null, 2)}</pre>
+                </details>}
               </div>)}
             </details>}
             {Boolean(run.events?.length) && <details className="conversation-run-events">
