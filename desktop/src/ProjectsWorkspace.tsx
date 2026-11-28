@@ -260,15 +260,25 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation }: {
     setProjectActivityLoading(true);
     setProjectActivityError("");
     const query = new URLSearchParams({ limit: "6", project_id: selectedId });
-    Promise.all([
+    Promise.allSettled([
       api<ProjectConversation[]>(`/conversations?${query.toString()}`),
       api<ProjectRun[]>(`/agents?${query.toString()}`),
-    ]).then(([conversations, runs]) => {
+    ]).then(([conversationResult, runResult]) => {
       if (!alive) return;
-      setRecentConversations(conversations.slice(0, 6));
-      setRecentRuns(runs.slice(0, 6));
-    }).catch(e => {
-      if (alive) setProjectActivityError(errorText(e));
+      const failures: string[] = [];
+      if (conversationResult.status === "fulfilled") {
+        setRecentConversations(conversationResult.value.slice(0, 6));
+      } else {
+        setRecentConversations([]);
+        failures.push(`Conversations: ${errorText(conversationResult.reason)}`);
+      }
+      if (runResult.status === "fulfilled") {
+        setRecentRuns(runResult.value.slice(0, 6));
+      } else {
+        setRecentRuns([]);
+        failures.push(`Task activity: ${errorText(runResult.reason)}`);
+      }
+      setProjectActivityError(failures.join(" · "));
     }).finally(() => {
       if (alive) setProjectActivityLoading(false);
     });
