@@ -672,7 +672,7 @@ export default function App() {
     ? [activeConversationScope.projectId ? projectNames[activeConversationScope.projectId] || projects.find(project => project.project_id === activeConversationScope.projectId)?.name || "Project" : "Global", activeConversationScope.workspaceId ? workspaceNames[activeConversationScope.workspaceId] || workspaces.find(workspace => workspace.workspace_id === activeConversationScope.workspaceId)?.name || "Workspace" : activeConversationScope.projectId ? "Project-wide" : null].filter(Boolean).join(" · ")
     : "";
   return <div className="app-shell">
-    <aside ref={mobileNavRef} id="primary-navigation" className={`sidebar ${mobileNavOpen ? "mobile-open" : ""}`}>
+    <aside ref={mobileNavRef} id="primary-navigation" role="navigation" aria-label="Primary navigation" className={`sidebar ${mobileNavOpen ? "mobile-open" : ""}`}>
       <div className="brand"><div className="brand-mark">E</div><div><strong>Evo</strong><small>PERSONAL AI WORKSPACE</small></div></div>
       <button className="new-chat" onClick={createConversation} disabled={busy}>＋ <span>New conversation</span><kbd>⌘ K</kbd></button>
       <section className="project-context" aria-label="New conversation destination">
