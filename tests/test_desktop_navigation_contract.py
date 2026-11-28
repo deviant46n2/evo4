@@ -10,6 +10,7 @@ CSS = (ROOT / "desktop" / "src" / "style.css").read_text(encoding="utf-8")
 class DesktopNavigationContractTests(unittest.TestCase):
     def test_mobile_toggle_exposes_navigation_relationship_and_state(self):
         self.assertIn('id="primary-navigation"', APP)
+        self.assertIn('role="navigation" aria-label="Primary navigation"', APP)
         self.assertIn('aria-controls="primary-navigation"', APP)
         self.assertIn('aria-expanded={mobileNavOpen}', APP)
         self.assertIn('aria-label={mobileNavOpen ? "Close navigation" : "Open navigation"}', APP)
@@ -18,6 +19,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('.sidebar.mobile-open .history{display:flex', CSS)
         self.assertIn('.sidebar.mobile-open .project-context{display:block}', CSS)
         self.assertIn('.sidebar.mobile-open .nav-item:not(.selected){display:flex', CSS)
+        self.assertIn('.mobile-nav-toggle[aria-expanded="true"]{position:relative;z-index:32}', CSS)
 
     def test_mobile_drawer_has_backdrop_escape_and_focus_return(self):
         self.assertIn('className="mobile-nav-backdrop"', APP)
