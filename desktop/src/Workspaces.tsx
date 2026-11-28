@@ -225,10 +225,11 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
   </div>;
 }
 
-export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conversationId, onScopeChange }: {
+export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conversationId, focusRunId, onScopeChange }: {
   projectId: string | null;
   workspaceId: string | null;
   conversationId?: string | null;
+  focusRunId?: string | null;
   onScopeChange: (projectId: string | null, workspaceId: string | null) => void;
 }) {
   const [runs, setRuns] = useState<Run[]>([]);
@@ -332,17 +333,21 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
       setError(e instanceof Error ? e.message : String(e));
     }
   }, [scopeSuffix]);
-  const refreshDetail = useCallback(async (id: string) => {
+  const refreshDetail = useCallback(async (id: string, projectWide = false) => {
     const token = ++runDetailGeneration.current;
     try {
-      const result = await api<RunDetail>("/agents/" + encodeURIComponent(id) + scopeSuffix());
+      const params = new URLSearchParams();
+      if (projectId) params.set("project_id", projectId);
+      if (!projectWide && scopeWorkspaceId) params.set("workspace_id", scopeWorkspaceId);
+      const suffix = params.toString() ? "?" + params.toString() : "";
+      const result = await api<RunDetail>("/agents/" + encodeURIComponent(id) + suffix);
       if (token !== runDetailGeneration.current) return;
       setDetail(result);
     } catch (e) {
       if (token !== runDetailGeneration.current) return;
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, [scopeSuffix]);
+  }, [projectId, scopeWorkspaceId]);
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -529,6 +534,19 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
   useEffect(() => {
     setWorkspaceId(scopeWorkspaceId || "");
   }, [scopeWorkspaceId]);
+  useEffect(() => {
+    if (!focusRunId) return;
+    taskReviewGeneration.current += 1;
+    setTaskReview(null);
+    setTaskReviewError("");
+    setReviewBusy(false);
+    setSelected(focusRunId);
+    setDetail(null);
+    setError("");
+    // A conversation may be scoped to the parent workspace while its run
+    // executes in an isolated child workspace. Resolve the run in project scope.
+    void refreshDetail(focusRunId, true);
+  }, [focusRunId, refreshDetail]);
   useEffect(() => {
     runsGeneration.current += 1;
     plansGeneration.current += 1;
