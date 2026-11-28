@@ -562,7 +562,7 @@ export default function App() {
           <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy}/>
             <button className="send-button" onClick={() => void send()} disabled={busy || !draft.trim() || status !== "connected"} aria-label="Send message">↑</button>
           </div>
-          <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span></div>
+          <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span>{active && scopeProjectId && <button className="quiet-button" onClick={() => setView("agents")}>Start coding task</button>}</div>
         </div>
       </section> : view === "agents" ? <AgentsWorkspace projectId={scopeProjectId} workspaceId={scopeWorkspaceId} conversationId={active} onScopeChange={switchScope}/> : view === "memory" ? <MemoryWorkspace projectId={scopeProjectId} workspaceId={scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
     </main>
