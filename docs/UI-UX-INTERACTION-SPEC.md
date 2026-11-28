@@ -381,7 +381,9 @@ The current interaction flow still differs from the approved target in several i
 
 - Projects and conversations are separate destinations rather than a unified project-aware conversation experience.
 - Project/workspace scope is represented by small technical selectors in the top bar.
-- The Projects screen's primary action now creates a project-scoped conversation and opens it in Chat. This is a conversation entry point, not yet a durable task-to-conversation association; task activity still needs a separate integration slice.
+- The Projects screen's primary action creates a project-scoped conversation and opens it in Chat.
+- Direct coding-agent runs can now receive the active conversation ID. The backend validates that the conversation belongs to the selected project and parent workspace scope, persists the association in run metadata, and revalidates it in the worker before reusing the conversation. This keeps task messages in the originating conversation, including when execution uses an isolated child workspace.
+- The Agents launch screen passes the active conversation to direct coding runs and explains the linkage. Plan-first proposals/executions are not yet associated with conversations, and task lifecycle/tool activity is not yet rendered inline in Chat.
 - The sidebar gives all subsystem screens similar prominence to Chat.
 - Conversation rename/delete use browser-native prompts/confirmations.
 - The composer currently reports that generation cannot be stopped from the desktop client.
