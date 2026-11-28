@@ -631,6 +631,8 @@ export default function App() {
   }
 
   const headerProjectId = view === "chat" && active ? activeConversationScope?.projectId ?? null : scopeProjectId;
+  const headerWorkspaceId = view === "chat" && active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId;
+  const headerIsGlobal = view === "chat" && (active ? activeConversationScope !== null && !activeConversationScope.projectId : !scopeProjectId);
   return <div className="app-shell">
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark">E</div><div><strong>Evo</strong><small>PERSONAL AI WORKSPACE</small></div></div>
@@ -644,7 +646,7 @@ export default function App() {
         </select>
         {scopeProjectId && <select aria-label="Select execution workspace" value={scopeWorkspaceId || ""}
           disabled={busy || scopeLoading} onChange={event => switchScope(scopeProjectId, event.target.value || null)}>
-          <option value="">All project workspaces</option>
+          <option value="">Project-wide conversations</option>
           {workspaces.map(workspace => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.name}</option>)}
         </select>}
         {active && activeConversationScope && scopeKeyFor(activeConversationScope) !== scopeKey &&
@@ -697,7 +699,7 @@ export default function App() {
     </div>}
     <main className="main">
       <header className="topbar">
-        <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{headerProjectId && <><b>/</b><span className="breadcrumb-project">{projects.find(project => project.project_id === headerProjectId)?.name || "Project"}</span></>}</div>
+        <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{headerProjectId && <><b>/</b><span className="breadcrumb-project">{projects.find(project => project.project_id === headerProjectId)?.name || "Project"}</span></>}{headerWorkspaceId && <><b>/</b><span className="breadcrumb-project">{workspaces.find(workspace => workspace.workspace_id === headerWorkspaceId)?.name || "Workspace"}</span></>}{headerIsGlobal && <><b>/</b><span className="breadcrumb-project">Global</span></>}</div>
         <div className="mobile-scope-controls" aria-label="New conversation destination">
         <select aria-label="Select project scope" value={scopeProjectId || ""} disabled={busy || scopeLoading}
           onChange={event => switchScope(event.target.value || null, null)}>
@@ -706,7 +708,7 @@ export default function App() {
         </select>
         {scopeProjectId && <select aria-label="Select execution workspace" value={scopeWorkspaceId || ""}
           disabled={busy || scopeLoading} onChange={event => switchScope(scopeProjectId, event.target.value || null)}>
-          <option value="">All workspaces</option>
+          <option value="">Project-wide</option>
           {workspaces.map(workspace => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.name}</option>)}
         </select>}
       </div>
