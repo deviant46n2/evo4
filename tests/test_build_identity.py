@@ -72,6 +72,8 @@ class BuildIdentityConfigTests(unittest.TestCase):
         text = app_path.read_text(encoding="utf-8")
         self.assertIn("import.meta.env.DEV ? \"FE DEV SERVER\"", text)
         self.assertIn("BE unavailable", text)
+        self.assertIn('className="sidebar-bottom" title={', text)
+        self.assertNotIn('className="build-pill"', text)
 
 
 if __name__ == "__main__":
