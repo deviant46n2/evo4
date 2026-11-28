@@ -81,7 +81,7 @@ function nullable(value: string): string | null {
 
 export function ProjectsWorkspace({ onStartConversation, onOpenConversation }: {
   onStartConversation?: (projectId: string) => void;
-  onOpenConversation?: (projectId: string, conversation: ProjectConversation) => void;
+  onOpenConversation?: (projectId: string, projectName: string, conversation: ProjectConversation) => void;
 } = {}) {
   const [filter, setFilter] = useState<"active" | "archived">("active");
   const [projects, setProjects] = useState<Project[]>([]);
@@ -758,7 +758,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation }: {
                         <strong>{conversation.title || "Untitled conversation"}</strong>
                         <small>{conversation.updated_at ? date(conversation.updated_at) : "Recently updated"}</small>
                       </div>
-                      <button className="quiet-button" disabled={!onOpenConversation} onClick={() => onOpenConversation?.(selected.project_id, conversation)}>Continue</button>
+                      <button className="quiet-button" disabled={!onOpenConversation} onClick={() => onOpenConversation?.(selected.project_id, selected.name, conversation)}>Continue</button>
                     </div>
                   ))}
                   {!projectActivityLoading && recentConversations.length === 0 && <div className="empty-state">No conversations yet. Start one to build this project’s history.</div>}
