@@ -289,7 +289,10 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     const requestId = ++runsGeneration.current;
     const requestedScope = scopeKey;
     try {
-      const rows = await api<Run[]>("/agents?limit=100" + scopeSuffix());
+      const runParams = new URLSearchParams({ limit: "100" });
+      if (projectId) runParams.set("project_id", projectId);
+      if (!focusRunId && scopeWorkspaceId) runParams.set("workspace_id", scopeWorkspaceId);
+      const rows = await api<Run[]>("/agents?" + runParams.toString());
       if (requestId === runsGeneration.current && scopeKeyRef.current === requestedScope) setRuns(rows);
       const taskParams = new URLSearchParams({limit:"100"});
       if (projectId) taskParams.set("project_id", projectId);
@@ -309,7 +312,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
         setError(e instanceof Error ? e.message : String(e));
       }
     }
-  }, [scopeSuffix, scopeKey]);
+  }, [projectId, scopeWorkspaceId, focusRunId, scopeKey]);
   const refreshPlans = useCallback(async () => {
     const requestId = ++plansGeneration.current;
     const requestedScope = scopeKey;
@@ -535,19 +538,6 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     setWorkspaceId(scopeWorkspaceId || "");
   }, [scopeWorkspaceId]);
   useEffect(() => {
-    if (!focusRunId) return;
-    taskReviewGeneration.current += 1;
-    setTaskReview(null);
-    setTaskReviewError("");
-    setReviewBusy(false);
-    setSelected(focusRunId);
-    setDetail(null);
-    setError("");
-    // A conversation may be scoped to the parent workspace while its run
-    // executes in an isolated child workspace. Resolve the run in project scope.
-    void refreshDetail(focusRunId, true);
-  }, [focusRunId, refreshDetail]);
-  useEffect(() => {
     runsGeneration.current += 1;
     plansGeneration.current += 1;
     runDetailGeneration.current += 1;
@@ -569,6 +559,19 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     void refresh();
     void refreshPlans();
   }, [projectId, scopeWorkspaceId, refresh, refreshPlans]);
+  useEffect(() => {
+    if (!focusRunId) return;
+    taskReviewGeneration.current += 1;
+    setTaskReview(null);
+    setTaskReviewError("");
+    setReviewBusy(false);
+    setSelected(focusRunId);
+    setDetail(null);
+    setError("");
+    // A conversation may be scoped to the parent workspace while its run
+    // executes in an isolated child workspace. Resolve the run in project scope.
+    void refreshDetail(focusRunId, true);
+  }, [focusRunId, refreshDetail]);
   const executableWorkspaces = registryWorkspaces.filter(workspace => {
     if (projectId && workspace.project_id !== projectId) return false;
     if (scopeWorkspaceId && workspace.workspace_id !== scopeWorkspaceId) return false;
