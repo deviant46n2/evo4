@@ -575,12 +575,10 @@ export default function App() {
         {conversations.length === 0 && <div className="history-empty">{search ? "No matching conversations" : "Your conversations will appear here"}</div>}
       </div>
       <div className="nav-label">TOOLS</div>
-      <button className={"nav-item " + (view === "chat" ? "selected" : "")} onClick={() => setView("chat")}><span className="nav-icon">◫</span> Chat {view === "chat" && <span className="nav-current">CURRENT</span>}</button>
       <button className={"nav-item " + (view === "agents" ? "selected" : "")} onClick={() => { setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Agents {view === "agents" && <span className="nav-current">CURRENT</span>}</button>
       <button className={"nav-item " + (view === "memory" ? "selected" : "")} onClick={() => setView("memory")}><span className="nav-icon">◈</span> Memory {view === "memory" && <span className="nav-current">CURRENT</span>}</button>
       <button className={"nav-item " + (view === "hardware" ? "selected" : "")} onClick={() => setView("hardware")}><span className="nav-icon">▥</span> Hardware {view === "hardware" && <span className="nav-current">CURRENT</span>}</button>
       <button className={"nav-item " + (view === "experiments" ? "selected" : "")} onClick={() => setView("experiments")}><span className="nav-icon">⌁</span> Experiments {view === "experiments" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "projects" ? "selected" : "")} onClick={() => setView("projects")}><span className="nav-icon">▣</span> Projects {view === "projects" && <span className="nav-current">CURRENT</span>}</button>
       <button className={"nav-item " + (view === "configurations" ? "selected" : "")} onClick={() => setView("configurations")}><span className="nav-icon">⚙</span> Configurations {view === "configurations" && <span className="nav-current">CURRENT</span>}</button>
       <button className={"nav-item " + (view === "workspaces" ? "selected" : "")} onClick={() => setView("workspaces")}><span className="nav-icon">▦</span> Workspaces {view === "workspaces" && <span className="nav-current">CURRENT</span>}</button>
       <div className="sidebar-bottom"><span className={status === "connected" ? "status-dot" : "status-dot offline"}/><div><strong>{status === "connected" ? "Evo connected" : status === "offline" ? "API unavailable" : "Connecting…"}</strong><small>{health?.provider || "Local provider"}{health?.model ? ` · ${health.model}` : ""}</small></div></div>
