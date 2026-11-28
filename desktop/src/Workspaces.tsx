@@ -225,9 +225,10 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
   </div>;
 }
 
-export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, onScopeChange }: {
+export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conversationId, onScopeChange }: {
   projectId: string | null;
   workspaceId: string | null;
+  conversationId?: string | null;
   onScopeChange: (projectId: string | null, workspaceId: string | null) => void;
 }) {
   const [runs, setRuns] = useState<Run[]>([]);
@@ -484,7 +485,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, onSc
     if (!request.trim() || busy || !workspaceId) return;
     setBusy(true); setError("");
     try {
-      const result = await api<{run_id: string;task_workspace_operation_id?:string}>("/agents", json({ request: request.trim(), workspace_id: workspaceId, isolate_workspace: isolateWorkspace }));
+      const result = await api<{run_id: string;task_workspace_operation_id?:string}>("/agents", json({ request: request.trim(), workspace_id: workspaceId, isolate_workspace: isolateWorkspace, ...(conversationId ? { conversation_id: conversationId } : {}) }));
       setRequest(""); taskReviewGeneration.current += 1; setTaskReview(null); setTaskReviewError(""); setReviewBusy(false); setSelected(result.run_id); await refresh(); await refreshDetail(result.run_id);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
