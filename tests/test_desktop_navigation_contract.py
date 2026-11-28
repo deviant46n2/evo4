@@ -34,6 +34,20 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('last.focus()', APP)
         self.assertIn('first.focus()', APP)
 
+    def test_conversation_dialog_traps_focus_and_restores_its_opener(self):
+        self.assertIn('role="dialog" aria-modal="true"', APP)
+        self.assertIn('conversationDialogRef.current', APP)
+        self.assertIn('event.key === "Escape"', APP)
+        self.assertIn('event.key !== "Tab"', APP)
+        self.assertIn('!dialog?.contains(document.activeElement)', APP)
+        self.assertIn('conversationDialogOpenerRef.current?.focus()', APP)
+        self.assertIn('conversationDialogOpenerRef.current = document.activeElement', APP)
+
+    def test_conversation_dialog_exposes_contextual_description(self):
+        self.assertIn('aria-describedby={conversationDialog.kind === "delete" ? "conversation-dialog-description" : "conversation-dialog-help"}', APP)
+        self.assertIn('id="conversation-dialog-description"', APP)
+        self.assertIn('id="conversation-dialog-help"', APP)
+
     def test_mobile_drawer_respects_reduced_motion(self):
         self.assertIn('@media(prefers-reduced-motion:reduce)', CSS)
         self.assertIn('.sidebar{transition:none}', CSS)
