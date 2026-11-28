@@ -299,8 +299,8 @@ export default function App() {
     activeScopeKeyRef.current = requestedScope;
     conversationOpenRequestRef.current += 1;
     setScopeProjectId(projectId);
-    setScopeWorkspaceId(workspaceId);
-    setConversationScope({ projectId, workspaceId });
+    setScopeWorkspaceId(null);
+    setConversationScope({ projectId, workspaceId: null });
     setActive(null);
     activeRef.current = null;
     setMessages([]);
@@ -343,8 +343,8 @@ export default function App() {
     activeScopeKeyRef.current = requestedScope;
     const requestId = ++conversationOpenRequestRef.current;
     setScopeProjectId(projectId);
-    setScopeWorkspaceId(null);
-    setConversationScope({ projectId, workspaceId: null });
+    setScopeWorkspaceId(workspaceId);
+    setConversationScope({ projectId, workspaceId });
     activeRef.current = conversation.id;
     setActive(conversation.id);
     setMessages([]);
