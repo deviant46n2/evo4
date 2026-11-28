@@ -380,7 +380,7 @@ The current desktop frontend already contains a chat view, conversation history,
 The current interaction flow still differs from the approved target in several important ways:
 
 - Projects and conversations are separate destinations rather than a unified project-aware conversation experience.
-- Project/workspace scope is represented by small technical selectors in the top bar.
+- Project/workspace scope is selected in the sidebar above conversation history; the main header identifies the active project context.
 - The Projects screen's primary action creates a project-scoped conversation and opens it in Chat.
 - Direct coding-agent runs can now receive the active conversation ID. The backend validates that the conversation belongs to the selected project and parent workspace scope, persists the association in run metadata, and revalidates it in the worker before reusing the conversation. This keeps task messages in the originating conversation, including when execution uses an isolated child workspace.
 - A project-scoped active conversation exposes a Start coding task action in the composer footer; it opens Agents without losing the active conversation.
