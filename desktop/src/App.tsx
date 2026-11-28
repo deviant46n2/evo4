@@ -432,13 +432,6 @@ export default function App() {
           activeScopeKeyRef.current = "global:";
           setScopeProjectId(null);
           setScopeWorkspaceId(null);
-          if (activeConversationScopeRef.current?.projectId === scopeProjectId) {
-            activeRef.current = null;
-            setConversationScope(null);
-            setActiveConversation(null);
-            setActive(null);
-            setMessages([]);
-          }
           setConversations([]);
         }
       })
@@ -469,14 +462,6 @@ export default function App() {
         if (scopeWorkspaceId && !available.some(item => item.workspace_id === scopeWorkspaceId)) {
           setScopeWorkspaceId(null);
           activeScopeKeyRef.current = `${scopeProjectId}:`;
-          if (activeConversationScopeRef.current?.projectId === scopeProjectId &&
-              activeConversationScopeRef.current?.workspaceId === scopeWorkspaceId) {
-            activeRef.current = null;
-            setConversationScope(null);
-            setActiveConversation(null);
-            setActive(null);
-            setMessages([]);
-          }
         }
       })
       .catch(e => {
