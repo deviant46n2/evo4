@@ -96,6 +96,7 @@ export default function App() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversation, setActiveConversation] = useState<Conversation | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [projectNames, setProjectNames] = useState<Record<string, string>>({});
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspaceNames, setWorkspaceNames] = useState<Record<string, string>>({});
   const [scopeProjectId, setScopeProjectId] = useState<string | null>(null);
@@ -428,6 +429,9 @@ export default function App() {
         if (!alive) return;
         const available = result.items || [];
         setProjects(available);
+        // Keep names for projects that disappear from the active list so an
+        // already-open conversation can continue to identify its original scope.
+        setProjectNames(previous => ({ ...previous, ...Object.fromEntries(available.map(project => [project.project_id, project.name])) }));
         if (scopeProjectId && !available.some(project => project.project_id === scopeProjectId)) {
           activeScopeKeyRef.current = "global:";
           setScopeProjectId(null);
@@ -638,7 +642,7 @@ export default function App() {
   const headerWorkspaceName = headerWorkspaceId ? workspaceNames[headerWorkspaceId] || workspaces.find(workspace => workspace.workspace_id === headerWorkspaceId)?.name || "Workspace" : null;
   const showPinnedActiveConversation = Boolean(activeConversation && !conversations.some(conversation => conversation.id === activeConversation.id));
   const activeConversationScopeLabel = activeConversationScope
-    ? [activeConversationScope.projectId ? projects.find(project => project.project_id === activeConversationScope.projectId)?.name || "Project" : "Global", activeConversationScope.workspaceId ? workspaceNames[activeConversationScope.workspaceId] || workspaces.find(workspace => workspace.workspace_id === activeConversationScope.workspaceId)?.name || "Workspace" : activeConversationScope.projectId ? "Project-wide" : null].filter(Boolean).join(" · ")
+    ? [activeConversationScope.projectId ? projectNames[activeConversationScope.projectId] || projects.find(project => project.project_id === activeConversationScope.projectId)?.name || "Project" : "Global", activeConversationScope.workspaceId ? workspaceNames[activeConversationScope.workspaceId] || workspaces.find(workspace => workspace.workspace_id === activeConversationScope.workspaceId)?.name || "Workspace" : activeConversationScope.projectId ? "Project-wide" : null].filter(Boolean).join(" · ")
     : "";
   return <div className="app-shell">
     <aside className="sidebar">
