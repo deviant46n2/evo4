@@ -172,6 +172,43 @@ export default function App() {
     }
   }, [scopeProjectId, scopeWorkspaceId, scopeBody, refreshConversations]);
 
+  async function startProjectConversation(projectId: string) {
+    if (busy) return;
+    const nextKey = `${projectId}: `;
+    const requestedScope = `${projectId}:`;
+    activeScopeKeyRef.current = requestedScope;
+    conversationOpenRequestRef.current += 1;
+    setScopeProjectId(projectId);
+    setScopeWorkspaceId(null);
+    setActive(null);
+    activeRef.current = null;
+    setMessages([]);
+    setConversations([]);
+    setLoadingMessages(false);
+    setError("");
+    setSearch("");
+    setView("chat");
+    try {
+      const conversation = await request<Conversation>("/conversations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project_id: projectId }),
+      });
+      if (activeScopeKeyRef.current !== requestedScope) return;
+      activeRef.current = conversation.id;
+      setActive(conversation.id);
+      setMessages([]);
+      const params = new URLSearchParams({ limit: "100", project_id: projectId });
+      const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
+      if (activeScopeKeyRef.current === requestedScope) setConversations(items);
+      draftRef.current?.focus();
+    } catch (e) {
+      if (activeScopeKeyRef.current === requestedScope) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+    }
+  }
+
   const healthInFlight = useRef(false);
   const refreshHealth = useCallback(async () => {
     if (healthInFlight.current) return;
@@ -482,7 +519,7 @@ export default function App() {
           </div>
           <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span></div>
         </div>
-      </section> : view === "agents" ? <AgentsWorkspace projectId={scopeProjectId} workspaceId={scopeWorkspaceId} onScopeChange={switchScope}/> : view === "memory" ? <MemoryWorkspace projectId={scopeProjectId} workspaceId={scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartTask={(projectId) => { switchScope(projectId, null); setView("agents"); }}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
+      </section> : view === "agents" ? <AgentsWorkspace projectId={scopeProjectId} workspaceId={scopeWorkspaceId} onScopeChange={switchScope}/> : view === "memory" ? <MemoryWorkspace projectId={scopeProjectId} workspaceId={scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
     </main>
   </div>;
 }
