@@ -114,7 +114,7 @@ Conversation list items should not be cluttered with message counts or technical
 - **Move to project:** explicit action that preserves the conversation and reconciles its relevant knowledge with the destination project.
 - **Search:** results identify the conversation and matching context; opening a result restores the original conversation and scope.
 
-Conversation rename and delete dialogs must expose an accessible dialog name and contextual description, move focus into the dialog when opened, contain keyboard focus while open, close on Escape when no mutation is in progress, and restore focus to the control that opened them. Destructive confirmation must remain explicit; keyboard dismissal must never trigger deletion.
+Conversation rename and delete dialogs must expose an accessible dialog name and contextual description, move focus into the dialog when opened, contain keyboard focus while open, close on Escape when no mutation is in progress, and restore focus to the control that opened them. If a successful destructive action removes that opener, move focus to the persistent New conversation control instead. Destructive confirmation must remain explicit; keyboard dismissal must never trigger deletion.
 
 ## 4. Chat screen
 
