@@ -76,7 +76,7 @@ function nullable(value: string): string | null {
   return trimmed ? trimmed : null;
 }
 
-export function ProjectsWorkspace({ onStartTask }: { onStartTask?: (projectId: string) => void } = {}) {
+export function ProjectsWorkspace({ onStartConversation }: { onStartConversation?: (projectId: string) => void } = {}) {
   const [filter, setFilter] = useState<"active" | "archived">("active");
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -682,7 +682,7 @@ export function ProjectsWorkspace({ onStartTask }: { onStartTask?: (projectId: s
               </div>
 
               <div className="inline-actions configuration-actions">
-                <button className="primary-button" disabled={saving || !onStartTask} onClick={() => onStartTask?.(selected.project_id)}>New task</button>
+                <button className="primary-button" disabled={saving || !onStartConversation} onClick={() => onStartConversation?.(selected.project_id)}>New conversation</button>
                 <button className="quiet-button" disabled={saving} onClick={beginEditProject}>Edit project</button>
                 <button className="quiet-button" disabled={saving} onClick={() => void changeProjectStatus()}>{selected.status === "active" ? "Archive project" : "Reactivate project"}</button>
                 <button className="quiet-button" disabled={loading || saving} onClick={() => void refresh()}>Reload from server</button>
