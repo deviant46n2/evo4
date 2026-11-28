@@ -113,6 +113,7 @@ export default function App() {
   const [focusedAgentRun, setFocusedAgentRun] = useState<string | null>(null);
   const resolvedApprovalIds = useRef(new Set<string>());
   const [draft, setDraft] = useState("");
+  const draftsByKeyRef = useRef<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<"connecting" | "connected" | "offline">("connecting");
   const [health, setHealth] = useState<Health | null>(null);
@@ -208,6 +209,7 @@ export default function App() {
       setActiveConversation(conversation);
       setActive(conversation.id);
       setMessages(rows);
+      setDraft(draftsByKeyRef.current[`conversation:${conversation.id}`] || "");
     } catch (e) {
       if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) {
         setError(e instanceof Error ? e.message : String(e));
@@ -304,7 +306,7 @@ export default function App() {
       setActiveConversation(conversation);
       setActive(conversation.id);
       setMessages([]);
-      setDraft("");
+      setDraft(draftsByKeyRef.current[`conversation:${conversation.id}`] || "");
       await refreshConversations();
       draftRef.current?.focus();
     } catch (e) {
@@ -346,6 +348,7 @@ export default function App() {
       setActiveConversation(conversation);
       setActive(conversation.id);
       setMessages([]);
+      setDraft(draftsByKeyRef.current[`conversation:${conversation.id}`] || "");
       const params = new URLSearchParams({ limit: "100", project_id: projectId });
       const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
       if (activeScopeKeyRef.current === requestedScope) setConversations(items);
@@ -385,6 +388,7 @@ export default function App() {
       const rows = await request<Message[]>(`/conversations/${encodeURIComponent(conversation.id)}/messages?${params.toString()}`);
       if (requestId !== conversationOpenRequestRef.current || activeScopeKeyRef.current !== requestedScope) return;
       setMessages(rows);
+      setDraft(draftsByKeyRef.current[`conversation:${conversation.id}`] || "");
       const listParams = new URLSearchParams({ limit: "100", project_id: projectId });
       if (workspaceId) listParams.set("workspace_id", workspaceId);
       const items = await request<Conversation[]>(`/conversations?${listParams.toString()}`);
@@ -583,6 +587,7 @@ export default function App() {
   async function send() {
     const text = draft.trim();
     if (!text || busy) return;
+    const draftStorageKey = active ? `conversation:${active}` : `scope:${scopeKey}`;
     setError("");
     const turnScope = activeConversationScopeRef.current || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
     const requestedScope = scopeKeyFor(turnScope);
@@ -606,6 +611,8 @@ export default function App() {
         setActive(conversationId);
       }
       setDraft("");
+      draftsByKeyRef.current[draftStorageKey] = "";
+      if (conversationId) draftsByKeyRef.current[`conversation:${conversationId}`] = "";
       setMessages(previous => [...previous, { role: "user", content: text }, { role: "assistant", content: "" }]);
       const response = await fetch(API + "/chat", {
         method: "POST",
@@ -704,6 +711,8 @@ export default function App() {
         await request(path, { method: "DELETE" });
         if (activeRef.current === dialog.conversation.id) {
           activeRef.current = null;
+          delete draftsByKeyRef.current[`conversation:${dialog.conversation.id}`];
+          setDraft(draftsByKeyRef.current[`scope:${scopeKey}`] || "");
           setConversationScope(null);
           setActiveConversation(null);
           setActive(null);
@@ -881,7 +890,7 @@ export default function App() {
           </div>)}
         </details>}
         <div className="composer-wrap">
-          <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy}/>
+          <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => { setDraft(e.target.value); draftsByKeyRef.current[active ? `conversation:${active}` : `scope:${scopeKey}`] = e.target.value; }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy}/>
             <button className="send-button" onClick={() => void send()} disabled={busy || !draft.trim() || status !== "connected"} aria-label="Send message">↑</button>
           </div>
           <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span>{active && activeConversationScope?.projectId && <button className="quiet-button" onClick={() => { setFocusedAgentRun(null); setView("agents"); }}>Start coding task</button>}</div>
