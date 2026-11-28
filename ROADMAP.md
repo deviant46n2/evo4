@@ -78,9 +78,9 @@ Given a GPT-6-authored, bounded repository task and an explicitly selected works
 - The existing Phase 4 cooperative-experiment ledger/accounting work is retained as reusable evaluation infrastructure. The live multi-participant benchmark is deferred; it is not a prerequisite for local execution.
 
 ### Product UX milestone — Chat-first redesign
-**Status: scheduled next, immediately after Phase 4 acceptance and before Phase 5 is considered user-facing complete.**
+**Status: scheduled next, immediately after Phase 4 acceptance and before Phase 5 is considered user-facing complete. Product vision approved; implementation not yet started.**
 
-The redesign is an explicit product priority, not optional polish. The goal is to make Evo feel like one coherent assistant/workbench rather than a collection of disconnected subsystem screens. Preserve the existing backend, Registry, execution, approval, and evidence foundations; redesign how users reach and understand them.
+The approved interaction model and product requirements are defined in `docs/PRODUCT-REDESIGN-PLAN.md`. The redesign is an explicit product priority, not optional polish. The goal is to make Evo feel like one coherent, continuous, model-agnostic assistant/workbench rather than a collection of disconnected subsystem screens. Chat is the primary interaction surface; projects provide persistent working context; activity, approvals, artifacts, and results remain connected to the initiating conversation. Preserve the existing backend, Registry, execution, approval, and evidence foundations; redesign how users reach and understand them.
 
 **Scope**
 - Chat is the primary home and task-launch surface. A user working in a project can start a task in that project without hunting through the Agents area or manually understanding Registry internals.
