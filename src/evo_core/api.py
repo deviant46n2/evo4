@@ -1357,6 +1357,10 @@ def create_app(config_path="config.toml", provider_name=None):
         binding = _resolve_workspace_for_execution(payload.workspace_id)
         workspace_id = payload.workspace_id.strip()
         bound_project_id = binding.get("project_id") if isinstance(binding, dict) else getattr(binding, "project_id", None)
+        if payload.conversation_id is not None and not payload.conversation_id.strip():
+            raise HTTPException(status_code=422, detail="conversation_id must not be blank")
+        if payload.conversation_id is not None and not payload.conversation_id.strip():
+            raise HTTPException(status_code=422, detail="conversation_id must not be blank")
         conversation_id = payload.conversation_id.strip() if payload.conversation_id else None
         if conversation_id:
             conversation = store.get_conversation_record(conversation_id)
