@@ -371,6 +371,7 @@ The approved direction is a polished, calm, professional desktop interface.
 - Consistent buttons, menus, dialogs, panels, and empty states.
 - Keyboard access and visible focus.
 - No critical action available only through hover.
+- On narrow screens, the navigation drawer must expose the same conversation history, project/workspace destination controls, and secondary destinations as the desktop sidebar. It must have an accessible toggle, an accessible dismissal path, and must not permanently hide unselected navigation destinations. Respect reduced-motion preferences.
 - Responsive behavior without sacrificing the desktop-first workflow.
 
 The exact palette, typography, icon set, spacing scale, and animation rules belong in a later visual design system and should be decided together rather than scattered through feature implementation.
@@ -395,7 +396,7 @@ The current interaction flow still differs from the approved target in several i
 - Conversation rename/delete now use an in-app dialog with explicit destructive-action language; the remaining sidebar/project unification and visual hierarchy work is still pending.
 - The composer currently reports that generation cannot be stopped from the desktop client.
 - Conversation rows show relative update recency rather than message counts.
-- On narrow screens, compact project and workspace selectors remain available in the top bar even though the full sidebar context controls are hidden.
+- On narrow screens, the sidebar becomes an accessible navigation drawer. The top-bar toggle opens the full conversation history, project/workspace destination controls, and every secondary workspace; selecting a destination or conversation closes it, and Escape or the backdrop dismisses it. Compact scope selectors remain available in the top bar.
 - Build metadata is omitted from normal chat chrome and remains available in the connection-status tooltip.
 
 These are observations of the current frontend, not criticism of the underlying backend. Existing APIs and safety boundaries should be reused where sound.
