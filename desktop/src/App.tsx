@@ -652,7 +652,19 @@ export default function App() {
     <main className="main">
       <header className="topbar">
         <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{headerProjectId && <><b>/</b><span className="breadcrumb-project">{projects.find(project => project.project_id === headerProjectId)?.name || "Project"}</span></>}</div>
-        <div className="topbar-right">
+        <div className="mobile-scope-controls" aria-label="New conversation destination">
+        <select aria-label="Select project scope" value={scopeProjectId || ""} disabled={busy || scopeLoading}
+          onChange={event => switchScope(event.target.value || null, null)}>
+          <option value="">Global</option>
+          {projects.map(project => <option key={project.project_id} value={project.project_id}>{project.name}</option>)}
+        </select>
+        {scopeProjectId && <select aria-label="Select execution workspace" value={scopeWorkspaceId || ""}
+          disabled={busy || scopeLoading} onChange={event => switchScope(scopeProjectId, event.target.value || null)}>
+          <option value="">All workspaces</option>
+          {workspaces.map(workspace => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.name}</option>)}
+        </select>}
+      </div>
+      <div className="topbar-right">
           <span className="privacy-label"><span/> LOCAL API</span><div className="model-pill">{health?.model || "Model unavailable"}</div></div>
       </header>
       {view === "chat" ? <section className="chat-area">
