@@ -143,6 +143,7 @@ export default function App() {
     setScopeProjectId(projectId);
     setScopeWorkspaceId(workspaceId);
     setConversations([]);
+    setLoadingMessages(false);
     setError("");
   }, [busy]);
 
@@ -598,7 +599,7 @@ export default function App() {
           {workspaces.map(workspace => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.name}</option>)}
         </select>}
         {active && activeConversationScope && scopeKeyFor(activeConversationScope) !== scopeKey &&
-          <p className="project-context-note">Viewing: {activeConversationScope.projectId ? projects.find(project => project.project_id === activeConversationScope.projectId)?.name || "Project" : "Global"} · New conversations use this selection</p>}
+          <p className="project-context-note">Viewing: {activeConversationScope.projectId ? projects.find(project => project.project_id === activeConversationScope.projectId)?.name || "Project" : "Global"}{activeConversationScope.workspaceId ? " · Workspace conversation" : activeConversationScope.projectId ? " · Project-wide conversation" : ""} · New conversations use this selection</p>}
       </section>
       <div className="history-head"><span>CONVERSATIONS</span><span>{conversations.length}</span></div>
       <div className="search-wrap"><span>⌕</span><input aria-label="Search conversations" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search chats…" /></div>
