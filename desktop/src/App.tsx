@@ -11,7 +11,7 @@ type Conversation = { id: string; title: string; updated_at?: string; message_co
 type Project = { project_id: string; name: string; status: string };
 type Workspace = { workspace_id: string; name: string; project_id: string; status: string };
 type Message = { role: "user" | "assistant"; content: string; created_at?: string };
-type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string; summary?: string; metadata: Record<string, unknown> };
+type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string; summary?: string; metadata: Record<string, unknown>; pending_approval?: { id: string; tool_name: string; arguments: Record<string, unknown> } | null };
 type Health = { status: string; provider: string; model: string; endpoint: string; backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null; build?: { backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null } };
 type StreamEvent = { event: string; data: unknown };
 const API = "http://127.0.0.1:8765/api/v1";
@@ -77,6 +77,8 @@ export default function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [conversationRuns, setConversationRuns] = useState<ConversationRun[]>([]);
   const [activityError, setActivityError] = useState("");
+  const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
+  const resolvedApprovalIds = useRef(new Set<string>());
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<"connecting" | "connected" | "offline">("connecting");
@@ -173,7 +175,16 @@ export default function App() {
         // while their originating conversation may remain in the parent scope.
         const rows = await request<ConversationRun[]>(`/agents?${params.toString()}`);
         if (!alive) return;
-        setConversationRuns(rows.filter(run => run.metadata?.conversation_id === active));
+        const linked = rows.filter(run => run.metadata?.conversation_id === active);
+        const detailed = await Promise.all(linked.map(async run => {
+          try {
+            const detail = await request<{ pending_approval?: ConversationRun["pending_approval"] }>(`/agents/${encodeURIComponent(run.id)}?${params.toString()}`);
+            const pending = detail.pending_approval || null;
+            return { ...run, pending_approval: pending && resolvedApprovalIds.current.has(pending.id) ? null : pending };
+          } catch { return run; }
+        }));
+        if (!alive) return;
+        setConversationRuns(detailed);
         setActivityError("");
       } catch (e) {
         if (alive) setActivityError(e instanceof Error ? e.message : String(e));
@@ -186,6 +197,30 @@ export default function App() {
       window.clearInterval(interval);
     };
   }, [view, active, scopeProjectId, scopeWorkspaceId]);
+
+  async function resolveConversationApproval(runId: string, approved: boolean) {
+    const run = conversationRuns.find(item => item.id === runId);
+    const approval = run?.pending_approval;
+    if (!approval || approvalBusy) return;
+    const conversationAtAction = activeRef.current;
+    setApprovalBusy(runId);
+    setActivityError("");
+    try {
+      const params = scopeParams();
+      const suffix = params.toString() ? `?${params.toString()}` : "";
+      await request(`/agents/${encodeURIComponent(runId)}/approval${suffix}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approved }),
+      });
+      resolvedApprovalIds.current.add(approval.id);
+      if (activeRef.current === conversationAtAction) {
+        setConversationRuns(current => current.map(item => item.id === runId ? { ...item, pending_approval: null } : item));
+      }
+    } catch (e) {
+      if (activeRef.current === conversationAtAction) setActivityError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setApprovalBusy(null);
+    }
+  }
 
   const createConversation = useCallback(async () => {
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
@@ -556,6 +591,15 @@ export default function App() {
             <span>{String(run.metadata.request || run.summary || run.kind)}</span>
             <small>{new Date(run.started_at).toLocaleString()}</small>
             <button className="quiet-button" onClick={() => setView("agents")}>Inspect</button>
+            {run.pending_approval && <div className="approval-card conversation-approval-card">
+              <div className="approval-title">Approval required · {run.pending_approval.tool_name}</div>
+              <p>This action is paused until you approve or deny it.</p>
+              <pre>{JSON.stringify(run.pending_approval.arguments, null, 2)}</pre>
+              <div className="inline-actions">
+                <button className="quiet-button" disabled={approvalBusy === run.id || approvalBusy !== null} onClick={() => void resolveConversationApproval(run.id, false)}>{approvalBusy === run.id ? "Sending…" : "Deny"}</button>
+                <button disabled={approvalBusy !== null} onClick={() => void resolveConversationApproval(run.id, true)}>Approve action</button>
+              </div>
+            </div>}
           </div>)}
         </details>}
         <div className="composer-wrap">
