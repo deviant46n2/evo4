@@ -371,7 +371,7 @@ The approved direction is a polished, calm, professional desktop interface.
 - Consistent buttons, menus, dialogs, panels, and empty states.
 - Keyboard access and visible focus.
 - No critical action available only through hover.
-- On narrow screens, the navigation drawer must expose the same conversation history, project/workspace destination controls, and secondary destinations as the desktop sidebar. It must have an accessible toggle, an accessible dismissal path, and must not permanently hide unselected navigation destinations. Respect reduced-motion preferences.
+- On narrow screens, the navigation drawer must expose the same conversation history, project/workspace destination controls, and secondary destinations as the desktop sidebar. It must have a labelled navigation landmark, an accessible toggle, an accessible dismissal path, and must not permanently hide unselected navigation destinations. Keep the toggle reachable while open and respect reduced-motion preferences.
 - Responsive behavior without sacrificing the desktop-first workflow.
 
 The exact palette, typography, icon set, spacing scale, and animation rules belong in a later visual design system and should be decided together rather than scattered through feature implementation.
