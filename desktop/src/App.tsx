@@ -180,7 +180,8 @@ export default function App() {
     const requestId = ++conversationOpenRequestRef.current;
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
     const conversationScope: ConversationScope = {
-      projectId: conversation.project_id !== undefined ? conversation.project_id : scopeProjectId,      workspaceId: conversation.workspace_id !== undefined ? conversation.workspace_id : scopeWorkspaceId,
+      projectId: conversation.project_id !== undefined ? conversation.project_id : scopeProjectId,
+      workspaceId: conversation.workspace_id !== undefined ? conversation.workspace_id : scopeWorkspaceId,
     };
     setLoadingMessages(true);
     setError("");
@@ -364,7 +365,8 @@ export default function App() {
     try {
       const params = new URLSearchParams({ project_id: projectId });
       if (workspaceId) params.set("workspace_id", workspaceId);
-      const rows = await request<Message[]>(`/conversations/${encodeURIComponent(conversation.id)}/messages?${params.toString()}`);      if (requestId !== conversationOpenRequestRef.current || activeScopeKeyRef.current !== requestedScope) return;
+      const rows = await request<Message[]>(`/conversations/${encodeURIComponent(conversation.id)}/messages?${params.toString()}`);
+      if (requestId !== conversationOpenRequestRef.current || activeScopeKeyRef.current !== requestedScope) return;
       setMessages(rows);
       const listParams = new URLSearchParams({ limit: "100", project_id: projectId });
       if (workspaceId) listParams.set("workspace_id", workspaceId);
@@ -546,7 +548,8 @@ export default function App() {
       let buffer = "";
       const handleFrame = (frame: string) => {
         const event = parseSseFrame(frame);
-        if (!event) return;        if (event.event === "token") {
+        if (!event) return;
+        if (event.event === "token") {
           const token = typeof event.data === "string" ? event.data : String(event.data ?? "");
           setMessages(previous => {
             if (!isCurrentTurn()) return previous;
@@ -621,7 +624,7 @@ export default function App() {
           activeRef.current = null;
           setConversationScope(null);
           setActiveConversation(null);
-            setActive(null);
+          setActive(null);
           setMessages([]);
         }
       }
