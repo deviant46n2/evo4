@@ -129,6 +129,7 @@ class AgentCreate(BaseModel):
     request: str = Field(min_length=1, max_length=20000)
     workspace_id: str = Field(min_length=1, max_length=128)
     isolate_workspace: bool = False
+    conversation_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class AgentApproval(BaseModel):
@@ -1550,6 +1551,16 @@ def create_app(config_path="config.toml", provider_name=None):
             raise HTTPException(status_code=503, detail="Evo is shutting down")
         parent_workspace_id = payload.workspace_id.strip()
         binding = _resolve_workspace_for_execution(parent_workspace_id)
+        bound_project_id = binding.get("project_id") if isinstance(binding, dict) else getattr(binding, "project_id", None)
+        conversation_id = payload.conversation_id.strip() if payload.conversation_id else None
+        if conversation_id:
+            conversation = store.get_conversation_record(conversation_id)
+            if (
+                conversation is None
+                or conversation["project_id"] != bound_project_id
+                or conversation["workspace_id"] not in {None, parent_workspace_id}
+            ):
+                raise HTTPException(status_code=404, detail="Conversation not found in the selected project/workspace scope")
         runtime = _build_workspace_runtime_for_request(parent_workspace_id)
         # Record the admission attempt against the parent before enforcing the
         # dispatch gate. A rejected request must not provision a task worktree.
@@ -1577,6 +1588,8 @@ def create_app(config_path="config.toml", provider_name=None):
             "base_url": runtime.assistant.config.base_url,
             "request": payload.request[:2000], "source": "desktop",
         }
+        if conversation_id:
+            run_metadata["conversation_id"] = conversation_id
         if task_workspace_info is not None:
             run_metadata.update({
                 "parent_workspace_id": parent_workspace_id,
@@ -1696,8 +1709,25 @@ def create_app(config_path="config.toml", provider_name=None):
                 agent_futures.pop(run_id, None)
             return
 
-        conversation_project_id = authoritative_project_id
-        conversation_workspace_id = authoritative_workspace_id
+        conversation_id = run_metadata.get("conversation_id")
+        if conversation_id:
+            conversation = store.get_conversation_record(conversation_id)
+            expected_workspace_id = run_metadata.get("parent_workspace_id") or authoritative_workspace_id
+            if (
+                conversation is None
+                or conversation["project_id"] != authoritative_project_id
+                or conversation["workspace_id"] not in {None, expected_workspace_id}
+            ):
+                _finalize_agent_run(run_id, "failed", "Originating conversation scope no longer matches the agent run")
+                with agent_registry_guard:
+                    agent_stop_events.pop(run_id, None)
+                    agent_futures.pop(run_id, None)
+                return
+            conversation_project_id = conversation["project_id"]
+            conversation_workspace_id = conversation["workspace_id"]
+        else:
+            conversation_project_id = authoritative_project_id
+            conversation_workspace_id = authoritative_workspace_id
 
         with lab_db.lock:
             claimed = background_agent.claim(lab_db.connection, run_id, worker_token)
@@ -1739,12 +1769,13 @@ def create_app(config_path="config.toml", provider_name=None):
             return bool(item["approved"]) and not stop_event.is_set() and not shutting_down.is_set()
 
         try:
-            conversation_id = runtime.assistant.new_conversation(
-                "Agent: " + request_text[:80],
-                project_id=conversation_project_id,
-                workspace_id=conversation_workspace_id,
-            )
-            store.update_agent_run_metadata(run_id, {"conversation_id": conversation_id})
+            if not conversation_id:
+                conversation_id = runtime.assistant.new_conversation(
+                    "Agent: " + request_text[:80],
+                    project_id=conversation_project_id,
+                    workspace_id=conversation_workspace_id,
+                )
+                store.update_agent_run_metadata(run_id, {"conversation_id": conversation_id})
             agent = CodingAgent(
                 runtime.assistant, workspace, effective_allowed_commands,
                 task_workspace_operation_id=run_metadata.get("task_workspace_operation_id"),
