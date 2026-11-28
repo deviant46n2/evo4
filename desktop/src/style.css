@@ -230,3 +230,16 @@
   .breadcrumbs>span:first-child,.breadcrumbs>b{display:none}
   .topbar-right{display:none}
 }
+
+.project-overview-activity{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:18px 0 22px}
+.project-overview-column{min-width:0;padding:13px;border:1px solid #2b3948;border-radius:8px;background:#141d27}
+.project-overview-column .panel-toolbar{margin-bottom:8px}
+.project-overview-column .panel-toolbar h3{margin:0;font-size:12px}
+.project-overview-column .panel-toolbar p{margin:4px 0 0;color:#8497ab;font-size:10px}
+.project-overview-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid #293644}
+.project-overview-row-copy{display:flex;flex-direction:column;gap:4px;min-width:0}
+.project-overview-row-copy strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#d5e0eb;font-size:11px;font-weight:600}
+.project-overview-row-copy small{color:#8092a6;font-size:9px}
+.project-overview-row>.quiet-button{flex:0 0 auto;min-height:27px;padding:4px 9px;font-size:9px}
+.project-overview-error{grid-column:1/-1;margin:0;color:#d9a49a;font-size:10px}
+@media(max-width:760px){.project-overview-activity{grid-template-columns:1fr}}
