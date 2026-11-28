@@ -100,6 +100,8 @@ export default function App() {
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState<number | null>(null);
+  const [conversationDialog, setConversationDialog] = useState<{ kind: "rename" | "delete"; conversation: Conversation; title: string } | null>(null);
+  const [conversationActionBusy, setConversationActionBusy] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const activeRef = useRef<string | null>(null);
@@ -494,30 +496,42 @@ export default function App() {
     }
   }
 
-  async function renameConversation(conversation: Conversation) {
-    const title = window.prompt("Rename conversation", conversation.title);
-    if (title === null || !title.trim() || title.trim() === conversation.title) return;
-    try {
-      const params = scopeParams();
-      const suffix = params.toString() ? `?${params.toString()}` : "";
-      await request(`/conversations/${encodeURIComponent(conversation.id)}${suffix}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: title.trim() }),
-      });
-      await refreshConversations();
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  function openConversationDialog(kind: "rename" | "delete", conversation: Conversation) {
+    setConversationDialog({ kind, conversation, title: conversation.title });
   }
 
-  async function removeConversation(conversation: Conversation) {
-    if (!window.confirm(`Delete “${conversation.title}”? This also deletes its messages.`)) return;
+  async function submitConversationDialog() {
+    const dialog = conversationDialog;
+    if (!dialog || conversationActionBusy) return;
+    const title = dialog.title.trim();
+    if (dialog.kind === "rename" && (!title || title === dialog.conversation.title)) {
+      setConversationDialog(null);
+      return;
+    }
+    setConversationActionBusy(true);
     try {
       const params = scopeParams();
       const suffix = params.toString() ? `?${params.toString()}` : "";
-      await request(`/conversations/${encodeURIComponent(conversation.id)}${suffix}`, { method: "DELETE" });
-      if (activeRef.current === conversation.id) {
-        activeRef.current = null; setActive(null); setMessages([]);
+      const path = `/conversations/${encodeURIComponent(dialog.conversation.id)}${suffix}`;
+      if (dialog.kind === "rename") {
+        await request(path, {
+          method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }),
+        });
+      } else {
+        await request(path, { method: "DELETE" });
+        if (activeRef.current === dialog.conversation.id) {
+          activeRef.current = null;
+          setActive(null);
+          setMessages([]);
+        }
       }
+      setConversationDialog(null);
       await refreshConversations();
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setConversationActionBusy(false);
+    }
   }
 
   async function copyMessage(index: number, content: string) {
@@ -550,14 +564,35 @@ export default function App() {
             <small>{conversation.message_count ?? 0} messages</small>
           </button>
           <div className="history-actions">
-            <button aria-label={`Rename ${conversation.title}`} title="Rename" onClick={() => renameConversation(conversation)}>···</button>
-            <button aria-label={`Delete ${conversation.title}`} title="Delete" onClick={() => removeConversation(conversation)}>×</button>
+            <button aria-label={`Rename ${conversation.title}`} title="Rename" onClick={() => openConversationDialog("rename", conversation)}>···</button>
+            <button aria-label={`Delete ${conversation.title}`} title="Delete" onClick={() => openConversationDialog("delete", conversation)}>×</button>
           </div>
         </div>)}
         {conversations.length === 0 && <div className="history-empty">{search ? "No matching conversations" : "Your conversations will appear here"}</div>}
       </div>
       <div className="sidebar-bottom"><span className={status === "connected" ? "status-dot" : "status-dot offline"}/><div><strong>{status === "connected" ? "Evo connected" : status === "offline" ? "API unavailable" : "Connecting…"}</strong><small>{health?.provider || "Local provider"}{health?.model ? ` · ${health.model}` : ""}</small></div></div>
     </aside>
+    {conversationDialog && <div className="conversation-dialog-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !conversationActionBusy) setConversationDialog(null); }}>
+      <form className="conversation-dialog" role="dialog" aria-modal="true" aria-labelledby="conversation-dialog-title" onSubmit={event => { event.preventDefault(); void submitConversationDialog(); }}>
+        <div className="conversation-dialog-heading">
+          <h2 id="conversation-dialog-title">{conversationDialog.kind === "rename" ? "Rename conversation" : "Delete conversation?"}</h2>
+          <button type="button" className="dialog-close" aria-label="Close dialog" disabled={conversationActionBusy} onClick={() => setConversationDialog(null)}>×</button>
+        </div>
+        {conversationDialog.kind === "rename" ? <>
+          <label className="conversation-dialog-label" htmlFor="conversation-title-input">Conversation name</label>
+          <input id="conversation-title-input" autoFocus maxLength={160} value={conversationDialog.title} onChange={event => setConversationDialog(current => current ? { ...current, title: event.target.value } : current)} />
+          <p>Choose a name that will help you find this conversation later.</p>
+        </> : <>
+          <p className="conversation-dialog-warning">“{conversationDialog.conversation.title}” and its messages will be permanently deleted. This cannot be undone.</p>
+        </>}
+        <div className="conversation-dialog-actions">
+          <button type="button" className="quiet-button" disabled={conversationActionBusy} onClick={() => setConversationDialog(null)}>Cancel</button>
+          <button type="submit" className={conversationDialog.kind === "delete" ? "danger-button" : ""} disabled={conversationActionBusy || (conversationDialog.kind === "rename" && !conversationDialog.title.trim())}>
+            {conversationActionBusy ? "Saving…" : conversationDialog.kind === "rename" ? "Save name" : "Delete conversation"}
+          </button>
+        </div>
+      </form>
+    </div>}
     <main className="main">
       <header className="topbar">
         <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong></div>
