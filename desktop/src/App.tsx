@@ -126,6 +126,8 @@ export default function App() {
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const mobileNavRef = useRef<HTMLElement>(null);
   const mobileNavToggleRef = useRef<HTMLButtonElement>(null);
+  const conversationDialogRef = useRef<HTMLFormElement>(null);
+  const conversationDialogOpenerRef = useRef<HTMLElement | null>(null);
   const activeRef = useRef<string | null>(null);
   const activeConversationScopeRef = useRef<ConversationScope | null>(null);
   const scopeKey = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
@@ -496,6 +498,42 @@ export default function App() {
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, busy]);
 
   useEffect(() => {
+    if (!conversationDialog) return;
+    const dialog = conversationDialogRef.current;
+    const focusableSelector = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
+    const focusable = dialog?.querySelectorAll<HTMLElement>(focusableSelector);
+    (dialog?.querySelector<HTMLElement>('[autofocus]') || focusable?.[0])?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (!conversationActionBusy) setConversationDialog(null);
+        event.preventDefault();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = dialog?.querySelectorAll<HTMLElement>(focusableSelector);
+      if (!items?.length) {
+        event.preventDefault();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !dialog?.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !dialog?.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      conversationDialogOpenerRef.current?.focus();
+      conversationDialogOpenerRef.current = null;
+    };
+  }, [conversationDialog, conversationActionBusy]);
+
+  useEffect(() => {
     if (!mobileNavOpen) return;
     const firstFocusable = mobileNavRef.current?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]');
     firstFocusable?.focus();
@@ -627,6 +665,7 @@ export default function App() {
   }
 
   function openConversationDialog(kind: "rename" | "delete", conversation: Conversation) {
+    conversationDialogOpenerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setConversationDialog({ kind, conversation, title: conversation.title });
   }
 
@@ -741,7 +780,7 @@ export default function App() {
     </aside>
     {mobileNavOpen && <button type="button" className="mobile-nav-backdrop" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} />}
     {conversationDialog && <div className="conversation-dialog-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !conversationActionBusy) setConversationDialog(null); }}>
-      <form className="conversation-dialog" role="dialog" aria-modal="true" aria-labelledby="conversation-dialog-title" onSubmit={event => { event.preventDefault(); void submitConversationDialog(); }}>
+      <form ref={conversationDialogRef} className="conversation-dialog" role="dialog" aria-modal="true" aria-labelledby="conversation-dialog-title" aria-describedby={conversationDialog.kind === "delete" ? "conversation-dialog-description" : "conversation-dialog-help"} onSubmit={event => { event.preventDefault(); void submitConversationDialog(); }}>
         <div className="conversation-dialog-heading">
           <h2 id="conversation-dialog-title">{conversationDialog.kind === "rename" ? "Rename conversation" : "Delete conversation?"}</h2>
           <button type="button" className="dialog-close" aria-label="Close dialog" disabled={conversationActionBusy} onClick={() => setConversationDialog(null)}>×</button>
@@ -749,9 +788,9 @@ export default function App() {
         {conversationDialog.kind === "rename" ? <>
           <label className="conversation-dialog-label" htmlFor="conversation-title-input">Conversation name</label>
           <input id="conversation-title-input" autoFocus maxLength={160} value={conversationDialog.title} onChange={event => setConversationDialog(current => current ? { ...current, title: event.target.value } : current)} />
-          <p>Choose a name that will help you find this conversation later.</p>
+          <p id="conversation-dialog-help">Choose a name that will help you find this conversation later.</p>
         </> : <>
-          <p className="conversation-dialog-warning">“{conversationDialog.conversation.title}” and its messages will be permanently deleted. This cannot be undone.</p>
+          <p id="conversation-dialog-description" className="conversation-dialog-warning">“{conversationDialog.conversation.title}” and its messages will be permanently deleted. This cannot be undone.</p>
         </>}
         <div className="conversation-dialog-actions">
           <button type="button" className="quiet-button" disabled={conversationActionBusy} onClick={() => setConversationDialog(null)}>Cancel</button>
