@@ -495,7 +495,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     if (!request.trim() || planning || busy || !workspaceId) return;
     setPlanning(true); setError(""); setPlan(null);
     try {
-      const result = await api<AgentPlan>("/agents/plans", json({request:request.trim(),workspace_id:workspaceId}));
+      const result = await api<AgentPlan>("/agents/plans", json({request:request.trim(),workspace_id:workspaceId,...(conversationId?{conversation_id:conversationId}:{})}));
       setPlan(result); await refreshPlans();
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setPlanning(false); }
@@ -587,7 +587,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     <section className="workspace-panel">
       <h2>Start a coding task</h2>
       {conversationId
-        ? <p className="policy-note">A direct coding run started here will be attached to the active conversation. Plan-first runs are not linked to conversations yet.</p>
+        ? <p className="policy-note">Direct coding runs and plan-first executions started here are attached to the active conversation.</p>
         : <p className="policy-note">Open Agents from an existing conversation to attach a direct coding run to that conversation.</p>}
       <form className="agent-launch" onSubmit={start}>
         <textarea value={request} onChange={e => setRequest(e.target.value)} rows={3} placeholder="Describe the task. Evo will inspect the workspace first, then request approval before writes or commands…"/>
