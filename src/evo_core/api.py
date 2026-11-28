@@ -146,6 +146,7 @@ class TaskWorkspaceFileApply(BaseModel):
 class AgentPlanCreate(BaseModel):
     request: str = Field(min_length=1, max_length=12000)
     workspace_id: str = Field(min_length=1, max_length=128)
+    conversation_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 class RuntimeProfileInput(BaseModel):
     name: str = Field(min_length=1, max_length=100)
@@ -1355,6 +1356,16 @@ def create_app(config_path="config.toml", provider_name=None):
             raise HTTPException(status_code=503, detail="Evo is shutting down")
         binding = _resolve_workspace_for_execution(payload.workspace_id)
         workspace_id = payload.workspace_id.strip()
+        bound_project_id = binding.get("project_id") if isinstance(binding, dict) else getattr(binding, "project_id", None)
+        conversation_id = payload.conversation_id.strip() if payload.conversation_id else None
+        if conversation_id:
+            conversation = store.get_conversation_record(conversation_id)
+            if (
+                conversation is None
+                or conversation["project_id"] != bound_project_id
+                or conversation["workspace_id"] not in {None, workspace_id}
+            ):
+                raise HTTPException(status_code=404, detail="Conversation not found in the selected project/workspace scope")
         runtime = _build_workspace_runtime_for_request(workspace_id)
         workspace = binding["path"] if isinstance(binding, dict) else binding.path
         try:
@@ -1372,7 +1383,8 @@ def create_app(config_path="config.toml", provider_name=None):
                     lab_db.connection, payload.request, workspace_id, str(workspace), proposal,
                     allowed_commands=effective_allowed_commands,
                     project_id=binding.get("project_id") if isinstance(binding, dict) else getattr(binding, "project_id", None),
-                    store=store, proposal_invocation_id=invocation["invocation_id"])
+                    store=store, proposal_invocation_id=invocation["invocation_id"],
+                    conversation_id=conversation_id)
             return plan
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -1497,6 +1509,16 @@ def create_app(config_path="config.toml", provider_name=None):
             "base_url": runtime.assistant.config.base_url,
             "request": request_text[:2000], "source": "approved-plan", "plan_id": plan_id,
         }
+        conversation_id = plan.get("conversation_id")
+        if conversation_id:
+            conversation = store.get_conversation_record(conversation_id)
+            if (
+                conversation is None
+                or conversation["project_id"] != plan_project_id
+                or conversation["workspace_id"] not in {None, parent_workspace_id}
+            ):
+                raise HTTPException(status_code=409, detail="Originating conversation is no longer available in the approved plan scope")
+            run_metadata["conversation_id"] = conversation_id
         if task_workspace_info is not None:
             run_metadata.update({
                 "parent_workspace_id": parent_workspace_id,
