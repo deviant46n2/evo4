@@ -69,6 +69,8 @@ def initialize(connection):
         connection.execute("ALTER TABLE agent_plans ADD COLUMN workspace_id TEXT")
     if "project_id" not in columns:
         connection.execute("ALTER TABLE agent_plans ADD COLUMN project_id TEXT")
+    if "conversation_id" not in columns:
+        connection.execute("ALTER TABLE agent_plans ADD COLUMN conversation_id TEXT")
     columns = {row[1] for row in connection.execute("PRAGMA table_info(agent_plans)")}
     if "proposal_invocation_id" not in columns:
         connection.execute("ALTER TABLE agent_plans ADD COLUMN proposal_invocation_id TEXT")
@@ -91,7 +93,7 @@ def _event(connection, plan_id, event_type, payload=None, step_id=None):
         "INSERT INTO agent_plan_events(plan_id,step_id,event_type,payload_json,created_at) VALUES(?,?,?,?,?)",
         (plan_id, step_id, event_type, json.dumps(payload or {}, ensure_ascii=False, default=str), _now()))
 
-def create_plan(connection, request, *args, allowed_commands=None, workspace_id=None, project_id=None, workspace=None, proposal=None, store=None, proposal_invocation_id=None):
+def create_plan(connection, request, *args, allowed_commands=None, workspace_id=None, project_id=None, workspace=None, proposal=None, store=None, proposal_invocation_id=None, conversation_id=None):
     # Support both the legacy (workspace, proposal) signature and the new
     # (workspace_id, workspace, proposal) signature without breaking callers.
     positional = list(args)
@@ -117,6 +119,10 @@ def create_plan(connection, request, *args, allowed_commands=None, workspace_id=
         raise ValueError("project_id must be a non-empty string when provided")
     if isinstance(project_id, str):
         project_id = project_id.strip()
+    if conversation_id is not None:
+        if not isinstance(conversation_id, str) or not conversation_id.strip() or len(conversation_id.strip()) > 128:
+            raise ValueError("conversation_id must be a non-empty string of at most 128 characters")
+        conversation_id = conversation_id.strip()
     if project_id is not None or workspace_id is not None:
         if store is None:
             raise ValueError("store is required to validate scoped plan creation")
@@ -181,9 +187,9 @@ def create_plan(connection, request, *args, allowed_commands=None, workspace_id=
     plan_id, stamp = uuid.uuid4().hex, _now()
     with connection:
         connection.execute(
-            """INSERT INTO agent_plans(id,request,workspace,workspace_id,project_id,title,summary,status,created_at,updated_at,proposal_invocation_id)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-            (plan_id, request[:20000], workspace, workspace_id, project_id, title, summary, "proposed", stamp, stamp, proposal_invocation_id))
+            """INSERT INTO agent_plans(id,request,workspace,workspace_id,project_id,conversation_id,title,summary,status,created_at,updated_at,proposal_invocation_id)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (plan_id, request[:20000], workspace, workspace_id, project_id, conversation_id, title, summary, "proposed", stamp, stamp, proposal_invocation_id))
         for index, step in enumerate(steps):
             connection.execute(
                 """INSERT INTO agent_plan_steps(id,plan_id,position,title,description,expected_outcome,verification,verification_commands_json)
