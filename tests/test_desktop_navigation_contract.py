@@ -71,6 +71,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('<MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId}', APP)
         self.assertIn('workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/>', APP)
 
+    def test_composer_drafts_follow_their_conversation_when_navigating(self):
+        self.assertIn("const draftsByKeyRef = useRef<Record<string, string>>({});", APP)
+        self.assertIn("draftsByKeyRef.current[`conversation:${conversation.id}`] || \"\"", APP)
+        self.assertIn("const draftStorageKey = active ? `conversation:${active}` : `scope:${scopeKey}`;", APP)
+        self.assertIn("draftsByKeyRef.current[draftStorageKey] = \"\"", APP)
+        self.assertIn("draftsByKeyRef.current[active ? `conversation:${active}` : `scope:${scopeKey}`] = e.target.value", APP)
+
     def test_archived_project_name_remains_in_chat_breadcrumb(self):
         self.assertIn(
             'projectNames[headerProjectId] || projects.find(project => project.project_id === headerProjectId)?.name || "Project"',
