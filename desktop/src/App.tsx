@@ -102,6 +102,7 @@ export default function App() {
   const [scopeWorkspaceId, setScopeWorkspaceId] = useState<string | null>(null);
   const [activeConversationScope, setActiveConversationScope] = useState<ConversationScope | null>(null);
   const [scopeLoading, setScopeLoading] = useState(false);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
   const [active, setActive] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [conversationRuns, setConversationRuns] = useState<ConversationRun[]>([]);
@@ -455,9 +456,10 @@ export default function App() {
     if (!scopeProjectId) {
       setWorkspaces([]);
       setScopeWorkspaceId(null);
+      setWorkspaceLoading(false);
       return () => { alive = false; };
     }
-    setScopeLoading(true);
+    setWorkspaceLoading(true);
     request<{ items: Workspace[] }>(`/workspaces?project_id=${encodeURIComponent(scopeProjectId)}&status=active`)
       .then(result => {
         if (!alive) return;
@@ -481,7 +483,7 @@ export default function App() {
         if (alive) setError(e instanceof Error ? e.message : String(e));
       })
       .finally(() => {
-        if (alive) setScopeLoading(false);
+        if (alive) setWorkspaceLoading(false);
       });
     return () => { alive = false; };
   }, [scopeProjectId, scopeWorkspaceId]);
@@ -665,9 +667,9 @@ export default function App() {
           {projects.map(project => <option key={project.project_id} value={project.project_id}>{project.name}</option>)}
         </select>
         {scopeProjectId && <select aria-label="Select execution workspace" value={scopeWorkspaceId || ""}
-          disabled={busy || scopeLoading} onChange={event => switchScope(scopeProjectId, event.target.value || null)}>
+          disabled={busy || scopeLoading || workspaceLoading} onChange={event => switchScope(scopeProjectId, event.target.value || null)}>
           <option value="">Project-wide conversations</option>
-          {workspaces.map(workspace => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.name}</option>)}
+          {workspaces.filter(workspace => workspace.project_id === scopeProjectId).map(workspace => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.name}</option>)}
         </select>}
         {active && activeConversationScope && scopeKeyFor(activeConversationScope) !== scopeKey &&
           <p className="project-context-note">Open conversation: {activeConversationScopeLabel}. New conversations use the selected destination above.</p>}
@@ -733,9 +735,9 @@ export default function App() {
           {projects.map(project => <option key={project.project_id} value={project.project_id}>{project.name}</option>)}
         </select>
         {scopeProjectId && <select aria-label="Select execution workspace" value={scopeWorkspaceId || ""}
-          disabled={busy || scopeLoading} onChange={event => switchScope(scopeProjectId, event.target.value || null)}>
+          disabled={busy || scopeLoading || workspaceLoading} onChange={event => switchScope(scopeProjectId, event.target.value || null)}>
           <option value="">Project-wide</option>
-          {workspaces.map(workspace => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.name}</option>)}
+          {workspaces.filter(workspace => workspace.project_id === scopeProjectId).map(workspace => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.name}</option>)}
         </select>}
       </div>
       <div className="topbar-right">
