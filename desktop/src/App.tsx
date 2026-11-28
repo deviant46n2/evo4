@@ -96,6 +96,7 @@ export default function App() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspaceNames, setWorkspaceNames] = useState<Record<string, string>>({});
   const [scopeProjectId, setScopeProjectId] = useState<string | null>(null);
   const [scopeWorkspaceId, setScopeWorkspaceId] = useState<string | null>(null);
   const [activeConversationScope, setActiveConversationScope] = useState<ConversationScope | null>(null);
@@ -453,6 +454,7 @@ export default function App() {
         if (!alive) return;
         const available = result.items || [];
         setWorkspaces(available);
+        setWorkspaceNames(previous => ({ ...previous, ...Object.fromEntries(available.map(workspace => [workspace.workspace_id, workspace.name])) }));
         if (scopeWorkspaceId && !available.some(item => item.workspace_id === scopeWorkspaceId)) {
           setScopeWorkspaceId(null);
           activeScopeKeyRef.current = `${scopeProjectId}:`;
@@ -633,6 +635,10 @@ export default function App() {
   const headerProjectId = view === "chat" && active ? activeConversationScope?.projectId ?? null : scopeProjectId;
   const headerWorkspaceId = view === "chat" && active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId;
   const headerIsGlobal = view === "chat" && (active ? activeConversationScope !== null && !activeConversationScope.projectId : !scopeProjectId);
+  const headerWorkspaceName = headerWorkspaceId ? workspaceNames[headerWorkspaceId] || workspaces.find(workspace => workspace.workspace_id === headerWorkspaceId)?.name || "Workspace" : null;
+  const activeConversationScopeLabel = activeConversationScope
+    ? [activeConversationScope.projectId ? projects.find(project => project.project_id === activeConversationScope.projectId)?.name || "Project" : "Global", activeConversationScope.workspaceId ? workspaceNames[activeConversationScope.workspaceId] || workspaces.find(workspace => workspace.workspace_id === activeConversationScope.workspaceId)?.name || "Workspace" : activeConversationScope.projectId ? "Project-wide" : null].filter(Boolean).join(" · ")
+    : "";
   return <div className="app-shell">
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark">E</div><div><strong>Evo</strong><small>PERSONAL AI WORKSPACE</small></div></div>
@@ -650,7 +656,7 @@ export default function App() {
           {workspaces.map(workspace => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.name}</option>)}
         </select>}
         {active && activeConversationScope && scopeKeyFor(activeConversationScope) !== scopeKey &&
-          <p className="project-context-note">Viewing: {activeConversationScope.projectId ? projects.find(project => project.project_id === activeConversationScope.projectId)?.name || "Project" : "Global"}{activeConversationScope.workspaceId ? " · Workspace conversation" : activeConversationScope.projectId ? " · Project-wide conversation" : ""} · New conversations use this selection</p>}
+          <p className="project-context-note">Open conversation: {activeConversationScopeLabel}. New conversations use the selected destination above.</p>}
       </section>
       <div className="history-head"><span>CONVERSATIONS</span><span>{conversations.length}</span></div>
       <div className="search-wrap"><span>⌕</span><input aria-label="Search conversations" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search chats…" /></div>
@@ -699,7 +705,7 @@ export default function App() {
     </div>}
     <main className="main">
       <header className="topbar">
-        <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{headerProjectId && <><b>/</b><span className="breadcrumb-project">{projects.find(project => project.project_id === headerProjectId)?.name || "Project"}</span></>}{headerWorkspaceId && <><b>/</b><span className="breadcrumb-project">{workspaces.find(workspace => workspace.workspace_id === headerWorkspaceId)?.name || "Workspace"}</span></>}{headerIsGlobal && <><b>/</b><span className="breadcrumb-project">Global</span></>}</div>
+        <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{headerProjectId && <><b>/</b><span className="breadcrumb-project">{projects.find(project => project.project_id === headerProjectId)?.name || "Project"}</span></>}{headerWorkspaceId && <><b>/</b><span className="breadcrumb-project">{headerWorkspaceName}</span></>}{headerIsGlobal && <><b>/</b><span className="breadcrumb-project">Global</span></>}</div>
         <div className="mobile-scope-controls" aria-label="New conversation destination">
         <select aria-label="Select project scope" value={scopeProjectId || ""} disabled={busy || scopeLoading}
           onChange={event => switchScope(event.target.value || null, null)}>
