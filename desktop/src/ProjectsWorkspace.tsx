@@ -31,6 +31,7 @@ type ProjectList = { items: Project[]; total: number };
 type CheckoutList = { items: Checkout[]; total: number };
 type ProjectConversation = { id: string; title: string; updated_at?: string; project_id?: string | null; workspace_id?: string | null };
 type ProjectRun = { id: string; kind: string; status: string; started_at: string; summary?: string; metadata?: Record<string, unknown> };
+type ProjectWorkspace = { workspace_id: string; name: string; status: string };
 
 class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -259,26 +260,54 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation }: {
     let alive = true;
     setProjectActivityLoading(true);
     setProjectActivityError("");
-    const query = new URLSearchParams({ limit: "6", project_id: selectedId });
-    Promise.allSettled([
-      api<ProjectConversation[]>(`/conversations?${query.toString()}`),
-      api<ProjectRun[]>(`/agents?${query.toString()}`),
-    ]).then(([conversationResult, runResult]) => {
-      if (!alive) return;
+    void (async () => {
       const failures: string[] = [];
-      if (conversationResult.status === "fulfilled") {
-        setRecentConversations(conversationResult.value.slice(0, 6));
-      } else {
-        setRecentConversations([]);
-        failures.push(`Conversations: ${errorText(conversationResult.reason)}`);
+      let workspaces: ProjectWorkspace[] = [];
+      try {
+        const result = await api<{ items: ProjectWorkspace[] }>(`/workspaces?project_id=${encodeURIComponent(selectedId)}`);
+        workspaces = result.items;
+      } catch (e) {
+        failures.push(`Workspace list: ${errorText(e)}`);
       }
-      if (runResult.status === "fulfilled") {
-        setRecentRuns(runResult.value.slice(0, 6));
-      } else {
-        setRecentRuns([]);
-        failures.push(`Task activity: ${errorText(runResult.reason)}`);
+      const scopes: Array<string | null> = [null, ...workspaces.map(item => item.workspace_id)];
+      const results = await Promise.all([
+        Promise.allSettled(scopes.map(workspaceId => {
+          const query = new URLSearchParams({ limit: "100", project_id: selectedId });
+          if (workspaceId) query.set("workspace_id", workspaceId);
+          return api<ProjectConversation[]>(`/conversations?${query.toString()}`);
+        })),
+        Promise.allSettled(scopes.map(workspaceId => {
+          const query = new URLSearchParams({ limit: "100", project_id: selectedId });
+          if (workspaceId) query.set("workspace_id", workspaceId);
+          return api<ProjectRun[]>(`/agents?${query.toString()}`);
+        })),
+      ]);
+      if (!alive) return;
+      const conversations = new Map<string, ProjectConversation>();
+      for (const result of results[0]) {
+        if (result.status === "fulfilled") {
+          for (const conversation of result.value) conversations.set(conversation.id, conversation);
+        } else {
+          failures.push(`Conversations: ${errorText(result.reason)}`);
+        }
       }
-      setProjectActivityError(failures.join(" · "));
+      const runs = new Map<string, ProjectRun>();
+      for (const result of results[1]) {
+        if (result.status === "fulfilled") {
+          for (const run of result.value) runs.set(run.id, run);
+        } else {
+          failures.push(`Task activity: ${errorText(result.reason)}`);
+        }
+      }
+      setRecentConversations([...conversations.values()].sort((a, b) =>
+        Date.parse(b.updated_at || "") - Date.parse(a.updated_at || ""),
+      ).slice(0, 6));
+      setRecentRuns([...runs.values()].sort((a, b) =>
+        Date.parse(b.started_at || "") - Date.parse(a.started_at || ""),
+      ).slice(0, 6));
+      setProjectActivityError([...new Set(failures)].join(" · "));
+    })().catch(e => {
+      if (alive) setProjectActivityError(errorText(e));
     }).finally(() => {
       if (alive) setProjectActivityLoading(false);
     });
