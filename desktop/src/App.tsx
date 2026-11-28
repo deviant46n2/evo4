@@ -299,8 +299,8 @@ export default function App() {
     activeScopeKeyRef.current = requestedScope;
     conversationOpenRequestRef.current += 1;
     setScopeProjectId(projectId);
-    setScopeWorkspaceId(null);
-    setConversationScope({ projectId, workspaceId: null });
+    setScopeWorkspaceId(workspaceId);
+    setConversationScope({ projectId, workspaceId });
     setActive(null);
     activeRef.current = null;
     setMessages([]);
@@ -336,9 +336,10 @@ export default function App() {
     }
   }
 
-  async function openProjectConversation(projectId: string, conversation: { id: string; title: string; updated_at?: string }) {
+  async function openProjectConversation(projectId: string, conversation: { id: string; title: string; updated_at?: string; workspace_id?: string | null }) {
     if (busy) return;
-    const requestedScope = `${projectId}:`;
+    const workspaceId = conversation.workspace_id ?? null;
+    const requestedScope = `${projectId}:${workspaceId || ""}`;
     activeScopeKeyRef.current = requestedScope;
     const requestId = ++conversationOpenRequestRef.current;
     setScopeProjectId(projectId);
@@ -354,10 +355,12 @@ export default function App() {
     setView("chat");
     try {
       const params = new URLSearchParams({ project_id: projectId });
+      if (workspaceId) params.set("workspace_id", workspaceId);
       const rows = await request<Message[]>(`/conversations/${encodeURIComponent(conversation.id)}/messages?${params.toString()}`);
       if (requestId !== conversationOpenRequestRef.current || activeScopeKeyRef.current !== requestedScope) return;
       setMessages(rows);
       const listParams = new URLSearchParams({ limit: "100", project_id: projectId });
+      if (workspaceId) listParams.set("workspace_id", workspaceId);
       const items = await request<Conversation[]>(`/conversations?${listParams.toString()}`);
       if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) setConversations(items);
     } catch (e) {
