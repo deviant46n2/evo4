@@ -391,6 +391,7 @@ The current interaction flow still differs from the approved target in several i
 - Conversation rename/delete now use an in-app dialog with explicit destructive-action language; the remaining sidebar/project unification and visual hierarchy work is still pending.
 - The composer currently reports that generation cannot be stopped from the desktop client.
 - Conversation rows show relative update recency rather than message counts.
+- On narrow screens, compact project and workspace selectors remain available in the top bar even though the full sidebar context controls are hidden.
 - Build metadata is omitted from normal chat chrome; a dedicated diagnostics surface remains future work.
 
 These are observations of the current frontend, not criticism of the underlying backend. Existing APIs and safety boundaries should be reused where sound.
