@@ -11,6 +11,7 @@ type Conversation = { id: string; title: string; updated_at?: string; message_co
 type Project = { project_id: string; name: string; status: string };
 type Workspace = { workspace_id: string; name: string; project_id: string; status: string };
 type Message = { role: "user" | "assistant"; content: string; created_at?: string };
+type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string; summary?: string; metadata: Record<string, unknown> };
 type Health = { status: string; provider: string; model: string; endpoint: string; backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null; build?: { backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null } };
 type StreamEvent = { event: string; data: unknown };
 const API = "http://127.0.0.1:8765/api/v1";
@@ -74,6 +75,8 @@ export default function App() {
   const [scopeLoading, setScopeLoading] = useState(false);
   const [active, setActive] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [conversationRuns, setConversationRuns] = useState<ConversationRun[]>([]);
+  const [activityError, setActivityError] = useState("");
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<"connecting" | "connected" | "offline">("connecting");
@@ -154,6 +157,34 @@ export default function App() {
       }
     }
   }, [scopeProjectId, scopeWorkspaceId, scopeParams]);
+
+  useEffect(() => {
+    if (view !== "chat" || !active) {
+      setConversationRuns([]);
+      setActivityError("");
+      return;
+    }
+    let alive = true;
+    const refresh = async () => {
+      try {
+        const params = new URLSearchParams({ limit: "100" });
+        if (scopeProjectId) params.set("project_id", scopeProjectId);
+        if (scopeWorkspaceId) params.set("workspace_id", scopeWorkspaceId);
+        const rows = await request<ConversationRun[]>(`/agents?${params.toString()}`);
+        if (!alive) return;
+        setConversationRuns(rows.filter(run => run.metadata?.conversation_id === active));
+        setActivityError("");
+      } catch (e) {
+        if (alive) setActivityError(e instanceof Error ? e.message : String(e));
+      }
+    };
+    void refresh();
+    const interval = window.setInterval(() => void refresh(), 5000);
+    return () => {
+      alive = false;
+      window.clearInterval(interval);
+    };
+  }, [view, active, scopeProjectId, scopeWorkspaceId]);
 
   const createConversation = useCallback(async () => {
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
@@ -516,6 +547,16 @@ export default function App() {
             </div>
           </article>)}<div ref={endRef}/>
         </div>}
+        {active && (conversationRuns.length > 0 || activityError) && <details className="conversation-activity">
+          <summary>Task activity {conversationRuns.length > 0 ? `· ${conversationRuns.length}` : ""}</summary>
+          {activityError && <p className="activity-error" role="status">{activityError}</p>}
+          {conversationRuns.map(run => <div className="conversation-activity-row" key={run.id}>
+            <span className={`run-status ${run.status}`}>{run.status.replaceAll("_", " ")}</span>
+            <span>{String(run.metadata.request || run.summary || run.kind)}</span>
+            <small>{new Date(run.started_at).toLocaleString()}</small>
+            <button className="quiet-button" onClick={() => setView("agents")}>Inspect</button>
+          </div>)}
+        </details>}
         <div className="composer-wrap">
           <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy}/>
             <button className="send-button" onClick={() => void send()} disabled={busy || !draft.trim() || status !== "connected"} aria-label="Send message">↑</button>
