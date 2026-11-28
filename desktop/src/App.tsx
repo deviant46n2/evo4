@@ -336,6 +336,39 @@ export default function App() {
     }
   }
 
+  async function openProjectConversation(projectId: string, conversation: { id: string; title: string; updated_at?: string }) {
+    if (busy) return;
+    const requestedScope = `${projectId}:`;
+    activeScopeKeyRef.current = requestedScope;
+    const requestId = ++conversationOpenRequestRef.current;
+    setScopeProjectId(projectId);
+    setScopeWorkspaceId(null);
+    setConversationScope({ projectId, workspaceId: null });
+    activeRef.current = conversation.id;
+    setActive(conversation.id);
+    setMessages([]);
+    setConversations([]);
+    setLoadingMessages(true);
+    setError("");
+    setSearch("");
+    setView("chat");
+    try {
+      const params = new URLSearchParams({ project_id: projectId });
+      const rows = await request<Message[]>(`/conversations/${encodeURIComponent(conversation.id)}/messages?${params.toString()}`);
+      if (requestId !== conversationOpenRequestRef.current || activeScopeKeyRef.current !== requestedScope) return;
+      setMessages(rows);
+      const listParams = new URLSearchParams({ limit: "100", project_id: projectId });
+      const items = await request<Conversation[]>(`/conversations?${listParams.toString()}`);
+      if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) setConversations(items);
+    } catch (e) {
+      if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+    } finally {
+      if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) setLoadingMessages(false);
+    }
+  }
+
   const healthInFlight = useRef(false);
   const refreshHealth = useCallback(async () => {
     if (healthInFlight.current) return;
@@ -738,7 +771,7 @@ export default function App() {
           </div>
           <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span>{active && activeConversationScope?.projectId && <button className="quiet-button" onClick={() => { setFocusedAgentRun(null); setView("agents"); }}>Start coding task</button>}</div>
         </div>
-      </section> : view === "agents" ? <AgentsWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope}/> : view === "memory" ? <MemoryWorkspace projectId={scopeProjectId} workspaceId={scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
+      </section> : view === "agents" ? <AgentsWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope}/> : view === "memory" ? <MemoryWorkspace projectId={scopeProjectId} workspaceId={scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }} onOpenConversation={(projectId, conversation) => { void openProjectConversation(projectId, conversation); }}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
     </main>
   </div>;
 }
