@@ -207,3 +207,14 @@
 .danger-button{border:1px solid #8a4d49!important;background:#713b38!important;color:#fff0ed!important}
 .danger-button:hover:not(:disabled){background:#854641!important}
 .conversation-dialog button:disabled{opacity:.55;cursor:wait}
+
+
+.project-context{display:flex;flex-direction:column;gap:7px;margin:18px 1px 0;padding:0 1px 13px;border-bottom:1px solid #293440}
+.project-context-heading{display:flex;align-items:center;justify-content:space-between;padding:0 7px;color:#78899d;font-size:9px;font-weight:750;letter-spacing:1.35px}
+.project-context-heading button{border:0;background:transparent;color:#8ca8c8;font-size:9px;padding:3px 5px;border-radius:4px}
+.project-context-heading button:hover{background:#253242;color:#d5e4f5}
+.project-context select{width:100%;height:35px;min-width:0;padding:0 9px;border:1px solid #354354;border-radius:6px;background:#121a23;color:#dce6f0;font-size:11px;outline:none}
+.project-context select:focus{border-color:#6487ad;box-shadow:0 0 0 2px #6487ad30}
+.project-context select:disabled{opacity:.55}
+.breadcrumb-project{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#9aacc1}
+@media(max-width:620px){.project-context{display:none}}
