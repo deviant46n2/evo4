@@ -381,7 +381,7 @@ The current interaction flow still differs from the approved target in several i
 
 - Projects and conversations are separate destinations rather than a unified project-aware conversation experience.
 - Project/workspace scope is represented by small technical selectors in the top bar.
-- Starting a task from the Projects screen navigates to the Agents screen rather than making the conversation the primary task surface.
+- The Projects screen's primary action now creates a project-scoped conversation and opens it in Chat. This is a conversation entry point, not yet a durable task-to-conversation association; task activity still needs a separate integration slice.
 - The sidebar gives all subsystem screens similar prominence to Chat.
 - Conversation rename/delete use browser-native prompts/confirmations.
 - The composer currently reports that generation cannot be stopped from the desktop client.
