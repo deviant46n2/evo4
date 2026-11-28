@@ -40,7 +40,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('event.key === "Escape"', APP)
         self.assertIn('event.key !== "Tab"', APP)
         self.assertIn('!dialog?.contains(document.activeElement)', APP)
-        self.assertIn('conversationDialogOpenerRef.current?.focus()', APP)
+        self.assertIn('if (opener?.isConnected) opener.focus()', APP)
+        self.assertIn('else newConversationButtonRef.current?.focus()', APP)
         self.assertIn('conversationDialogOpenerRef.current = document.activeElement', APP)
 
     def test_conversation_dialog_uses_safe_focus_fallback_when_opener_is_removed(self):
