@@ -86,6 +86,7 @@ The project selector should make the current context obvious:
 - **Global** means the conversation is not attached to a project.
 - A named project means new conversations and work are scoped to that project.
 - If a project has multiple execution workspaces, those are a more technical execution detail and should not be confused with project selection.
+- Workspace choices must belong to the currently selected project. Keep the workspace selector unavailable until that project's workspace list has loaded; never expose a previous project's workspace options during a switch.
 
 Changing the selected project affects new conversations. It must not silently move the currently open conversation or rewrite its history. If a conversation is open in a different scope, retain its actual scope in the header and make the distinction clear. The chat header identifies the open conversation's actual scope, including Global or the exact execution workspace when applicable; it must not imply that changing the new-conversation destination changes the open conversation. The displayed workspace name must remain accurate when the user changes the destination selector to another project; active-conversation context must not depend on the currently selected project's workspace list.
 
