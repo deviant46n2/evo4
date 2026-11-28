@@ -1,0 +1,417 @@
+# Evo — UI/UX Interaction Specification
+
+**Status:** Proposed interaction specification derived from the approved product vision  
+**Depends on:** \`docs/PRODUCT-REDESIGN-PLAN.md\`  
+**Authority:** \`ROADMAP.md\` controls implementation order and acceptance. This document makes the approved vision concrete; it does not authorize implementation or change phase gates.
+
+This specification defines the intended desktop experience at the level needed to begin frontend design and implementation planning. It deliberately avoids prescribing pixel values or a visual theme system before the interaction model is settled.
+
+---
+
+## 1. Experience model
+
+Evo is one assistant, not a set of separate tools that happen to share a window.
+
+The user should be able to:
+1. Open or create a conversation.
+2. Optionally select a project.
+3. Describe what they want in ordinary language.
+4. Let Evo reason and perform authorized work.
+5. Continue chatting while work happens.
+6. Inspect details, answer questions, and approve consequential actions when needed.
+7. Receive a result in the same conversation, with evidence and artifacts available there.
+
+The chat is the primary surface. Projects, memory, activity, hardware, experiments, and configuration support that experience; they should not compete with it.
+
+### Navigation hierarchy
+
+**Primary**
+- Conversations.
+- Projects / active project context.
+- New conversation.
+- Search.
+
+**Secondary**
+- Activity and agents.
+- Memory.
+- Hardware and runtime.
+- Experiments.
+- AI configuration and workflows.
+- Settings.
+
+Secondary areas should be reachable consistently but should not occupy the same visual priority as the conversation list. A compact navigation rail, a clearly grouped sidebar section, or a secondary menu can provide access. The final visual treatment is a design decision; the hierarchy is not.
+
+## 2. Global application shell
+
+### Desktop layout
+
+The default desktop shell has three conceptual regions:
+
+- **Conversation sidebar:** brand, new conversation, project selector/list, conversation search, conversation history, and secondary navigation.
+- **Main surface:** current conversation or the selected secondary workspace.
+- **Context header:** current conversation title and scope, with relevant actions and connection/model status kept quiet.
+
+The conversation sidebar remains visible during normal chat use. It may be collapsible to give the conversation more room. Its state should persist locally.
+
+The main surface should use available width sensibly: readable message measure, with room for code, diffs, tables, and expandable evidence. Avoid stretching ordinary prose across an ultrawide display.
+
+### Global header
+
+When a conversation is open, the header should identify:
+- Conversation title.
+- Global or project context.
+- Project name when scoped.
+- Optional workspace/checkout context when it materially affects execution.
+
+Model/provider status belongs in a subtle status area or details popover. Raw build hashes and developer diagnostics should not dominate the normal product header; they belong in a diagnostics view.
+
+### Responsive behavior
+
+On narrower windows, the sidebar becomes a drawer or compact overlay. The active conversation remains the focus. Navigation, composer controls, approval actions, and status indicators must remain keyboard-accessible and usable without hover.
+
+## 3. Conversation sidebar
+
+### Top area
+
+- Evo identity.
+- Prominent **New chat** action.
+- Project selector or project list entry point.
+- Conversation search.
+
+New chat should be available from anywhere. Its default behavior is to create a conversation in the currently selected scope; the scope must be visible before the first message is sent.
+
+### Project selection
+
+The project selector should make the current context obvious:
+- **Global** means the conversation is not attached to a project.
+- A named project means new conversations and work are scoped to that project.
+- If a project has multiple execution workspaces, those are a more technical execution detail and should not be confused with project selection.
+
+Changing the selected project affects new conversations. It must not silently move the currently open conversation or rewrite its history. If a conversation is open in a different scope, retain its actual scope in the header and make the distinction clear.
+
+The user can open a project to see its overview and conversations, or start a new conversation directly in that project.
+
+### Conversation list
+
+The list should:
+- Show recent conversations in the active scope.
+- Display useful titles and a restrained recency indicator.
+- Clearly mark the active conversation.
+- Support search across conversation titles and content.
+- Offer rename, archive, and delete through a contextual menu.
+- Keep destructive actions visually distinct and confirm irreversible deletion.
+- Show a useful empty state with a clear new-chat action.
+
+Conversation list items should not be cluttered with message counts or technical IDs. Project conversations should be discoverable from the project view as well as the main sidebar.
+
+### Conversation actions
+
+- **Rename:** inline or small dialog; no browser prompt.
+- **Archive:** removes it from the active list without destroying history.
+- **Delete:** explicit confirmation that explains what is removed.
+- **Move to project:** explicit action that preserves the conversation and reconciles its relevant knowledge with the destination project.
+- **Search:** results identify the conversation and matching context; opening a result restores the original conversation and scope.
+
+## 4. Chat screen
+
+### Empty conversation
+
+The empty state should be welcoming but restrained:
+- A short prompt such as “What are we working on?”
+- A one-sentence explanation of what Evo can help with.
+- The active scope shown near the composer or in the header.
+- Optional example prompts only if they are useful and not distracting.
+
+The empty state should not present a dashboard of subsystem metrics.
+
+### Message history
+
+Messages form one continuous chronological transcript.
+
+The transcript can contain:
+- User and assistant messages.
+- Compact activity summaries.
+- Approval requests and clarifying questions.
+- File and artifact attachments.
+- Inline previews.
+- Task completion summaries.
+- Links to detailed evidence.
+
+Assistant output should support readable Markdown, code blocks, tables, links, and copy actions. Long technical output should be collapsible or summarized with a way to inspect the full content.
+
+Messages and task events must remain associated with the conversation that initiated them.
+
+### Composer
+
+The composer remains at the bottom of the conversation and is the primary interaction control.
+
+Initial requirements:
+- Multiline text input.
+- Enter to send; Shift+Enter for newline.
+- Clear send and disabled/loading states.
+- File attachment affordance when supported by the current input path.
+- Keyboard focus after creating a conversation.
+- Preserve a draft when navigating away where feasible.
+- Show active project context without requiring the user to repeat it.
+
+Future input types (images, documents, audio, video, structured data) should extend the same composer rather than introduce separate task-launch screens. Unsupported input types must be clearly identified before submission.
+
+### Sending and generation states
+
+The interface distinguishes:
+- Ready.
+- Sending.
+- Waiting for model response.
+- Receiving a streamed response.
+- Tool/task work in progress.
+- Waiting for user input or approval.
+- Completed.
+- Failed or interrupted.
+- Backend unavailable.
+
+Do not use one generic spinner for every state. The user should understand whether Evo is thinking, executing, waiting, or unable to proceed.
+
+A stop/cancel control should be present only when the backend exposes a real, safe cancellation path. Never display a control that cannot actually stop the work.
+
+## 5. Activity inside the conversation
+
+Activity is part of the conversation, not a separate destination the user must visit to understand a task.
+
+### Default presentation
+
+When Evo performs work, show a compact activity row/card in the transcript. It should include:
+- Short task description.
+- Current status.
+- A concise progress message when available.
+- Elapsed time or last update when useful.
+- An expand/collapse affordance.
+
+The compact state should remain unobtrusive. The user can continue sending messages if the active workflow permits it.
+
+### Expanded activity
+
+Expanded details may include:
+- Task plan or current step.
+- Model/provider/agent roles.
+- Tools invoked.
+- Files inspected or changed.
+- Commands and working directory.
+- Approval decisions.
+- Test/build checks and results.
+- Logs and errors.
+- Artifacts and evidence references.
+- Cancellation and recovery state.
+
+Show meaningful details progressively. Do not stream raw internal reasoning or expose hidden chain-of-thought. Present observable actions, concise explanations, status, and evidence.
+
+### Questions and approvals
+
+A required question or approval appears inline at the point it becomes relevant.
+
+An approval request must identify:
+- The action Evo wants to perform.
+- The target files, workspace, or command.
+- Why the action is needed.
+- The effective scope/policy where relevant.
+- What approving or rejecting means.
+
+Actions must be explicit and distinguish approval from denial. If the user rejects an action, the assistant should explain the consequence and offer a safe alternative when possible.
+
+Approval UI must reflect the backend's actual permission boundary; the frontend must never create an illusion of authorization.
+
+### Completion
+
+When a task finishes, the activity card collapses to a concise result:
+- Completed, partially completed, failed, or cancelled.
+- What changed.
+- What checks ran and their actual outcomes.
+- What remains unverified or unresolved.
+- Links to diff, files, logs, and detailed evidence.
+
+Do not claim a task is verified merely because execution completed.
+
+## 6. Project experience
+
+Projects are persistent contexts and local working environments. The project experience should make starting work easy, not require users to understand internal Registry objects.
+
+### Project list
+
+The project list should show:
+- Project name.
+- Short description when available.
+- Local availability/readiness.
+- Recent activity.
+- A clear open-project action.
+- Create and import actions.
+
+Avoid exposing internal IDs and configuration revision identifiers in ordinary project cards.
+
+### Project overview
+
+Opening a project displays:
+- Project identity and description.
+- Local repository/path and Git status at an appropriate level.
+- A prominent **New conversation** action.
+- Recent project conversations.
+- Recent tasks and their outcomes.
+- Useful project files or living documents.
+- A concise project readiness/health state.
+- Links to project instructions, memory, and configuration.
+
+The overview should prioritize continuing or starting work. Technical details can be progressively disclosed.
+
+### Project conversations
+
+Project conversations appear in the main conversation list when that project is selected and in the project's own conversation history.
+
+Starting a conversation from a project binds it to that project from creation. The scope is visible in the header and remains consistent throughout the conversation.
+
+A global conversation can be explicitly moved into a project. The user should see the destination and understand that the conversation history is preserved while future context is enriched with project instructions and knowledge.
+
+### Project creation and import
+
+Offer a simple choice:
+- Create a new local project.
+- Import an existing repository.
+
+Ask only for information needed to proceed. Advanced Git, checkout, configuration, and workspace settings should be available under an advanced section rather than required for the basic flow.
+
+Before import or provisioning, explain what Evo will inspect or create. Preserve existing repository history and data. Never silently reset, replace, or delete a repository.
+
+### Workspace and checkout details
+
+A project may have multiple checkouts or execution workspaces. These are implementation/runtime details, not separate user-facing projects.
+
+Expose them when the user needs to choose or inspect where a task will run. Clearly label the selected checkout/workspace and source revision before consequential work. Keep the default flow simple when there is only one safe, available choice.
+
+## 7. Secondary workspaces
+
+Secondary screens should feel like parts of the same application and retain the same shell, typography, navigation, and context cues.
+
+### Activity / Agents
+
+Purpose: inspect running and historical tasks, plans, approvals, and execution evidence.
+
+Primary actions:
+- Open the originating conversation.
+- Inspect task details.
+- Cancel when supported.
+- Resolve pending approvals.
+- Inspect diffs, logs, and verification.
+- Start a task from a project context, returning the user to chat as the task's primary surface.
+
+This is a supporting view, not the required starting point for ordinary work.
+
+### Memory
+
+Purpose: inspect the knowledge Evo has accumulated and where it came from.
+
+Show global and project scopes distinctly. Present source/provenance, confidence/verification, current/superseded status, and relationships in readable language.
+
+Routine memory synthesis should be automatic. Manual review is for inspection, correction, or genuinely ambiguous conflicts—not a required accept/reject queue for every memory update.
+
+### Hardware and runtime
+
+Purpose: understand available local resources and model/runtime health.
+
+Show current/stale/unavailable states clearly. Explain resource pressure and relevant recommendations. Avoid presenting sample/demo telemetry as live measurements.
+
+### Experiments
+
+Purpose: inspect measured experiments, comparisons, outcomes, and history.
+
+Separate real measurements from sample data and estimates. Connect conclusions to reproducible runs and configurations.
+
+### AI configuration and workflows
+
+Purpose: inspect and change model/provider choices, workflow roles, tool availability, and autonomy/approval settings.
+
+Provide both an understandable summary and an advanced view. Explain the impact of changes. A temporary chat instruction must not silently mutate persistent configuration.
+
+### Settings
+
+Purpose: global preferences, user profile, hardware profile, appearance, privacy, notifications, and application behavior.
+
+Project-specific instructions and overrides should be managed in the project context and clearly distinguished from global defaults.
+
+## 8. Context and scope rules
+
+Scope is a core correctness property and must be visible without becoming a constant technical burden.
+
+- Global conversations have no project association.
+- Project conversations retain their project association.
+- Selecting another project changes the destination for new conversations, not the scope of an already-open conversation.
+- Workspaces/checkouts are selected only when needed to determine where execution happens.
+- The active execution target and source revision are visible before consequential operations.
+- Conversation history, task records, files, and memory must not leak across project boundaries.
+- Moving a conversation is explicit and preserves history.
+- Switching scope must not silently discard a draft or alter an existing task.
+
+## 9. Notifications and interruption policy
+
+Default behavior should be quiet:
+- Progress is visible in the conversation.
+- Completion is available in the originating conversation.
+- Only approvals, required questions, serious failures, or user-configured events should interrupt.
+- Background notifications and mobile delivery are future capabilities.
+
+The user should be able to continue other conversations while work proceeds, subject to real provider and hardware concurrency limits.
+
+## 10. Visual and interaction language
+
+The approved direction is a polished, calm, professional desktop interface.
+
+- ChatGPT-like familiarity rather than novelty for its own sake.
+- Clear hierarchy between conversation, project context, and supporting tools.
+- Restrained status colors used consistently for running, waiting, success, warning, and failure.
+- Readable prose and code.
+- Dense technical evidence hidden until requested.
+- Consistent buttons, menus, dialogs, panels, and empty states.
+- Keyboard access and visible focus.
+- No critical action available only through hover.
+- Responsive behavior without sacrificing the desktop-first workflow.
+
+The exact palette, typography, icon set, spacing scale, and animation rules belong in a later visual design system and should be decided together rather than scattered through feature implementation.
+
+## 11. Current implementation observations
+
+The current desktop frontend already contains a chat view, conversation history, project/workspace scope controls, project management, and separate Memory, Agents, Hardware, Experiments, Configurations, and Workspaces screens.
+
+The current interaction flow still differs from the approved target in several important ways:
+
+- Projects and conversations are separate destinations rather than a unified project-aware conversation experience.
+- Project/workspace scope is represented by small technical selectors in the top bar.
+- Starting a task from the Projects screen navigates to the Agents screen rather than making the conversation the primary task surface.
+- The sidebar gives all subsystem screens similar prominence to Chat.
+- Conversation rename/delete use browser-native prompts/confirmations.
+- The composer currently reports that generation cannot be stopped from the desktop client.
+- The header exposes build metadata in the normal product chrome.
+
+These are observations of the current frontend, not criticism of the underlying backend. Existing APIs and safety boundaries should be reused where sound.
+
+## 12. Recommended design and implementation order
+
+This is a proposed decomposition of the UX milestone, not a replacement roadmap or new phase sequence.
+
+1. **Application shell and navigation:** establish the sidebar hierarchy, project selector, conversation list, responsive behavior, and consistent header.
+2. **Conversation-first project flow:** create/open global and project conversations; make project context clear; ensure project task launch opens or creates a conversation.
+3. **Conversation activity model:** represent task progress, approvals, questions, cancellation, completion, and evidence in the transcript using real backend state.
+4. **Project overview and onboarding:** make create/import simple; show readiness, recent conversations, and clear next actions.
+5. **Secondary workspace integration:** unify Agents/Activity, Memory, Hardware, Experiments, Configurations, and Workspaces under the shared shell.
+6. **Interaction polish and validation:** keyboard/accessibility, empty/loading/error/offline states, responsive behavior, visual consistency, frontend/integration tests, and user review.
+
+Do not begin by rewriting all secondary screens. The highest-value vertical slice is: select project → create/open conversation → send request → observe task activity → approve/reject when needed → inspect result and evidence in that same conversation.
+
+## 13. Open design decisions intentionally deferred
+
+These are not blockers to the interaction model and should not trigger additional discovery before a first implementation proposal:
+
+- Exact sidebar collapse behavior and visual proportions.
+- Exact theme palette, typography, iconography, and motion.
+- Whether project overview opens as a full page or a contextual panel.
+- Fine-grained sorting/grouping controls for conversations.
+- Exact presentation of multiple simultaneous task cards.
+- Drag-and-drop editing of the Cyberdeck visualization.
+- Voice and mobile interaction details.
+
+Choose sensible, accessible defaults during visual design. Revisit only when implementation evidence shows a real usability issue.
