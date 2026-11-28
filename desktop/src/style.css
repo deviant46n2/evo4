@@ -221,3 +221,12 @@
 @media(max-width:620px){.project-context{display:none}}
 
 .history{flex:1}
+
+.mobile-scope-controls{display:none}
+@media(max-width:620px){
+  .project-context{display:none}
+  .mobile-scope-controls{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex:1;min-width:0;max-width:230px}
+  .mobile-scope-controls select{height:30px;min-width:0;max-width:50%;flex:1;padding:0 5px;border:1px solid #354354;border-radius:6px;background:#121a23;color:#dce6f0;font-size:9px}
+  .breadcrumbs>span:first-child,.breadcrumbs>b{display:none}
+  .topbar-right{display:none}
+}
