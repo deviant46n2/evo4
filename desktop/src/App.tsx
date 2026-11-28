@@ -124,6 +124,8 @@ export default function App() {
   const [conversationActionBusy, setConversationActionBusy] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
+  const mobileNavRef = useRef<HTMLElement>(null);
+  const mobileNavToggleRef = useRef<HTMLButtonElement>(null);
   const activeRef = useRef<string | null>(null);
   const activeConversationScopeRef = useRef<ConversationScope | null>(null);
   const scopeKey = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
@@ -494,6 +496,13 @@ export default function App() {
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, busy]);
 
   useEffect(() => {
+    if (!mobileNavOpen) return;
+    const firstFocusable = mobileNavRef.current?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]');
+    firstFocusable?.focus();
+    return () => { mobileNavToggleRef.current?.focus(); };
+  }, [mobileNavOpen]);
+
+  useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       if (event.key === "Escape" && mobileNavOpen) {
         setMobileNavOpen(false);
@@ -612,7 +621,14 @@ export default function App() {
     }
     setConversationActionBusy(true);
     try {
-      const params = scopeParams();
+      const fallbackScope = activeRef.current === dialog.conversation.id && activeConversationScopeRef.current
+        ? activeConversationScopeRef.current
+        : { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
+      const conversationScope = {
+        projectId: dialog.conversation.project_id !== undefined ? dialog.conversation.project_id : fallbackScope.projectId,
+        workspaceId: dialog.conversation.workspace_id !== undefined ? dialog.conversation.workspace_id : fallbackScope.workspaceId,
+      };
+      const params = scopeParamsFor(conversationScope);
       const suffix = params.toString() ? `?${params.toString()}` : "";
       const path = `/conversations/${encodeURIComponent(dialog.conversation.id)}${suffix}`;
       if (dialog.kind === "rename") {
@@ -656,7 +672,7 @@ export default function App() {
     ? [activeConversationScope.projectId ? projectNames[activeConversationScope.projectId] || projects.find(project => project.project_id === activeConversationScope.projectId)?.name || "Project" : "Global", activeConversationScope.workspaceId ? workspaceNames[activeConversationScope.workspaceId] || workspaces.find(workspace => workspace.workspace_id === activeConversationScope.workspaceId)?.name || "Workspace" : activeConversationScope.projectId ? "Project-wide" : null].filter(Boolean).join(" · ")
     : "";
   return <div className="app-shell">
-    <aside id="primary-navigation" className={`sidebar ${mobileNavOpen ? "mobile-open" : ""}`}>
+    <aside ref={mobileNavRef} id="primary-navigation" className={`sidebar ${mobileNavOpen ? "mobile-open" : ""}`}>
       <div className="brand"><div className="brand-mark">E</div><div><strong>Evo</strong><small>PERSONAL AI WORKSPACE</small></div></div>
       <button className="new-chat" onClick={createConversation} disabled={busy}>＋ <span>New conversation</span><kbd>⌘ K</kbd></button>
       <section className="project-context" aria-label="New conversation destination">
@@ -728,7 +744,7 @@ export default function App() {
     </div>}
     <main className="main">
       <header className="topbar">
-        <button type="button" className="mobile-nav-toggle" aria-label="Open navigation" aria-controls="primary-navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(open => !open)}>{mobileNavOpen ? "×" : "☰"}</button>
+        <button type="button" className="mobile-nav-toggle" ref={mobileNavToggleRef} aria-label={mobileNavOpen ? "Close navigation" : "Open navigation"} aria-controls="primary-navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(open => !open)}>{mobileNavOpen ? "×" : "☰"}</button>
         <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{headerProjectId && <><b>/</b><span className="breadcrumb-project">{projectNames[headerProjectId] || projects.find(project => project.project_id === headerProjectId)?.name || "Project"}</span></>}{headerWorkspaceId && <><b>/</b><span className="breadcrumb-project">{headerWorkspaceName}</span></>}{headerIsGlobal && <><b>/</b><span className="breadcrumb-project">Global</span></>}</div>
         <div className="mobile-scope-controls" aria-label="New conversation destination">
         <select aria-label="Select project scope" value={scopeProjectId || ""} disabled={busy || scopeLoading}
