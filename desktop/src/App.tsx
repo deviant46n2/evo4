@@ -93,6 +93,7 @@ function Markdown({ content }: { content: string }) {
 
 export default function App() {
   const [view, setView] = useState<"chat" | "agents" | "memory" | "hardware" | "experiments" | "configurations" | "projects" | "workspaces">("chat");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversation, setActiveConversation] = useState<Conversation | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -151,6 +152,7 @@ export default function App() {
 
   const switchScope = useCallback((projectId: string | null, workspaceId: string | null = null) => {
     if (busy) return;
+    setMobileNavOpen(false);
     const nextKey = `${projectId || "global"}:${workspaceId || ""}`;
     if (nextKey === activeScopeKeyRef.current) return;
     // Selection is the destination for the next conversation, not a command to
@@ -179,6 +181,7 @@ export default function App() {
   }, [search, scopeProjectId, scopeWorkspaceId, scopeParams]);
 
   const openConversation = useCallback(async (conversation: Conversation) => {
+    setMobileNavOpen(false);
     const requestId = ++conversationOpenRequestRef.current;
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
     const conversationScope: ConversationScope = {
@@ -278,6 +281,7 @@ export default function App() {
   }
 
   const createConversation = useCallback(async () => {
+    setMobileNavOpen(false);
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
     try {
       const conversation = await request<Conversation>("/conversations", {
@@ -301,6 +305,7 @@ export default function App() {
   }, [scopeProjectId, scopeWorkspaceId, scopeBody, refreshConversations, setConversationScope]);
 
   async function startProjectConversation(projectId: string) {
+    setMobileNavOpen(false);
     if (busy || projectConversationStartRef.current) return;
     projectConversationStartRef.current = true;
     const requestedScope = `${projectId}:`;
@@ -347,6 +352,7 @@ export default function App() {
   }
 
   async function openProjectConversation(projectId: string, projectName: string, conversation: { id: string; title: string; updated_at?: string; workspace_id?: string | null }) {
+    setMobileNavOpen(false);
     if (busy) return;
     if (projectName) setProjectNames(previous => ({ ...previous, [projectId]: projectName }));
     const workspaceId = conversation.workspace_id ?? null;
@@ -489,6 +495,10 @@ export default function App() {
 
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && mobileNavOpen) {
+        setMobileNavOpen(false);
+        return;
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         if (!busy) void createConversation();
@@ -496,7 +506,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
-  }, [busy, createConversation]);
+  }, [busy, createConversation, mobileNavOpen]);
 
   async function send() {
     const text = draft.trim();
@@ -646,11 +656,11 @@ export default function App() {
     ? [activeConversationScope.projectId ? projectNames[activeConversationScope.projectId] || projects.find(project => project.project_id === activeConversationScope.projectId)?.name || "Project" : "Global", activeConversationScope.workspaceId ? workspaceNames[activeConversationScope.workspaceId] || workspaces.find(workspace => workspace.workspace_id === activeConversationScope.workspaceId)?.name || "Workspace" : activeConversationScope.projectId ? "Project-wide" : null].filter(Boolean).join(" · ")
     : "";
   return <div className="app-shell">
-    <aside className="sidebar">
+    <aside id="primary-navigation" className={`sidebar ${mobileNavOpen ? "mobile-open" : ""}`}>
       <div className="brand"><div className="brand-mark">E</div><div><strong>Evo</strong><small>PERSONAL AI WORKSPACE</small></div></div>
       <button className="new-chat" onClick={createConversation} disabled={busy}>＋ <span>New conversation</span><kbd>⌘ K</kbd></button>
       <section className="project-context" aria-label="New conversation destination">
-        <div className="project-context-heading"><span>NEW CONVERSATIONS IN</span><button type="button" onClick={() => setView("projects")}>Manage</button></div>
+        <div className="project-context-heading"><span>NEW CONVERSATIONS IN</span><button type="button" onClick={() => { setMobileNavOpen(false); setView("projects"); }}>Manage</button></div>
         <select aria-label="Select project scope" value={scopeProjectId || ""} disabled={busy || scopeLoading}
           onChange={event => switchScope(event.target.value || null, null)}>
           <option value="">Global</option>
@@ -686,14 +696,15 @@ export default function App() {
         {conversations.length === 0 && !showPinnedActiveConversation && <div className="history-empty">{search ? "No matching conversations" : "Your conversations will appear here"}</div>}
       </div>
       <div className="nav-label">TOOLS</div>
-      <button className={"nav-item " + (view === "agents" ? "selected" : "")} onClick={() => { setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Agents {view === "agents" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "memory" ? "selected" : "")} onClick={() => setView("memory")}><span className="nav-icon">◈</span> Memory {view === "memory" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "hardware" ? "selected" : "")} onClick={() => setView("hardware")}><span className="nav-icon">▥</span> Hardware {view === "hardware" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "experiments" ? "selected" : "")} onClick={() => setView("experiments")}><span className="nav-icon">⌁</span> Experiments {view === "experiments" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "configurations" ? "selected" : "")} onClick={() => setView("configurations")}><span className="nav-icon">⚙</span> Configurations {view === "configurations" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "workspaces" ? "selected" : "")} onClick={() => setView("workspaces")}><span className="nav-icon">▦</span> Workspaces {view === "workspaces" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "agents" ? "selected" : "")} onClick={() => { setMobileNavOpen(false); setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Agents {view === "agents" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "memory" ? "selected" : "")} onClick={() => { setMobileNavOpen(false); setView("memory"); }}><span className="nav-icon">◈</span> Memory {view === "memory" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "hardware" ? "selected" : "")} onClick={() => { setMobileNavOpen(false); setView("hardware"); }}><span className="nav-icon">▥</span> Hardware {view === "hardware" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "experiments" ? "selected" : "")} onClick={() => { setMobileNavOpen(false); setView("experiments"); }}><span className="nav-icon">⌁</span> Experiments {view === "experiments" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "configurations" ? "selected" : "")} onClick={() => { setMobileNavOpen(false); setView("configurations"); }}><span className="nav-icon">⚙</span> Configurations {view === "configurations" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "workspaces" ? "selected" : "")} onClick={() => { setMobileNavOpen(false); setView("workspaces"); }}><span className="nav-icon">▦</span> Workspaces {view === "workspaces" && <span className="nav-current">CURRENT</span>}</button>
       <div className="sidebar-bottom" title={`${import.meta.env.DEV ? "FE DEV SERVER" : `FE ${formatBuildTime(FRONTEND_BUILD_TIME)} (${FRONTEND_BUILD_COMMIT || "unknown"})`} / ${status === "connected" ? (health?.backend_revision || health?.build?.backend_revision || "BE unknown") : "BE unavailable"}`}><span className={status === "connected" ? "status-dot" : "status-dot offline"}/><div><strong>{status === "connected" ? "Evo connected" : status === "offline" ? "API unavailable" : "Connecting…"}</strong><small>{health?.provider || "Local provider"}{health?.model ? ` · ${health.model}` : ""}</small></div></div>
     </aside>
+    {mobileNavOpen && <button type="button" className="mobile-nav-backdrop" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} />}
     {conversationDialog && <div className="conversation-dialog-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !conversationActionBusy) setConversationDialog(null); }}>
       <form className="conversation-dialog" role="dialog" aria-modal="true" aria-labelledby="conversation-dialog-title" onSubmit={event => { event.preventDefault(); void submitConversationDialog(); }}>
         <div className="conversation-dialog-heading">
@@ -717,7 +728,8 @@ export default function App() {
     </div>}
     <main className="main">
       <header className="topbar">
-        <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{headerProjectId && <><b>/</b><span className="breadcrumb-project">{projects.find(project => project.project_id === headerProjectId)?.name || "Project"}</span></>}{headerWorkspaceId && <><b>/</b><span className="breadcrumb-project">{headerWorkspaceName}</span></>}{headerIsGlobal && <><b>/</b><span className="breadcrumb-project">Global</span></>}</div>
+        <button type="button" className="mobile-nav-toggle" aria-label="Open navigation" aria-controls="primary-navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(open => !open)}>{mobileNavOpen ? "×" : "☰"}</button>
+        <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{headerProjectId && <><b>/</b><span className="breadcrumb-project">{projectNames[headerProjectId] || projects.find(project => project.project_id === headerProjectId)?.name || "Project"}</span></>}{headerWorkspaceId && <><b>/</b><span className="breadcrumb-project">{headerWorkspaceName}</span></>}{headerIsGlobal && <><b>/</b><span className="breadcrumb-project">Global</span></>}</div>
         <div className="mobile-scope-controls" aria-label="New conversation destination">
         <select aria-label="Select project scope" value={scopeProjectId || ""} disabled={busy || scopeLoading}
           onChange={event => switchScope(event.target.value || null, null)}>
