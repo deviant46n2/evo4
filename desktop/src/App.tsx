@@ -16,6 +16,16 @@ type ConversationRun = { id: string; kind: string; status: string; started_at: s
 type Health = { status: string; provider: string; model: string; endpoint: string; backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null; build?: { backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null } };
 type StreamEvent = { event: string; data: unknown };
 const API = "http://127.0.0.1:8765/api/v1";
+const FRONTEND_BUILD_TIME = __BUILD_TIME__;
+const FRONTEND_BUILD_COMMIT = __BUILD_COMMIT__;
+
+function formatBuildTime(value: string): string {
+  if (!value) return "unknown";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "unknown";
+  return date.toLocaleString();
+}
+
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(API + path, init);
@@ -626,7 +636,7 @@ export default function App() {
       <button className={"nav-item " + (view === "experiments" ? "selected" : "")} onClick={() => setView("experiments")}><span className="nav-icon">⌁</span> Experiments {view === "experiments" && <span className="nav-current">CURRENT</span>}</button>
       <button className={"nav-item " + (view === "configurations" ? "selected" : "")} onClick={() => setView("configurations")}><span className="nav-icon">⚙</span> Configurations {view === "configurations" && <span className="nav-current">CURRENT</span>}</button>
       <button className={"nav-item " + (view === "workspaces" ? "selected" : "")} onClick={() => setView("workspaces")}><span className="nav-icon">▦</span> Workspaces {view === "workspaces" && <span className="nav-current">CURRENT</span>}</button>
-      <div className="sidebar-bottom"><span className={status === "connected" ? "status-dot" : "status-dot offline"}/><div><strong>{status === "connected" ? "Evo connected" : status === "offline" ? "API unavailable" : "Connecting…"}</strong><small>{health?.provider || "Local provider"}{health?.model ? ` · ${health.model}` : ""}</small></div></div>
+      <div className="sidebar-bottom" title={`${import.meta.env.DEV ? "FE DEV SERVER" : `FE ${formatBuildTime(FRONTEND_BUILD_TIME)} (${FRONTEND_BUILD_COMMIT || "unknown"})`} / ${status === "connected" ? (health?.backend_revision || health?.build?.backend_revision || "BE unknown") : "BE unavailable"}`}><span className={status === "connected" ? "status-dot" : "status-dot offline"}/><div><strong>{status === "connected" ? "Evo connected" : status === "offline" ? "API unavailable" : "Connecting…"}</strong><small>{health?.provider || "Local provider"}{health?.model ? ` · ${health.model}` : ""}</small></div></div>
     </aside>
     {conversationDialog && <div className="conversation-dialog-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !conversationActionBusy) setConversationDialog(null); }}>
       <form className="conversation-dialog" role="dialog" aria-modal="true" aria-labelledby="conversation-dialog-title" onSubmit={event => { event.preventDefault(); void submitConversationDialog(); }}>
