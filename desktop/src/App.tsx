@@ -583,8 +583,8 @@ export default function App() {
             </div>
           </article>)}<div ref={endRef}/>
         </div>}
-        {active && (conversationRuns.length > 0 || activityError) && <details className="conversation-activity">
-          <summary>Task activity {conversationRuns.length > 0 ? `· ${conversationRuns.length}` : ""}</summary>
+        {active && (conversationRuns.length > 0 || activityError) && <details className="conversation-activity" open={conversationRuns.some(run => Boolean(run.pending_approval))}>
+          <summary>{conversationRuns.some(run => Boolean(run.pending_approval)) ? "Action needs approval" : "Task activity"} {conversationRuns.length > 0 ? `· ${conversationRuns.length}` : ""}</summary>
           {activityError && <p className="activity-error" role="status">{activityError}</p>}
           {conversationRuns.map(run => <div className="conversation-activity-row" key={run.id}>
             <span className={`run-status ${run.status}`}>{run.status.replaceAll("_", " ")}</span>
