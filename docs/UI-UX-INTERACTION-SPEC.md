@@ -97,6 +97,7 @@ The list should:
 - Show recent conversations in the active scope.
 - Display useful titles and a restrained recency indicator.
 - Clearly mark the active conversation.
+- Keep the currently open conversation visible and clearly marked even when the new-conversation destination or search results change; distinguish it from the selected destination's history without changing its scope.
 - Support search across conversation titles and content.
 - Offer rename, archive, and delete through a contextual menu.
 - Keep destructive actions visually distinct and confirm irreversible deletion.
