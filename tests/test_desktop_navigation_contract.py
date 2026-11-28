@@ -39,6 +39,10 @@ class DesktopNavigationContractTests(unittest.TestCase):
             self.assertIn("setMobileNavOpen(false)", line)
             self.assertIn(f'setView("{destination}")', line)
 
+    def test_memory_workspace_follows_open_conversation_scope(self):
+        self.assertIn('<MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId}', APP)
+        self.assertIn('workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/>', APP)
+
     def test_archived_project_name_remains_in_chat_breadcrumb(self):
         self.assertIn(
             'projectNames[headerProjectId] || projects.find(project => project.project_id === headerProjectId)?.name || "Project"',
