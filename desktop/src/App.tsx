@@ -646,6 +646,7 @@ export default function App() {
   const headerWorkspaceId = view === "chat" && active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId;
   const headerIsGlobal = view === "chat" && (active ? activeConversationScope !== null && !activeConversationScope.projectId : !scopeProjectId);
   const headerWorkspaceName = headerWorkspaceId ? workspaceNames[headerWorkspaceId] || workspaces.find(workspace => workspace.workspace_id === headerWorkspaceId)?.name || "Workspace" : null;
+  const showPinnedActiveConversation = Boolean(activeConversation && !conversations.some(conversation => conversation.id === activeConversation.id));
   const activeConversationScopeLabel = activeConversationScope
     ? [activeConversationScope.projectId ? projects.find(project => project.project_id === activeConversationScope.projectId)?.name || "Project" : "Global", activeConversationScope.workspaceId ? workspaceNames[activeConversationScope.workspaceId] || workspaces.find(workspace => workspace.workspace_id === activeConversationScope.workspaceId)?.name || "Workspace" : activeConversationScope.projectId ? "Project-wide" : null].filter(Boolean).join(" · ")
     : "";
@@ -668,10 +669,10 @@ export default function App() {
         {active && activeConversationScope && scopeKeyFor(activeConversationScope) !== scopeKey &&
           <p className="project-context-note">Open conversation: {activeConversationScopeLabel}. New conversations use the selected destination above.</p>}
       </section>
-      <div className="history-head"><span>CONVERSATIONS</span><span>{conversations.length}</span></div>
+      <div className="history-head"><span>CONVERSATIONS</span><span>{conversations.length + (showPinnedActiveConversation ? 1 : 0)}</span></div>
       <div className="search-wrap"><span>⌕</span><input aria-label="Search conversations" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search chats…" /></div>
       <div className="history">
-        {activeConversation && !conversations.some(conversation => conversation.id === activeConversation.id) && <div className="history-row active">
+        {showPinnedActiveConversation && activeConversation && <div className="history-row active">
           <button className="history-item" onClick={() => openConversation(activeConversation)} disabled={busy}>
             <span className="history-title">{activeConversation.title}</span>
             <small>Currently open · {activeConversationScopeLabel || "Current conversation"}</small>
@@ -687,7 +688,7 @@ export default function App() {
             <button aria-label={`Delete ${conversation.title}`} title="Delete" onClick={() => openConversationDialog("delete", conversation)}>×</button>
           </div>
         </div>)}
-        {conversations.length === 0 && <div className="history-empty">{search ? "No matching conversations" : "Your conversations will appear here"}</div>}
+        {conversations.length === 0 && !showPinnedActiveConversation && <div className="history-empty">{search ? "No matching conversations" : "Your conversations will appear here"}</div>}
       </div>
       <div className="nav-label">TOOLS</div>
       <button className={"nav-item " + (view === "agents" ? "selected" : "")} onClick={() => { setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Agents {view === "agents" && <span className="nav-current">CURRENT</span>}</button>
