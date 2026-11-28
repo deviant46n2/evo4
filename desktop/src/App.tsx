@@ -546,15 +546,19 @@ export default function App() {
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark">E</div><div><strong>Evo</strong><small>PERSONAL AI WORKSPACE</small></div></div>
       <button className="new-chat" onClick={createConversation} disabled={busy}>＋ <span>New conversation</span><kbd>⌘ K</kbd></button>
-      <div className="nav-label">WORKSPACE</div>
-      <button className={"nav-item " + (view === "chat" ? "selected" : "")} onClick={() => setView("chat")}><span className="nav-icon">◫</span> Chat {view === "chat" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "agents" ? "selected" : "")} onClick={() => { setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Agents {view === "agents" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "memory" ? "selected" : "")} onClick={() => setView("memory")}><span className="nav-icon">◈</span> Memory {view === "memory" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "hardware" ? "selected" : "")} onClick={() => setView("hardware")}><span className="nav-icon">▥</span> Hardware {view === "hardware" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "experiments" ? "selected" : "")} onClick={() => setView("experiments")}><span className="nav-icon">⌁</span> Experiments {view === "experiments" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "projects" ? "selected" : "")} onClick={() => setView("projects")}><span className="nav-icon">▣</span> Projects {view === "projects" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "configurations" ? "selected" : "")} onClick={() => setView("configurations")}><span className="nav-icon">⚙</span> Configurations {view === "configurations" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "workspaces" ? "selected" : "")} onClick={() => setView("workspaces")}><span className="nav-icon">▦</span> Workspaces {view === "workspaces" && <span className="nav-current">CURRENT</span>}</button>
+      <section className="project-context" aria-label="Project context">
+        <div className="project-context-heading"><span>PROJECT</span><button type="button" onClick={() => setView("projects")}>Manage</button></div>
+        <select aria-label="Select project scope" value={scopeProjectId || ""} disabled={busy || scopeLoading}
+          onChange={event => switchScope(event.target.value || null, null)}>
+          <option value="">Global</option>
+          {projects.map(project => <option key={project.project_id} value={project.project_id}>{project.name}</option>)}
+        </select>
+        {scopeProjectId && <select aria-label="Select execution workspace" value={scopeWorkspaceId || ""}
+          disabled={busy || scopeLoading} onChange={event => switchScope(scopeProjectId, event.target.value || null)}>
+          <option value="">All project workspaces</option>
+          {workspaces.map(workspace => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.name}</option>)}
+        </select>}
+      </section>
       <div className="history-head"><span>CONVERSATIONS</span><span>{conversations.length}</span></div>
       <div className="search-wrap"><span>⌕</span><input aria-label="Search conversations" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search chats…" /></div>
       <div className="history">
@@ -570,6 +574,15 @@ export default function App() {
         </div>)}
         {conversations.length === 0 && <div className="history-empty">{search ? "No matching conversations" : "Your conversations will appear here"}</div>}
       </div>
+      <div className="nav-label">TOOLS</div>
+      <button className={"nav-item " + (view === "chat" ? "selected" : "")} onClick={() => setView("chat")}><span className="nav-icon">◫</span> Chat {view === "chat" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "agents" ? "selected" : "")} onClick={() => { setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Agents {view === "agents" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "memory" ? "selected" : "")} onClick={() => setView("memory")}><span className="nav-icon">◈</span> Memory {view === "memory" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "hardware" ? "selected" : "")} onClick={() => setView("hardware")}><span className="nav-icon">▥</span> Hardware {view === "hardware" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "experiments" ? "selected" : "")} onClick={() => setView("experiments")}><span className="nav-icon">⌁</span> Experiments {view === "experiments" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "projects" ? "selected" : "")} onClick={() => setView("projects")}><span className="nav-icon">▣</span> Projects {view === "projects" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "configurations" ? "selected" : "")} onClick={() => setView("configurations")}><span className="nav-icon">⚙</span> Configurations {view === "configurations" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "workspaces" ? "selected" : "")} onClick={() => setView("workspaces")}><span className="nav-icon">▦</span> Workspaces {view === "workspaces" && <span className="nav-current">CURRENT</span>}</button>
       <div className="sidebar-bottom"><span className={status === "connected" ? "status-dot" : "status-dot offline"}/><div><strong>{status === "connected" ? "Evo connected" : status === "offline" ? "API unavailable" : "Connecting…"}</strong><small>{health?.provider || "Local provider"}{health?.model ? ` · ${health.model}` : ""}</small></div></div>
     </aside>
     {conversationDialog && <div className="conversation-dialog-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !conversationActionBusy) setConversationDialog(null); }}>
@@ -595,28 +608,8 @@ export default function App() {
     </div>}
     <main className="main">
       <header className="topbar">
-        <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong></div>
+        <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{scopeProjectId && <><b>/</b><span className="breadcrumb-project">{projects.find(project => project.project_id === scopeProjectId)?.name || "Project"}</span></>}</div>
         <div className="topbar-right">
-          <div className="scope-controls" aria-label="Active project and workspace scope">
-            <label style={{ display: "flex", alignItems: "center", gap: 6, color: "#91a2b5", fontSize: 10 }}>
-              <span>Scope</span>
-              <select aria-label="Select project scope" value={scopeProjectId || ""} disabled={busy || scopeLoading}
-                onChange={event => switchScope(event.target.value || null, null)}
-                style={{ maxWidth: 180, height: 30, padding: "4px 8px", border: "1px solid #344252", borderRadius: 5, background: "#141c25", color: "#dce6f0", fontSize: 10 }}>
-                <option value="">Global</option>
-                {projects.map(project => <option key={project.project_id} value={project.project_id}>{project.name}</option>)}
-              </select>
-            </label>
-            {scopeProjectId && <label style={{ display: "flex", alignItems: "center", gap: 6, color: "#91a2b5", fontSize: 10 }}>
-              <span>Workspace</span>
-              <select aria-label="Select workspace scope" value={scopeWorkspaceId || ""} disabled={busy || scopeLoading}
-                onChange={event => switchScope(scopeProjectId, event.target.value || null)}
-                style={{ maxWidth: 180, height: 30, padding: "4px 8px", border: "1px solid #344252", borderRadius: 5, background: "#141c25", color: "#dce6f0", fontSize: 10 }}>
-                <option value="">Project-wide</option>
-                {workspaces.map(workspace => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.name}</option>)}
-              </select>
-            </label>}
-          </div>
           <span className="privacy-label"><span/> LOCAL API</span><div className="model-pill">{health?.model || "Model unavailable"}</div><div className="build-pill" title={`Frontend build: ${FRONTEND_BUILD_TIME || "unknown"} (${FRONTEND_BUILD_COMMIT || "unknown"})\nBackend started: ${health?.backend_started_at || health?.build?.backend_started_at || "unknown"}\nBackend revision: ${health?.backend_revision || health?.build?.backend_revision || "unknown"}${(health?.backend_dirty ?? health?.build?.backend_dirty) ? " (dirty)" : ""}`}>{import.meta.env.DEV ? "FE DEV SERVER" : `FE ${formatBuildTime(FRONTEND_BUILD_TIME)}`} <span className="build-separator">/</span> {health ? (health.backend_revision || health.build?.backend_revision || "BE unknown") : "BE unavailable"}</div></div>
       </header>
       {view === "chat" ? <section className="chat-area">
