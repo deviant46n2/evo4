@@ -2,6 +2,8 @@
 
 **Status:** Approved product vision; implementation not yet started  
 **Purpose:** Define Evo's intended user experience, interaction model, and product behavior.  
+**Detailed interaction design:** See `docs/UI-UX-INTERACTION-SPEC.md` for screen-by-screen behavior and the recommended UX implementation slice.
+
 **Authority:** ROADMAP.md remains the sole authority for implementation sequence, priorities, dependencies, and acceptance gates. docs/ARCHITECTURE.md remains authoritative for system architecture and technical boundaries.
 
 This document records the approved product direction. It distinguishes the intended experience from capabilities that exist today and from future ambitions. Approval of this vision does not imply that the redesign has been implemented or accepted.
