@@ -218,3 +218,5 @@
 .project-context select:disabled{opacity:.55}
 .breadcrumb-project{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#9aacc1}
 @media(max-width:620px){.project-context{display:none}}
+
+.history{flex:1}
