@@ -1515,7 +1515,7 @@ def create_app(config_path="config.toml", provider_name=None):
             if (
                 conversation is None
                 or conversation["project_id"] != plan_project_id
-                or conversation["workspace_id"] not in {None, parent_workspace_id}
+                or conversation["workspace_id"] not in {None, workspace_id}
             ):
                 raise HTTPException(status_code=409, detail="Originating conversation is no longer available in the approved plan scope")
             run_metadata["conversation_id"] = conversation_id
