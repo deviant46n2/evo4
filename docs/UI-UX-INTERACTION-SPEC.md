@@ -67,7 +67,7 @@ Model/provider status belongs in a subtle status area or details popover. Raw bu
 
 ### Responsive behavior
 
-On narrower windows, the sidebar becomes a drawer or compact overlay. The active conversation remains the focus. Navigation, composer controls, approval actions, and status indicators must remain keyboard-accessible and usable without hover.
+On narrower windows, the sidebar becomes a compact icon rail. On mobile, project and workspace destination selectors remain available in the top bar. The active conversation remains the focus. Navigation, composer controls, approval actions, and status indicators must remain keyboard-accessible and usable without hover.
 
 ## 3. Conversation sidebar
 
