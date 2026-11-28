@@ -47,7 +47,7 @@ Safety, authorization, demonstrated reliability, and available resources are the
 
 ## Development continuity
 
-See [`docs/DEVELOPMENT-CONTINUITY.md`](docs/DEVELOPMENT-CONTINUITY.md) for the current development state, accepted decisions, proposed decisions, and next recommended work. See [`docs/PRODUCT-REDESIGN-PLAN.md`](docs/PRODUCT-REDESIGN-PLAN.md) for the approved chat-first UI/UX vision and product requirements.
+See [`docs/DEVELOPMENT-CONTINUITY.md`](docs/DEVELOPMENT-CONTINUITY.md) for the current development state, accepted decisions, proposed decisions, and next recommended work. See [`docs/PRODUCT-REDESIGN-PLAN.md`](docs/PRODUCT-REDESIGN-PLAN.md) for the approved chat-first UI/UX vision and [`docs/UI-UX-INTERACTION-SPEC.md`](docs/UI-UX-INTERACTION-SPEC.md) for the screen-by-screen interaction specification.
 
 ## Current assistant capabilities
 
