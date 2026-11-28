@@ -169,7 +169,8 @@ export default function App() {
       try {
         const params = new URLSearchParams({ limit: "100" });
         if (scopeProjectId) params.set("project_id", scopeProjectId);
-        if (scopeWorkspaceId) params.set("workspace_id", scopeWorkspaceId);
+        // Fetch the full project scope: isolated runs belong to child workspaces,
+        // while their originating conversation may remain in the parent scope.
         const rows = await request<ConversationRun[]>(`/agents?${params.toString()}`);
         if (!alive) return;
         setConversationRuns(rows.filter(run => run.metadata?.conversation_id === active));
