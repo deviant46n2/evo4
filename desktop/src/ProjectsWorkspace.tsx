@@ -29,6 +29,8 @@ type Checkout = {
 
 type ProjectList = { items: Project[]; total: number };
 type CheckoutList = { items: Checkout[]; total: number };
+type ProjectConversation = { id: string; title: string; updated_at?: string };
+type ProjectRun = { id: string; kind: string; status: string; started_at: string; summary?: string; metadata?: Record<string, unknown> };
 
 class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -76,13 +78,20 @@ function nullable(value: string): string | null {
   return trimmed ? trimmed : null;
 }
 
-export function ProjectsWorkspace({ onStartConversation }: { onStartConversation?: (projectId: string) => void } = {}) {
+export function ProjectsWorkspace({ onStartConversation, onOpenConversation }: {
+  onStartConversation?: (projectId: string) => void;
+  onOpenConversation?: (projectId: string, conversation: ProjectConversation) => void;
+} = {}) {
   const [filter, setFilter] = useState<"active" | "archived">("active");
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Project | null>(null);
   const [checkouts, setCheckouts] = useState<Checkout[]>([]);
   const [selectedCheckout, setSelectedCheckout] = useState<Checkout | null>(null);
+  const [recentConversations, setRecentConversations] = useState<ProjectConversation[]>([]);
+  const [recentRuns, setRecentRuns] = useState<ProjectRun[]>([]);
+  const [projectActivityLoading, setProjectActivityLoading] = useState(false);
+  const [projectActivityError, setProjectActivityError] = useState("");
 
   const [projectMode, setProjectMode] = useState<"view" | "create" | "edit">("view");
   const [provisionMode, setProvisionMode] = useState(false);
@@ -238,6 +247,32 @@ export function ProjectsWorkspace({ onStartConversation }: { onStartConversation
     setError("");
     setNotice("");
   }
+
+  useEffect(() => {
+    if (!selectedId) {
+      setRecentConversations([]);
+      setRecentRuns([]);
+      setProjectActivityError("");
+      return;
+    }
+    let alive = true;
+    setProjectActivityLoading(true);
+    setProjectActivityError("");
+    const query = new URLSearchParams({ limit: "6", project_id: selectedId });
+    Promise.all([
+      api<ProjectConversation[]>(`/conversations?${query.toString()}`),
+      api<ProjectRun[]>(`/agents?${query.toString()}`),
+    ]).then(([conversations, runs]) => {
+      if (!alive) return;
+      setRecentConversations(conversations.slice(0, 6));
+      setRecentRuns(runs.slice(0, 6));
+    }).catch(e => {
+      if (alive) setProjectActivityError(errorText(e));
+    }).finally(() => {
+      if (alive) setProjectActivityLoading(false);
+    });
+    return () => { alive = false; };
+  }, [selectedId]);
 
   useEffect(() => {
     if (!provisionMode) return;
@@ -669,6 +704,44 @@ export function ProjectsWorkspace({ onStartConversation }: { onStartConversation
                 <span>Default ref <strong>{selected.default_ref || "Not set"}</strong></span>
                 <span>Created <strong>{date(selected.created_at)}</strong></span>
               </div>
+
+              <section className="project-overview-activity" aria-label="Project activity">
+                <div className="project-overview-column">
+                  <div className="panel-toolbar">
+                    <div><h3>Recent conversations</h3><p>Pick up where you left off in this project.</p></div>
+                    <span className="workspace-count">{recentConversations.length}</span>
+                  </div>
+                  {projectActivityLoading && <div className="empty-state">Loading project activity…</div>}
+                  {!projectActivityLoading && recentConversations.map(conversation => (
+                    <div className="project-overview-row" key={conversation.id}>
+                      <div className="project-overview-row-copy">
+                        <strong>{conversation.title || "Untitled conversation"}</strong>
+                        <small>{conversation.updated_at ? date(conversation.updated_at) : "Recently updated"}</small>
+                      </div>
+                      <button className="quiet-button" disabled={!onOpenConversation} onClick={() => onOpenConversation?.(selected.project_id, conversation)}>Continue</button>
+                    </div>
+                  ))}
+                  {!projectActivityLoading && recentConversations.length === 0 && <div className="empty-state">No conversations yet. Start one to build this project’s history.</div>}
+                </div>
+                <div className="project-overview-column">
+                  <div className="panel-toolbar">
+                    <div><h3>Recent work</h3><p>Tasks and coding runs associated with this project.</p></div>
+                    <span className="workspace-count">{recentRuns.length}</span>
+                  </div>
+                  {projectActivityLoading && <div className="empty-state">Loading project activity…</div>}
+                  {!projectActivityLoading && recentRuns.map(run => (
+                    <div className="project-overview-row" key={run.id}>
+                      <div className="project-overview-row-copy">
+                        <strong>{String(run.metadata?.request || run.summary || run.kind)}</strong>
+                        <small>{run.started_at ? date(run.started_at) : "Start time unavailable"}</small>
+                      </div>
+                      <span className={`run-status ${run.status}`}>{run.status.replaceAll("_", " ")}</span>
+                    </div>
+                  ))}
+                  {!projectActivityLoading && recentRuns.length === 0 && <div className="empty-state">No task activity recorded yet.</div>}
+                </div>
+                {projectActivityError && <p className="project-overview-error" role="status">{projectActivityError}</p>}
+              </section>
 
               <div className="configuration-section">
                 <div className="panel-toolbar">
