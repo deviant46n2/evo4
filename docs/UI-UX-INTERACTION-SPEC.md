@@ -390,7 +390,8 @@ The current interaction flow still differs from the approved target in several i
 - The sidebar project/workspace selector sets the destination for the next conversation. Changing it does not discard or re-scope the conversation currently open; an open conversation retains its owning project/workspace scope for transcript loading, chat turns, task activity, and approvals. Conversation list entries and creation responses expose their owning scope so the client can restore it exactly when opened.
 - Conversation rename/delete now use an in-app dialog with explicit destructive-action language; the remaining sidebar/project unification and visual hierarchy work is still pending.
 - The composer currently reports that generation cannot be stopped from the desktop client.
-- The header exposes build metadata in the normal product chrome.
+- Conversation rows show relative update recency rather than message counts.
+- Build metadata is omitted from normal chat chrome; a dedicated diagnostics surface remains future work.
 
 These are observations of the current frontend, not criticism of the underlying backend. Existing APIs and safety boundaries should be reused where sound.
 
