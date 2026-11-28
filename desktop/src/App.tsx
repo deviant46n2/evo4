@@ -174,7 +174,6 @@ export default function App() {
 
   async function startProjectConversation(projectId: string) {
     if (busy) return;
-    const nextKey = `${projectId}: `;
     const requestedScope = `${projectId}:`;
     activeScopeKeyRef.current = requestedScope;
     conversationOpenRequestRef.current += 1;
