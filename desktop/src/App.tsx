@@ -167,7 +167,10 @@ export default function App() {
       return;
     }
     let alive = true;
+    let refreshing = false;
     const refresh = async () => {
+      if (refreshing) return;
+      refreshing = true;
       try {
         const params = new URLSearchParams({ limit: "100" });
         if (scopeProjectId) params.set("project_id", scopeProjectId);
@@ -175,7 +178,7 @@ export default function App() {
         // while their originating conversation may remain in the parent scope.
         const rows = await request<ConversationRun[]>(`/agents?${params.toString()}`);
         if (!alive) return;
-        const linked = rows.filter(run => run.metadata?.conversation_id === active);
+        const linked = rows.filter(run => run.metadata?.conversation_id === active).slice(0, 20);
         const detailed = await Promise.all(linked.map(async run => {
           try {
             const detail = await request<{ pending_approval?: ConversationRun["pending_approval"]; events?: NonNullable<ConversationRun["events"]> }>(`/agents/${encodeURIComponent(run.id)}?${params.toString()}`);
@@ -188,6 +191,8 @@ export default function App() {
         setActivityError("");
       } catch (e) {
         if (alive) setActivityError(e instanceof Error ? e.message : String(e));
+      } finally {
+        refreshing = false;
       }
     };
     void refresh();
