@@ -89,6 +89,7 @@ export default function App() {
   const activeScopeKeyRef = useRef(scopeKey);
   const conversationListRequestRef = useRef(0);
   const conversationOpenRequestRef = useRef(0);
+  const projectConversationStartRef = useRef(false);
 
   const scopeParams = useCallback((projectId = scopeProjectId, workspaceId = scopeWorkspaceId) => {
     const params = new URLSearchParams();
@@ -173,7 +174,8 @@ export default function App() {
   }, [scopeProjectId, scopeWorkspaceId, scopeBody, refreshConversations]);
 
   async function startProjectConversation(projectId: string) {
-    if (busy) return;
+    if (busy || projectConversationStartRef.current) return;
+    projectConversationStartRef.current = true;
     const requestedScope = `${projectId}:`;
     activeScopeKeyRef.current = requestedScope;
     conversationOpenRequestRef.current += 1;
@@ -205,6 +207,8 @@ export default function App() {
       if (activeScopeKeyRef.current === requestedScope) {
         setError(e instanceof Error ? e.message : String(e));
       }
+    } finally {
+      projectConversationStartRef.current = false;
     }
   }
 
