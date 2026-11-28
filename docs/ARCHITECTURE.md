@@ -16,6 +16,14 @@ Evo is not a foundation-model trainer or custom neural-network engineering proje
 
 Provider terms, policies, licensing, supported interfaces, API rules, and data-handling requirements must be respected.
 
+## User experience and interaction boundary
+
+The product's primary interaction surface is a continuous, chat-first assistant experience. Conversations provide the user-facing thread for discussion, task initiation, progress, approvals, artifacts, failures, and results. Projects provide persistent working context and local development targets; they are not separate assistant identities or disconnected task workflows.
+
+The initial operating model allows a capable reasoning model to direct work while Evo supplies authorized local execution and returns observations and evidence. The long-term architecture should allow Evo to coordinate models, providers, agents, and tools dynamically. Neither arrangement may be hard-coded as a permanent dependency: models, providers, workflows, tools, memory, projects, and presentation layers remain independently replaceable.
+
+This section describes product-level interaction boundaries, not a mandate to implement future orchestration or autonomy immediately. `docs/PRODUCT-REDESIGN-PLAN.md` defines the approved user experience; `ROADMAP.md` governs implementation order.
+
 ## Fundamental entities
 
 ### Evo
