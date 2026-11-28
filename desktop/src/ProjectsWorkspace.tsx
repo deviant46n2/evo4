@@ -29,7 +29,7 @@ type Checkout = {
 
 type ProjectList = { items: Project[]; total: number };
 type CheckoutList = { items: Checkout[]; total: number };
-type ProjectConversation = { id: string; title: string; updated_at?: string };
+type ProjectConversation = { id: string; title: string; updated_at?: string; project_id?: string | null; workspace_id?: string | null };
 type ProjectRun = { id: string; kind: string; status: string; started_at: string; summary?: string; metadata?: Record<string, unknown> };
 
 class ApiError extends Error {
@@ -253,6 +253,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation }: {
       setRecentConversations([]);
       setRecentRuns([]);
       setProjectActivityError("");
+      setProjectActivityLoading(false);
       return;
     }
     let alive = true;
