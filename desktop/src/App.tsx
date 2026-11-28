@@ -16,8 +16,6 @@ type ConversationRun = { id: string; kind: string; status: string; started_at: s
 type Health = { status: string; provider: string; model: string; endpoint: string; backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null; build?: { backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null } };
 type StreamEvent = { event: string; data: unknown };
 const API = "http://127.0.0.1:8765/api/v1";
-const FRONTEND_BUILD_TIME = __BUILD_TIME__;
-const FRONTEND_BUILD_COMMIT = __BUILD_COMMIT__;
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(API + path, init);
@@ -57,11 +55,16 @@ function lifecycleEventSummary(payload: Record<string, unknown>): string {
   return selected.map(([key, value]) => `${key.replaceAll("_", " ")}: ${String(value)}`).join(" · ");
 }
 
-function formatBuildTime(value: string): string {
-  if (!value) return "unknown";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "unknown";
-  return date.toLocaleString();
+function formatConversationTime(value?: string): string {
+  if (!value) return "Recently updated";
+  const timestamp = new Date(value).getTime();
+  if (Number.isNaN(timestamp)) return "Recently updated";
+  const elapsed = Math.max(0, Date.now() - timestamp);
+  if (elapsed < 60_000) return "Just now";
+  if (elapsed < 3_600_000) return `${Math.floor(elapsed / 60_000)}m ago`;
+  if (elapsed < 86_400_000) return `${Math.floor(elapsed / 3_600_000)}h ago`;
+  if (elapsed < 604_800_000) return `${Math.floor(elapsed / 86_400_000)}d ago`;
+  return new Date(timestamp).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 function Markdown({ content }: { content: string }) {
@@ -607,7 +610,7 @@ export default function App() {
         {conversations.map(conversation => <div key={conversation.id} className={active === conversation.id ? "history-row active" : "history-row"}>
           <button className="history-item" onClick={() => openConversation(conversation)} disabled={busy}>
             <span className="history-title">{conversation.title}</span>
-            <small>{conversation.message_count ?? 0} messages</small>
+            <small>{formatConversationTime(conversation.updated_at)}</small>
           </button>
           <div className="history-actions">
             <button aria-label={`Rename ${conversation.title}`} title="Rename" onClick={() => openConversationDialog("rename", conversation)}>···</button>
@@ -650,7 +653,7 @@ export default function App() {
       <header className="topbar">
         <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{headerProjectId && <><b>/</b><span className="breadcrumb-project">{projects.find(project => project.project_id === headerProjectId)?.name || "Project"}</span></>}</div>
         <div className="topbar-right">
-          <span className="privacy-label"><span/> LOCAL API</span><div className="model-pill">{health?.model || "Model unavailable"}</div><div className="build-pill" title={`Frontend build: ${FRONTEND_BUILD_TIME || "unknown"} (${FRONTEND_BUILD_COMMIT || "unknown"})\nBackend started: ${health?.backend_started_at || health?.build?.backend_started_at || "unknown"}\nBackend revision: ${health?.backend_revision || health?.build?.backend_revision || "unknown"}${(health?.backend_dirty ?? health?.build?.backend_dirty) ? " (dirty)" : ""}`}>{import.meta.env.DEV ? "FE DEV SERVER" : `FE ${formatBuildTime(FRONTEND_BUILD_TIME)}`} <span className="build-separator">/</span> {health ? (health.backend_revision || health.build?.backend_revision || "BE unknown") : "BE unavailable"}</div></div>
+          <span className="privacy-label"><span/> LOCAL API</span><div className="model-pill">{health?.model || "Model unavailable"}</div></div>
       </header>
       {view === "chat" ? <section className="chat-area">
         {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error">×</button></div>}
