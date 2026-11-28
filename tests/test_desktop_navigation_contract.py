@@ -43,6 +43,12 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('conversationDialogOpenerRef.current?.focus()', APP)
         self.assertIn('conversationDialogOpenerRef.current = document.activeElement', APP)
 
+    def test_conversation_dialog_uses_safe_focus_fallback_when_opener_is_removed(self):
+        self.assertIn("const opener = conversationDialogOpenerRef.current", APP)
+        self.assertIn("if (opener?.isConnected) opener.focus()", APP)
+        self.assertIn("else newConversationButtonRef.current?.focus()", APP)
+        self.assertIn("ref={newConversationButtonRef}", APP)
+
     def test_conversation_dialog_exposes_contextual_description(self):
         self.assertIn('aria-describedby={conversationDialog.kind === "delete" ? "conversation-dialog-description" : "conversation-dialog-help"}', APP)
         self.assertIn('id="conversation-dialog-description"', APP)
