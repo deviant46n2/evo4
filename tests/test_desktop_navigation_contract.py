@@ -30,11 +30,12 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('.sidebar{transition:none}', CSS)
 
     def test_secondary_navigation_closes_the_mobile_drawer(self):
+        nav_lines = [line for line in APP.splitlines() if 'className={"nav-item "' in line]
         for destination in ("agents", "memory", "hardware", "experiments", "configurations", "workspaces"):
-            self.assertIn(
-                f'onClick={{() => {{ setMobileNavOpen(false); setView("{destination}"); }}}}',
-                APP,
-            )
+            line = next((item for item in nav_lines if f'view === "{destination}"' in item), "")
+            self.assertTrue(line, destination)
+            self.assertIn("setMobileNavOpen(false)", line)
+            self.assertIn(f'setView("{destination}")', line)
 
     def test_archived_project_name_remains_in_chat_breadcrumb(self):
         self.assertIn(
