@@ -2034,6 +2034,8 @@ def create_app(config_path="config.toml", provider_name=None):
                 "title": row["title"],
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
+                "project_id": row["project_id"],
+                "workspace_id": row["workspace_id"],
             }
             for row in rows
         ]
@@ -2048,7 +2050,12 @@ def create_app(config_path="config.toml", provider_name=None):
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         conversation_id = assistant.new_conversation(data.title or "New conversation", project_id=validated_project_id, workspace_id=validated_workspace_id)
-        return {"id": conversation_id, "title": (data.title or "New conversation")[:120]}
+        return {
+            "id": conversation_id,
+            "title": (data.title or "New conversation")[:120],
+            "project_id": validated_project_id,
+            "workspace_id": validated_workspace_id,
+        }
 
     @app.patch("/api/v1/conversations/{conversation_id}")
     def rename_conversation(conversation_id: str, payload: ConversationUpdate, project_id: str | None = None, workspace_id: str | None = None):

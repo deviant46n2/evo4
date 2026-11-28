@@ -122,6 +122,11 @@ class ConversationApiScopeTests(unittest.TestCase):
         status, rows = asgi_request(self.app, "GET", f"/api/v1/conversations?project_id={self.project['project_id']}&workspace_id={self.workspace['workspace_id']}")
         self.assertEqual(status, 200)
         self.assertIn(cid, [r["id"] for r in rows])
+        listed = next(row for row in rows if row["id"] == cid)
+        self.assertEqual(listed["project_id"], self.project["project_id"])
+        self.assertEqual(listed["workspace_id"], self.workspace["workspace_id"])
+        self.assertEqual(body["project_id"], self.project["project_id"])
+        self.assertEqual(body["workspace_id"], self.workspace["workspace_id"])
         # history accessible with scope
         status, msgs = asgi_request(self.app, "GET", f"/api/v1/conversations/{cid}/messages?project_id={self.project['project_id']}&workspace_id={self.workspace['workspace_id']}")
         self.assertEqual(status, 200)

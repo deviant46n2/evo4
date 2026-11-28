@@ -7,7 +7,8 @@ import { ConfigurationsWorkspace } from "./ConfigurationsWorkspace";
 import { ProjectsWorkspace } from "./ProjectsWorkspace";
 import { WorkspaceRegistryWorkspace } from "./WorkspaceRegistryWorkspace";
 
-type Conversation = { id: string; title: string; updated_at?: string; message_count?: number };
+type Conversation = { id: string; title: string; updated_at?: string; message_count?: number; project_id?: string | null; workspace_id?: string | null };
+type ConversationScope = { projectId: string | null; workspaceId: string | null };
 type Project = { project_id: string; name: string; status: string };
 type Workspace = { workspace_id: string; name: string; project_id: string; status: string };
 type Message = { role: "user" | "assistant"; content: string; created_at?: string };
@@ -84,6 +85,7 @@ export default function App() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [scopeProjectId, setScopeProjectId] = useState<string | null>(null);
   const [scopeWorkspaceId, setScopeWorkspaceId] = useState<string | null>(null);
+  const [activeConversationScope, setActiveConversationScope] = useState<ConversationScope | null>(null);
   const [scopeLoading, setScopeLoading] = useState(false);
   const [active, setActive] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -105,37 +107,42 @@ export default function App() {
   const endRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const activeRef = useRef<string | null>(null);
+  const activeConversationScopeRef = useRef<ConversationScope | null>(null);
   const scopeKey = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
   const activeScopeKeyRef = useRef(scopeKey);
   const conversationListRequestRef = useRef(0);
   const conversationOpenRequestRef = useRef(0);
   const projectConversationStartRef = useRef(false);
 
-  const scopeParams = useCallback((projectId = scopeProjectId, workspaceId = scopeWorkspaceId) => {
+  const scopeKeyFor = useCallback((scope: ConversationScope) => `${scope.projectId || "global"}:${scope.workspaceId || ""}`, []);
+  const setConversationScope = useCallback((scope: ConversationScope | null) => {
+    activeConversationScopeRef.current = scope;
+    setActiveConversationScope(scope);
+  }, []);
+  const scopeParamsFor = useCallback((scope: ConversationScope) => {
     const params = new URLSearchParams();
-    if (projectId) params.set("project_id", projectId);
-    if (workspaceId) params.set("workspace_id", workspaceId);
+    if (scope.projectId) params.set("project_id", scope.projectId);
+    if (scope.workspaceId) params.set("workspace_id", scope.workspaceId);
     return params;
-  }, [scopeProjectId, scopeWorkspaceId]);
-
-  const scopeBody = useCallback(() => ({
-    ...(scopeProjectId ? { project_id: scopeProjectId } : {}),
-    ...(scopeWorkspaceId ? { workspace_id: scopeWorkspaceId } : {}),
-  }), [scopeProjectId, scopeWorkspaceId]);
+  }, []);
+  const scopeBodyFor = useCallback((scope: ConversationScope) => ({
+    ...(scope.projectId ? { project_id: scope.projectId } : {}),
+    ...(scope.workspaceId ? { workspace_id: scope.workspaceId } : {}),
+  }), []);
+  const scopeParams = useCallback(() => scopeParamsFor({ projectId: scopeProjectId, workspaceId: scopeWorkspaceId }), [scopeProjectId, scopeWorkspaceId, scopeParamsFor]);
+  const scopeBody = useCallback(() => scopeBodyFor({ projectId: scopeProjectId, workspaceId: scopeWorkspaceId }), [scopeProjectId, scopeWorkspaceId, scopeBodyFor]);
 
   const switchScope = useCallback((projectId: string | null, workspaceId: string | null = null) => {
     if (busy) return;
     const nextKey = `${projectId || "global"}:${workspaceId || ""}`;
     if (nextKey === activeScopeKeyRef.current) return;
+    // Selection is the destination for the next conversation, not a command to
+    // discard or re-scope the conversation currently open.
     activeScopeKeyRef.current = nextKey;
     conversationOpenRequestRef.current += 1;
     setScopeProjectId(projectId);
     setScopeWorkspaceId(workspaceId);
-    activeRef.current = null;
-    setActive(null);
-    setMessages([]);
     setConversations([]);
-    setLoadingMessages(false);
     setError("");
   }, [busy]);
 
@@ -151,18 +158,23 @@ export default function App() {
     }
   }, [search, scopeProjectId, scopeWorkspaceId, scopeParams]);
 
-  const openConversation = useCallback(async (id: string) => {
+  const openConversation = useCallback(async (conversation: Conversation) => {
     const requestId = ++conversationOpenRequestRef.current;
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
+    const conversationScope: ConversationScope = {
+      projectId: conversation.project_id !== undefined ? conversation.project_id : scopeProjectId,
+      workspaceId: conversation.workspace_id !== undefined ? conversation.workspace_id : scopeWorkspaceId,
+    };
     setLoadingMessages(true);
     setError("");
     try {
-      const params = scopeParams();
+      const params = scopeParamsFor(conversationScope);
       const suffix = params.toString() ? `?${params.toString()}` : "";
-      const rows = await request<Message[]>(`/conversations/${encodeURIComponent(id)}/messages${suffix}`);
+      const rows = await request<Message[]>(`/conversations/${encodeURIComponent(conversation.id)}/messages${suffix}`);
       if (requestId !== conversationOpenRequestRef.current || activeScopeKeyRef.current !== requestedScope) return;
-      activeRef.current = id;
-      setActive(id);
+      activeRef.current = conversation.id;
+      setConversationScope(conversationScope);
+      setActive(conversation.id);
       setMessages(rows);
     } catch (e) {
       if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) {
@@ -173,7 +185,7 @@ export default function App() {
         setLoadingMessages(false);
       }
     }
-  }, [scopeProjectId, scopeWorkspaceId, scopeParams]);
+  }, [scopeProjectId, scopeWorkspaceId, scopeParamsFor, setConversationScope]);
 
   useEffect(() => {
     if (view !== "chat" || !active) {
@@ -187,8 +199,9 @@ export default function App() {
       if (refreshing) return;
       refreshing = true;
       try {
+        const conversationScope = activeConversationScope || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
         const params = new URLSearchParams({ limit: "100" });
-        if (scopeProjectId) params.set("project_id", scopeProjectId);
+        if (conversationScope.projectId) params.set("project_id", conversationScope.projectId);
         // Fetch the full project scope: isolated runs belong to child workspaces,
         // while their originating conversation may remain in the parent scope.
         const rows = await request<ConversationRun[]>(`/agents?${params.toString()}`);
@@ -216,7 +229,7 @@ export default function App() {
       alive = false;
       window.clearInterval(interval);
     };
-  }, [view, active, scopeProjectId, scopeWorkspaceId]);
+  }, [view, active, activeConversationScope, scopeProjectId, scopeWorkspaceId]);
 
   async function resolveConversationApproval(runId: string, approved: boolean) {
     const run = conversationRuns.find(item => item.id === runId);
@@ -226,7 +239,8 @@ export default function App() {
     setApprovalBusy(runId);
     setActivityError("");
     try {
-      const params = scopeParams();
+      const approvalScope = activeConversationScopeRef.current || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
+      const params = scopeParamsFor(approvalScope);
       const suffix = params.toString() ? `?${params.toString()}` : "";
       await request(`/agents/${encodeURIComponent(runId)}/approval${suffix}`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approved }),
@@ -250,6 +264,10 @@ export default function App() {
       });
       if (activeScopeKeyRef.current !== requestedScope) return;
       activeRef.current = conversation.id;
+      setConversationScope({
+        projectId: conversation.project_id !== undefined ? conversation.project_id : scopeProjectId,
+        workspaceId: conversation.workspace_id !== undefined ? conversation.workspace_id : scopeWorkspaceId,
+      });
       setActive(conversation.id);
       setMessages([]);
       setDraft("");
@@ -258,7 +276,7 @@ export default function App() {
     } catch (e) {
       if (activeScopeKeyRef.current === requestedScope) setError(e instanceof Error ? e.message : String(e));
     }
-  }, [scopeProjectId, scopeWorkspaceId, scopeBody, refreshConversations]);
+  }, [scopeProjectId, scopeWorkspaceId, scopeBody, refreshConversations, setConversationScope]);
 
   async function startProjectConversation(projectId: string) {
     if (busy || projectConversationStartRef.current) return;
@@ -268,6 +286,7 @@ export default function App() {
     conversationOpenRequestRef.current += 1;
     setScopeProjectId(projectId);
     setScopeWorkspaceId(null);
+    setConversationScope({ projectId, workspaceId: null });
     setActive(null);
     activeRef.current = null;
     setMessages([]);
@@ -284,6 +303,10 @@ export default function App() {
       });
       if (activeScopeKeyRef.current !== requestedScope) return;
       activeRef.current = conversation.id;
+      setConversationScope({
+        projectId: conversation.project_id !== undefined ? conversation.project_id : projectId,
+        workspaceId: conversation.workspace_id ?? null,
+      });
       setActive(conversation.id);
       setMessages([]);
       const params = new URLSearchParams({ limit: "100", project_id: projectId });
@@ -349,9 +372,12 @@ export default function App() {
           activeScopeKeyRef.current = "global:";
           setScopeProjectId(null);
           setScopeWorkspaceId(null);
-          activeRef.current = null;
-          setActive(null);
-          setMessages([]);
+          if (activeConversationScopeRef.current?.projectId === scopeProjectId) {
+            activeRef.current = null;
+            setConversationScope(null);
+            setActive(null);
+            setMessages([]);
+          }
           setConversations([]);
         }
       })
@@ -380,9 +406,13 @@ export default function App() {
         if (scopeWorkspaceId && !available.some(item => item.workspace_id === scopeWorkspaceId)) {
           setScopeWorkspaceId(null);
           activeScopeKeyRef.current = `${scopeProjectId}:`;
-          activeRef.current = null;
-          setActive(null);
-          setMessages([]);
+          if (activeConversationScopeRef.current?.projectId === scopeProjectId &&
+              activeConversationScopeRef.current?.workspaceId === scopeWorkspaceId) {
+            activeRef.current = null;
+            setConversationScope(null);
+            setActive(null);
+            setMessages([]);
+          }
         }
       })
       .catch(e => {
@@ -418,17 +448,24 @@ export default function App() {
     const text = draft.trim();
     if (!text || busy) return;
     setError("");
-    const requestedScope = scopeKey;
+    const turnScope = activeConversationScopeRef.current || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
+    const requestedScope = scopeKeyFor(turnScope);
     let conversationId = activeRef.current;
+    const isCurrentTurn = () => activeRef.current === conversationId &&
+      scopeKeyFor(activeConversationScopeRef.current || turnScope) === requestedScope;
     setBusy(true);
     try {
       if (!conversationId) {
         const created = await request<Conversation>("/conversations", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(scopeBody()),
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(scopeBodyFor(turnScope)),
         });
-        if (activeScopeKeyRef.current !== requestedScope) return;
+        if (activeScopeKeyRef.current !== scopeKey) return;
         conversationId = created.id;
         activeRef.current = conversationId;
+        setConversationScope({
+          projectId: created.project_id !== undefined ? created.project_id : turnScope.projectId,
+          workspaceId: created.workspace_id !== undefined ? created.workspace_id : turnScope.workspaceId,
+        });
         setActive(conversationId);
       }
       setDraft("");
@@ -436,7 +473,7 @@ export default function App() {
       const response = await fetch(API + "/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        body: JSON.stringify({ conversation_id: conversationId, message: text, ...scopeBody() }),
+        body: JSON.stringify({ conversation_id: conversationId, message: text, ...scopeBodyFor(turnScope) }),
       });
       if (!response.ok || !response.body) {
         let detail = "Chat request failed";
@@ -452,7 +489,7 @@ export default function App() {
         if (event.event === "token") {
           const token = typeof event.data === "string" ? event.data : String(event.data ?? "");
           setMessages(previous => {
-            if (activeScopeKeyRef.current !== requestedScope) return previous;
+            if (!isCurrentTurn()) return previous;
             const next = [...previous];
             const last = next[next.length - 1];
             if (last?.role === "assistant") next[next.length - 1] = { ...last, content: last.content + token };
@@ -475,24 +512,24 @@ export default function App() {
       // Reconcile with the durable transcript after the stream closes. The
       // database is authoritative if a provider emits unusual chunk framing.
       if (conversationId && activeRef.current === conversationId) {
-        const params = scopeParams();
+        const params = scopeParamsFor(turnScope);
         const suffix = params.toString() ? `?${params.toString()}` : "";
         const persisted = await request<Message[]>(`/conversations/${encodeURIComponent(conversationId)}/messages${suffix}`);
-        if (activeScopeKeyRef.current === requestedScope) setMessages(persisted);
+        if (isCurrentTurn()) setMessages(persisted);
       }
-      if (activeScopeKeyRef.current === requestedScope) await refreshConversations();
+      if (isCurrentTurn()) await refreshConversations();
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      if (activeScopeKeyRef.current === requestedScope) setError(message);
+      if (isCurrentTurn()) setError(message);
       setMessages(previous => {
-        if (activeScopeKeyRef.current !== requestedScope) return previous;
+        if (!isCurrentTurn()) return previous;
         const next = [...previous];
         if (next[next.length - 1]?.role === "assistant" && !next[next.length - 1].content) next.pop();
         return next;
       });
     } finally {
       setBusy(false);
-      if (activeScopeKeyRef.current === requestedScope) refreshConversations().catch(() => undefined);
+      if (isCurrentTurn()) refreshConversations().catch(() => undefined);
     }
   }
 
@@ -521,6 +558,7 @@ export default function App() {
         await request(path, { method: "DELETE" });
         if (activeRef.current === dialog.conversation.id) {
           activeRef.current = null;
+          setConversationScope(null);
           setActive(null);
           setMessages([]);
         }
@@ -542,12 +580,13 @@ export default function App() {
     } catch { setError("Clipboard access was denied by the browser."); }
   }
 
+  const headerProjectId = view === "chat" && active ? activeConversationScope?.projectId ?? null : scopeProjectId;
   return <div className="app-shell">
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark">E</div><div><strong>Evo</strong><small>PERSONAL AI WORKSPACE</small></div></div>
       <button className="new-chat" onClick={createConversation} disabled={busy}>＋ <span>New conversation</span><kbd>⌘ K</kbd></button>
-      <section className="project-context" aria-label="Project context">
-        <div className="project-context-heading"><span>PROJECT</span><button type="button" onClick={() => setView("projects")}>Manage</button></div>
+      <section className="project-context" aria-label="New conversation destination">
+        <div className="project-context-heading"><span>NEW CONVERSATIONS IN</span><button type="button" onClick={() => setView("projects")}>Manage</button></div>
         <select aria-label="Select project scope" value={scopeProjectId || ""} disabled={busy || scopeLoading}
           onChange={event => switchScope(event.target.value || null, null)}>
           <option value="">Global</option>
@@ -558,12 +597,14 @@ export default function App() {
           <option value="">All project workspaces</option>
           {workspaces.map(workspace => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.name}</option>)}
         </select>}
+        {active && activeConversationScope && scopeKeyFor(activeConversationScope) !== scopeKey &&
+          <p className="project-context-note">Viewing: {activeConversationScope.projectId ? projects.find(project => project.project_id === activeConversationScope.projectId)?.name || "Project" : "Global"} · New conversations use this selection</p>}
       </section>
       <div className="history-head"><span>CONVERSATIONS</span><span>{conversations.length}</span></div>
       <div className="search-wrap"><span>⌕</span><input aria-label="Search conversations" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search chats…" /></div>
       <div className="history">
         {conversations.map(conversation => <div key={conversation.id} className={active === conversation.id ? "history-row active" : "history-row"}>
-          <button className="history-item" onClick={() => openConversation(conversation.id)} disabled={busy}>
+          <button className="history-item" onClick={() => openConversation(conversation)} disabled={busy}>
             <span className="history-title">{conversation.title}</span>
             <small>{conversation.message_count ?? 0} messages</small>
           </button>
@@ -606,7 +647,7 @@ export default function App() {
     </div>}
     <main className="main">
       <header className="topbar">
-        <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{scopeProjectId && <><b>/</b><span className="breadcrumb-project">{projects.find(project => project.project_id === scopeProjectId)?.name || "Project"}</span></>}</div>
+        <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{headerProjectId && <><b>/</b><span className="breadcrumb-project">{projects.find(project => project.project_id === headerProjectId)?.name || "Project"}</span></>}</div>
         <div className="topbar-right">
           <span className="privacy-label"><span/> LOCAL API</span><div className="model-pill">{health?.model || "Model unavailable"}</div><div className="build-pill" title={`Frontend build: ${FRONTEND_BUILD_TIME || "unknown"} (${FRONTEND_BUILD_COMMIT || "unknown"})\nBackend started: ${health?.backend_started_at || health?.build?.backend_started_at || "unknown"}\nBackend revision: ${health?.backend_revision || health?.build?.backend_revision || "unknown"}${(health?.backend_dirty ?? health?.build?.backend_dirty) ? " (dirty)" : ""}`}>{import.meta.env.DEV ? "FE DEV SERVER" : `FE ${formatBuildTime(FRONTEND_BUILD_TIME)}`} <span className="build-separator">/</span> {health ? (health.backend_revision || health.build?.backend_revision || "BE unknown") : "BE unavailable"}</div></div>
       </header>
@@ -669,9 +710,9 @@ export default function App() {
           <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy}/>
             <button className="send-button" onClick={() => void send()} disabled={busy || !draft.trim() || status !== "connected"} aria-label="Send message">↑</button>
           </div>
-          <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span>{active && scopeProjectId && <button className="quiet-button" onClick={() => { setFocusedAgentRun(null); setView("agents"); }}>Start coding task</button>}</div>
+          <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span>{active && activeConversationScope?.projectId && <button className="quiet-button" onClick={() => { setFocusedAgentRun(null); setView("agents"); }}>Start coding task</button>}</div>
         </div>
-      </section> : view === "agents" ? <AgentsWorkspace projectId={scopeProjectId} workspaceId={scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope}/> : view === "memory" ? <MemoryWorkspace projectId={scopeProjectId} workspaceId={scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
+      </section> : view === "agents" ? <AgentsWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope}/> : view === "memory" ? <MemoryWorkspace projectId={scopeProjectId} workspaceId={scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
     </main>
   </div>;
 }
