@@ -129,6 +129,7 @@ export default function App() {
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const mobileNavRef = useRef<HTMLElement>(null);
   const mobileNavToggleRef = useRef<HTMLButtonElement>(null);
+  const newConversationButtonRef = useRef<HTMLButtonElement>(null);
   const conversationDialogRef = useRef<HTMLFormElement>(null);
   const conversationDialogOpenerRef = useRef<HTMLElement | null>(null);
   const activeRef = useRef<string | null>(null);
@@ -531,7 +532,9 @@ export default function App() {
     document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
-      conversationDialogOpenerRef.current?.focus();
+      const opener = conversationDialogOpenerRef.current;
+      if (opener?.isConnected) opener.focus();
+      else newConversationButtonRef.current?.focus();
       conversationDialogOpenerRef.current = null;
     };
   }, [conversationDialogOpen]);
@@ -735,7 +738,7 @@ export default function App() {
   return <div className="app-shell">
     <aside ref={mobileNavRef} id="primary-navigation" role="navigation" aria-label="Primary navigation" className={`sidebar ${mobileNavOpen ? "mobile-open" : ""}`}>
       <div className="brand"><div className="brand-mark">E</div><div><strong>Evo</strong><small>PERSONAL AI WORKSPACE</small></div></div>
-      <button className="new-chat" onClick={createConversation} disabled={busy}>＋ <span>New conversation</span><kbd>⌘ K</kbd></button>
+      <button ref={newConversationButtonRef} className="new-chat" onClick={createConversation} disabled={busy}>＋ <span>New conversation</span><kbd>⌘ K</kbd></button>
       <section className="project-context" aria-label="New conversation destination">
         <div className="project-context-heading"><span>NEW CONVERSATIONS IN</span><button type="button" onClick={() => { setMobileNavOpen(false); setView("projects"); }}>Manage</button></div>
         <select aria-label="Select project scope" value={scopeProjectId || ""} disabled={busy || scopeLoading}
