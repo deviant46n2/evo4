@@ -27,6 +27,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('firstFocusable?.focus()', APP)
         self.assertIn('mobileNavToggleRef.current?.focus()', APP)
 
+    def test_mobile_drawer_traps_keyboard_focus(self):
+        self.assertIn('mobileNavOpen && event.key === "Tab"', APP)
+        self.assertIn('event.shiftKey && document.activeElement === first', APP)
+        self.assertIn('!event.shiftKey && document.activeElement === last', APP)
+        self.assertIn('last.focus()', APP)
+        self.assertIn('first.focus()', APP)
+
     def test_mobile_drawer_respects_reduced_motion(self):
         self.assertIn('@media(prefers-reduced-motion:reduce)', CSS)
         self.assertIn('.sidebar{transition:none}', CSS)
