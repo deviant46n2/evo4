@@ -54,7 +54,9 @@ Formal acceptance covers project/workspace scope, checkout isolation, command-po
 P3.1–P3.7 are formally accepted. The cumulative independent P3.7 review passed at exact target `e65e69afa8e074e52d73b7949b8702eaecd653b5`. Registry-bound runtime construction, participant adapters, deterministic verification, dispatch admission, and participant inspection are established foundations. Dispatch remains disabled by default; acceptance did not enable live dispatch or establish that every provider/model can complete work.
 
 ### Phase 4 — Local execution bridge
-**Status: priority next phase; not accepted.**
+**Status: implementation evidence exists; formal acceptance pending.**
+
+Phase 4 backend execution work continues toward its existing exit benchmark. The chat-first UX milestone may proceed in parallel and must consume the established safety/approval contracts rather than wait for unrelated UI completion. UX work does not imply Phase 4 acceptance.
 
 Turn Evo's existing workspace, managed-worker, coding-agent, approval, and task foundations into a dependable local execution capability. The objective is not merely to launch an allowlisted command: Evo must become able to take a bounded task from intent through local repository inspection, proposed edits, execution, verification, and a reviewable result.
 
@@ -78,7 +80,7 @@ Given a GPT-6-authored, bounded repository task and an explicitly selected works
 - The existing Phase 4 cooperative-experiment ledger/accounting work is retained as reusable evaluation infrastructure. The live multi-participant benchmark is deferred; it is not a prerequisite for local execution.
 
 ### Product UX milestone — Chat-first redesign
-**Status: scheduled next, immediately after Phase 4 acceptance and before Phase 5 is considered user-facing complete. Product vision approved; implementation not yet started.**
+**Status: immediate product priority; proceeds in parallel with Phase 4 closure. Product vision and interaction specification approved; implementation beginning.**
 
 The approved product vision and requirements are defined in `docs/PRODUCT-REDESIGN-PLAN.md`; the screen-by-screen interaction specification is in `docs/UI-UX-INTERACTION-SPEC.md`. The redesign is an explicit product priority, not optional polish. The goal is to make Evo feel like one coherent, continuous, model-agnostic assistant/workbench rather than a collection of disconnected subsystem screens. Chat is the primary interaction surface; projects provide persistent working context; activity, approvals, artifacts, and results remain connected to the initiating conversation. Preserve the existing backend, Registry, execution, approval, and evidence foundations; redesign how users reach and understand them.
 
@@ -204,13 +206,13 @@ Only after execution, recovery, evaluation, memory, and authorization are demons
 
 ## Cross-cutting product and UX work
 
-The desktop remains chat-first. The dedicated Chat-first redesign milestone above is the required next product priority after Phase 4 acceptance; it is not optional polish. Projects, memory, runtime state, tasks, approvals, execution evidence, and experiments should appear as coherent views into real backend capabilities. Frontend and end-to-end test coverage should grow with workflow complexity.
+The desktop remains chat-first. The dedicated Chat-first redesign milestone above is an immediate product priority and may proceed in parallel with Phase 4 closure; it is not optional polish. Projects, memory, runtime state, tasks, approvals, execution evidence, and experiments should appear as coherent views into real backend capabilities. Frontend and end-to-end test coverage should grow with workflow complexity.
 
 ## Dependency rules
 
 - Phase 1 document reconciliation does not authorize unsafe implementation or close itself.
 - Phase 2 isolation and Phase 3 runtime contracts are accepted prerequisites for scoped local and model execution.
-- Phase 4 establishes safe local filesystem/command/process execution. Phase 5 builds resource/runtime management on that lifecycle.
+- Phase 4 establishes safe local filesystem/command/process execution. Chat-first UX work can proceed in parallel but must respect the existing Phase 4 authorization and execution boundaries. Phase 5 builds resource/runtime management on that lifecycle and still depends on Phase 4 acceptance.
 - Phase 6 integrates GPT-6-authored work with Evo's local execution; it does not require direct access to a ChatGPT session.
 - Phase 7 uses the execution and resource controls from Phases 4–5; local model use must be measured.
 - Phase 8 improves continuity and retrieval but cannot weaken Phase 2 scope isolation.
