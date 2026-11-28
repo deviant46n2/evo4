@@ -606,9 +606,9 @@ export default function App() {
                 <button disabled={approvalBusy !== null} onClick={() => void resolveConversationApproval(run.id, true)}>Approve action</button>
               </div>
             </div>}
-            {Boolean(run.background_events?.length) && <details className="conversation-run-events">
-              <summary>Task progress · {run.background_events.length} events</summary>
-              {run.background_events.slice(-8).map(event => <div className="conversation-run-event" key={event.id}>
+            {(run.background_events ?? []).length > 0 && <details className="conversation-run-events">
+              <summary>Task progress · {(run.background_events ?? []).length} events</summary>
+              {(run.background_events ?? []).slice(-8).map(event => <div className="conversation-run-event" key={event.id}>
                 <span><strong>{event.type.replaceAll("_", " ")}</strong><small>{new Date(event.created_at).toLocaleTimeString()}</small></span>
                 <p>{JSON.stringify(event.payload)}</p>
               </div>)}
