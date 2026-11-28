@@ -15,6 +15,10 @@ Current collaboration:
 - Evo's goal is to progressively take over Kilo's local-hands work. Kilo remains a valuable fallback and independent reviewer even after Evo can perform that work.
 - GitHub is the current shared engineering source of truth and handoff mechanism. Evo does not currently directly control external GPT-6 or Kilo sessions.
 
+## Approved product direction
+
+The chat-first UI/UX vision has been reviewed and approved. `docs/PRODUCT-REDESIGN-PLAN.md` is the product design brief: one continuous assistant identity, chat as the primary interaction surface, project-centered conversations and knowledge, unobtrusive activity, automatic memory synthesis, replaceable models/workflows, and local execution under user control. Approval covers the product vision only; implementation and user-facing acceptance remain pending. Future capabilities such as voice, mobile control, extensive background autonomy, multi-user collaboration, and self-development must not be pulled into the initial redesign scope.
+
 ## Document authority
 
 - `ROADMAP.md`: sole authority for priorities, sequence, phase status, dependencies, and acceptance gates.
