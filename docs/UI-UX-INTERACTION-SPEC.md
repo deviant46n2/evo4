@@ -87,7 +87,7 @@ The project selector should make the current context obvious:
 - A named project means new conversations and work are scoped to that project.
 - If a project has multiple execution workspaces, those are a more technical execution detail and should not be confused with project selection.
 
-Changing the selected project affects new conversations. It must not silently move the currently open conversation or rewrite its history. If a conversation is open in a different scope, retain its actual scope in the header and make the distinction clear.
+Changing the selected project affects new conversations. It must not silently move the currently open conversation or rewrite its history. If a conversation is open in a different scope, retain its actual scope in the header and make the distinction clear. The chat header identifies the open conversation's actual scope, including Global or the exact execution workspace when applicable; it must not imply that changing the new-conversation destination changes the open conversation.
 
 The user can open a project to see its overview and conversations, or start a new conversation directly in that project.
 
