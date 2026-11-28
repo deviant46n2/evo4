@@ -122,6 +122,9 @@ export default function App() {
   const [copied, setCopied] = useState<number | null>(null);
   const [conversationDialog, setConversationDialog] = useState<{ kind: "rename" | "delete"; conversation: Conversation; title: string } | null>(null);
   const [conversationActionBusy, setConversationActionBusy] = useState(false);
+  const conversationActionBusyRef = useRef(false);
+  conversationActionBusyRef.current = conversationActionBusy;
+  const conversationDialogOpen = conversationDialog !== null;
   const endRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const mobileNavRef = useRef<HTMLElement>(null);
@@ -498,14 +501,14 @@ export default function App() {
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, busy]);
 
   useEffect(() => {
-    if (!conversationDialog) return;
+    if (!conversationDialogOpen) return;
     const dialog = conversationDialogRef.current;
     const focusableSelector = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
     const focusable = dialog?.querySelectorAll<HTMLElement>(focusableSelector);
     (dialog?.querySelector<HTMLElement>('[autofocus]') || focusable?.[0])?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        if (!conversationActionBusy) setConversationDialog(null);
+        if (!conversationActionBusyRef.current) setConversationDialog(null);
         event.preventDefault();
         return;
       }
@@ -531,7 +534,7 @@ export default function App() {
       conversationDialogOpenerRef.current?.focus();
       conversationDialogOpenerRef.current = null;
     };
-  }, [conversationDialog, conversationActionBusy]);
+  }, [conversationDialogOpen]);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
