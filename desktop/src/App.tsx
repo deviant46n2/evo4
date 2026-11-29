@@ -853,7 +853,7 @@ export default function App() {
   async function send() {
     const text = draft.trim();
     if (!text || busy || creatingConversation || exportingConversation) return;
-    const draftStorageKey = active ? `conversation:${active}` : `scope:${scopeKey}`;
+    let draftStorageKey = active ? `conversation:${active}` : `scope:${scopeKey}`;
     setError("");
     const turnScope = activeConversationScopeRef.current || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
     const requestedScope = scopeKeyFor(turnScope);
@@ -875,6 +875,12 @@ export default function App() {
         });
         setActiveConversation(created);
         setActive(conversationId);
+        // The first turn creates its conversation lazily. Move the existing
+        // scope draft to that durable conversation key before attempting chat.
+        draftStorageKey = `conversation:${conversationId}`;
+        draftsByKeyRef.current[draftStorageKey] = text;
+        delete draftsByKeyRef.current[`scope:${scopeKey}`];
+        persistDrafts(draftsByKeyRef.current, draftStorageKey);
       }
       const response = await fetch(API + "/chat", {
         method: "POST",
