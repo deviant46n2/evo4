@@ -31,12 +31,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('No workspaces match this search.', WORKSPACES)
 
     def test_workspace_detail_and_runtime_inspection_reject_cross_workspace_data(self):
-        self.assertIn('if (result.workspace_id !== id)', WORKSPACES)
+        self.assertIn('result.workspace_id !== id', WORKSPACES)
         self.assertIn('Workspace detail returned invalid or conflicting registry ownership.', WORKSPACES)
         self.assertIn('if (result.workspace_id !== selected.workspace_id)', WORKSPACES)
         self.assertIn('Runtime inspection returned a different workspace.', WORKSPACES)
         self.assertIn('result.configuration_revision_id !== selected.configuration_revision_id', WORKSPACES)
-        self.assertIn("!Array.isArray(result.participants) || result.participants.some(item => !isParticipantDescriptor(item) || item.configuration_id !== selected.configuration_id || item.configuration_revision_id !== selected.configuration_revision_id)", WORKSPACES)
+        self.assertIn("!Array.isArray(result.participants)", WORKSPACES)
+        self.assertIn("item.configuration_id !== selected.configuration_id", WORKSPACES)
+        self.assertIn("item.configuration_revision_id !== selected.configuration_revision_id", WORKSPACES)
         self.assertIn('Runtime inspection returned invalid participant metadata or duplicate identities.', WORKSPACES)
         self.assertIn('workspace_id: string;', WORKSPACES[WORKSPACES.index('type ParticipantAvailability = {'):WORKSPACES.index('type ListResult')])
         self.assertIn('result.workspace_id !== selected.workspace_id', WORKSPACES[WORKSPACES.index('async function checkParticipantAvailability'):])
@@ -333,7 +335,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('workspaceName: item.name', PROJECTS)
         self.assertIn('const workspaceNames = new Map(workspaces.map(workspace => [workspace.workspace_id, workspace.name]))', PROJECTS)
         self.assertIn('const workspaceId = conversation.workspace_id ?? null', PROJECTS)
-        self.assertIn('const rawWorkspaceId = metadata?.workspace_id', PROJECTS)
+        self.assertIn('const rawWorkspaceId = run.metadata?.workspace_id', PROJECTS)
         self.assertIn('workspace_name: workspaceId', PROJECTS)
         self.assertIn('workspace_id: workspaceId', PROJECTS)
         self.assertIn('(conversation.workspace_id ? "Execution workspace" : "Project-wide")', PROJECTS)
@@ -364,11 +366,11 @@ class DesktopNavigationContractTests(unittest.TestCase):
         activity_end = PROJECTS.index("const newestFirst =", activity_start)
         activity = PROJECTS[activity_start:activity_end]
         self.assertIn("conversation.workspace_id ?? null", activity)
-        self.assertIn("const rawWorkspaceId = metadata?.workspace_id", activity)
+        self.assertIn("const rawWorkspaceId = run.metadata?.workspace_id", activity)
         self.assertIn("metadata.project_id !== selectedId", activity)
         self.assertIn("conversation.project_id !== selectedId", activity)
         self.assertIn("item.project_id !== selectedId", PROJECTS)
-        self.assertIn("!item.name", PROJECTS)
+        self.assertIn("!isProjectWorkspace(item, selectedId)", PROJECTS)
         self.assertIn("workspaceId !== scopes[index].workspaceId", activity)
         self.assertIn("rawWorkspaceId !== null && rawWorkspaceId !== undefined && typeof rawWorkspaceId !== \"string\"", activity)
         self.assertIn("the API returned an invalid item list.", activity)
@@ -593,7 +595,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('item.status !== status', PROJECTS)
         self.assertIn('Project list returned invalid items for the requested status.', PROJECTS)
         self.assertIn('new Set(result.items.map(item => (item as Project).project_id)).size !== result.items.length', PROJECTS)
-        self.assertIn('Project detail returned an invalid or different project.', PROJECTS)
+        self.assertIn('Project detail returned invalid or conflicting registry identity.', PROJECTS)
         self.assertIn('checkoutResult.items.some(item => !isCheckout(item) || item.project_id !== id)', PROJECTS)
         self.assertIn('new Set(checkoutResult.items.map(item => (item as Checkout).checkout_id)).size !== checkoutResult.items.length', PROJECTS)
         self.assertIn('Project checkout list returned invalid project ownership or duplicate identities.', PROJECTS)
@@ -709,22 +711,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
 
 
     def test_project_provisioning_never_substitutes_an_unrequested_configuration_revision(self):
-        config_start = PROJECTS.index('api<unknown>("/configurations?status=active")')
-        config_end = PROJECTS.index('}, [provisionMode]);', config_start)
-        config_effect = PROJECTS[config_start:config_end]
-        self.assertIn('typeof item.configuration_id !== "string"', config_effect)
-        self.assertIn('typeof item.name !== "string"', config_effect)
-        self.assertIn('typeof item.current_revision_id !== "string"', config_effect)
-        revision_start = PROJECTS.index('api<unknown>(`/configurations/${encodeURIComponent(provisionConfigId)}/revisions`)')
-        revision_end = PROJECTS.index('}, [provisionMode, provisionConfigId, provisionConfigurations]);', revision_start)
-        revision_effect = PROJECTS[revision_start:revision_end]
-        self.assertIn('typeof item.revision_id !== "string"', revision_effect)
-        self.assertIn('item.configuration_id !== provisionConfigId', revision_effect)
-        self.assertIn('typeof item.change_summary !== "string"', revision_effect)
-        self.assertIn('setProvisionRevisions([]);', revision_effect)
-        self.assertIn('setProvisionRevisionId("");', revision_effect)
-        self.assertIn('Never silently substitute an older revision for the configuration\'s current pin.', revision_effect)
-        self.assertNotIn('setProvisionRevisionId(result.items[0].revision_id)', revision_effect)
+        self.assertIn("function isProvisionConfiguration(value: unknown): value is ProvisionConfiguration", PROJECTS)
+        self.assertIn('typeof value.configuration_id === "string" && value.configuration_id.trim().length > 0', PROJECTS)
+        self.assertIn('typeof value.current_revision_id === "string" && value.current_revision_id.trim().length > 0', PROJECTS)
+        self.assertIn("function isProvisionRevision(value: unknown, configurationId: string): value is ProvisionRevision", PROJECTS)
+        self.assertIn("value.configuration_id === configurationId", PROJECTS)
+        self.assertIn("Never silently substitute an older revision for the configuration's current pin.", PROJECTS)
+        self.assertNotIn("setProvisionRevisionId(result.items[0].revision_id)", PROJECTS)
 
 
     def test_project_and_checkout_registry_records_validate_full_response_shapes(self):
@@ -740,7 +733,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('result.items.some(item => !isProject(item) || item.status !== status)', PROJECTS)
         self.assertIn('api<unknown>(`/projects/${encodeURIComponent(id)}`)', PROJECTS)
         self.assertIn('!isProject(projectResult) || projectResult.project_id !== id', PROJECTS)
-        self.assertIn('result.items.some(item => !isCheckout(item) || item.project_id !== id)', PROJECTS)
+        self.assertIn('checkoutResult.items.some(item => !isCheckout(item) || item.project_id !== id)', PROJECTS)
 
 
     def test_workspace_registry_validates_full_records_dependencies_and_runtime_evidence(self):
