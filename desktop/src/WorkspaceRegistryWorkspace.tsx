@@ -147,9 +147,12 @@ function isWorkspace(value: unknown): value is Workspace {
 
 function isParticipantDescriptor(value: unknown): value is ParticipantDescriptor {
   const stringRecord = (item: unknown) => isRecord(item) &&
-    Object.values(item).every(entry => typeof entry === "string");
+    Object.entries(item).every(([key, entry]) => key.trim().length > 0 &&
+      typeof entry === "string" && entry.trim().length > 0);
   const limitRecord = (item: unknown) => isRecord(item) &&
-    Object.values(item).every(entry => typeof entry === "string" || typeof entry === "number");
+    Object.entries(item).every(([key, entry]) => key.trim().length > 0 &&
+      ((typeof entry === "string" && entry.trim().length > 0) ||
+        (typeof entry === "number" && Number.isFinite(entry))));
   return isRecord(value) &&
     typeof value.participant_id === "string" && value.participant_id.trim().length > 0 &&
     typeof value.integration_id === "string" && value.integration_id.trim().length > 0 &&
@@ -159,8 +162,11 @@ function isParticipantDescriptor(value: unknown): value is ParticipantDescriptor
     Number.isInteger(value.adapter_contract_version) && (value.adapter_contract_version as number) > 0 &&
     typeof value.adapter_implementation_version === "string" && value.adapter_implementation_version.trim().length > 0 &&
     Array.isArray(value.capabilities) && value.capabilities.every(item => typeof item === "string" && item.trim().length > 0) &&
+    new Set(value.capabilities).size === value.capabilities.length &&
     Array.isArray(value.input_contract_versions) && value.input_contract_versions.every(item => Number.isInteger(item) && item > 0) &&
+    new Set(value.input_contract_versions).size === value.input_contract_versions.length &&
     Array.isArray(value.output_contract_versions) && value.output_contract_versions.every(item => Number.isInteger(item) && item > 0) &&
+    new Set(value.output_contract_versions).size === value.output_contract_versions.length &&
     typeof value.execution_location === "string" && value.execution_location.trim().length > 0 &&
     typeof value.availability === "string" && value.availability.trim().length > 0 &&
     (value.availability_observed_at === null || isTimestamp(value.availability_observed_at)) &&
@@ -182,7 +188,8 @@ function isParticipantAvailability(value: unknown): value is ParticipantAvailabi
     isTimestamp(value.observed_at_utc) &&
     typeof value.probe_kind === "string" && value.probe_kind.length > 0 &&
     value.ephemeral === true &&
-    (value.metadata_preflight === undefined || typeof value.metadata_preflight === "string");
+    (value.metadata_preflight === undefined ||
+      (typeof value.metadata_preflight === "string" && value.metadata_preflight.trim().length > 0));
 }
 
 export function WorkspaceRegistryWorkspace() {
