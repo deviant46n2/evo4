@@ -716,22 +716,22 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       {notice && <div className="configuration-notice" role="status">{notice}</div>}
 
       <div className="configuration-layout">
-        <aside className="configuration-list-panel" role="region" aria-label="Project list" aria-busy={loading}>
+        <aside className="configuration-list-panel" id="project-list-results" role="region" aria-label="Project list" aria-busy={loading}>
           <div className="configuration-list-head">
             <div className="configuration-filters">
               <button type="button" className={filter === "active" ? "selected" : ""} aria-pressed={filter === "active"} onClick={() => setFilter("active")}>Active</button>
               <button type="button" className={filter === "archived" ? "selected" : ""} aria-pressed={filter === "archived"} onClick={() => setFilter("archived")}>Archived</button>
             </div>
-            <span>{visibleProjects.length} / {projects.length}</span>
+            <span className="workspace-count" role="status" aria-live="polite">{visibleProjects.length} shown of {projects.length}</span>
           </div>
           <div className="project-list-search-row">
             <label className="project-list-search">
               <span>Find a project</span>
-              <input type="search" value={projectSearch} onChange={event => setProjectSearch(event.target.value)} placeholder="Search name, description, or type" />
+              <input type="search" value={projectSearch} onChange={event => setProjectSearch(event.target.value)} placeholder="Search name, description, or type" aria-controls="project-list-results" />
             </label>
             {projectSearch && <button type="button" className="quiet-button search-clear" aria-label="Clear project search" onClick={() => setProjectSearch("")}>Clear</button>}
           </div>
-          {loading && <div className="empty-state">Loading projects…</div>}
+          {loading && <div className="empty-state" role="status">Loading projects…</div>}
           {!loading && visibleProjects.map(project => (
             <button
               type="button"
@@ -746,7 +746,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             </button>
           ))}
           {!loading && projects.length === 0 && (
-            <div className="empty-state">
+            <div className="empty-state" role="status">
               {filter === "active" ? "No active projects. Create one to get started." : "No archived projects."}
             </div>
           )}
@@ -914,7 +914,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                 <div className="panel-toolbar">
                   <div><h3>Registered checkouts</h3><p>Existing directories registered with this project. Registration does not create or modify files.</p></div>
                   <div className="inline-actions">
-                    <span className="workspace-count">{checkouts.length} checkouts</span>
+                    <span className="workspace-count" role="status" aria-live="polite">{visibleCheckouts.length} shown of {checkouts.length} checkouts</span>
                     {selected.status === "active" && <button className="quiet-button" disabled={saving} onClick={beginRegisterCheckout}>＋ Register checkout</button>}
                   </div>
                 </div>
@@ -928,6 +928,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                         value={checkoutSearch}
                         onChange={event => setCheckoutSearch(event.target.value)}
                         placeholder="Search path, branch, or commit"
+                        aria-controls="registered-checkout-results"
                       />
                     </label>
                     {checkoutSearch && <button type="button" className="quiet-button search-clear" aria-label="Clear checkout search" onClick={() => setCheckoutSearch("")}>Clear</button>}
@@ -938,7 +939,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                     <button type="button" className={checkoutFilter === "attention" ? "selected" : ""} aria-pressed={checkoutFilter === "attention"} onClick={() => setCheckoutFilter("attention")}>Needs attention ({checkouts.length - checkoutAvailability.available})</button>
                   </div>
                 </div>
-                <div className="project-checkouts" role="region" aria-label="Registered checkouts" aria-busy={saving}>
+                <div className="project-checkouts" id="registered-checkout-results" role="region" aria-label="Registered checkouts" aria-busy={saving}>
                   {visibleCheckouts.map(checkout => (
                     <article className={`project-checkout ${selectedCheckout?.checkout_id === checkout.checkout_id ? "selected" : ""}`} key={checkout.checkout_id}>
                       <div className="project-checkout-main">
@@ -955,8 +956,8 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                       </div>
                     </article>
                   ))}
-                  {checkouts.length === 0 && <div className="empty-state">No checkouts registered to this project.</div>}
-                  {checkouts.length > 0 && visibleCheckouts.length === 0 && <div className="empty-state" role="status">No checkouts match this filter. Change the filter or search terms.</div>}
+                  {checkouts.length === 0 && <div className="empty-state" role="status">No checkouts registered to this project.</div>}
+                  {checkouts.length > 0 && visibleCheckouts.length === 0 && <div className="empty-state" role="status">{checkoutSearch && checkoutFilter !== "all" ? "No checkouts match your search and filter." : checkoutSearch ? "No checkouts match your search." : "No checkouts in this filter."}</div>}
                 </div>
               </section>
 
