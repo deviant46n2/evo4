@@ -180,6 +180,11 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertGreaterEqual(APP.count("assertMessageList(rows);"), 3)
         self.assertIn('}), { projectId: scopeProjectId, workspaceId: scopeWorkspaceId });', APP)
         self.assertIn('}), { projectId, workspaceId: null });', APP)
+        self.assertIn("function assertConversationList(value: unknown, scope: ConversationScope)", APP)
+        self.assertIn('typeof conversation.title !== "string"', APP)
+        self.assertIn('(conversation.project_id ?? null) !== scope.projectId', APP)
+        self.assertIn('new Set(value.map(conversation => conversation.id)).size !== value.length', APP)
+        self.assertGreaterEqual(APP.count("assertConversationList(items,"), 4)
 
     def test_conversation_history_and_pagination_status_are_accessible(self):
         self.assertIn('role="region" aria-label={showArchived ? "Archived conversations" : "Conversation history"}', APP)
