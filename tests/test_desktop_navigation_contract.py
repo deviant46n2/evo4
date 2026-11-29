@@ -18,6 +18,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('loadMoreConversations', APP)
         self.assertIn('Load older conversations', APP)
         self.assertIn('setHasMoreConversations(items.length === 100)', APP)
+        self.assertIn('try { await refreshConversations(); } catch { /* keep the last conversation list */ }', APP)
+        self.assertNotIn('refreshConversations("")', APP)
 
     def test_mobile_toggle_exposes_navigation_relationship_and_state(self):
         self.assertIn('id="primary-navigation"', APP)
