@@ -393,6 +393,11 @@ export function WorkspaceRegistryWorkspace() {
         }),
       );
       if (token === viewGeneration.current) {
+        setWorkspaces(previous => [
+          created,
+          ...previous.filter(item => item.workspace_id !== created.workspace_id),
+        ]);
+        setSearch("");
         setSelectedId(created.workspace_id);
         setSelected(created);
         setMode("view");
