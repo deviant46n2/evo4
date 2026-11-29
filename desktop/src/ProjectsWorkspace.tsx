@@ -29,8 +29,8 @@ type Checkout = {
 
 type ProjectList = { items: Project[]; total: number };
 type CheckoutList = { items: Checkout[]; total: number };
-type ProjectConversation = { id: string; title: string; updated_at?: string; project_id?: string | null; workspace_id?: string | null; workspace_name?: string | null };
-type ProjectRun = { id: string; kind: string; status: string; started_at: string; summary?: string; metadata: Record<string, unknown>; workspace_id?: string | null; workspace_name?: string | null };
+type ProjectConversation = { id: string; title: string; created_at: string; updated_at: string; message_count: number; project_id?: string | null; workspace_id?: string | null; workspace_name?: string | null };
+type ProjectRun = { id: string; kind: string; status: string; started_at: string; summary?: string | null; metadata: Record<string, unknown>; workspace_id?: string | null; workspace_name?: string | null };
 type ProjectWorkspace = { workspace_id: string; name: string; status: string; project_id: string };
 type ProvisionWorkspace = ProjectWorkspace & { project_id: string; configuration_id: string; configuration_revision_id: string; checkout_id: string | null };
 type ProvisionConfiguration = { configuration_id: string; name: string; status: "active" | "archived"; current_revision_id: string };
@@ -132,6 +132,7 @@ function isProjectConversation(value: unknown): value is ProjectConversation {
     typeof value.id === "string" && value.id.trim().length > 0 &&
     typeof value.title === "string" && value.title.trim().length > 0 &&
     typeof value.created_at === "string" && typeof value.updated_at === "string" &&
+    Number.isInteger(value.message_count) && (value.message_count as number) >= 0 &&
     typeof value.project_id === "string" &&
     (value.workspace_id === null || typeof value.workspace_id === "string");
 }
@@ -141,8 +142,9 @@ function isProjectRun(value: unknown): value is ProjectRun {
     typeof value.id === "string" && value.id.trim().length > 0 &&
     typeof value.kind === "string" && value.kind.trim().length > 0 &&
     typeof value.status === "string" && value.status.trim().length > 0 &&
-    typeof value.started_at === "string" && isRecord(value.metadata) &&
-    typeof value.metadata.project_id === "string" &&
+    typeof value.started_at === "string" &&
+    (value.summary === undefined || value.summary === null || typeof value.summary === "string") &&
+    isRecord(value.metadata) && typeof value.metadata.project_id === "string" &&
     (value.metadata.workspace_id === null || value.metadata.workspace_id === undefined ||
       typeof value.metadata.workspace_id === "string");
 }
@@ -414,7 +416,8 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             responseIds.add(conversation.id);
             const previous = conversations.get(conversation.id);
             if (previous && (previous.workspace_id !== workspaceId ||
-                previous.title !== conversation.title || previous.updated_at !== conversation.updated_at)) {
+                previous.title !== conversation.title || previous.created_at !== conversation.created_at ||
+                previous.updated_at !== conversation.updated_at || previous.message_count !== conversation.message_count)) {
               failures.push("Conversations: the same identity returned conflicting ownership or content across scopes.");
               continue;
             }
@@ -457,7 +460,8 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             const previous = runs.get(run.id);
             if (previous && (previous.workspace_id !== workspaceId ||
                 previous.kind !== run.kind || previous.status !== run.status ||
-                previous.started_at !== run.started_at)) {
+                previous.started_at !== run.started_at || previous.summary !== run.summary ||
+                previous.metadata.request !== run.metadata.request)) {
               failures.push("Task activity: the same identity returned conflicting ownership or state across scopes.");
               continue;
             }
