@@ -27,8 +27,6 @@ type Checkout = {
   version: number;
 };
 
-type ProjectList = { items: Project[]; total: number };
-type CheckoutList = { items: Checkout[]; total: number };
 type ProjectConversation = { id: string; title: string; created_at: string; updated_at: string; message_count: number; project_id?: string | null; workspace_id?: string | null; workspace_name?: string | null };
 type ProjectRun = { id: string; kind: string; status: string; started_at: string; summary?: string | null; metadata: Record<string, unknown>; workspace_id?: string | null; workspace_name?: string | null };
 type ProjectWorkspace = { workspace_id: string; name: string; status: string; project_id: string };
