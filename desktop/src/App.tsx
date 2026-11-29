@@ -181,7 +181,7 @@ export default function App() {
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
     const params = new URLSearchParams({ limit: "100" });
     if (query.trim()) params.set("q", query.trim());
-    if (showArchived) params.set("include_archived", "true");
+    if (showArchived) params.set("archived_only", "true");
     scopeParams().forEach((value, key) => params.set(key, value));
     const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
     if (requestId === conversationListRequestRef.current && activeScopeKeyRef.current === requestedScope) {
