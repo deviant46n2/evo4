@@ -440,6 +440,8 @@ Opening a conversation initially loads its newest 100 user and assistant message
 
 ## Conversation history pagination
 
+Creating a conversation is single-flight. Starting creation invalidates pending transcript loads; if the user navigates to another conversation or destination before the create request completes, the late response cannot steal the active view. The new record remains in its original destination history, and composer/send controls stay unavailable while creation is pending.
+
 Active and archived conversation history load the newest 100 matching records first. A **Load older conversations** control retrieves the next page without replacing the visible list. Search, archive mode, or destination-scope changes start a fresh first page. In-flight pagination is invalidated immediately when search, archive mode, or destination scope changes, so late responses cannot append records from the previous view or clear the loading state of a newer request. Stale pagination failures are ignored rather than surfacing errors in a different conversation or filter. The history container exposes a named region and busy state, and pagination status changes are announced politely to assistive technology. Pagination applies after scope, archive-state, and search filters, and the API clamps offsets to a safe non-negative range. The open conversation remains pinned separately when it is outside the loaded page, so pagination does not change which conversation is active.
 
 ## Draft persistence
