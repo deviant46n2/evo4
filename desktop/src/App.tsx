@@ -57,17 +57,33 @@ function loadPersistedDrafts(): Record<string, string> {
   }
 }
 
-function persistDrafts(drafts: Record<string, string>): void {
+function persistDrafts(drafts: Record<string, string>, updatedKey?: string): void {
   try {
     const now = Date.now();
+    let previous: Record<string, { content?: unknown; updatedAt?: unknown }> = {};
+    try {
+      const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) as { version?: unknown; drafts?: unknown } : null;
+      if (parsed?.version === 1 && parsed.drafts && typeof parsed.drafts === "object" && !Array.isArray(parsed.drafts)) {
+        previous = parsed.drafts as Record<string, { content?: unknown; updatedAt?: unknown }>;
+      }
+    } catch { /* Replace malformed storage with the current in-memory drafts. */ }
     const entries = Object.entries(drafts)
       .filter(([key, content]) => (key.startsWith("conversation:") || key.startsWith("scope:")) &&
         typeof content === "string" && content.length > 0 && content.length <= DRAFT_MAX_CHARS)
-      .map(([key, content]) => [key, { content, updatedAt: now }] as const)
-      .slice(-DRAFT_MAX_ENTRIES);
+      .map(([key, content]) => {
+        const prior = previous[key];
+        const updatedAt = key !== updatedKey && prior?.content === content &&
+          typeof prior.updatedAt === "number" && Number.isFinite(prior.updatedAt)
+          ? prior.updatedAt : now;
+        return [key, { content, updatedAt }] as const;
+      })
+      .filter(([, value]) => now - value.updatedAt <= DRAFT_RETENTION_MS)
+      .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
+      .slice(0, DRAFT_MAX_ENTRIES);
     let total = 0;
     const bounded: Record<string, { content: string; updatedAt: number }> = {};
-    for (const [key, value] of entries.reverse()) {
+    for (const [key, value] of entries) {
       if (total + value.content.length > DRAFT_MAX_STORAGE_CHARS) continue;
       bounded[key] = value;
       total += value.content.length;
@@ -1134,7 +1150,7 @@ export default function App() {
           </div>)}
         </details>}
         <div className="composer-wrap">
-          <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => { const value = e.target.value; setDraft(value); draftsByKeyRef.current[active ? `conversation:${active}` : `scope:${scopeKey}`] = value; persistDrafts(draftsByKeyRef.current); }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy || exportingConversation}/>
+          <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => { const value = e.target.value; const key = active ? `conversation:${active}` : `scope:${scopeKey}`; setDraft(value); draftsByKeyRef.current[key] = value; persistDrafts(draftsByKeyRef.current, key); }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy || exportingConversation}/>
             <button className="send-button" onClick={() => void send()} disabled={busy || exportingConversation || !draft.trim() || status !== "connected"} aria-label="Send message">↑</button>
           </div>
           <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span>{active && activeConversationScope?.projectId && <button className="quiet-button" onClick={() => { setFocusedAgentRun(null); setView("agents"); }}>Start coding task</button>}</div>
