@@ -2178,8 +2178,18 @@ def create_app(config_path="config.toml", provider_name=None):
             # delete can therefore happen either before this check or after the
             # reservation is released, never in the middle.
             with locks_guard:
-                if store.get_conversation(conversation_id, project_id=validated_project_id, workspace_id=validated_workspace_id) is None:
+                conversation = store.get_conversation(
+                    conversation_id,
+                    project_id=validated_project_id,
+                    workspace_id=validated_workspace_id,
+                )
+                if conversation is None:
                     raise HTTPException(status_code=404, detail="Conversation not found")
+                if conversation["archived_at"] is not None:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Conversation is archived; restore it before sending messages",
+                    )
                 reservation = conversation_locks.get(conversation_id)
                 if reservation is None:
                     reservation = {"lock": threading.Lock(), "users": 0}
