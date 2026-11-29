@@ -1153,7 +1153,7 @@ export default function App() {
         {conversations.map(conversation => <div key={conversation.id} className={active === conversation.id ? "history-row active" : "history-row"}>
           <button className="history-item" onClick={() => openConversation(conversation)} disabled={busy}>
             <span className="history-title">{conversation.title}</span>
-            <small>{conversation.message_count === undefined ? formatConversationTime(conversation.updated_at) : `${conversation.message_count} ${conversation.message_count === 1 ? "message" : "messages"} · ${formatConversationTime(conversation.updated_at)}`}</small>
+            <small>{formatConversationTime(conversation.updated_at)}</small>
           </button>
           <div className="history-actions">
             {!showArchived && <button aria-label={`Archive ${conversation.title}`} title="Archive" disabled={conversationActionBusy || active === conversation.id} onClick={() => void setConversationArchived(conversation, true)}>▣</button>}
