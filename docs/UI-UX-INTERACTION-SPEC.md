@@ -90,7 +90,7 @@ The project selector should make the current context obvious:
 
 Changing the selected project affects new conversations. It must not silently move the currently open conversation or rewrite its history. If a conversation is open in a different scope, retain its actual scope in the header and make the distinction clear. The chat header identifies the open conversation's actual scope, including Global or the exact execution workspace when applicable; it must not imply that changing the new-conversation destination changes the open conversation. The displayed workspace name must remain accurate when the user changes the destination selector to another project; active-conversation context must not depend on the currently selected project's workspace list. If a selected project or workspace is archived, removed from the active destination list, or otherwise unavailable, reset only the new-conversation destination as appropriate; do not discard an already-open conversation or change its owning scope.
 
-The user can open a project to see its overview and conversations, or start a new conversation directly in that project.
+The user can open a project to see its overview and conversations, or start a new conversation directly in that project. Recent task activity in the project overview provides an Inspect action that opens the corresponding run in Agents, scoped to the project and focused on that run. The transition clears the open conversation from the active view while preserving its draft, so the inspection is not presented as belonging to an unrelated conversation.
 
 ### Conversation list
 
