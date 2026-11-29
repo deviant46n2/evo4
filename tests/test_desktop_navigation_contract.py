@@ -262,6 +262,19 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('No projects match this search.', PROJECTS)
         self.assertIn('.project-list-search input{', CSS)
 
+    def test_checkout_filters_reset_when_switching_projects(self):
+        select_start = PROJECTS.index("async function selectProject(")
+        select_end = PROJECTS.index("function beginCreateProject()", select_start)
+        select_project = PROJECTS[select_start:select_end]
+        self.assertIn('setCheckoutFilter("all")', select_project)
+        self.assertIn('setCheckoutSearch("")', select_project)
+        provision_start = PROJECTS.index("async function submitProvision(")
+        provision_end = PROJECTS.index("async function submitProject(", provision_start)
+        provision = PROJECTS[provision_start:provision_end]
+        self.assertIn('setCheckoutFilter("all")', provision)
+        self.assertIn('setCheckoutSearch("")', provision)
+        self.assertIn('setSelectedCheckout(null)', provision)
+
     def test_project_checkouts_support_search_filtering_and_path_copy(self):
         self.assertIn('checkoutFilter, setCheckoutFilter', PROJECTS)
         self.assertIn('checkoutSearch, setCheckoutSearch', PROJECTS)
