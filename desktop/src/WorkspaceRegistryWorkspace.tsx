@@ -120,6 +120,7 @@ function date(value: string): string {
 
 export function WorkspaceRegistryWorkspace() {
   const [filter, setFilter] = useState<"active" | "archived">("active");
+  const [search, setSearch] = useState("");
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Workspace | null>(null);
@@ -444,6 +445,20 @@ export function WorkspaceRegistryWorkspace() {
     configurations.find(item => item.configuration_id === id)?.name || id;
 
   const selectedRevision = revisions.find(item => item.revision_id === revisionId);
+  const searchTerms = search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const visibleWorkspaces = workspaces.filter(item => {
+    const searchable = [
+      item.name,
+      item.description,
+      item.project_id,
+      item.configuration_id,
+      item.configuration_revision_id,
+      item.checkout_id || "",
+      projectName(item.project_id),
+      configurationName(item.configuration_id),
+    ].join(" ").toLocaleLowerCase();
+    return searchTerms.every(term => searchable.includes(term));
+  });
 
   const loadParticipants = useCallback(async () => {
     if (!selected || selected.status !== "active") return;
@@ -521,18 +536,27 @@ export function WorkspaceRegistryWorkspace() {
       {notice && <div className="configuration-notice" role="status">{notice}</div>}
 
       <div className="configuration-layout">
-        <aside className="configuration-list-panel">
+        <aside className="configuration-list-panel" aria-label="Workspace registry" aria-busy={loading}>
           <div className="configuration-list-head">
             <div className="configuration-filters">
-              <button className={filter === "active" ? "selected" : ""} onClick={() => setFilter("active")}>Active</button>
-              <button className={filter === "archived" ? "selected" : ""} onClick={() => setFilter("archived")}>Archived</button>
+              <button type="button" className={filter === "active" ? "selected" : ""} aria-pressed={filter === "active"} onClick={() => setFilter("active")}>Active</button>
+              <button type="button" className={filter === "archived" ? "selected" : ""} aria-pressed={filter === "archived"} onClick={() => setFilter("archived")}>Archived</button>
             </div>
-            <span>{workspaces.length}</span>
+            <span role="status" aria-live="polite">{visibleWorkspaces.length === workspaces.length ? workspaces.length : `${visibleWorkspaces.length} / ${workspaces.length}`}</span>
           </div>
 
-          {loading && <div className="empty-state">Loading workspaces…</div>}
+          <div className="checkout-search-row">
+            <label className="checkout-search">
+              <span>Search workspaces</span>
+              <input aria-label="Search workspaces" aria-controls="workspace-registry-results" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, project, configuration…" />
+            </label>
+            {search && <button type="button" className="quiet-button search-clear" aria-label="Clear workspace search" onClick={() => setSearch("")}>Clear</button>}
+          </div>
 
-          {!loading && workspaces.map(item => (
+          <div id="workspace-registry-results" role="region" aria-label="Workspace results" aria-busy={loading}>
+          {loading && <div className="empty-state" role="status">Loading workspaces…</div>}
+
+          {!loading && visibleWorkspaces.map(item => (
             <button
               type="button"
               className={`configuration-list-item ${selectedId === item.workspace_id ? "selected" : ""}`}
@@ -546,10 +570,14 @@ export function WorkspaceRegistryWorkspace() {
           ))}
 
           {!loading && workspaces.length === 0 && (
-            <div className="empty-state">
+            <div className="empty-state" role="status">
               {filter === "active" ? "No active workspaces. Create one to get started." : "No archived workspaces."}
             </div>
           )}
+          {!loading && workspaces.length > 0 && visibleWorkspaces.length === 0 && (
+            <div className="empty-state" role="status">No workspaces match this search.</div>
+          )}
+          </div>
 
           <button
             className="quiet-button configuration-refresh"
