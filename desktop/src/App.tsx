@@ -957,8 +957,7 @@ export default function App() {
         setActiveConversation(current => current?.id === conversation.id ? { ...current, archived_at: null } : current);
       }
       if (activeRef.current === conversation.id && archived) {
-        // Archiving an open conversation is not normally offered in the UI,
-        // but keep the active refs and composer coherent if this path is used.
+        // Close the archived transcript and return the composer to the selected destination.
         activeRef.current = null;
         conversationOpenRequestRef.current += 1;
         setLoadingMessages(false);
