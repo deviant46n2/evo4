@@ -99,10 +99,15 @@ if __name__ == "__main__":
 
     def test_conversation_history_offset_returns_disjoint_ordered_pages(self):
         ids = []
-        for title in ("First", "Second", "Third"):
+        for index, title in enumerate(("First", "Second", "Third"), start=1):
             conversation_id = self.store.create_conversation(title)
             self.store.add_message(conversation_id, "user", title)
+            self.store.db.execute(
+                "UPDATE conversations SET updated_at=? WHERE id=?",
+                (f"2026-01-01T00:00:0{index}+00:00", conversation_id),
+            )
             ids.append(conversation_id)
+        self.store.db.commit()
 
         first_page = self.store.list_conversations(limit=2)
         second_page = self.store.list_conversations(limit=2, offset=2)
@@ -112,10 +117,15 @@ if __name__ == "__main__":
 
     def test_conversation_history_offset_applies_after_search_and_archive_filters(self):
         matching_ids = []
-        for title in ("needle one", "needle two", "needle three"):
+        for index, title in enumerate(("needle one", "needle two", "needle three"), start=1):
             conversation_id = self.store.create_conversation(title)
             self.store.add_message(conversation_id, "user", title)
+            self.store.db.execute(
+                "UPDATE conversations SET updated_at=? WHERE id=?",
+                (f"2026-01-01T00:00:0{index}+00:00", conversation_id),
+            )
             matching_ids.append(conversation_id)
+        self.store.db.commit()
         self.store.archive_conversation(matching_ids[1])
 
         active_page = self.store.list_conversations(query="needle", limit=1, offset=1)
