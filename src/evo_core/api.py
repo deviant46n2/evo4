@@ -2120,7 +2120,7 @@ def create_app(config_path="config.toml", provider_name=None):
         return None
 
     @app.get("/api/v1/conversations/{conversation_id}/messages")
-    def messages(conversation_id: str, project_id: str | None = None, workspace_id: str | None = None):
+    def messages(conversation_id: str, project_id: str | None = None, workspace_id: str | None = None, limit: int = 100, offset: int = 0):
         try:
             validated_project_id, validated_workspace_id = store.validate_scope(project_id, workspace_id)
         except ValueError as exc:
@@ -2133,7 +2133,7 @@ def create_app(config_path="config.toml", provider_name=None):
                 "content": row["content"],
                 "created_at": row["created_at"],
             }
-            for row in store.get_messages(conversation_id, 500, project_id=validated_project_id, workspace_id=validated_workspace_id)
+            for row in store.get_messages(conversation_id, min(max(limit, 1), 100), project_id=validated_project_id, workspace_id=validated_workspace_id, offset=min(max(offset, 0), 1000000))
             if row["role"] in {"user", "assistant"}
         ]
 
