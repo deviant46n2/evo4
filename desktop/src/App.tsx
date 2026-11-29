@@ -108,6 +108,8 @@ export default function App() {
   const [active, setActive] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const preserveTranscriptPositionRef = useRef(false);
   const [conversationRuns, setConversationRuns] = useState<ConversationRun[]>([]);
   const [activityError, setActivityError] = useState("");
   const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
@@ -238,7 +240,9 @@ export default function App() {
     setError("");
     try {
       const params = scopeParamsFor(conversationScope);
-      const suffix = params.toString() ? `?${params.toString()}` : "";
+      params.set("limit", "100");
+      params.set("offset", "0");
+      const suffix = `?${params.toString()}`;
       const rows = await request<Message[]>(`/conversations/${encodeURIComponent(conversation.id)}/messages${suffix}`);
       if (requestId !== conversationOpenRequestRef.current || activeScopeKeyRef.current !== requestedScope) return;
       activeRef.current = conversation.id;
@@ -246,6 +250,8 @@ export default function App() {
       setActiveConversation(conversation);
       setActive(conversation.id);
       setMessages(rows);
+      setHasMoreMessages(rows.length === 100);
+      setLoadingOlderMessages(false);
       setDraft(draftsByKeyRef.current[`conversation:${conversation.id}`] || "");
     } catch (e) {
       if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) {
@@ -257,6 +263,32 @@ export default function App() {
       }
     }
   }, [scopeProjectId, scopeWorkspaceId, scopeParamsFor, setConversationScope]);
+
+  const loadOlderMessages = useCallback(async () => {
+    const conversationId = activeRef.current;
+    const conversationScope = activeConversationScopeRef.current;
+    if (!conversationId || !conversationScope || !hasMoreMessages || loadingOlderMessages) return;
+    const openRequestId = conversationOpenRequestRef.current;
+    const params = scopeParamsFor(conversationScope);
+    params.set("limit", "100");
+    params.set("offset", String(messages.length));
+    setLoadingOlderMessages(true);
+    try {
+      const rows = await request<Message[]>(`/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`);
+      if (activeRef.current !== conversationId || openRequestId !== conversationOpenRequestRef.current) return;
+      if (rows.length > 0) {
+        preserveTranscriptPositionRef.current = true;
+        setMessages(current => [...rows, ...current]);
+      }
+      setHasMoreMessages(rows.length === 100);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (activeRef.current === conversationId && openRequestId === conversationOpenRequestRef.current) {
+        setLoadingOlderMessages(false);
+      }
+    }
+  }, [hasMoreMessages, loadingOlderMessages, messages.length, scopeParamsFor]);
 
   useEffect(() => {
     if (view !== "chat" || !active) {
@@ -542,7 +574,13 @@ export default function App() {
     return () => window.clearTimeout(handle);
   }, [search, refreshConversations, scopeKey]);
 
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, busy]);
+  useEffect(() => {
+    if (preserveTranscriptPositionRef.current) {
+      preserveTranscriptPositionRef.current = false;
+      return;
+    }
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, busy]);
 
   useEffect(() => {
     if (!conversationDialogOpen) return;
@@ -911,6 +949,7 @@ export default function App() {
           <p>Ask a question, explore an idea, or continue building Evo.</p>
           <div className="welcome-note"><span>✳</span> Persistent conversations · Local-first · You stay in control</div>
         </div> : <div className="message-list">
+          {hasMoreMessages && <button type="button" className="history-load-more transcript-load-older" onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages}>{loadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}</button>}
           {messages.map((message, index) => <article key={`${message.created_at || index}-${index}`} className={`message ${message.role}`}>
             <div className="avatar">{message.role === "user" ? "Y" : "E"}</div>
             <div className="message-body">
