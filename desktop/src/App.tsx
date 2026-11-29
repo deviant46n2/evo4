@@ -175,6 +175,7 @@ export default function App() {
     // discard or re-scope the conversation currently open.
     activeScopeKeyRef.current = nextKey;
     conversationOpenRequestRef.current += 1;
+    setLoadingOlderMessages(false);
     setScopeProjectId(projectId);
     setScopeWorkspaceId(workspaceId);
     setConversations([]);
@@ -232,6 +233,7 @@ export default function App() {
     setMobileNavOpen(false);
     const requestId = ++conversationOpenRequestRef.current;
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
+    setLoadingOlderMessages(false);
     const conversationScope: ConversationScope = {
       projectId: conversation.project_id !== undefined ? conversation.project_id : scopeProjectId,
       workspaceId: conversation.workspace_id !== undefined ? conversation.workspace_id : scopeWorkspaceId,
@@ -377,6 +379,7 @@ export default function App() {
       setActive(conversation.id);
       setMessages([]);
           setHasMoreMessages(false);
+          setLoadingOlderMessages(false);
       setDraft(draftsByKeyRef.current[`conversation:${conversation.id}`] || "");
       await refreshConversations();
       draftRef.current?.focus();
@@ -401,6 +404,7 @@ export default function App() {
     activeRef.current = null;
     setMessages([]);
           setHasMoreMessages(false);
+          setLoadingOlderMessages(false);
     setConversations([]);
     setLoadingMessages(false);
     setError("");
@@ -422,6 +426,7 @@ export default function App() {
       setActive(conversation.id);
       setMessages([]);
           setHasMoreMessages(false);
+          setLoadingOlderMessages(false);
       setDraft(draftsByKeyRef.current[`conversation:${conversation.id}`] || "");
       const params = new URLSearchParams({ limit: "100", project_id: projectId });
       const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
@@ -452,6 +457,7 @@ export default function App() {
     setActive(conversation.id);
     setMessages([]);
           setHasMoreMessages(false);
+          setLoadingOlderMessages(false);
     setConversations([]);
     setLoadingMessages(true);
     setError("");
@@ -799,6 +805,7 @@ export default function App() {
           setActive(null);
           setMessages([]);
           setHasMoreMessages(false);
+          setLoadingOlderMessages(false);
         }
       }
       setConversationDialog(null);
@@ -831,6 +838,7 @@ export default function App() {
         setConversationScope(null);
         setMessages([]);
           setHasMoreMessages(false);
+          setLoadingOlderMessages(false);
       }
       await refreshConversations();
     } catch (e) {
