@@ -793,7 +793,7 @@ export default function App() {
         {active && activeConversationScope && scopeKeyFor(activeConversationScope) !== scopeKey &&
           <p className="project-context-note">Open conversation: {activeConversationScopeLabel}. New conversations use the selected destination above.</p>}
       </section>
-      <div className="history-head"><span>CONVERSATIONS</span><span>{conversations.length + (showPinnedActiveConversation ? 1 : 0)}</span></div>
+      <div className="history-head"><span>{showArchived ? "ARCHIVED" : "CONVERSATIONS"}</span><button type="button" className="history-filter" aria-pressed={showArchived} onClick={() => setShowArchived(value => !value)}>{showArchived ? "Show active" : "Archive"}</button><span>{conversations.length + (showPinnedActiveConversation && !showArchived ? 1 : 0)}</span></div>
       <div className="search-wrap"><span>⌕</span><input aria-label="Search conversations" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search chats…" /></div>
       <div className="history">
         {showPinnedActiveConversation && activeConversation && <div className="history-row active">
@@ -808,11 +808,13 @@ export default function App() {
             <small>{formatConversationTime(conversation.updated_at)}</small>
           </button>
           <div className="history-actions">
-            <button aria-label={`Rename ${conversation.title}`} title="Rename" onClick={() => openConversationDialog("rename", conversation)}>✎</button>
+            {!showArchived && <button aria-label={`Archive ${conversation.title}`} title="Archive" disabled={conversationActionBusy || active === conversation.id} onClick={() => void setConversationArchived(conversation, true)}>▣</button>}
+            {showArchived && <button aria-label={`Restore ${conversation.title}`} title="Restore" disabled={conversationActionBusy} onClick={() => void setConversationArchived(conversation, false)}>↶</button>}
+            {!showArchived && <button aria-label={`Rename ${conversation.title}`} title="Rename" onClick={() => openConversationDialog("rename", conversation)}>✎</button>}
             <button aria-label={`Delete ${conversation.title}`} title="Delete" onClick={() => openConversationDialog("delete", conversation)}>×</button>
           </div>
         </div>)}
-        {conversations.length === 0 && !showPinnedActiveConversation && <div className="history-empty">{search ? "No matching conversations" : "Your conversations will appear here"}</div>}
+        {conversations.length === 0 && (!showPinnedActiveConversation || showArchived) && <div className="history-empty">{showArchived ? "No archived conversations" : search ? "No matching conversations" : "Your conversations will appear here"}</div>}
       </div>
       <div className="nav-label">TOOLS</div>
       <button className={"nav-item " + (view === "agents" ? "selected" : "")} onClick={() => { setMobileNavOpen(false); setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Agents {view === "agents" && <span className="nav-current">CURRENT</span>}</button>
