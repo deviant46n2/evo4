@@ -86,6 +86,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
 } = {}) {
   const [filter, setFilter] = useState<"active" | "archived">("active");
   const [projects, setProjects] = useState<Project[]>([]);
+  const [projectSearch, setProjectSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Project | null>(null);
   const [checkouts, setCheckouts] = useState<Checkout[]>([]);
@@ -627,6 +628,16 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
     }
   }
   
+  const visibleProjects = useMemo(() => {
+    const query = projectSearch.trim().toLocaleLowerCase();
+    return projects
+      .filter(project => !query || [project.name, project.description, project.project_type || ""]
+        .join(" ")
+        .toLocaleLowerCase()
+        .includes(query))
+      .sort((left, right) => left.name.localeCompare(right.name));
+  }, [projects, projectSearch]);
+
   const visibleCheckouts = useMemo(() => {
     const query = checkoutSearch.trim().toLocaleLowerCase();
     return checkouts
@@ -686,10 +697,14 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
               <button className={filter === "active" ? "selected" : ""} onClick={() => setFilter("active")}>Active</button>
               <button className={filter === "archived" ? "selected" : ""} onClick={() => setFilter("archived")}>Archived</button>
             </div>
-            <span>{projects.length}</span>
+            <span>{visibleProjects.length} / {projects.length}</span>
           </div>
+          <label className="project-list-search">
+            <span>Find a project</span>
+            <input type="search" value={projectSearch} onChange={event => setProjectSearch(event.target.value)} placeholder="Search name, description, or type" />
+          </label>
           {loading && <div className="empty-state">Loading projects…</div>}
-          {!loading && projects.map(project => (
+          {!loading && visibleProjects.map(project => (
             <button
               type="button"
               className={`configuration-list-item ${selectedId === project.project_id ? "selected" : ""}`}
@@ -706,6 +721,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
               {filter === "active" ? "No active projects. Create one to get started." : "No archived projects."}
             </div>
           )}
+          {!loading && projects.length > 0 && visibleProjects.length === 0 && <div className="empty-state">No projects match this search.</div>}
           <button className="quiet-button configuration-refresh" disabled={loading} onClick={() => void refresh()}>Refresh list</button>
         </aside>
 
