@@ -804,5 +804,23 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("!isRevision(full, configurationId)", CONFIGURATIONS)
         self.assertIn("!isConfiguration(updated)", CONFIGURATIONS)
 
+
+    def test_configuration_mutations_invalidate_revision_inspection_and_enforce_monotonic_history(self):
+        submit_start = CONFIGURATIONS.index("async function submit(event: FormEvent)")
+        submit_end = CONFIGURATIONS.index("async function inspectRevision", submit_start)
+        submit = CONFIGURATIONS[submit_start:submit_end]
+        self.assertIn("revisionInspectGeneration.current += 1", submit)
+        self.assertIn("result.configuration.version !== selected.version + 1", submit)
+        self.assertIn("result.revision.revision_number !== previousRevision.revision_number + 1", submit)
+        self.assertIn("The current configuration revision is missing from the loaded history.", submit)
+        self.assertIn('if (filter !== "active")', submit)
+        restore_start = CONFIGURATIONS.index("async function restoreRevision")
+        restore_end = CONFIGURATIONS.index("async function changeStatus", restore_start)
+        restore = CONFIGURATIONS[restore_start:restore_end]
+        self.assertIn("revisionInspectGeneration.current += 1", restore)
+        self.assertIn("!revisions.some(item => item.revision_id === revision.revision_id)", restore)
+        self.assertIn("result.configuration.version !== selected.version + 1", restore)
+        self.assertIn("result.revision.revision_number !== previousRevision.revision_number + 1", restore)
+
 if __name__ == "__main__":
     unittest.main()
