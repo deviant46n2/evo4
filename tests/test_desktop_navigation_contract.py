@@ -5,6 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 APP = (ROOT / "desktop" / "src" / "App.tsx").read_text(encoding="utf-8")
 API = (ROOT / "src" / "evo_core" / "api.py").read_text(encoding="utf-8")
+PROJECTS = (ROOT / "desktop" / "src" / "ProjectsWorkspace.tsx").read_text(encoding="utf-8")
 STORE = (ROOT / "src" / "evo_core" / "store.py").read_text(encoding="utf-8")
 CSS = (ROOT / "desktop" / "src" / "style.css").read_text(encoding="utf-8")
 
@@ -193,6 +194,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('if (!archived && showArchived) setShowArchived(false)', APP)
         self.assertIn('setActiveConversation(current => current?.id === conversation.id ? { ...current, archived_at: null } : current)', APP)
         self.assertIn('disabled={conversationActionBusy || busy || exportingConversation}', APP)
+
+    def test_project_recent_work_can_open_the_matching_agent_run(self):
+        self.assertIn('onOpenRun?: (projectId: string, runId: string) => void', PROJECTS)
+        self.assertIn('onOpenRun?.(selected.project_id, run.id)', PROJECTS)
+        self.assertIn('>Inspect</button>', PROJECTS)
+        self.assertIn('setFocusedAgentRun(runId); setView("agents")', APP)
+        self.assertIn('setScopeProjectId(projectId); setScopeWorkspaceId(null)', APP)
+        self.assertIn('activeRef.current = null; setActive(null); setActiveConversation(null); setConversationScope(null)', APP)
 
     def test_archived_project_name_remains_in_chat_breadcrumb(self):
         self.assertIn(
