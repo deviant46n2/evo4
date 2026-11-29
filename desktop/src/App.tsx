@@ -652,8 +652,13 @@ export default function App() {
 
   useEffect(() => {
     let alive = true;
+    let debounce: number | undefined;
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
     const onFocus = () => {
+      if (debounce !== undefined) {
+        window.clearTimeout(debounce);
+        debounce = undefined;
+      }
       void refreshConversations().catch(error => {
         if (alive && activeScopeKeyRef.current === requestedScope) {
           setError(error instanceof Error ? error.message : String(error));
@@ -661,8 +666,9 @@ export default function App() {
       });
     };
     window.addEventListener("focus", onFocus);
-    const debounce = window.setTimeout(() => {
+    debounce = window.setTimeout(() => {
       if (!alive) return;
+      debounce = undefined;
       refreshConversations().catch(error => {
         if (alive && activeScopeKeyRef.current === requestedScope) {
           setError(error instanceof Error ? error.message : String(error));
@@ -671,12 +677,11 @@ export default function App() {
     }, search.trim() ? 180 : 0);
     return () => {
       alive = false;
-      window.clearTimeout(debounce);
+      if (debounce !== undefined) window.clearTimeout(debounce);
       window.removeEventListener("focus", onFocus);
       // Invalidate an in-flight request immediately when search or scope changes,
       // not only after the replacement request's debounce expires.
       conversationListRequestRef.current += 1;
-      setLoadingMoreConversations(false);
     };
   }, [refreshConversations, search, scopeProjectId, scopeWorkspaceId]);
 
