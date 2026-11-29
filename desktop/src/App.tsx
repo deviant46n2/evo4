@@ -313,8 +313,6 @@ export default function App() {
     setLoadingConversations(true);
     try {
       const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
-      assertConversationList(items, { projectId, workspaceId: null });
-      assertConversationList(items, { projectId: scopeProjectId, workspaceId: scopeWorkspaceId });
       assertConversationList(items, { projectId: scopeProjectId, workspaceId: scopeWorkspaceId });
       if (requestId === conversationListRequestRef.current && activeScopeKeyRef.current === requestedScope) {
         setConversations(items);
@@ -347,6 +345,7 @@ export default function App() {
     setLoadingMoreConversations(true);
     try {
       const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
+      assertConversationList(items, { projectId: scopeProjectId, workspaceId: scopeWorkspaceId });
       if (requestId !== conversationListRequestRef.current || activeScopeKeyRef.current !== requestedScope) return;
       setConversations(current => {
         const known = new Set(current.map(item => item.id));
@@ -591,6 +590,7 @@ export default function App() {
       setDraft(draftsByKeyRef.current[`conversation:${conversation.id}`] || "");
       const params = new URLSearchParams({ limit: "100", project_id: projectId });
       const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
+      assertConversationList(items, { projectId, workspaceId: null });
       if (activeScopeKeyRef.current === requestedScope) setConversations(items);
       draftRef.current?.focus();
     } catch (e) {
