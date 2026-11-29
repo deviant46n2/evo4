@@ -186,14 +186,14 @@ class EvoStore:
                          OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id
                                     AND m.content LIKE ? ESCAPE '!'))
                          AND """ + scope_sql + archive_sql + """
-                         ORDER BY c.updated_at DESC LIMIT ?"""
+                         ORDER BY c.updated_at DESC, c.id DESC LIMIT ?"""
                 params = [pattern, pattern] + scope_params + [
                     max(1, min(int(limit), 500)), max(0, int(offset))
                 ]
                 return self.db.execute(sql + " OFFSET ?", params).fetchall()
             sql = """SELECT c.*, (SELECT COUNT(*) FROM messages m WHERE m.conversation_id=c.id) AS message_count
                      FROM conversations c WHERE """ + scope_sql + archive_sql + """
-                     ORDER BY c.updated_at DESC LIMIT ?"""
+                     ORDER BY c.updated_at DESC, c.id DESC LIMIT ?"""
             params = scope_params + [
                 max(1, min(int(limit), 500)), max(0, int(offset))
             ]
