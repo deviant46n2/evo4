@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 const API = "http://127.0.0.1:8765/api/v1";
 
@@ -90,6 +90,8 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
   const [selected, setSelected] = useState<Project | null>(null);
   const [checkouts, setCheckouts] = useState<Checkout[]>([]);
   const [selectedCheckout, setSelectedCheckout] = useState<Checkout | null>(null);
+  const [checkoutFilter, setCheckoutFilter] = useState<"all" | "available" | "attention">("all");
+  const [checkoutSearch, setCheckoutSearch] = useState("");
   const [recentConversations, setRecentConversations] = useState<ProjectConversation[]>([]);
   const [recentRuns, setRecentRuns] = useState<ProjectRun[]>([]);
   const [projectActivityLoading, setProjectActivityLoading] = useState(false);
@@ -625,6 +627,31 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
     }
   }
   
+  const visibleCheckouts = useMemo(() => {
+    const query = checkoutSearch.trim().toLocaleLowerCase();
+    return checkouts
+      .filter(checkout => {
+        const status = checkout.availability_status;
+        const matchesStatus = checkoutFilter === "all"
+          || (checkoutFilter === "available" && status === "available")
+          || (checkoutFilter === "attention" && status !== "available");
+        const searchable = [checkout.canonical_path, checkout.branch_or_ref || "", checkout.last_known_commit || ""]
+          .join(" ")
+          .toLocaleLowerCase();
+        return matchesStatus && (!query || searchable.includes(query));
+      })
+      .sort((left, right) => left.canonical_path.localeCompare(right.canonical_path));
+  }, [checkouts, checkoutFilter, checkoutSearch]);
+
+  async function copyCheckoutPath(checkout: Checkout) {
+    try {
+      await navigator.clipboard.writeText(checkout.canonical_path);
+      setNotice("Checkout path copied.");
+    } catch {
+      setNotice("Could not copy the checkout path. Select and copy it manually.");
+    }
+  }
+
   const checkoutAvailability = checkouts.reduce(
     (counts, checkout) => {
       const status = checkout.availability_status;
@@ -847,16 +874,33 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                   </div>
                 </div>
 
-                <div className="project-checkouts">
-                  {checkouts.map(checkout => (
+                <div className="checkout-toolbar">
+                  <label className="checkout-search">
+                    <span>Find a checkout</span>
+                    <input
+                      type="search"
+                      value={checkoutSearch}
+                      onChange={event => setCheckoutSearch(event.target.value)}
+                      placeholder="Search path, branch, or commit"
+                    />
+                  </label>
+                  <div className="configuration-filters" role="group" aria-label="Filter checkouts">
+                    <button type="button" className={checkoutFilter === "all" ? "selected" : ""} aria-pressed={checkoutFilter === "all"} onClick={() => setCheckoutFilter("all")}>All ({checkouts.length})</button>
+                    <button type="button" className={checkoutFilter === "available" ? "selected" : ""} aria-pressed={checkoutFilter === "available"} onClick={() => setCheckoutFilter("available")}>Available ({checkoutAvailability.available})</button>
+                    <button type="button" className={checkoutFilter === "attention" ? "selected" : ""} aria-pressed={checkoutFilter === "attention"} onClick={() => setCheckoutFilter("attention")}>Needs attention ({checkouts.length - checkoutAvailability.available})</button>
+                  </div>
+                </div>
+                <div className="project-checkouts" aria-live="polite">
+                  {visibleCheckouts.map(checkout => (
                     <article className={`project-checkout ${selectedCheckout?.checkout_id === checkout.checkout_id ? "selected" : ""}`} key={checkout.checkout_id}>
                       <div className="project-checkout-main">
                         <strong>{checkout.canonical_path}</strong>
                         <small>{checkout.branch_or_ref || "Ref not recorded"} · {checkout.last_known_commit || "Commit not recorded"}</small>
-                        <span className={`checkout-availability ${checkout.availability_status}`}>{checkout.availability_status}</span>
+                        <span className={`checkout-availability ${checkout.availability_status}`}>{checkout.availability_status === "available" ? "Available" : checkout.availability_status === "missing" ? "Directory missing" : checkout.availability_status === "unavailable" ? "Unavailable" : "Status unknown"}</span>
                         <small>Version {checkout.version} · Updated {date(checkout.updated_at)}</small>
                       </div>
                       <div className="inline-actions">
+                        <button className="quiet-button" aria-label={`Copy path: ${checkout.canonical_path}`} disabled={saving} onClick={() => void copyCheckoutPath(checkout)}>Copy path</button>
                         <button className="quiet-button" disabled={saving} onClick={() => beginEditCheckout(checkout)}>Edit metadata</button>
                         <button className="quiet-button" disabled={saving} onClick={() => void refreshAvailability(checkout)}>Refresh availability</button>
                         <button className="quiet-button danger" disabled={saving} onClick={() => void unregisterCheckout(checkout)}>Unregister</button>
@@ -864,6 +908,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                     </article>
                   ))}
                   {checkouts.length === 0 && <div className="empty-state">No checkouts registered to this project.</div>}
+                  {checkouts.length > 0 && visibleCheckouts.length === 0 && <div className="empty-state">No checkouts match this filter. Change the filter or search terms.</div>}
                 </div>
               </section>
 
