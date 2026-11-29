@@ -450,7 +450,7 @@ Conversation-history search waits briefly after typing before requesting results
 
 ## Project registry search
 
-The project registry supports case-insensitive, multi-term search across project names, descriptions, and project types. Checkout search covers canonical paths, branches/refs, and known commit identifiers; every entered term must match somewhere in the searchable record, so users can combine terms without needing an exact phrase. Search can be cleared directly, and project/checkout filters expose their selected state to assistive technology. Empty search results are announced without conflating them with genuinely empty registries.
+The project registry supports case-insensitive, multi-term search across project names, descriptions, and project types. Checkout search covers canonical paths, branches/refs, and known commit identifiers; every entered term must match somewhere in the searchable record, so users can combine terms without needing an exact phrase. These are local in-memory filters, so results update immediately rather than adding network-style debounce latency. Search can be cleared directly, and project/checkout filters expose their selected state to assistive technology. Both lists announce visible-versus-total result counts. Loading, genuinely empty registries, and filtered no-match states are distinct status announcements; checkout messaging also distinguishes a search miss from a filter with no matching records. Search inputs identify the result region they control.
 
 ## Draft persistence
 
