@@ -161,7 +161,7 @@ export function WorkspaceRegistryWorkspace() {
     const result = await api<ListResult<Workspace>>(
       `/workspaces?status=${status}`,
     );
-    if (!Array.isArray(result.items) || result.items.some(item => !item.workspace_id || item.status !== status)) {
+    if (!Array.isArray(result.items) || result.items.some(item => !item.workspace_id || item.status !== status) || new Set(result.items.map(item => item.workspace_id)).size !== result.items.length) {
       throw new Error("Workspace list returned invalid items for the requested status.");
     }
     return result.items;
@@ -243,10 +243,10 @@ export function WorkspaceRegistryWorkspace() {
     ])
       .then(([projectResult, configurationResult]) => {
         if (!alive || token !== dependencyGeneration.current) return;
-        if (!Array.isArray(projectResult.items) || projectResult.items.some(item => !item.project_id)) {
+        if (!Array.isArray(projectResult.items) || projectResult.items.some(item => !item.project_id) || new Set(projectResult.items.map(item => item.project_id)).size !== projectResult.items.length) {
           throw new Error("Project options returned an invalid item list.");
         }
-        if (!Array.isArray(configurationResult.items) || configurationResult.items.some(item => !item.configuration_id)) {
+        if (!Array.isArray(configurationResult.items) || configurationResult.items.some(item => !item.configuration_id) || new Set(configurationResult.items.map(item => item.configuration_id)).size !== configurationResult.items.length) {
           throw new Error("Configuration options returned an invalid item list.");
         }
         setProjects(projectResult.items);
@@ -284,7 +284,7 @@ export function WorkspaceRegistryWorkspace() {
     )
       .then(result => {
         if (!alive || token !== checkoutGeneration.current) return;
-        if (!Array.isArray(result.items) || result.items.some(item => item.project_id !== projectId)) {
+        if (!Array.isArray(result.items) || result.items.some(item => !item.checkout_id || item.project_id !== projectId) || new Set(result.items.map(item => item.checkout_id)).size !== result.items.length) {
           throw new Error("Checkout list returned invalid project ownership.");
         }
         setCheckouts(
@@ -318,7 +318,7 @@ export function WorkspaceRegistryWorkspace() {
     )
       .then(result => {
         if (!alive || token !== revisionGeneration.current) return;
-        if (!Array.isArray(result.items) || result.items.some(item => item.configuration_id !== configurationId)) {
+        if (!Array.isArray(result.items) || result.items.some(item => !item.revision_id || item.configuration_id !== configurationId) || new Set(result.items.map(item => item.revision_id)).size !== result.items.length) {
           throw new Error("Revision list returned invalid configuration ownership.");
         }
         setRevisions(result.items);
@@ -507,7 +507,7 @@ export function WorkspaceRegistryWorkspace() {
       if (result.configuration_revision_id !== selected.configuration_revision_id) {
         throw new Error("Runtime inspection returned a different pinned configuration revision.");
       }
-      if (!Array.isArray(result.participants) || result.participants.some(item => !item.participant_id || item.configuration_revision_id !== selected.configuration_revision_id)) {
+      if (!Array.isArray(result.participants) || result.participants.some(item => !item.participant_id || item.configuration_revision_id !== selected.configuration_revision_id) || new Set(result.participants.map(item => item.participant_id)).size !== result.participants.length) {
         throw new Error("Runtime inspection returned invalid participant ownership.");
       }
       setParticipants(result.participants);
