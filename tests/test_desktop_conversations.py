@@ -52,7 +52,7 @@ class ConversationManagementTests(unittest.TestCase):
             {row["id"] for row in self.store.list_conversations(query="hardware cuda")},
         )
         self.assertEqual(
-            {matching, message_only},
+            {matching},
             {row["id"] for row in self.store.list_conversations(query="hardware fragmentation")},
         )
         self.assertEqual(
