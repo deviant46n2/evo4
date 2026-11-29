@@ -459,6 +459,10 @@ export default function App() {
     setShowArchived(false);
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
     const requestId = ++conversationOpenRequestRef.current;
+    // The pending open request is now stale; do not leave its loading state stuck
+    // if creation fails before a replacement conversation is opened.
+    setLoadingMessages(false);
+    setLoadingOlderMessages(false);
     try {
       const conversation = await request<Conversation>("/conversations", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(scopeBody()),
