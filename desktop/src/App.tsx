@@ -107,6 +107,7 @@ export default function App() {
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
   const [active, setActive] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [conversationRuns, setConversationRuns] = useState<ConversationRun[]>([]);
   const [activityError, setActivityError] = useState("");
   const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
