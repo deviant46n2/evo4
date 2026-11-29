@@ -29,6 +29,15 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('id="workspace-registry-results"', WORKSPACES)
         self.assertIn('No workspaces match this search.', WORKSPACES)
 
+    def test_workspace_detail_and_runtime_inspection_reject_cross_workspace_data(self):
+        self.assertIn('if (result.workspace_id !== id)', WORKSPACES)
+        self.assertIn('Workspace detail returned a different workspace.', WORKSPACES)
+        self.assertIn('if (result.workspace_id !== selected.workspace_id)', WORKSPACES)
+        self.assertIn('Runtime inspection returned a different workspace.', WORKSPACES)
+        self.assertIn('result.configuration_revision_id !== selected.configuration_revision_id', WORKSPACES)
+        self.assertIn('if (!Array.isArray(result.participants))', WORKSPACES)
+        self.assertIn('Runtime inspection returned an invalid participant list.', WORKSPACES)
+
 
     def test_long_conversation_transcripts_load_older_messages_incrementally(self):
         self.assertIn('limit: int = 500, offset: int = 0', API)
