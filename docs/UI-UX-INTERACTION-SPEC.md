@@ -436,7 +436,7 @@ Choose sensible, accessible defaults during visual design. Revisit only when imp
 
 ## Long conversation transcript pagination
 
-Opening a conversation initially loads its newest 100 user and assistant messages. When older messages exist, a **Load earlier messages** control retrieves the preceding page and prepends it to the transcript. The existing transcript remains in place and automatic scrolling to the newest message is suppressed for that prepend. Message pagination is scoped to the conversation's owning project/workspace, ordered chronologically for display, and bounded by the API. New conversations and scope changes reset the older-message state. The transcript must never silently imply that the initially loaded page is the complete history.
+Opening a conversation initially loads its newest 100 user and assistant messages. When older messages exist, a **Load earlier messages** control retrieves the preceding page and prepends it to the transcript. The existing transcript remains in place and automatic scrolling to the newest message is suppressed for that prepend. Message pagination is scoped to the conversation's owning project/workspace, counts only user-visible user/assistant messages (not hidden system or tool records), is ordered chronologically for display, and is bounded by the API. New conversations and scope changes reset the older-message state. The transcript must never silently imply that the initially loaded page is the complete history.
 
 ## Conversation history pagination
 
