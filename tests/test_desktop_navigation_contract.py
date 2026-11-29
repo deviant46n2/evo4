@@ -112,11 +112,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('conversation.message_count === 1 ? "message" : "messages"', APP)
 
     def test_composer_drafts_follow_their_conversation_when_navigating(self):
-        self.assertIn("const draftsByKeyRef = useRef<Record<string, string>>({});", APP)
-        self.assertIn("draftsByKeyRef.current[`conversation:${conversation.id}`] || \"\"", APP)
-        self.assertIn("const draftStorageKey = active ? `conversation:${active}` : `scope:${scopeKey}`;", APP)
-        self.assertIn("draftsByKeyRef.current[draftStorageKey] = \"\"", APP)
-        self.assertIn("draftsByKeyRef.current[active ? `conversation:${active}` : `scope:${scopeKey}`] = e.target.value", APP)
+        self.assertIn("const [initialDraftCache] = useState(() => loadPersistedDrafts());", APP)
+        self.assertIn("useRef<Record<string, string>>(initialDraftCache)", APP)
+        self.assertIn('setDraft(draftsByKeyRef.current[`conversation:${conversation.id}`] || "")', APP)
+        self.assertIn('const key = active ? `conversation:${active}` : `scope:${scopeKey}`', APP)
+        self.assertIn('draftsByKeyRef.current[key] = value', APP)
+        self.assertIn('if (!activeRef.current) setDraft(draftsByKeyRef.current[`scope:${nextKey}`] || "")', APP)
+        self.assertIn('draftsByKeyRef.current[draftStorageKey] = ""', APP)
+        self.assertIn('persistDrafts(draftsByKeyRef.current)', APP)
 
     def test_archived_project_name_remains_in_chat_breadcrumb(self):
         self.assertIn(
@@ -150,15 +153,19 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('const DRAFT_MAX_ENTRIES = 100', APP)
         self.assertIn('const DRAFT_MAX_CHARS = 100_000', APP)
         self.assertIn('const DRAFT_MAX_STORAGE_CHARS = 1_000_000', APP)
-        self.assertIn('loadPersistedDrafts()', APP)
+        self.assertIn('function loadPersistedDrafts(): Record<string, string>', APP)
         self.assertIn('localStorage.getItem(DRAFT_STORAGE_KEY)', APP)
         self.assertIn('localStorage.setItem(DRAFT_STORAGE_KEY', APP)
-        self.assertIn('persistDrafts(draftsByKeyRef.current)', APP)
-        self.assertIn('persistDrafts(draftsByKeyRef.current, key); }}', APP)
+        self.assertIn('parsed.version !== 1', APP)
+        self.assertIn('key.startsWith("conversation:") || key.startsWith("scope:")', APP)
+        self.assertIn('now - item.updatedAt <= DRAFT_RETENTION_MS', APP)
         self.assertIn('prior?.content === content', APP)
-        self.assertIn('now - value.updatedAt <= DRAFT_RETENTION_MS', APP)
-        self.assertIn('draftsByKeyRef.current[active ? `conversation:${active}` : `scope:${scopeKey}`]', APP)
+        self.assertIn('.slice(0, DRAFT_MAX_ENTRIES)', APP)
+        self.assertIn('total + value.content.length > DRAFT_MAX_STORAGE_CHARS', APP)
+        self.assertIn('persistDrafts(draftsByKeyRef.current, key)', APP)
         self.assertIn('delete draftsByKeyRef.current[`conversation:${dialog.conversation.id}`]', APP)
+        self.assertIn('persistDrafts(draftsByKeyRef.current)', APP)
+
 
 
 if __name__ == "__main__":
