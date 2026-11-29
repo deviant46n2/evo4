@@ -664,6 +664,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('function assertConversationRunDetail(value: unknown, runId: string, conversationId: string)', APP)
         self.assertIn('value.id !== runId', APP)
         self.assertIn('value.metadata.conversation_id !== conversationId', APP)
+        self.assertIn('new Set(value.events.map(event => (event as { id: number }).id)).size !== value.events.length', APP)
+        self.assertIn('new Set(value.background_events.map(event => (event as { id: number }).id)).size !== value.background_events.length', APP)
         self.assertIn('assertConversationRunDetail(detail, run.id, active)', APP)
 
         send_start = APP.index("async function send()")
