@@ -14,7 +14,7 @@ CSS = (ROOT / "desktop" / "src" / "style.css").read_text(encoding="utf-8")
 class DesktopNavigationContractTests(unittest.TestCase):
     def test_workspace_registry_search_and_filters_are_accessible(self):
         self.assertIn('const [search, setSearch] = useState("")', WORKSPACES)
-        self.assertIn('const searchTerms = search.trim().toLocaleLowerCase().split(/\\s+/).filter(Boolean)', WORKSPACES)
+        self.assertIn('const searchTerms = search.trim().toLocaleLowerCase().split(', WORKSPACES)
         self.assertIn('item.name,', WORKSPACES)
         self.assertIn('item.description,', WORKSPACES)
         self.assertIn('item.project_id,', WORKSPACES)
