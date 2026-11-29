@@ -468,6 +468,20 @@ export function WorkspaceRegistryWorkspace() {
       setError("Name, project, configuration, and exact configuration revision are required.");
       return;
     }
+    const selectedProject = projects.find(item => item.project_id === projectId && item.status === "active");
+    const selectedConfiguration = configurations.find(item =>
+      item.configuration_id === configurationId && item.status === "active");
+    const selectedRevision = revisions.find(item =>
+      item.revision_id === revisionId && item.configuration_id === configurationId);
+    const selectedCheckout = checkoutId
+      ? checkouts.find(item => item.checkout_id === checkoutId &&
+          item.project_id === projectId && item.availability_status === "available")
+      : null;
+    if (!selectedProject || !selectedConfiguration || !selectedRevision ||
+        (checkoutId && !selectedCheckout)) {
+      setError("The selected project, checkout, configuration, or exact revision is no longer available. Reload the options before creating the workspace.");
+      return;
+    }
 
     const token = viewGeneration.current;
     savingRef.current = true;
