@@ -757,7 +757,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('item.configuration_id !== selected.configuration_id', WORKSPACES)
         self.assertIn('item.configuration_revision_id !== selected.configuration_revision_id', WORKSPACES)
         self.assertIn('result.project_id !== selected.project_id || result.configuration_id !== selected.configuration_id', WORKSPACES)
-        self.assertIn('result.completion_verified', WORKSPACES)
+        self.assertIn('triState(value.completion_verified)', WORKSPACES)
         self.assertIn('result.ephemeral === true', WORKSPACES)
 
 if __name__ == "__main__":
