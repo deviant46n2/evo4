@@ -444,6 +444,10 @@ Global and project-scoped conversation creation share one single-flight guard, p
 
 Active and archived conversation history load the newest 100 matching records first. A **Load older conversations** control retrieves the next page without replacing the visible list. Search, archive mode, or destination-scope changes start a fresh first page. In-flight pagination is invalidated immediately when search, archive mode, or destination scope changes, so late responses cannot append records from the previous view or clear the loading state of a newer request. Stale pagination failures are ignored rather than surfacing errors in a different conversation or filter. The history container exposes a named region and busy state, and pagination status changes are announced politely to assistive technology. Pagination applies after scope, archive-state, and search filters, and the API clamps offsets to a safe non-negative range. The open conversation remains pinned separately when it is outside the loaded page, so pagination does not change which conversation is active.
 
+## Conversation search responsiveness
+
+Conversation-history search waits briefly after typing before requesting results, avoiding a request for every keystroke. A changed search or destination immediately invalidates older in-flight list requests so stale results cannot replace the new scope's results during the debounce interval. Health polling is independent of conversation search; returning to the application refreshes both health and the current conversation list.
+
 ## Project registry search
 
 The project registry supports case-insensitive, multi-term search across project names, descriptions, and project types. Checkout search covers canonical paths, branches/refs, and known commit identifiers; every entered term must match somewhere in the searchable record, so users can combine terms without needing an exact phrase. Search can be cleared directly, and project/checkout filters expose their selected state to assistive technology. Empty search results are announced without conflating them with genuinely empty registries.
