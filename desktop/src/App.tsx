@@ -253,6 +253,10 @@ export default function App() {
     activeScopeKeyRef.current = nextKey;
     conversationOpenRequestRef.current += 1;
     setLoadingOlderMessages(false);
+    // With no open conversation, changing the destination also changes which
+    // unsent draft belongs in the composer. An open conversation keeps its own
+    // draft regardless of the selected destination for future conversations.
+    if (!activeRef.current) setDraft(draftsByKeyRef.current[`scope:${nextKey}`] || "");
     setScopeProjectId(projectId);
     setScopeWorkspaceId(workspaceId);
     setConversations([]);
