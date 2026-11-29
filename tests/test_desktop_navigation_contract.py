@@ -644,3 +644,33 @@ class DesktopNavigationContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+def test_chat_shell_validates_remaining_api_responses_and_avoids_duplicate_history_refreshes(self):
+        self.assertIn("function assertProjectRegistry(value: unknown)", APP)
+        self.assertIn('Project selector returned invalid or duplicate active projects.', APP)
+        self.assertIn("function assertWorkspaceRegistry(value: unknown, projectId: string)", APP)
+        self.assertIn('item.project_id !== projectId || item.status !== "active"', APP)
+        self.assertIn("function assertConversationRunList(value: unknown)", APP)
+        self.assertIn("function assertConversationRunDetail(value: unknown)", APP)
+
+        send_start = APP.index("async function send()")
+        send_end = APP.index("function openConversationDialog", send_start)
+        send = APP[send_start:send_end]
+        self.assertIn("validateCreatedConversation(await request<Conversation>", send)
+        self.assertIn("}), turnScope);", send)
+        self.assertIn("assertMessageList(persisted)", send)
+        self.assertIn("shouldRefreshConversations = true", send)
+        self.assertEqual(send.count("refreshConversations("), 1)
+
+        activity_start = APP.index('const rows = await request<unknown>(`/agents?')
+        activity_end = APP.index("setConversationRuns(detailed)", activity_start)
+        activity = APP[activity_start:activity_end]
+        self.assertIn("assertConversationRunList(rows)", activity)
+        self.assertIn("assertConversationRunDetail(detail)", activity)
+
+        self.assertIn('request<unknown>("/projects?status=active")', APP)
+        self.assertIn("assertProjectRegistry(result)", APP)
+        self.assertIn('request<unknown>(`/workspaces?project_id=', APP)
+        self.assertIn("assertWorkspaceRegistry(result, scopeProjectId)", APP)
+        self.assertNotIn("refreshConversations(search).catch", APP)
+
