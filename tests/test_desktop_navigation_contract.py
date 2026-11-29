@@ -408,6 +408,20 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertNotIn('method: "DELETE"', APP[export_start:export_end])
 
 
+    def test_chat_request_acceptance_precedes_draft_clear_and_optimistic_messages(self):
+        send_start = APP.index("async function send()")
+        send_end = APP.index("function openConversationDialog", send_start)
+        send = APP[send_start:send_end]
+        request_index = send.index('const response = await fetch(API + "/chat"')
+        accepted_index = send.index("if (!response.ok || !response.body)")
+        clear_index = send.index('setDraft("");')
+        optimistic_index = send.index('setMessages(previous => [...previous, { role: "user", content: text }')
+        self.assertLess(request_index, accepted_index)
+        self.assertLess(accepted_index, clear_index)
+        self.assertLess(clear_index, optimistic_index)
+        self.assertIn("Keep the persisted composer draft until the API accepts the turn.", send)
+        self.assertIn("persistDrafts(draftsByKeyRef.current)", send)
+
     def test_unsent_drafts_persist_locally_with_bounded_retention(self):
         self.assertIn('const DRAFT_STORAGE_KEY = "evo.desktop.drafts.v1"', APP)
         self.assertIn('const DRAFT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000', APP)
