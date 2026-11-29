@@ -108,6 +108,20 @@ class ConversationArchiveTests(unittest.TestCase):
             & {row["content"] for row in older_page}
         )
 
+    def test_visible_transcript_pagination_ignores_hidden_message_roles(self):
+        conversation_id = self.store.create_conversation("Visible transcript")
+        self.store.add_message(conversation_id, "user", "First")
+        self.store.add_message(conversation_id, "system", "Internal context")
+        self.store.add_message(conversation_id, "user", "Second")
+        self.store.add_message(conversation_id, "tool", "Tool output")
+        self.store.add_message(conversation_id, "assistant", "Third")
+        self.store.add_message(conversation_id, "user", "Fourth")
+
+        latest_page = self.store.get_messages(conversation_id, limit=2, visible_only=True)
+        older_page = self.store.get_messages(conversation_id, limit=2, offset=2, visible_only=True)
+        self.assertEqual(["Third", "Fourth"], [row["content"] for row in latest_page])
+        self.assertEqual(["First", "Second"], [row["content"] for row in older_page])
+
     def test_message_history_offset_is_clamped_to_non_negative(self):
         conversation_id = self.store.create_conversation("Transcript offset")
         self.store.add_message(conversation_id, "user", "First")
