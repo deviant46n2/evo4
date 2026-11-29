@@ -79,6 +79,12 @@ function nullable(value: string): string | null {
   return trimmed ? trimmed : null;
 }
 
+function matchesSearch(searchable: string, query: string): boolean {
+  const normalized = searchable.toLocaleLowerCase();
+  return query.trim().toLocaleLowerCase().split(/\\s+/).filter(Boolean)
+    .every(term => normalized.includes(term));
+}
+
 export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onOpenRun }: {
   onStartConversation?: (projectId: string) => void;
   onOpenConversation?: (projectId: string, projectName: string, conversation: ProjectConversation) => void;
@@ -649,17 +655,17 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
   }
 
   const visibleProjects = useMemo(() => {
-    const query = projectSearch.trim().toLocaleLowerCase();
+    const query = projectSearch.trim();
     return projects
-      .filter(project => !query || [project.name, project.description, project.project_type || ""]
-        .join(" ")
-        .toLocaleLowerCase()
-        .includes(query))
+      .filter(project => !query || matchesSearch(
+        [project.name, project.description, project.project_type || ""].join(" "),
+        query,
+      ))
       .sort((left, right) => left.name.localeCompare(right.name));
   }, [projects, projectSearch]);
 
   const visibleCheckouts = useMemo(() => {
-    const query = checkoutSearch.trim().toLocaleLowerCase();
+    const query = checkoutSearch.trim();
     return checkouts
       .filter(checkout => {
         const status = checkout.availability_status;
@@ -667,9 +673,8 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
           || (checkoutFilter === "available" && status === "available")
           || (checkoutFilter === "attention" && status !== "available");
         const searchable = [checkout.canonical_path, checkout.branch_or_ref || "", checkout.last_known_commit || ""]
-          .join(" ")
-          .toLocaleLowerCase();
-        return matchesStatus && (!query || searchable.includes(query));
+          .join(" ");
+        return matchesStatus && (!query || matchesSearch(searchable, query));
       })
       .sort((left, right) => left.canonical_path.localeCompare(right.canonical_path));
   }, [checkouts, checkoutFilter, checkoutSearch]);
@@ -711,23 +716,27 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       {notice && <div className="configuration-notice" role="status">{notice}</div>}
 
       <div className="configuration-layout">
-        <aside className="configuration-list-panel">
+        <aside className="configuration-list-panel" role="region" aria-label="Project list" aria-busy={loading}>
           <div className="configuration-list-head">
             <div className="configuration-filters">
-              <button className={filter === "active" ? "selected" : ""} onClick={() => setFilter("active")}>Active</button>
-              <button className={filter === "archived" ? "selected" : ""} onClick={() => setFilter("archived")}>Archived</button>
+              <button type="button" className={filter === "active" ? "selected" : ""} aria-pressed={filter === "active"} onClick={() => setFilter("active")}>Active</button>
+              <button type="button" className={filter === "archived" ? "selected" : ""} aria-pressed={filter === "archived"} onClick={() => setFilter("archived")}>Archived</button>
             </div>
             <span>{visibleProjects.length} / {projects.length}</span>
           </div>
-          <label className="project-list-search">
-            <span>Find a project</span>
-            <input type="search" value={projectSearch} onChange={event => setProjectSearch(event.target.value)} placeholder="Search name, description, or type" />
-          </label>
+          <div className="project-list-search-row">
+            <label className="project-list-search">
+              <span>Find a project</span>
+              <input type="search" value={projectSearch} onChange={event => setProjectSearch(event.target.value)} placeholder="Search name, description, or type" />
+            </label>
+            {projectSearch && <button type="button" className="quiet-button search-clear" onClick={() => setProjectSearch("")}>Clear</button>}
+          </div>
           {loading && <div className="empty-state">Loading projects…</div>}
           {!loading && visibleProjects.map(project => (
             <button
               type="button"
               className={`configuration-list-item ${selectedId === project.project_id ? "selected" : ""}`}
+              aria-pressed={selectedId === project.project_id}
               key={project.project_id}
               onClick={() => void selectProject(project.project_id)}
             >
@@ -741,7 +750,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
               {filter === "active" ? "No active projects. Create one to get started." : "No archived projects."}
             </div>
           )}
-          {!loading && projects.length > 0 && visibleProjects.length === 0 && <div className="empty-state">No projects match this search.</div>}
+          {!loading && projects.length > 0 && visibleProjects.length === 0 && <div className="empty-state" role="status">No projects match this search.</div>}
           <button className="quiet-button configuration-refresh" disabled={loading} onClick={() => void refresh()}>Refresh list</button>
         </aside>
 
@@ -911,22 +920,25 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                 </div>
 
                 <div className="checkout-toolbar">
-                  <label className="checkout-search">
-                    <span>Find a checkout</span>
-                    <input
-                      type="search"
-                      value={checkoutSearch}
-                      onChange={event => setCheckoutSearch(event.target.value)}
-                      placeholder="Search path, branch, or commit"
-                    />
-                  </label>
+                  <div className="checkout-search-row">
+                    <label className="checkout-search">
+                      <span>Find a checkout</span>
+                      <input
+                        type="search"
+                        value={checkoutSearch}
+                        onChange={event => setCheckoutSearch(event.target.value)}
+                        placeholder="Search path, branch, or commit"
+                      />
+                    </label>
+                    {checkoutSearch && <button type="button" className="quiet-button search-clear" onClick={() => setCheckoutSearch("")}>Clear</button>}
+                  </div>
                   <div className="configuration-filters" role="group" aria-label="Filter checkouts">
                     <button type="button" className={checkoutFilter === "all" ? "selected" : ""} aria-pressed={checkoutFilter === "all"} onClick={() => setCheckoutFilter("all")}>All ({checkouts.length})</button>
                     <button type="button" className={checkoutFilter === "available" ? "selected" : ""} aria-pressed={checkoutFilter === "available"} onClick={() => setCheckoutFilter("available")}>Available ({checkoutAvailability.available})</button>
                     <button type="button" className={checkoutFilter === "attention" ? "selected" : ""} aria-pressed={checkoutFilter === "attention"} onClick={() => setCheckoutFilter("attention")}>Needs attention ({checkouts.length - checkoutAvailability.available})</button>
                   </div>
                 </div>
-                <div className="project-checkouts">
+                <div className="project-checkouts" role="region" aria-label="Registered checkouts" aria-busy={saving}>
                   {visibleCheckouts.map(checkout => (
                     <article className={`project-checkout ${selectedCheckout?.checkout_id === checkout.checkout_id ? "selected" : ""}`} key={checkout.checkout_id}>
                       <div className="project-checkout-main">
