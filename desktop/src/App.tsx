@@ -19,6 +19,7 @@ type StreamEvent = { event: string; data: unknown };
 function validateCreatedConversation(conversation: Conversation, scope: ConversationScope): Conversation {
   if (
     typeof conversation?.id !== "string" || !conversation.id.trim() ||
+    typeof conversation.title !== "string" || !conversation.title.trim() ||
     (conversation.project_id ?? null) !== scope.projectId ||
     (conversation.workspace_id ?? null) !== scope.workspaceId
   ) {
@@ -83,10 +84,11 @@ function assertConversationRunList(value: unknown): asserts value is Conversatio
   }
 }
 
-type ConversationRunDetail = Pick<ConversationRun, "pending_approval" | "events" | "background_events">;
+type ConversationRunDetail = Pick<ConversationRun, "id" | "metadata" | "pending_approval" | "events" | "background_events">;
 
-function assertConversationRunDetail(value: unknown): asserts value is ConversationRunDetail {
-  if (!isRecord(value) ||
+function assertConversationRunDetail(value: unknown, runId: string, conversationId: string): asserts value is ConversationRunDetail {
+  if (!isRecord(value) || value.id !== runId || !isRecord(value.metadata) ||
+    value.metadata.conversation_id !== conversationId ||
     (value.events !== undefined && (!Array.isArray(value.events) || value.events.some(event =>
       !isRecord(event) || typeof event.id !== "number" || typeof event.tool_name !== "string" ||
       typeof event.output !== "string" || typeof event.status !== "string" || typeof event.created_at !== "string"
@@ -521,7 +523,7 @@ export default function App() {
           try {
             detail = await request<unknown>(`/agents/${encodeURIComponent(run.id)}?${params.toString()}`);
           } catch { return run; }
-          assertConversationRunDetail(detail);
+          assertConversationRunDetail(detail, run.id, active);
           const pending = detail.pending_approval || null;
           return { ...run, pending_approval: pending && resolvedApprovalIds.current.has(pending.id) ? null : pending, events: detail.events || [], background_events: detail.background_events || [] };
         }));
