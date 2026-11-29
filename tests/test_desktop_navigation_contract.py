@@ -4,6 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = (ROOT / "desktop" / "src" / "App.tsx").read_text(encoding="utf-8")
+API = (ROOT / "src" / "evo_core" / "api.py").read_text(encoding="utf-8")
 CSS = (ROOT / "desktop" / "src" / "style.css").read_text(encoding="utf-8")
 
 
