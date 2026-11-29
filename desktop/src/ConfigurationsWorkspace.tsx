@@ -187,6 +187,7 @@ export function ConfigurationsWorkspace() {
     try {
       const items = await loadConfigurations(filter);
       if (generation !== detailGeneration.current) return;
+      setConfigurations(items);
       if (selectedId && items.some(item => item.configuration_id === selectedId)) {
         await loadDetail(selectedId, generation);
       } else {
@@ -211,6 +212,7 @@ export function ConfigurationsWorkspace() {
     loadConfigurations(filter)
       .then(items => {
         if (!alive || generation !== detailGeneration.current) return;
+        setConfigurations(items);
         if (selectedId && items.some(item => item.configuration_id === selectedId)) {
           return loadDetail(selectedId, generation);
         }
@@ -301,13 +303,13 @@ export function ConfigurationsWorkspace() {
     setNotice("");
     try {
       if (mode === "create") {
-        const result = await api<RevisionResult>("/configurations", json({
+        const result = await api<unknown>("/configurations", json({
           name: name.trim(),
           description,
           change_summary: changeSummary,
           definition: parsed,
         }));
-        if (
+        if (!isRevisionResult(result) ||
           !result.configuration.configuration_id ||
           result.configuration.name !== name.trim() ||
           result.configuration.status !== "active" ||
@@ -324,9 +326,9 @@ export function ConfigurationsWorkspace() {
         setSelectedRevision(result.revision);
         setMode("view");
         setNotice("Configuration created.");
-        await loadConfigurations(filter);
+        setConfigurations(await loadConfigurations(filter));
       } else if (mode === "edit" && selected) {
-        const result = await api<RevisionResult>(
+        const result = await api<unknown>(
           `/configurations/${encodeURIComponent(selected.configuration_id)}/revisions`,
           json({
             definition: parsed,
@@ -337,7 +339,7 @@ export function ConfigurationsWorkspace() {
             description,
           }),
         );
-        if (
+        if (!isRevisionResult(result) ||
           result.configuration.configuration_id !== selected.configuration_id ||
           result.configuration.status !== selected.status ||
           result.configuration.name !== name.trim() ||
@@ -354,7 +356,7 @@ export function ConfigurationsWorkspace() {
         setSelectedRevision(result.revision);
         setMode("view");
         setNotice(`Revision ${result.revision.revision_number} created.`);
-        await loadConfigurations(filter);
+        setConfigurations(await loadConfigurations(filter));
       }
     } catch (e) {
       setError(errorText(e));
@@ -371,10 +373,10 @@ export function ConfigurationsWorkspace() {
     setError("");
     setNotice("");
     try {
-      const full = await api<Revision>(
+      const full = await api<unknown>(
         `/configurations/${encodeURIComponent(configurationId)}/revisions/${encodeURIComponent(revision.revision_id)}`,
       );
-      if (full.configuration_id !== configurationId || full.revision_id !== revision.revision_id) {
+      if (!isRevision(full, configurationId) || full.revision_id !== revision.revision_id) {
         throw new Error("Revision detail returned a different configuration revision.");
       }
       if (generation === detailGeneration.current && request === revisionInspectGeneration.current) {
@@ -399,14 +401,14 @@ export function ConfigurationsWorkspace() {
     setError("");
     setNotice("");
     try {
-      const result = await api<RevisionResult>(
+      const result = await api<unknown>(
         `/configurations/${encodeURIComponent(selected.configuration_id)}/restore/${encodeURIComponent(revision.revision_id)}`,
         json({
           expected_version: selected.version,
           change_summary: summary,
         }),
       );
-      if (
+      if (!isRevisionResult(result) ||
         result.configuration.configuration_id !== selected.configuration_id ||
         result.configuration.status !== selected.status ||
         result.revision.configuration_id !== selected.configuration_id ||
@@ -421,7 +423,7 @@ export function ConfigurationsWorkspace() {
       setRevisions(previous => [result.revision, ...previous]);
       setSelectedRevision(result.revision);
       setNotice(`Restored as new revision ${result.revision.revision_number}. Previous revisions remain intact.`);
-      await loadConfigurations(filter);
+      setConfigurations(await loadConfigurations(filter));
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -440,7 +442,7 @@ export function ConfigurationsWorkspace() {
     setError("");
     setNotice("");
     try {
-      const updated = await api<Configuration>(
+      const updated = await api<unknown>(
         `/configurations/${encodeURIComponent(selected.configuration_id)}`,
         {
           method: "PATCH",
@@ -448,7 +450,7 @@ export function ConfigurationsWorkspace() {
           body: JSON.stringify({ status: nextStatus, expected_version: selected.version }),
         },
       );
-      if (updated.configuration_id !== selected.configuration_id || updated.status !== nextStatus) {
+      if (!isConfiguration(updated) || updated.configuration_id !== selected.configuration_id || updated.status !== nextStatus) {
         throw new Error("Configuration status update returned a different configuration or status.");
       }
       setSelected(updated);
