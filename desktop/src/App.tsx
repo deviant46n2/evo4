@@ -554,6 +554,29 @@ export default function App() {
     }
   }
 
+  function openProjectRun(projectId: string, runId: string) {
+    setMobileNavOpen(false);
+    conversationOpenRequestRef.current += 1;
+    conversationListRequestRef.current += 1;
+    activeScopeKeyRef.current = `${projectId}:`;
+    activeRef.current = null;
+    setActive(null);
+    setActiveConversation(null);
+    setConversationScope(null);
+    setMessages([]);
+    setHasMoreMessages(false);
+    setLoadingMessages(false);
+    setLoadingOlderMessages(false);
+    setScopeProjectId(projectId);
+    setScopeWorkspaceId(null);
+    setDraft(draftsByKeyRef.current[`scope:${projectId}:`] || "");
+    setConversations([]);
+    setLoadingMoreConversations(false);
+    setShowArchived(false);
+    setFocusedAgentRun(runId);
+    setView("agents");
+  }
+
   async function openProjectConversation(projectId: string, projectName: string, conversation: { id: string; title: string; updated_at?: string; workspace_id?: string | null }) {
     setMobileNavOpen(false);
     if (busy) return;
@@ -1217,7 +1240,7 @@ export default function App() {
           </div>
           <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span>{active && activeConversationScope?.projectId && <button className="quiet-button" onClick={() => { setFocusedAgentRun(null); setView("agents"); }}>Start coding task</button>}</div>
         </div>
-      </section> : view === "agents" ? <AgentsWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope}/> : view === "memory" ? <MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }} onOpenConversation={(projectId, projectName, conversation) => { void openProjectConversation(projectId, projectName, conversation); }} onOpenRun={(projectId, runId) => { activeRef.current = null; setActive(null); setActiveConversation(null); setConversationScope(null); setScopeProjectId(projectId); setScopeWorkspaceId(null); activeScopeKeyRef.current = `${projectId}:`; setFocusedAgentRun(runId); setView("agents"); }}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
+      </section> : view === "agents" ? <AgentsWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope}/> : view === "memory" ? <MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }} onOpenConversation={(projectId, projectName, conversation) => { void openProjectConversation(projectId, projectName, conversation); }} onOpenRun={openProjectRun}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
     </main>
   </div>;
 }
