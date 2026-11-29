@@ -133,7 +133,7 @@ function isProjectConversation(value: unknown): value is ProjectConversation {
   return isRecord(value) &&
     typeof value.id === "string" && value.id.trim().length > 0 &&
     typeof value.title === "string" && value.title.trim().length > 0 &&
-    typeof value.created_at === "string" && typeof value.updated_at === "string" &&
+    isTimestamp(value.created_at) && isTimestamp(value.updated_at) &&
     Number.isInteger(value.message_count) && (value.message_count as number) >= 0 &&
     typeof value.project_id === "string" && value.project_id.trim().length > 0 &&
     (value.workspace_id === null || (typeof value.workspace_id === "string" && value.workspace_id.trim().length > 0));
