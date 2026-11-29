@@ -40,7 +40,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("item.configuration_id !== selected.configuration_id", WORKSPACES)
         self.assertIn("item.configuration_revision_id !== selected.configuration_revision_id", WORKSPACES)
         self.assertIn('Runtime inspection returned invalid participant metadata or duplicate identities.', WORKSPACES)
-        self.assertIn('workspace_id: string;', WORKSPACES[WORKSPACES.index('type ParticipantAvailability = {'):WORKSPACES.index('type ListResult')])
+        self.assertIn('workspace_id: string;', WORKSPACES[WORKSPACES.index('type ParticipantAvailability = {'):WORKSPACES.index('class ApiError extends Error')])
         self.assertIn('result.workspace_id !== selected.workspace_id', WORKSPACES[WORKSPACES.index('async function checkParticipantAvailability'):])
         self.assertIn('result.participant_id !== participantId', WORKSPACES[WORKSPACES.index('async function checkParticipantAvailability'):])
         self.assertIn('value.ephemeral === true', WORKSPACES)
