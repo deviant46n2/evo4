@@ -176,6 +176,11 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("@media(hover:none){.history-actions{opacity:1}", CSS)
         self.assertIn(".history-actions button:focus-visible{outline:2px solid", CSS)
 
+    def test_conversation_history_announces_empty_state_and_marks_current_conversation(self):
+        self.assertIn('aria-current="page" onClick={() => openConversation(activeConversation)}', APP)
+        self.assertIn('aria-current={active === conversation.id ? "page" : undefined}', APP)
+        self.assertIn('className="history-empty" role="status">{showArchived ? "No archived conversations"', APP)
+
     def test_conversation_history_rows_prioritize_recency_over_message_counts(self):
         self.assertIn('formatConversationTime(conversation.updated_at)', APP)
         self.assertNotIn('conversation.message_count === undefined ? formatConversationTime', APP)
