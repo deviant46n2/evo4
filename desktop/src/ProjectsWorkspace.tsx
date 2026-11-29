@@ -157,6 +157,41 @@ function isProjectWorkspace(value: unknown, projectId: string): value is Project
     (value.status === "active" || value.status === "archived");
 }
 
+function isProvisionConfiguration(value: unknown): value is ProvisionConfiguration {
+  return isRecord(value) &&
+    typeof value.configuration_id === "string" && value.configuration_id.trim().length > 0 &&
+    typeof value.name === "string" && value.name.trim().length > 0 &&
+    value.status === "active" &&
+    typeof value.current_revision_id === "string" && value.current_revision_id.trim().length > 0;
+}
+
+function isProvisionRevision(value: unknown, configurationId: string): value is ProvisionRevision {
+  return isRecord(value) &&
+    typeof value.revision_id === "string" && value.revision_id.trim().length > 0 &&
+    value.configuration_id === configurationId &&
+    Number.isInteger(value.revision_number) && (value.revision_number as number) > 0 &&
+    typeof value.change_summary === "string";
+}
+
+function isProvisionResult(value: unknown): value is ProjectProvisionResult {
+  if (!isRecord(value) || typeof value.operation_id !== "string" || !value.operation_id.trim() ||
+      typeof value.status !== "string" || typeof value.workspace_bound !== "boolean" ||
+      (value.canonical_path !== null && typeof value.canonical_path !== "string") ||
+      (value.error !== null && typeof value.error !== "string")) return false;
+  const projectValid = value.project === null || isProject(value.project);
+  const checkoutValid = value.checkout === null || isCheckout(value.checkout);
+  const workspace = value.workspace;
+  const workspaceValid = workspace === null || (isRecord(workspace) &&
+    typeof workspace.workspace_id === "string" && workspace.workspace_id.trim().length > 0 &&
+    typeof workspace.name === "string" && workspace.name.trim().length > 0 &&
+    typeof workspace.project_id === "string" && workspace.project_id.trim().length > 0 &&
+    (workspace.status === "active" || workspace.status === "archived") &&
+    typeof workspace.configuration_id === "string" && workspace.configuration_id.trim().length > 0 &&
+    typeof workspace.configuration_revision_id === "string" && workspace.configuration_revision_id.trim().length > 0 &&
+    (workspace.checkout_id === null || typeof workspace.checkout_id === "string"));
+  return projectValid && checkoutValid && workspaceValid;
+}
+
 export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onOpenRun }: {
   onStartConversation?: (projectId: string) => void;
   onOpenConversation?: (projectId: string, projectName: string, conversation: ProjectConversation) => void;
@@ -516,11 +551,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       .then(result => {
         if (!alive) return;
         if (!isRecord(result) || !Array.isArray(result.items) ||
-            result.items.some(item => !isRecord(item) ||
-              typeof item.configuration_id !== "string" || !item.configuration_id.trim() ||
-              typeof item.name !== "string" || !item.name.trim() ||
-              item.status !== "active" ||
-              typeof item.current_revision_id !== "string" || !item.current_revision_id.trim()) ||
+            result.items.some(item => !isProvisionConfiguration(item)) ||
             new Set(result.items.map(item => (item as ProvisionConfiguration).configuration_id)).size !== result.items.length) {
           throw new Error("Provisioning configuration options returned invalid identities or status.");
         }
@@ -543,12 +574,9 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       .then(result => {
         if (!alive) return;
         if (!isRecord(result) || !Array.isArray(result.items) ||
-            result.items.some(item => !isRecord(item) ||
-              typeof item.revision_id !== "string" || !item.revision_id.trim() ||
-              item.configuration_id !== provisionConfigId ||
-              !Number.isInteger(item.revision_number) || (item.revision_number as number) < 1 ||
-              typeof item.change_summary !== "string") ||
-            new Set(result.items.map(item => (item as ProvisionRevision).revision_id)).size !== result.items.length) {
+            result.items.some(item => !isProvisionRevision(item, provisionConfigId)) ||
+            new Set(result.items.map(item => (item as ProvisionRevision).revision_id)).size !== result.items.length ||
+            new Set(result.items.map(item => (item as ProvisionRevision).revision_number)).size !== result.items.length) {
           throw new Error("Provisioning revision list returned invalid configuration ownership or duplicate identities.");
         }
         setProvisionRevisions(result.items);
@@ -589,7 +617,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
     setError("");
     setNotice("");
     try {
-      const result = await api<ProjectProvisionResult>(
+      const result = await api<unknown>(
         "/projects/provision",
         json("POST", {
           name: provisionName.trim(),
@@ -600,7 +628,8 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
         }),
       );
       if (
-        !result.operation_id || result.status !== "completed" || !result.canonical_path ||
+        !isProvisionResult(result) ||
+        result.status !== "completed" || !result.canonical_path ||
         !result.project?.project_id || result.project.name !== provisionName.trim() ||
         result.project.status !== "active" ||
         !result.checkout?.checkout_id || result.checkout.project_id !== result.project.project_id ||
