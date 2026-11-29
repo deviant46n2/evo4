@@ -199,9 +199,18 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('onOpenRun?: (projectId: string, runId: string) => void', PROJECTS)
         self.assertIn('onOpenRun?.(selected.project_id, run.id)', PROJECTS)
         self.assertIn('>Inspect</button>', PROJECTS)
-        self.assertIn('setFocusedAgentRun(runId); setView("agents")', APP)
-        self.assertIn('setScopeProjectId(projectId); setScopeWorkspaceId(null)', APP)
-        self.assertIn('activeRef.current = null; setActive(null); setActiveConversation(null); setConversationScope(null)', APP)
+        self.assertIn("function openProjectRun(projectId: string, runId: string)", APP)
+        handler_start = APP.index("function openProjectRun(")
+        handler_end = APP.index("async function openProjectConversation", handler_start)
+        handler = APP[handler_start:handler_end]
+        self.assertIn('setFocusedAgentRun(runId)', handler)
+        self.assertIn('setScopeProjectId(projectId)', handler)
+        self.assertIn('setScopeWorkspaceId(null)', handler)
+        self.assertIn('activeRef.current = null', handler)
+        self.assertIn('setActiveConversation(null)', handler)
+        self.assertIn('setDraft(draftsByKeyRef.current[`scope:${projectId}:`] || "")', handler)
+        self.assertIn('conversationOpenRequestRef.current += 1', handler)
+        self.assertIn('setMessages([])', handler)
 
     def test_archived_project_name_remains_in_chat_breadcrumb(self):
         self.assertIn(
