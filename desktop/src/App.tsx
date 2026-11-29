@@ -796,7 +796,7 @@ export default function App() {
       <div className="history-head"><span>{showArchived ? "ARCHIVED" : "CONVERSATIONS"}</span><button type="button" className="history-filter" aria-pressed={showArchived} onClick={() => setShowArchived(value => !value)}>{showArchived ? "Show active" : "Archive"}</button><span>{conversations.length + (showPinnedActiveConversation && !showArchived ? 1 : 0)}</span></div>
       <div className="search-wrap"><span>⌕</span><input aria-label="Search conversations" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search chats…" /></div>
       <div className="history">
-        {showPinnedActiveConversation && activeConversation && <div className="history-row active">
+        {!showArchived && showPinnedActiveConversation && activeConversation && <div className="history-row active">
           <button className="history-item" onClick={() => openConversation(activeConversation)} disabled={busy}>
             <span className="history-title">{activeConversation.title}</span>
             <small>Currently open · {activeConversationScopeLabel || "Current conversation"}</small>
