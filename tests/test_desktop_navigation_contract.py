@@ -69,7 +69,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         end = APP.index("async function startProjectConversation", start)
         create = APP[start:end]
         self.assertIn("conversationCreateInFlightRef.current || projectConversationStartRef.current || busy", create)
-        self.assertIn("conversationCreateInFlightRef.current || busy", APP[APP.index("async function startProjectConversation"):APP.index("async function openProjectConversation")])
+        self.assertIn("busy || projectConversationStartRef.current || conversationCreateInFlightRef.current", APP[APP.index("async function startProjectConversation"):APP.index("async function openProjectConversation")])
         project_start = APP.index("async function startProjectConversation")
         project_end = APP.index("async function openProjectConversation", project_start)
         project_create = APP[project_start:project_end]
