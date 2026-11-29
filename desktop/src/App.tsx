@@ -674,7 +674,7 @@ export default function App() {
 
   async function send() {
     const text = draft.trim();
-    if (!text || busy) return;
+    if (!text || busy || exportingConversation) return;
     const draftStorageKey = active ? `conversation:${active}` : `scope:${scopeKey}`;
     setError("");
     const turnScope = activeConversationScopeRef.current || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
@@ -860,7 +860,7 @@ export default function App() {
     const conversation = activeConversation;
     const conversationId = activeRef.current;
     const conversationScope = activeConversationScopeRef.current;
-    if (!conversation || !conversationId || !conversationScope || exportingConversation) return;
+    if (!conversation || !conversationId || !conversationScope || exportingConversation || busy) return;
     setExportingConversation(true);
     setError("");
     try {
@@ -1012,7 +1012,7 @@ export default function App() {
         </select>}
       </div>
       <div className="topbar-right">
-          {view === "chat" && active && <button type="button" className="quiet-button" onClick={() => void exportActiveConversation()} disabled={exportingConversation}>{exportingConversation ? "Exporting…" : "Export chat"}</button>}
+          {view === "chat" && active && <button type="button" className="quiet-button" onClick={() => void exportActiveConversation()} disabled={exportingConversation || busy}>{exportingConversation ? "Exporting…" : "Export chat"}</button>}
           <span className="privacy-label"><span/> LOCAL API</span><div className="model-pill">{health?.model || "Model unavailable"}</div></div>
       </header>
       {view === "chat" ? <section className="chat-area">
@@ -1072,8 +1072,8 @@ export default function App() {
           </div>)}
         </details>}
         <div className="composer-wrap">
-          <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => { setDraft(e.target.value); draftsByKeyRef.current[active ? `conversation:${active}` : `scope:${scopeKey}`] = e.target.value; }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy}/>
-            <button className="send-button" onClick={() => void send()} disabled={busy || !draft.trim() || status !== "connected"} aria-label="Send message">↑</button>
+          <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => { setDraft(e.target.value); draftsByKeyRef.current[active ? `conversation:${active}` : `scope:${scopeKey}`] = e.target.value; }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy || exportingConversation}/>
+            <button className="send-button" onClick={() => void send()} disabled={busy || exportingConversation || !draft.trim() || status !== "connected"} aria-label="Send message">↑</button>
           </div>
           <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span>{active && activeConversationScope?.projectId && <button className="quiet-button" onClick={() => { setFocusedAgentRun(null); setView("agents"); }}>Start coding task</button>}</div>
         </div>
