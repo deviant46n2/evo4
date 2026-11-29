@@ -87,6 +87,41 @@ function date(value: string): string {
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isConfiguration(value: unknown): value is Configuration {
+  return isRecord(value) &&
+    typeof value.configuration_id === "string" && value.configuration_id.trim().length > 0 &&
+    typeof value.name === "string" && value.name.trim().length > 0 &&
+    typeof value.description === "string" &&
+    (value.status === "active" || value.status === "archived") &&
+    typeof value.current_revision_id === "string" && value.current_revision_id.trim().length > 0 &&
+    typeof value.created_at === "string" && typeof value.updated_at === "string" &&
+    Number.isInteger(value.version) && (value.version as number) > 0;
+}
+
+function isRevision(value: unknown, configurationId?: string): value is Revision {
+  return isRecord(value) &&
+    typeof value.revision_id === "string" && value.revision_id.trim().length > 0 &&
+    typeof value.configuration_id === "string" &&
+    (!configurationId || value.configuration_id === configurationId) &&
+    Number.isInteger(value.revision_number) && (value.revision_number as number) > 0 &&
+    Number.isInteger(value.schema_version) && (value.schema_version as number) > 0 &&
+    isRecord(value.definition) &&
+    typeof value.content_hash === "string" && value.content_hash.length > 0 &&
+    (value.parent_revision_id === null || typeof value.parent_revision_id === "string") &&
+    typeof value.change_summary === "string" &&
+    typeof value.created_at === "string" &&
+    isRecord(value.provenance);
+}
+
+function isRevisionResult(value: unknown): value is RevisionResult {
+  return isRecord(value) && isConfiguration(value.configuration) &&
+    isRevision(value.revision, value.configuration.configuration_id);
+}
+
 export function ConfigurationsWorkspace() {
   const [filter, setFilter] = useState<"active" | "archived">("active");
   const [configurations, setConfigurations] = useState<Configuration[]>([]);
@@ -109,39 +144,39 @@ export function ConfigurationsWorkspace() {
   const [notice, setNotice] = useState("");
 
   const loadConfigurations = useCallback(async (status: "active" | "archived") => {
-    const result = await api<ConfigurationList>(
-      `/configurations?status=${status}`,
-    );
-    if (
-      !Array.isArray(result.items) ||
-      result.items.some(item => !item.configuration_id || item.status !== status) ||
-      new Set(result.items.map(item => item.configuration_id)).size !== result.items.length
-    ) {
+    const result = await api<unknown>(`/configurations?status=${status}`);
+    if (!isRecord(result) || !Array.isArray(result.items) ||
+        !Number.isInteger(result.total) || (result.total as number) < result.items.length ||
+        result.items.some(item => !isConfiguration(item) || item.status !== status) ||
+        new Set(result.items.map(item => (item as Configuration).configuration_id)).size !== result.items.length) {
       throw new Error("Configuration list returned invalid items for the requested status.");
     }
-    setConfigurations(result.items);
-    return result.items;
+    // Keep this helper pure with respect to React state. Callers commit only after
+    // checking their own request generation so stale responses cannot win races.
+    return result.items as Configuration[];
   }, []);
 
   const loadDetail = useCallback(async (id: string, generation: number) => {
-    const [configuration, history] = await Promise.all([
-      api<Configuration>(`/configurations/${encodeURIComponent(id)}`),
-      api<RevisionList>(`/configurations/${encodeURIComponent(id)}/revisions`),
+    const [configurationResult, historyResult] = await Promise.all([
+      api<unknown>(`/configurations/${encodeURIComponent(id)}`),
+      api<unknown>(`/configurations/${encodeURIComponent(id)}/revisions`),
     ]);
     if (generation !== detailGeneration.current) return null;
-    if (configuration.configuration_id !== id) {
-      throw new Error("Configuration detail returned a different configuration.");
+    if (!isConfiguration(configurationResult) || configurationResult.configuration_id !== id) {
+      throw new Error("Configuration detail returned an invalid or different configuration.");
     }
-    if (
-      !Array.isArray(history.items) ||
-      history.items.some(item => !item.revision_id || item.configuration_id !== id) ||
-      new Set(history.items.map(item => item.revision_id)).size !== history.items.length
-    ) {
-      throw new Error("Configuration history returned invalid revision ownership or duplicate identities.");
+    if (!isRecord(historyResult) || !Array.isArray(historyResult.items) ||
+        !Number.isInteger(historyResult.total) || (historyResult.total as number) < historyResult.items.length ||
+        historyResult.items.some(item => !isRevision(item, id)) ||
+        new Set(historyResult.items.map(item => (item as Revision).revision_id)).size !== historyResult.items.length ||
+        new Set(historyResult.items.map(item => (item as Revision).revision_number)).size !== historyResult.items.length ||
+        !historyResult.items.some(item => (item as Revision).revision_id === configurationResult.current_revision_id)) {
+      throw new Error("Configuration history returned invalid ownership, duplicate revisions, or a missing current revision.");
     }
-    setSelected(configuration);
-    setRevisions(history.items);
-    return { configuration, revisions: history.items };
+    const history = historyResult.items as Revision[];
+    setSelected(configurationResult);
+    setRevisions(history);
+    return { configuration: configurationResult, revisions: history };
   }, []);
 
   const refresh = useCallback(async () => {
