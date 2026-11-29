@@ -31,7 +31,7 @@ type ProjectList = { items: Project[]; total: number };
 type CheckoutList = { items: Checkout[]; total: number };
 type ProjectConversation = { id: string; title: string; updated_at?: string; project_id?: string | null; workspace_id?: string | null; workspace_name?: string | null };
 type ProjectRun = { id: string; kind: string; status: string; started_at: string; summary?: string; metadata?: Record<string, unknown>; workspace_id?: string | null; workspace_name?: string | null };
-type ProjectWorkspace = { workspace_id: string; name: string; status: string };
+type ProjectWorkspace = { workspace_id: string; name: string; status: string; project_id: string };
 type ProvisionWorkspace = ProjectWorkspace & { project_id: string; configuration_id: string; configuration_revision_id: string; checkout_id: string | null };
 type ProvisionConfiguration = { configuration_id: string; name: string; status: "active" | "archived"; current_revision_id: string };
 type ProvisionRevision = { revision_id: string; configuration_id: string; revision_number: number; change_summary: string };
@@ -312,7 +312,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
         const result = await api<{ items: ProjectWorkspace[] }>(`/workspaces?project_id=${encodeURIComponent(selectedId)}`);
         if (
           !Array.isArray(result.items) ||
-          result.items.some(item => !item.workspace_id || item.status !== "active" && item.status !== "archived") ||
+          result.items.some(item => !item.workspace_id || !item.name || item.project_id !== selectedId || item.status !== "active" && item.status !== "archived") ||
           new Set(result.items.map(item => item.workspace_id)).size !== result.items.length
         ) {
           throw new Error("Project workspace activity returned invalid or duplicate workspace identities.");
