@@ -39,7 +39,8 @@ class ConversationArchiveTests(unittest.TestCase):
 
     def test_archive_respects_conversation_scope(self):
         conversation_id = self.store.create_conversation("Global")
-        self.assertFalse(self.store.archive_conversation(conversation_id, project_id="unknown-project"))
+        with self.assertRaises(ValueError):
+            self.store.archive_conversation(conversation_id, workspace_id="orphan-workspace")
         self.assertEqual([conversation_id], [row["id"] for row in self.store.list_conversations()])
 
     def test_archive_filter_and_search_work_together(self):
