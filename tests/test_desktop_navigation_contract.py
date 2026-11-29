@@ -702,6 +702,9 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("the same identity returned conflicting ownership or state across scopes.", PROJECTS)
         self.assertIn("previous.workspace_id !== workspaceId", PROJECTS)
         self.assertIn("previous.updated_at !== conversation.updated_at", PROJECTS)
+        self.assertIn("Number.isInteger(value.message_count)", PROJECTS)
+        self.assertIn("previous.message_count !== conversation.message_count", PROJECTS)
+        self.assertIn("previous.metadata.request !== run.metadata.request", PROJECTS)
         self.assertIn("previous.started_at !== run.started_at", PROJECTS)
 
 
