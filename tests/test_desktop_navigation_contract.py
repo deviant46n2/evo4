@@ -369,7 +369,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("const rawWorkspaceId = run.metadata?.workspace_id", activity)
         self.assertIn("run.metadata.project_id !== selectedId", activity)
         self.assertIn("conversation.project_id !== selectedId", activity)
-        self.assertIn("item.project_id !== selectedId", PROJECTS)
+        self.assertIn("value.project_id === projectId", PROJECTS)
         self.assertIn("!isProjectWorkspace(item, selectedId)", PROJECTS)
         self.assertIn("workspaceId !== scopes[index].workspaceId", activity)
         self.assertIn("value.metadata.workspace_id === null || value.metadata.workspace_id === undefined", PROJECTS)
