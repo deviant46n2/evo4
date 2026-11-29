@@ -207,14 +207,15 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
     return result.items as Project[];
   }, []);
 
-  const loadDetail = useCallback(async (id: string, token: number) => {
+  const loadDetail = useCallback(async (id: string, token: number, expected?: Project) => {
     const [projectResult, checkoutResult] = await Promise.all([
       api<unknown>(`/projects/${encodeURIComponent(id)}`),
       api<unknown>(`/projects/${encodeURIComponent(id)}/checkouts`),
     ]);
     if (token !== generation.current) return null;
-    if (!isProject(projectResult) || projectResult.project_id !== id) {
-      throw new Error("Project detail returned an invalid or different project.");
+    if (!isProject(projectResult) || projectResult.project_id !== id ||
+        (expected && (projectResult.status !== expected.status || projectResult.version !== expected.version))) {
+      throw new Error("Project detail returned invalid or conflicting registry identity.");
     }
     if (!isRecord(checkoutResult) || !Array.isArray(checkoutResult.items) ||
         !Number.isInteger(checkoutResult.total) || (checkoutResult.total as number) < checkoutResult.items.length ||
@@ -238,7 +239,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       if (token !== generation.current) return;
       setProjects(items);
       if (selectedId && items.some(item => item.project_id === selectedId)) {
-        await loadDetail(selectedId, token);
+        await loadDetail(selectedId, token, items.find(item => item.project_id === selectedId));
       } else {
         setSelectedId(null);
         setSelected(null);
@@ -264,7 +265,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
         if (!alive || token !== generation.current) return;
         setProjects(items);
         if (selectedId && items.some(item => item.project_id === selectedId)) {
-          return loadDetail(selectedId, token);
+          return loadDetail(selectedId, token, items.find(item => item.project_id === selectedId));
         }
         setSelectedId(null);
         setSelected(null);
@@ -300,7 +301,11 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
     setSelectedId(id);
     setLoading(true);
     try {
-      await loadDetail(id, token);
+      const expected = projects.find(item => item.project_id === id);
+      if (!expected) {
+        throw new Error("The selected project is no longer in the loaded registry. Refresh the list and try again.");
+      }
+      await loadDetail(id, token, expected);
     } catch (e) {
       if (token === generation.current) {
         setError(errorText(e));
