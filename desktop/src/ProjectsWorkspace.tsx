@@ -102,6 +102,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isTimestamp(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0 && Number.isFinite(Date.parse(value));
+}
+
 function isProject(value: unknown): value is Project {
   return isRecord(value) &&
     typeof value.project_id === "string" && value.project_id.trim().length > 0 &&
@@ -111,7 +115,7 @@ function isProject(value: unknown): value is Project {
     (value.default_ref === null || typeof value.default_ref === "string") &&
     (value.project_type === null || typeof value.project_type === "string") &&
     (value.status === "active" || value.status === "archived") &&
-    typeof value.created_at === "string" && typeof value.updated_at === "string" &&
+    isTimestamp(value.created_at) && isTimestamp(value.updated_at) &&
     Number.isInteger(value.version) && (value.version as number) > 0;
 }
 
@@ -142,7 +146,7 @@ function isProjectRun(value: unknown): value is ProjectRun {
     typeof value.id === "string" && value.id.trim().length > 0 &&
     typeof value.kind === "string" && value.kind.trim().length > 0 &&
     typeof value.status === "string" && value.status.trim().length > 0 &&
-    typeof value.started_at === "string" &&
+    isTimestamp(value.started_at) &&
     (value.summary === undefined || value.summary === null || typeof value.summary === "string") &&
     isRecord(value.metadata) && typeof value.metadata.project_id === "string" && value.metadata.project_id.trim().length > 0 &&
     (value.metadata.workspace_id === null || value.metadata.workspace_id === undefined ||
@@ -188,7 +192,7 @@ function isProvisionResult(value: unknown): value is ProjectProvisionResult {
     (workspace.status === "active" || workspace.status === "archived") &&
     typeof workspace.configuration_id === "string" && workspace.configuration_id.trim().length > 0 &&
     typeof workspace.configuration_revision_id === "string" && workspace.configuration_revision_id.trim().length > 0 &&
-    (workspace.checkout_id === null || typeof workspace.checkout_id === "string"));
+    (workspace.checkout_id === null || (typeof workspace.checkout_id === "string" && workspace.checkout_id.trim().length > 0)));
   return projectValid && checkoutValid && workspaceValid;
 }
 
