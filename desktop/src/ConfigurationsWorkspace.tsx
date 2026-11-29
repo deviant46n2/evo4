@@ -111,6 +111,9 @@ export function ConfigurationsWorkspace() {
     const result = await api<ConfigurationList>(
       `/configurations?status=${status}`,
     );
+    if (!Array.isArray(result.items)) {
+      throw new Error("Configuration list returned an invalid item list.");
+    }
     setConfigurations(result.items);
     return result.items;
   }, []);
@@ -121,6 +124,12 @@ export function ConfigurationsWorkspace() {
       api<RevisionList>(`/configurations/${encodeURIComponent(id)}/revisions`),
     ]);
     if (generation !== detailGeneration.current) return null;
+    if (configuration.configuration_id !== id) {
+      throw new Error("Configuration detail returned a different configuration.");
+    }
+    if (!Array.isArray(history.items) || history.items.some(item => item.configuration_id !== id)) {
+      throw new Error("Configuration history returned invalid revision ownership.");
+    }
     setSelected(configuration);
     setRevisions(history.items);
     return { configuration, revisions: history.items };
@@ -254,6 +263,9 @@ export function ConfigurationsWorkspace() {
           change_summary: changeSummary,
           definition: parsed,
         }));
+        if (result.configuration.configuration_id !== result.revision.configuration_id) {
+          throw new Error("Configuration creation returned mismatched revision ownership.");
+        }
         setSelectedId(result.configuration.configuration_id);
         setSelected(result.configuration);
         setRevisions([result.revision]);
@@ -273,6 +285,9 @@ export function ConfigurationsWorkspace() {
             description,
           }),
         );
+        if (result.configuration.configuration_id !== selected.configuration_id || result.revision.configuration_id !== selected.configuration_id) {
+          throw new Error("Revision creation returned mismatched configuration ownership.");
+        }
         setSelected(result.configuration);
         setRevisions(previous => [result.revision, ...previous]);
         setSelectedRevision(result.revision);
@@ -294,6 +309,9 @@ export function ConfigurationsWorkspace() {
       const full = await api<Revision>(
         `/configurations/${encodeURIComponent(revision.configuration_id)}/revisions/${encodeURIComponent(revision.revision_id)}`,
       );
+      if (full.configuration_id !== revision.configuration_id || full.revision_id !== revision.revision_id) {
+        throw new Error("Revision detail returned a different configuration revision.");
+      }
       setSelectedRevision(full);
     } catch (e) {
       setError(errorText(e));
@@ -319,6 +337,9 @@ export function ConfigurationsWorkspace() {
           change_summary: summary,
         }),
       );
+      if (result.configuration.configuration_id !== selected.configuration_id || result.revision.configuration_id !== selected.configuration_id) {
+        throw new Error("Revision restore returned mismatched configuration ownership.");
+      }
       setSelected(result.configuration);
       setRevisions(previous => [result.revision, ...previous]);
       setSelectedRevision(result.revision);
