@@ -208,8 +208,19 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('link.download = `${filename}.md`', APP)
         self.assertIn('activeRef.current !== conversationId', APP)
         self.assertIn('setExportingConversation(false)', APP)
-        self.assertIn('if (!text || busy || exportingConversation) return;', APP)
+        self.assertIn('if (!text || busy || creatingConversation || exportingConversation) return;', APP)
         self.assertIn('disabled={exportingConversation || busy}', APP)
+        self.assertIn('const conversationScope = activeConversationScopeRef.current', APP)
+        self.assertIn('const params = scopeParamsFor(conversationScope)', APP)
+        self.assertIn('if (offset >= 1_000_000)', APP)
+        self.assertIn('if (activeRef.current !== conversationId)', APP)
+        self.assertIn('setExportingConversation(true)', APP)
+        self.assertIn('setExportingConversation(false)', APP)
+        self.assertIn('if (!text || busy || creatingConversation || exportingConversation) return;', APP)
+        self.assertIn('disabled={status !== "connected" || busy || creatingConversation || exportingConversation}', APP)
+        export_start = APP.index("async function exportActiveConversation")
+        export_end = APP.index("const headerProjectId", export_start)
+        self.assertNotIn('method: "DELETE"', APP[export_start:export_end])
 
 
     def test_unsent_drafts_persist_locally_with_bounded_retention(self):
