@@ -161,8 +161,8 @@ export function WorkspaceRegistryWorkspace() {
     const result = await api<ListResult<Workspace>>(
       `/workspaces?status=${status}`,
     );
-    if (!Array.isArray(result.items) || result.items.some(item => !item.workspace_id)) {
-      throw new Error("Workspace list returned an invalid item list.");
+    if (!Array.isArray(result.items) || result.items.some(item => !item.workspace_id || item.status !== status)) {
+      throw new Error("Workspace list returned invalid items for the requested status.");
     }
     return result.items;
   }, []);
@@ -406,7 +406,7 @@ export function WorkspaceRegistryWorkspace() {
           checkout_id: checkoutId || null,
         }),
       );
-      if (created.project_id !== projectId || created.configuration_id !== configurationId || created.configuration_revision_id !== revisionId || created.checkout_id !== (checkoutId || null)) {
+      if (!created.workspace_id || created.status !== "active" || created.project_id !== projectId || created.configuration_id !== configurationId || created.configuration_revision_id !== revisionId || created.checkout_id !== (checkoutId || null)) {
         throw new Error("Workspace creation returned mismatched workspace bindings.");
       }
       if (token === viewGeneration.current) {
