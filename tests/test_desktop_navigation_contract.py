@@ -64,6 +64,20 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("setConversationScope(null);", archive)
         self.assertIn("setMessages([]);", archive)
 
+    def test_new_conversation_creation_is_single_flight_and_cannot_steal_navigation(self):
+        start = APP.index("const createConversation = useCallback")
+        end = APP.index("async function startProjectConversation", start)
+        create = APP[start:end]
+        self.assertIn("conversationCreateInFlightRef.current || busy", create)
+        self.assertIn("conversationCreateInFlightRef.current = true", create)
+        self.assertIn("const requestId = ++conversationOpenRequestRef.current", create)
+        self.assertIn("requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope", create)
+        self.assertIn("if (activeScopeKeyRef.current === requestedScope && !showArchived)", create)
+        self.assertIn("conversationCreateInFlightRef.current = false", create)
+        self.assertIn("disabled={busy || creatingConversation}", APP)
+        self.assertIn("if (!text || busy || creatingConversation || exportingConversation) return", APP)
+        self.assertIn("disabled={status !== \"connected\" || busy || creatingConversation || exportingConversation}", APP)
+
     def test_conversation_history_and_pagination_status_are_accessible(self):
         self.assertIn('role="region" aria-label={showArchived ? "Archived conversations" : "Conversation history"}', APP)
         self.assertIn('aria-busy={loadingMoreConversations}', APP)
