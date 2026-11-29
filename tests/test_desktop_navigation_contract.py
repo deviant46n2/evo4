@@ -753,6 +753,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Never silently bind an older revision.', WORKSPACES)
         self.assertNotIn('setRevisionId(result.items[0].revision_id)', WORKSPACES)
         self.assertIn("function isParticipantDescriptor(value: unknown): value is ParticipantDescriptor", WORKSPACES)
+        self.assertIn("value.input_contract_versions.every(item => Number.isInteger(item) && item > 0)", WORKSPACES)
+        self.assertIn("value.output_contract_versions.every(item => Number.isInteger(item) && item > 0)", WORKSPACES)
         self.assertIn("function isParticipantAvailability(value: unknown): value is ParticipantAvailability", WORKSPACES)
         self.assertIn('item.configuration_id !== selected.configuration_id', WORKSPACES)
         self.assertIn('item.configuration_revision_id !== selected.configuration_revision_id', WORKSPACES)
