@@ -134,6 +134,9 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
 
   const fetchProjects = useCallback(async (status: "active" | "archived") => {
     const result = await api<ProjectList>(`/projects?status=${status}`);
+    if (!Array.isArray(result.items)) {
+      throw new Error("Project list returned an invalid item list.");
+    }
     return result.items;
   }, []);
 
@@ -143,6 +146,12 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       api<CheckoutList>(`/projects/${encodeURIComponent(id)}/checkouts`),
     ]);
     if (token !== generation.current) return null;
+    if (project.project_id !== id) {
+      throw new Error("Project detail returned a different project.");
+    }
+    if (!Array.isArray(checkoutResult.items) || checkoutResult.items.some(item => item.project_id !== id)) {
+      throw new Error("Project checkout list returned invalid project ownership.");
+    }
     setSelected(project);
     setCheckouts(checkoutResult.items);
     return { project, checkouts: checkoutResult.items };
@@ -566,6 +575,9 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             last_known_commit: nullable(checkoutCommit),
           }),
         );
+        if (created.project_id !== selected.project_id) {
+          throw new Error("Checkout registration returned a different project.");
+        }
         if (mutationGeneration === generation.current) {
           setCheckouts(previous => [...previous, created]);
           setSelectedCheckout(created);
@@ -581,6 +593,9 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             expected_version: selectedCheckout.version,
           }),
         );
+        if (updated.checkout_id !== selectedCheckout.checkout_id || updated.project_id !== selected.project_id) {
+          throw new Error("Checkout update returned a different checkout or project.");
+        }
         if (mutationGeneration === generation.current) {
           setCheckouts(previous => previous.map(item =>
             item.checkout_id === updated.checkout_id ? updated : item,
@@ -608,6 +623,9 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
         `/checkouts/${encodeURIComponent(checkout.checkout_id)}/refresh-availability`,
         { method: "POST" },
       );
+      if (updated.checkout_id !== checkout.checkout_id || updated.project_id !== checkout.project_id) {
+        throw new Error("Availability refresh returned a different checkout or project.");
+      }
       if (mutationGeneration === generation.current) {
         setCheckouts(previous => previous.map(item =>
           item.checkout_id === updated.checkout_id ? updated : item,
