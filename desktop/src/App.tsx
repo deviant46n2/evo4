@@ -986,6 +986,11 @@ export default function App() {
     const conversationId = activeRef.current;
     const conversationScope = activeConversationScopeRef.current;
     if (!conversation || !conversationId || !conversationScope || exportingConversation || busy) return;
+    const exportRequestId = conversationOpenRequestRef.current;
+    const isCurrentExport = () =>
+      activeRef.current === conversationId &&
+      conversationOpenRequestRef.current === exportRequestId &&
+      scopeKeyFor(activeConversationScopeRef.current || conversationScope) === scopeKeyFor(conversationScope);
     setExportingConversation(true);
     setError("");
     try {
@@ -993,6 +998,8 @@ export default function App() {
       const messages: Message[] = [];
       let offset = 0;
       while (true) {
+        // Stop paging as soon as navigation makes this export stale.
+        if (!isCurrentExport()) return;
         if (offset >= 1_000_000) throw new Error("This conversation exceeds the export safety limit.");
         const pageParams = new URLSearchParams(params);
         pageParams.set("limit", "500");
@@ -1000,11 +1007,12 @@ export default function App() {
         const page = await request<Message[]>(
           `/conversations/${encodeURIComponent(conversationId)}/messages?${pageParams.toString()}`,
         );
+        if (!isCurrentExport()) return;
         messages.push(...page);
         offset += page.length;
         if (page.length < 500) break;
       }
-      if (activeRef.current !== conversationId) throw new Error("The active conversation changed before export completed. Try again.");
+      if (!isCurrentExport()) return;
       const heading = [
         `# ${conversation.title}`,
         "",
@@ -1016,7 +1024,10 @@ export default function App() {
         "",
       ];
       const body = messages.map(message => {
-        const timestamp = message.created_at ? new Date(message.created_at).toISOString() : "Timestamp unavailable";
+        const parsedTimestamp = message.created_at ? new Date(message.created_at) : null;
+        const timestamp = parsedTimestamp && !Number.isNaN(parsedTimestamp.getTime())
+          ? parsedTimestamp.toISOString()
+          : "Timestamp unavailable";
         return `## ${message.role === "user" ? "You" : "Evo"} · ${timestamp}\n\n${message.content}`;
       });
       const markdown = [...heading, ...body].join("\n");
@@ -1032,7 +1043,7 @@ export default function App() {
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (isCurrentExport()) setError(e instanceof Error ? e.message : String(e));
     } finally {
       setExportingConversation(false);
     }
