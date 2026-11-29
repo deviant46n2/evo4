@@ -399,28 +399,29 @@ export function ConfigurationsWorkspace() {
           <h1>AI Configurations</h1>
           <p>Versioned, immutable configuration definitions. Changes create revisions; they never overwrite history.</p>
         </div>
-        <button className="quiet-button" onClick={beginCreate}>＋ New configuration</button>
+        <button className="quiet-button" onClick={beginCreate} disabled={saving}>＋ New configuration</button>
       </div>
 
       {error && <div className="workspace-error" role="alert">{error}</div>}
       {notice && <div className="configuration-notice" role="status">{notice}</div>}
 
       <div className="configuration-layout">
-        <aside className="configuration-list-panel">
+        <aside className="configuration-list-panel" aria-label="Configuration registry" aria-busy={loading || saving}>
           <div className="configuration-list-head">
             <div className="configuration-filters">
-              <button className={filter === "active" ? "selected" : ""} onClick={() => setFilter("active")}>Active</button>
-              <button className={filter === "archived" ? "selected" : ""} onClick={() => setFilter("archived")}>Archived</button>
+              <button type="button" className={filter === "active" ? "selected" : ""} aria-pressed={filter === "active"} onClick={() => setFilter("active")} disabled={saving}>Active</button>
+              <button type="button" className={filter === "archived" ? "selected" : ""} aria-pressed={filter === "archived"} onClick={() => setFilter("archived")} disabled={saving}>Archived</button>
             </div>
             <span>{configurations.length}</span>
           </div>
-          {loading && <div className="empty-state">Loading configurations…</div>}
+          {loading && <div className="empty-state" role="status">Loading configurations…</div>}
           {!loading && configurations.map(item => (
             <button
               type="button"
               className={`configuration-list-item ${selectedId === item.configuration_id ? "selected" : ""}`}
               key={item.configuration_id}
               onClick={() => void selectConfiguration(item.configuration_id)}
+              disabled={saving}
             >
               <strong>{item.name || "Untitled configuration"}</strong>
               <small>Version {item.version} · {item.status}</small>
@@ -428,11 +429,11 @@ export function ConfigurationsWorkspace() {
             </button>
           ))}
           {!loading && configurations.length === 0 && (
-            <div className="empty-state">
+            <div className="empty-state" role="status">
               {filter === "active" ? "No active configurations. Create one to get started." : "No archived configurations."}
             </div>
           )}
-          <button className="quiet-button configuration-refresh" disabled={loading} onClick={() => void refresh()}>Refresh list</button>
+          <button className="quiet-button configuration-refresh" disabled={loading || saving} onClick={() => void refresh()}>Refresh list</button>
         </aside>
 
         <section className="configuration-detail">
@@ -448,15 +449,15 @@ export function ConfigurationsWorkspace() {
 
               <label>
                 Name
-                <input value={name} onChange={e => setName(e.target.value)} maxLength={200} placeholder="e.g. Local coding agent" />
+                <input value={name} onChange={e => setName(e.target.value)} maxLength={200} disabled={saving} placeholder="e.g. Local coding agent" />
               </label>
               <label>
                 Description
-                <textarea value={description} onChange={e => setDescription(e.target.value)} maxLength={4000} rows={2} />
+                <textarea value={description} onChange={e => setDescription(e.target.value)} maxLength={4000} rows={2} disabled={saving} />
               </label>
               <label>
                 Change summary
-                <input value={changeSummary} onChange={e => setChangeSummary(e.target.value)} maxLength={2000} placeholder="What does this configuration change?" />
+                <input value={changeSummary} onChange={e => setChangeSummary(e.target.value)} maxLength={2000} disabled={saving} placeholder="What does this configuration change?" />
               </label>
               <label>
                 Configuration definition (JSON object)
@@ -467,6 +468,7 @@ export function ConfigurationsWorkspace() {
                   spellCheck={false}
                   rows={18}
                   required
+                  disabled={saving}
                 />
               </label>
               <div className="inline-actions">
@@ -516,14 +518,14 @@ export function ConfigurationsWorkspace() {
                 <div className="configuration-revisions">
                   {revisions.map(revision => (
                     <article className={`configuration-revision ${selectedRevision?.revision_id === revision.revision_id ? "selected" : ""}`} key={revision.revision_id}>
-                      <button className="configuration-revision-main" onClick={() => void inspectRevision(revision)}>
+                      <button type="button" className="configuration-revision-main" disabled={saving} onClick={() => void inspectRevision(revision)}>
                         <strong>Revision {revision.revision_number}</strong>
                         <small>{date(revision.created_at)}</small>
                         <small>{revision.change_summary || "No change summary"}</small>
                         {revision.revision_id === selected.current_revision_id && <span className="revision-current">CURRENT</span>}
                       </button>
                       <div className="inline-actions">
-                        <button className="quiet-button" onClick={() => void inspectRevision(revision)}>Inspect</button>
+                        <button type="button" className="quiet-button" disabled={saving} onClick={() => void inspectRevision(revision)}>Inspect</button>
                         {selected.status === "active" && revision.revision_id !== selected.current_revision_id && (
                           <button className="quiet-button" disabled={saving} onClick={() => void restoreRevision(revision)}>Restore as new revision</button>
                         )}
@@ -538,7 +540,7 @@ export function ConfigurationsWorkspace() {
                 <section className="configuration-section">
                   <div className="panel-toolbar">
                     <div><h3>Revision {selectedRevision.revision_number} details</h3><p>Immutable revision content and provenance.</p></div>
-                    <button className="quiet-button" onClick={() => setSelectedRevision(null)}>Close</button>
+                    <button type="button" className="quiet-button" onClick={() => setSelectedRevision(null)}>Close</button>
                   </div>
                   <div className="configuration-meta">
                     <span>Schema <strong>{selectedRevision.schema_version}</strong></span>
