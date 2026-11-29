@@ -374,9 +374,11 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
           }
           for (const run of result.value) {
             const metadata = run.metadata;
-            const workspaceId = metadata?.workspace_id ?? null;
+            const rawWorkspaceId = metadata?.workspace_id;
+            const workspaceId = typeof rawWorkspaceId === "string" ? rawWorkspaceId : null;
             if (
               !run.id || !metadata || metadata.project_id !== selectedId ||
+              (rawWorkspaceId !== null && rawWorkspaceId !== undefined && typeof rawWorkspaceId !== "string") ||
               (workspaceId !== null && workspaceId !== scopes[index].workspaceId)
             ) {
               failures.push("Task activity: the API returned an item outside the requested project/workspace scope.");
