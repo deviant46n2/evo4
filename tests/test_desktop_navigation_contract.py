@@ -339,6 +339,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("const rawWorkspaceId = metadata?.workspace_id", activity)
         self.assertIn("metadata.project_id !== selectedId", activity)
         self.assertIn("conversation.project_id !== selectedId", activity)
+        self.assertIn("item.project_id !== selectedId", PROJECTS)
+        self.assertIn("!item.name", PROJECTS)
         self.assertIn("workspaceId !== scopes[index].workspaceId", activity)
         self.assertIn("rawWorkspaceId !== null && rawWorkspaceId !== undefined && typeof rawWorkspaceId !== \"string\"", activity)
         self.assertIn("the API returned an invalid item list.", activity)
