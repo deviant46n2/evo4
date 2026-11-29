@@ -567,7 +567,7 @@ export function WorkspaceRegistryWorkspace() {
             {search && <button type="button" className="quiet-button search-clear" aria-label="Clear workspace search" onClick={() => setSearch("")} disabled={saving}>Clear</button>}
           </div>
 
-          <div id="workspace-registry-results" role="region" aria-label="Workspace results" aria-busy={loading}>
+          <div id="workspace-registry-results" role="region" aria-label="Workspace results" aria-busy={loading || saving}>
           {loading && <div className="empty-state" role="status">Loading workspaces…</div>}
 
           {!loading && visibleWorkspaces.map(item => (
@@ -620,6 +620,7 @@ export function WorkspaceRegistryWorkspace() {
                   value={name}
                   onChange={e => setName(e.target.value)}
                   maxLength={200}
+                  disabled={saving}
                   required
                 />
               </label>
@@ -630,13 +631,14 @@ export function WorkspaceRegistryWorkspace() {
                   value={description}
                   onChange={e => setDescription(e.target.value)}
                   maxLength={4000}
+                  disabled={saving}
                   rows={3}
                 />
               </label>
 
               <label>
                 Project
-                <select value={projectId} onChange={e => setProjectId(e.target.value)} required>
+                <select value={projectId} onChange={e => setProjectId(e.target.value)} required disabled={saving}>
                   <option value="">Select an active project…</option>
                   {projects.map(item => (
                     <option key={item.project_id} value={item.project_id}>{item.name}</option>
@@ -649,7 +651,7 @@ export function WorkspaceRegistryWorkspace() {
                 <select
                   value={checkoutId}
                   onChange={e => setCheckoutId(e.target.value)}
-                  disabled={!projectId}
+                  disabled={!projectId || saving}
                 >
                   <option value="">No checkout</option>
                   {checkouts.map(item => (
@@ -667,6 +669,7 @@ export function WorkspaceRegistryWorkspace() {
                   value={configurationId}
                   onChange={e => setConfigurationId(e.target.value)}
                   required
+                  disabled={saving}
                 >
                   <option value="">Select an active configuration…</option>
                   {configurations.map(item => (
@@ -680,7 +683,7 @@ export function WorkspaceRegistryWorkspace() {
                 <select
                   value={revisionId}
                   onChange={e => setRevisionId(e.target.value)}
-                  disabled={!configurationId || revisions.length === 0}
+                  disabled={!configurationId || revisions.length === 0 || saving}
                   required
                 >
                   <option value="">Select a revision…</option>
