@@ -461,7 +461,7 @@ export default function App() {
       if (!alive) return;
       const info = await refreshHealth();
       if (alive && info) {
-        try { await refreshConversations(""); } catch { /* keep the last conversation list */ }
+        try { await refreshConversations(); } catch { /* keep the last conversation list */ }
       }
     };
     void guardedRefresh();
