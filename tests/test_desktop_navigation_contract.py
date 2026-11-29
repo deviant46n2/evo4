@@ -69,6 +69,12 @@ class DesktopNavigationContractTests(unittest.TestCase):
     def test_workspace_registry_validates_related_response_ownership(self):
         self.assertIn('item.status !== status', WORKSPACES)
         self.assertIn('Workspace list returned invalid items for the requested status.', WORKSPACES)
+        self.assertIn("new Set(result.items.map(item => item.workspace_id)).size !== result.items.length", WORKSPACES)
+        self.assertIn("new Set(projectResult.items.map(item => item.project_id)).size !== projectResult.items.length", WORKSPACES)
+        self.assertIn("new Set(configurationResult.items.map(item => item.configuration_id)).size !== configurationResult.items.length", WORKSPACES)
+        self.assertIn("new Set(result.items.map(item => item.checkout_id)).size !== result.items.length", WORKSPACES)
+        self.assertIn("new Set(result.items.map(item => item.revision_id)).size !== result.items.length", WORKSPACES)
+        self.assertIn("new Set(result.participants.map(item => item.participant_id)).size !== result.participants.length", WORKSPACES)
         self.assertIn('Project options returned an invalid item list.', WORKSPACES)
         self.assertIn('Configuration options returned an invalid item list.', WORKSPACES)
         self.assertIn('Checkout list returned invalid project ownership.', WORKSPACES)
