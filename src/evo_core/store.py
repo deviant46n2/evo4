@@ -299,12 +299,14 @@ class EvoStore:
         now = utc_now()
         with self.lock:
             try:
-                conversation = self.db.execute("SELECT project_id, workspace_id FROM conversations WHERE id=?",
+                conversation = self.db.execute("SELECT project_id, workspace_id, archived_at FROM conversations WHERE id=?",
                                                (conversation_id,)).fetchone()
                 if conversation is None or not owned_scope_visible(conversation["project_id"],
                                                                  conversation["workspace_id"],
                                                                  project_id, workspace_id):
                     raise ValueError("Conversation not found in the requested scope")
+                if conversation["archived_at"] is not None:
+                    raise ValueError("Conversation is archived; restore it before adding messages")
                 cur = self.db.execute("INSERT INTO messages(conversation_id,role,content,created_at,metadata_json) VALUES(?,?,?,?,?)",
                                       (conversation_id, role, content, now, json.dumps(metadata or {}, ensure_ascii=False)))
                 if role == "user":
