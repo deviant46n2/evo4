@@ -31,7 +31,19 @@ type ProjectList = { items: Project[]; total: number };
 type CheckoutList = { items: Checkout[]; total: number };
 type ProjectConversation = { id: string; title: string; updated_at?: string; project_id?: string | null; workspace_id?: string | null; workspace_name?: string | null };
 type ProjectRun = { id: string; kind: string; status: string; started_at: string; summary?: string; metadata?: Record<string, unknown>; workspace_id?: string | null; workspace_name?: string | null };
-type ProjectWorkspace = { workspace_id: string; name: string; status: string };
+type ProjectWorkspace = { workspace_id: string; name: string; status: string; project_id: string; configuration_id: string; configuration_revision_id: string; checkout_id: string | null };
+type ProvisionConfiguration = { configuration_id: string; name: string; status: "active" | "archived"; current_revision_id: string };
+type ProvisionRevision = { revision_id: string; configuration_id: string; revision_number: number; change_summary: string };
+type ProjectProvisionResult = {
+  operation_id: string;
+  status: string;
+  canonical_path: string | null;
+  project: Project | null;
+  checkout: Checkout | null;
+  workspace: ProjectWorkspace | null;
+  workspace_bound: boolean;
+  error: string | null;
+};
 
 class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -112,8 +124,8 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
   const [parentPath, setParentPath] = useState("");
   const [provisionConfigId, setProvisionConfigId] = useState("");
   const [provisionRevisionId, setProvisionRevisionId] = useState("");
-  const [provisionConfigurations, setProvisionConfigurations] = useState<Array<{configuration_id:string;name:string;status:string;current_revision_id:string}>>([]);
-  const [provisionRevisions, setProvisionRevisions] = useState<Array<{revision_id:string;revision_number:number;change_summary:string}>>([]);
+  const [provisionConfigurations, setProvisionConfigurations] = useState<ProvisionConfiguration[]>([]);
+  const [provisionRevisions, setProvisionRevisions] = useState<ProvisionRevision[]>([]);
   const [provisioning, setProvisioning] = useState(false);
   const [projectName, setProjectName] = useState("");
   const [projectDescription, setProjectDescription] = useState("");
@@ -383,8 +395,16 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
   useEffect(() => {
     if (!provisionMode) return;
     let alive = true;
-    api<{items: Array<{configuration_id:string;name:string;status:string;current_revision_id:string}>}>("/configurations?status=active")
-      .then(result => { if (alive) setProvisionConfigurations(result.items); })
+    api<{items: ProvisionConfiguration[]}>("/configurations?status=active")
+      .then(result => {
+        if (!alive) return;
+        if (!Array.isArray(result.items) ||
+            result.items.some(item => !item.configuration_id || item.status !== "active" || !item.current_revision_id) ||
+            new Set(result.items.map(item => item.configuration_id)).size !== result.items.length) {
+          throw new Error("Provisioning configuration options returned invalid identities or status.");
+        }
+        setProvisionConfigurations(result.items);
+      })
       .catch(e => { if (alive) setError(e instanceof Error ? e.message : String(e)); });
     return () => { alive = false; };
   }, [provisionMode]);
@@ -396,9 +416,15 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       return;
     }
     let alive = true;
-    api<{items: Array<{revision_id:string;revision_number:number;change_summary:string}>}>(`/configurations/${encodeURIComponent(provisionConfigId)}/revisions`)
+    api<{items: ProvisionRevision[]}>(`/configurations/${encodeURIComponent(provisionConfigId)}/revisions`)
       .then(result => {
         if (!alive) return;
+        if (!Array.isArray(result.items) ||
+            result.items.some(item => !item.revision_id || item.configuration_id !== provisionConfigId ||
+              !Number.isInteger(item.revision_number) || item.revision_number < 1) ||
+            new Set(result.items.map(item => item.revision_id)).size !== result.items.length) {
+          throw new Error("Provisioning revision list returned invalid configuration ownership or duplicate identities.");
+        }
         setProvisionRevisions(result.items);
         const configuration = provisionConfigurations.find(item => item.configuration_id === provisionConfigId);
         const current = configuration?.current_revision_id;
@@ -421,20 +447,52 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       setError("Project name and parent directory are required.");
       return;
     }
+    const configurationId = provisionConfigId || null;
+    const revisionId = provisionRevisionId || null;
+    if ((configurationId === null) !== (revisionId === null)) {
+      setError("Choose both a configuration and an exact revision, or leave both unset.");
+      return;
+    }
+    if (configurationId) {
+      const configuration = provisionConfigurations.find(item => item.configuration_id === configurationId && item.status === "active");
+      if (!configuration || !provisionRevisions.some(item => item.revision_id === revisionId && item.configuration_id === configurationId)) {
+        setError("The selected configuration revision is no longer available. Reload the options before provisioning.");
+        return;
+      }
+    }
     setProvisioning(true);
     setError("");
     setNotice("");
     try {
-      const result = await api<{operation_id:string;status:string;canonical_path:string;project:Project;checkout:any;workspace:any;workspace_bound:boolean}>(
+      const result = await api<ProjectProvisionResult>(
         "/projects/provision",
         json("POST", {
           name: provisionName.trim(),
           parent_path: parentPath.trim(),
           description: provisionDescription,
-          configuration_id: provisionConfigId || null,
-          configuration_revision_id: provisionRevisionId || null,
+          configuration_id: configurationId,
+          configuration_revision_id: revisionId,
         }),
       );
+      if (
+        !result.operation_id || result.status !== "completed" || !result.canonical_path ||
+        !result.project?.project_id || result.project.name !== provisionName.trim() ||
+        result.project.status !== "active" ||
+        !result.checkout?.checkout_id || result.checkout.project_id !== result.project.project_id ||
+        result.checkout.canonical_path !== result.canonical_path ||
+        result.checkout.availability_status !== "available" ||
+        result.workspace_bound !== Boolean(configurationId) ||
+        (configurationId && (
+          !result.workspace?.workspace_id || result.workspace.status !== "active" ||
+          result.workspace.project_id !== result.project.project_id ||
+          result.workspace.configuration_id !== configurationId ||
+          result.workspace.configuration_revision_id !== revisionId ||
+          result.workspace.checkout_id !== result.checkout.checkout_id
+        )) ||
+        (!configurationId && result.workspace !== null)
+      ) {
+        throw new Error("Project provisioning returned incomplete or mismatched project, checkout, or workspace state. Inspect the provisioning operation before retrying.");
+      }
       setProvisionMode(false);
       setProvisionName("");
       setProvisionDescription("");
@@ -443,16 +501,19 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       setProvisionRevisionId("");
       setProvisionRevisions([]);
       setNotice(`Project provisioned at ${result.canonical_path}. ${result.workspace_bound ? "Bound to a workspace." : "Not bound to a workspace."}`);
-      const items = await api<{items:Project[];total:number}>("/projects?status=" + filter);
-      setProjects(items.items);
-      if (result.project) {
-        const token = ++generation.current;
-        setCheckoutFilter("all");
-        setCheckoutSearch("");
-        setSelectedCheckout(null);
-        setSelectedId(result.project.project_id);
-        await loadDetail(result.project.project_id, token);
+      const items = await api<ProjectList>("/projects?status=" + filter);
+      if (!Array.isArray(items.items) ||
+          items.items.some(item => !item.project_id || item.status !== filter) ||
+          new Set(items.items.map(item => item.project_id)).size !== items.items.length) {
+        throw new Error("Project list returned invalid items after provisioning.");
       }
+      setProjects(items.items);
+      const token = ++generation.current;
+      setCheckoutFilter("all");
+      setCheckoutSearch("");
+      setSelectedCheckout(null);
+      setSelectedId(result.project.project_id);
+      await loadDetail(result.project.project_id, token);
     } catch (e) {
       setError(errorText(e));
     } finally {
