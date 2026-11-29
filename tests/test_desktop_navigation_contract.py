@@ -840,5 +840,15 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('const result = await api<unknown>(', PROJECTS)
         self.assertIn('!isRecord(result) || result.checkout_id !== checkout.checkout_id || result.unregistered !== true', PROJECTS)
 
+
+    def test_project_activity_requires_complete_workspace_scope_records(self):
+        self.assertIn("function isProjectWorkspace(value: unknown, projectId: string)", PROJECTS)
+        self.assertIn("typeof value.workspace_id === \"string\" && value.workspace_id.trim().length > 0", PROJECTS)
+        self.assertIn("value.project_id === projectId", PROJECTS)
+        self.assertIn("!Number.isInteger(result.total) || (result.total as number) < result.items.length", PROJECTS)
+        self.assertIn("result.items.some(item => !isProjectWorkspace(item, selectedId))", PROJECTS)
+        self.assertIn("value.project_id.trim().length > 0", PROJECTS)
+        self.assertIn("value.metadata.project_id.trim().length > 0", PROJECTS)
+
 if __name__ == "__main__":
     unittest.main()
