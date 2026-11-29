@@ -129,5 +129,18 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('const params = scopeParamsFor(conversationScope);', APP)
 
 
+    def test_active_conversation_can_export_complete_markdown_history(self):
+        self.assertIn('view === "chat" && active && <button', APP)
+        self.assertIn('async function exportActiveConversation()', APP)
+        self.assertIn('pageParams.set("limit", "500")', APP)
+        self.assertIn('pageParams.set("offset", String(offset))', APP)
+        self.assertIn('if (page.length < 500) break', APP)
+        self.assertIn('offset >= 1_000_000', APP)
+        self.assertIn('new Blob([markdown], { type: "text/markdown;charset=utf-8" })', APP)
+        self.assertIn('link.download = `${filename}.md`', APP)
+        self.assertIn('activeRef.current !== conversationId', APP)
+        self.assertIn('setExportingConversation(false)', APP)
+
+
 if __name__ == "__main__":
     unittest.main()
