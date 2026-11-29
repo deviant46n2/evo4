@@ -651,7 +651,10 @@ def test_chat_shell_validates_remaining_api_responses_and_avoids_duplicate_histo
         self.assertIn("function assertWorkspaceRegistry(value: unknown, projectId: string)", APP)
         self.assertIn('item.project_id !== projectId || item.status !== "active"', APP)
         self.assertIn("function assertConversationRunList(value: unknown)", APP)
-        self.assertIn("function assertConversationRunDetail(value: unknown)", APP)
+        self.assertIn('function assertConversationRunDetail(value: unknown, runId: string, conversationId: string)', APP)
+        self.assertIn('value.id !== runId', APP)
+        self.assertIn('value.metadata.conversation_id !== conversationId', APP)
+        self.assertIn('assertConversationRunDetail(detail, run.id, active)', APP)
 
         send_start = APP.index("async function send()")
         send_end = APP.index("function openConversationDialog", send_start)
