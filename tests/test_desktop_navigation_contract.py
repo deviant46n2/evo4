@@ -570,6 +570,30 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Availability refresh returned a different checkout, project, or canonical path.', PROJECTS)
         self.assertIn('Checkout unregister returned an unexpected identity or outcome.', PROJECTS)
 
+    def test_project_provisioning_validates_configuration_revision_and_created_bindings(self):
+        self.assertIn('type ProjectProvisionResult = {', PROJECTS)
+        self.assertIn('type ProvisionConfiguration =', PROJECTS)
+        self.assertIn('type ProvisionRevision =', PROJECTS)
+        self.assertIn('item.status !== "active" || !item.current_revision_id', PROJECTS)
+        self.assertIn('Provisioning configuration options returned invalid identities or status.', PROJECTS)
+        self.assertIn('item.configuration_id !== provisionConfigId', PROJECTS)
+        self.assertIn('Provisioning revision list returned invalid configuration ownership or duplicate identities.', PROJECTS)
+        self.assertIn('Choose both a configuration and an exact revision, or leave both unset.', PROJECTS)
+        self.assertIn('The selected configuration revision is no longer available.', PROJECTS)
+        provision_start = PROJECTS.index('async function submitProvision')
+        provision_end = PROJECTS.index('async function submitProject', provision_start)
+        provision = PROJECTS[provision_start:provision_end]
+        validation_index = provision.index('Project provisioning returned incomplete or mismatched project, checkout, or workspace state.')
+        clear_index = provision.index('setProvisionMode(false);')
+        self.assertLess(validation_index, clear_index)
+        self.assertIn('result.status !== "completed"', provision)
+        self.assertIn('result.checkout.canonical_path !== result.canonical_path', provision)
+        self.assertIn('result.workspace.configuration_revision_id !== revisionId', provision)
+        self.assertIn('result.workspace.checkout_id !== result.checkout.checkout_id', provision)
+        self.assertIn('result.workspace_bound !== Boolean(configurationId)', provision)
+        self.assertIn('Project list returned invalid items after provisioning.', provision)
+
+
     def test_configuration_registry_is_accessible_and_locked_during_saves(self):
         self.assertIn('aria-label="Configuration registry" aria-busy={loading || saving}', CONFIGURATIONS)
         self.assertIn('aria-pressed={filter === "active"}', CONFIGURATIONS)
