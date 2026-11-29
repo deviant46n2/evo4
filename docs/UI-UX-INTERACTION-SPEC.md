@@ -1,0 +1,457 @@
+# Evo — UI/UX Interaction Specification
+
+**Status:** Proposed interaction specification derived from the approved product vision  
+**Depends on:** \`docs/PRODUCT-REDESIGN-PLAN.md\`  
+**Authority:** \`ROADMAP.md\` controls implementation order and acceptance. This document makes the approved vision concrete; it does not authorize implementation or change phase gates.
+
+This specification defines the intended desktop experience at the level needed to begin frontend design and implementation planning. It deliberately avoids prescribing pixel values or a visual theme system before the interaction model is settled.
+
+---
+
+## 1. Experience model
+
+Evo is one assistant, not a set of separate tools that happen to share a window.
+
+The user should be able to:
+1. Open or create a conversation.
+2. Optionally select a project.
+3. Describe what they want in ordinary language.
+4. Let Evo reason and perform authorized work.
+5. Continue chatting while work happens.
+6. Inspect details, answer questions, and approve consequential actions when needed.
+7. Receive a result in the same conversation, with evidence and artifacts available there.
+
+The chat is the primary surface. Projects, memory, activity, hardware, experiments, and configuration support that experience; they should not compete with it.
+
+### Navigation hierarchy
+
+**Primary**
+- Conversations.
+- Projects / active project context.
+- New conversation.
+- Search.
+
+**Secondary**
+- Activity and agents.
+- Memory.
+- Hardware and runtime.
+- Experiments.
+- AI configuration and workflows.
+- Settings.
+
+Secondary areas should be reachable consistently but should not occupy the same visual priority as the conversation list. A compact navigation rail, a clearly grouped sidebar section, or a secondary menu can provide access. The final visual treatment is a design decision; the hierarchy is not.
+
+## 2. Global application shell
+
+### Desktop layout
+
+The default desktop shell has three conceptual regions:
+
+- **Conversation sidebar:** brand, new conversation, project selector/list, conversation search, conversation history, and secondary navigation.
+- **Main surface:** current conversation or the selected secondary workspace.
+- **Context header:** current conversation title and scope, with relevant actions and connection/model status kept quiet.
+
+The conversation sidebar remains visible during normal chat use. It may be collapsible to give the conversation more room. Its state should persist locally.
+
+The main surface should use available width sensibly: readable message measure, with room for code, diffs, tables, and expandable evidence. Avoid stretching ordinary prose across an ultrawide display.
+
+### Global header
+
+When a conversation is open, the header should identify:
+- Conversation title.
+- Global or project context.
+- Project name when scoped.
+- Optional workspace/checkout context when it materially affects execution.
+
+Model/provider status belongs in a subtle status area or details popover. Raw build hashes and developer diagnostics should not dominate the normal product header; they belong in a diagnostics view.
+
+### Responsive behavior
+
+On narrower windows, the sidebar becomes a compact icon rail. On mobile, project and workspace destination selectors remain available in the top bar. The active conversation remains the focus. Navigation, composer controls, approval actions, and status indicators must remain keyboard-accessible and usable without hover.
+
+## 3. Conversation sidebar
+
+### Top area
+
+- Evo identity.
+- Prominent **New chat** action.
+- Project selector or project list entry point.
+- Conversation search.
+
+New chat should be available from anywhere. Its default behavior is to create a conversation in the currently selected scope; the scope must be visible before the first message is sent.
+
+### Project selection
+
+The project selector should make the current context obvious:
+- **Global** means the conversation is not attached to a project.
+- A named project means new conversations and work are scoped to that project.
+- If a project has multiple execution workspaces, those are a more technical execution detail and should not be confused with project selection.
+- Workspace choices must belong to the currently selected project. Keep the workspace selector unavailable until that project's workspace list has loaded; never expose a previous project's workspace options during a switch.
+
+Changing the selected project affects new conversations. It must not silently move the currently open conversation or rewrite its history. If a conversation is open in a different scope, retain its actual scope in the header and make the distinction clear. The chat header identifies the open conversation's actual scope, including Global or the exact execution workspace when applicable; it must not imply that changing the new-conversation destination changes the open conversation. The displayed workspace name must remain accurate when the user changes the destination selector to another project; active-conversation context must not depend on the currently selected project's workspace list. If a selected project or workspace is archived, removed from the active destination list, or otherwise unavailable, reset only the new-conversation destination as appropriate; do not discard an already-open conversation or change its owning scope.
+
+The user can open a project to see its overview and conversations, or start a new conversation directly in that project. Recent task activity in the project overview provides an Inspect action that opens the corresponding run in Agents, scoped to the project and focused on that run; leaving the conversation surface for this inspection must not imply that the run belongs to an unrelated active conversation.
+
+### Conversation list
+
+The list should:
+- Show recent conversations in the active scope.
+- Display useful titles and a restrained recency indicator.
+- Clearly mark the active conversation.
+- Keep the currently open conversation visible and clearly marked even when the new-conversation destination or search results change; distinguish it from the selected destination's history without changing its scope.
+- Support search across conversation titles and content.
+- Offer rename, archive, and delete through a contextual menu.
+- Keep destructive actions visually distinct and confirm irreversible deletion.
+- Show a useful empty state with a clear new-chat action.
+
+Conversation list items should not be cluttered with message counts or technical IDs. Project conversations should be discoverable from the project view as well as the main sidebar.
+
+### Conversation actions
+
+- **Rename:** inline or small dialog; no browser prompt.
+- **Archive:** removes it from the active list without destroying history. The currently open conversation also exposes an explicit Archive chat action in the header; archiving it closes the active transcript and returns the composer to the selected new-conversation destination. When an archived conversation is opened from the archive list, the header exposes Restore chat; restoring returns it to the active list and makes it writable again.
+- **Delete:** explicit confirmation that explains what is removed.
+- **Move to project:** explicit action that preserves the conversation and reconciles its relevant knowledge with the destination project.
+- **Search:** results identify the conversation and matching context; opening a result restores the original conversation and scope.
+
+Conversation rename and delete dialogs must expose an accessible dialog name and contextual description, move focus into the dialog when opened, contain keyboard focus while open, close on Escape when no mutation is in progress, and restore focus to the control that opened them. If a successful destructive action removes that opener, move focus to the persistent New conversation control instead. Destructive confirmation must remain explicit; keyboard dismissal must never trigger deletion.
+
+## 4. Chat screen
+
+### Empty conversation
+
+The empty state should be welcoming but restrained:
+- A short prompt such as “What are we working on?”
+- A one-sentence explanation of what Evo can help with.
+- The active scope shown near the composer or in the header.
+- Optional example prompts only if they are useful and not distracting.
+
+The empty state should not present a dashboard of subsystem metrics.
+
+### Message history
+
+Messages form one continuous chronological transcript.
+
+The transcript can contain:
+- User and assistant messages.
+- Compact activity summaries.
+- Approval requests and clarifying questions.
+- File and artifact attachments.
+- Inline previews.
+- Task completion summaries.
+- Links to detailed evidence.
+
+Assistant output should support readable Markdown, code blocks, tables, links, and copy actions. Long technical output should be collapsible or summarized with a way to inspect the full content.
+
+Messages and task events must remain associated with the conversation that initiated them.
+
+### Composer
+
+The composer remains at the bottom of the conversation and is the primary interaction control.
+
+Initial requirements:
+- Multiline text input.
+- Enter to send; Shift+Enter for newline.
+- Clear send and disabled/loading states.
+- File attachment affordance when supported by the current input path.
+- Keyboard focus after creating a conversation.
+- Preserve a draft when navigating away where feasible.
+- Show active project context without requiring the user to repeat it.
+
+Future input types (images, documents, audio, video, structured data) should extend the same composer rather than introduce separate task-launch screens. Unsupported input types must be clearly identified before submission.
+
+### Sending and generation states
+
+The interface distinguishes:
+- Ready.
+- Sending.
+- Waiting for model response.
+- Receiving a streamed response.
+- Tool/task work in progress.
+- Waiting for user input or approval.
+- Completed.
+- Failed or interrupted.
+- Backend unavailable.
+
+Do not use one generic spinner for every state. The user should understand whether Evo is thinking, executing, waiting, or unable to proceed.
+
+A stop/cancel control should be present only when the backend exposes a real, safe cancellation path. Never display a control that cannot actually stop the work.
+
+## 5. Activity inside the conversation
+
+Activity is part of the conversation, not a separate destination the user must visit to understand a task.
+
+### Default presentation
+
+When Evo performs work, show a compact activity row/card in the transcript. It should include:
+- Short task description.
+- Current status.
+- A concise progress message when available.
+- Elapsed time or last update when useful.
+- An expand/collapse affordance.
+
+The compact state should remain unobtrusive. The user can continue sending messages if the active workflow permits it.
+
+### Expanded activity
+
+Expanded details may include:
+- Task plan or current step.
+- Model/provider/agent roles.
+- Tools invoked.
+- Files inspected or changed.
+- Commands and working directory.
+- Approval decisions.
+- Test/build checks and results.
+- Logs and errors.
+- Artifacts and evidence references.
+- Cancellation and recovery state.
+
+Show meaningful details progressively. Do not stream raw internal reasoning or expose hidden chain-of-thought. Present observable actions, concise explanations, status, and evidence.
+
+### Questions and approvals
+
+A required question or approval appears inline at the point it becomes relevant.
+
+An approval request must identify:
+- The action Evo wants to perform.
+- The target files, workspace, or command.
+- Why the action is needed.
+- The effective scope/policy where relevant.
+- What approving or rejecting means.
+
+Actions must be explicit and distinguish approval from denial. If the user rejects an action, the assistant should explain the consequence and offer a safe alternative when possible.
+
+Approval UI must reflect the backend's actual permission boundary; the frontend must never create an illusion of authorization.
+
+### Completion
+
+When a task finishes, the activity card collapses to a concise result:
+- Completed, partially completed, failed, or cancelled.
+- What changed.
+- What checks ran and their actual outcomes.
+- What remains unverified or unresolved.
+- Links to diff, files, logs, and detailed evidence.
+
+Do not claim a task is verified merely because execution completed.
+
+## 6. Project experience
+
+Projects are persistent contexts and local working environments. The project experience should make starting work easy, not require users to understand internal Registry objects.
+
+### Project list
+
+The project list should show:
+- Project name.
+- Short description when available.
+- Local availability/readiness.
+- Recent activity.
+- A clear open-project action.
+- Create and import actions.
+
+Avoid exposing internal IDs and configuration revision identifiers in ordinary project cards.
+
+### Project overview
+
+Opening a project displays:
+- Project identity and description.
+- Local repository/path and Git status at an appropriate level.
+- A prominent **New conversation** action.
+- Recent project conversations.
+- Recent tasks and their outcomes.
+- Useful project files or living documents.
+- A concise project readiness/health state.
+- Links to project instructions, memory, and configuration.
+
+The overview should prioritize continuing or starting work. Technical details can be progressively disclosed.
+
+### Project conversations
+
+Project conversations appear in the main conversation list when that project is selected and in the project's own conversation history.
+
+Starting a conversation from a project binds it to that project from creation. The scope is visible in the header and remains consistent throughout the conversation.
+
+A global conversation can be explicitly moved into a project. The user should see the destination and understand that the conversation history is preserved while future context is enriched with project instructions and knowledge.
+
+### Project creation and import
+
+Offer a simple choice:
+- Create a new local project.
+- Import an existing repository.
+
+Ask only for information needed to proceed. Advanced Git, checkout, configuration, and workspace settings should be available under an advanced section rather than required for the basic flow.
+
+Before import or provisioning, explain what Evo will inspect or create. Preserve existing repository history and data. Never silently reset, replace, or delete a repository.
+
+### Workspace and checkout details
+
+A project may have multiple checkouts or execution workspaces. These are implementation/runtime details, not separate user-facing projects.
+
+Expose them when the user needs to choose or inspect where a task will run. Clearly label the selected checkout/workspace and source revision before consequential work. Keep the default flow simple when there is only one safe, available choice.
+
+## 7. Secondary workspaces
+
+Secondary screens should feel like parts of the same application and retain the same shell, typography, navigation, and context cues.
+
+### Activity / Agents
+
+Purpose: inspect running and historical tasks, plans, approvals, and execution evidence.
+
+Primary actions:
+- Open the originating conversation.
+- Inspect task details.
+- Cancel when supported.
+- Resolve pending approvals.
+- Inspect diffs, logs, and verification.
+- Start a task from a project context, returning the user to chat as the task's primary surface.
+
+This is a supporting view, not the required starting point for ordinary work.
+
+### Memory
+
+Purpose: inspect the knowledge Evo has accumulated and where it came from.
+
+Show global and project scopes distinctly. Present source/provenance, confidence/verification, current/superseded status, and relationships in readable language.
+
+Routine memory synthesis should be automatic. Manual review is for inspection, correction, or genuinely ambiguous conflicts—not a required accept/reject queue for every memory update.
+
+### Hardware and runtime
+
+Purpose: understand available local resources and model/runtime health.
+
+Show current/stale/unavailable states clearly. Explain resource pressure and relevant recommendations. Avoid presenting sample/demo telemetry as live measurements.
+
+### Experiments
+
+Purpose: inspect measured experiments, comparisons, outcomes, and history.
+
+Separate real measurements from sample data and estimates. Connect conclusions to reproducible runs and configurations.
+
+### AI configuration and workflows
+
+Purpose: inspect and change model/provider choices, workflow roles, tool availability, and autonomy/approval settings.
+
+Provide both an understandable summary and an advanced view. Explain the impact of changes. A temporary chat instruction must not silently mutate persistent configuration.
+
+### Settings
+
+Purpose: global preferences, user profile, hardware profile, appearance, privacy, notifications, and application behavior.
+
+Project-specific instructions and overrides should be managed in the project context and clearly distinguished from global defaults.
+
+## 8. Context and scope rules
+
+Scope is a core correctness property and must be visible without becoming a constant technical burden.
+
+- Global conversations have no project association.
+- Project conversations retain their project association.
+- Selecting another project changes the destination for new conversations, not the scope of an already-open conversation.
+- Workspaces/checkouts are selected only when needed to determine where execution happens.
+- The active execution target and source revision are visible before consequential operations.
+- Conversation history, task records, files, and memory must not leak across project boundaries.
+- Moving a conversation is explicit and preserves history.
+- Switching scope must not silently discard a draft or alter an existing task.
+
+## 9. Notifications and interruption policy
+
+Default behavior should be quiet:
+- Progress is visible in the conversation.
+- Completion is available in the originating conversation.
+- Only approvals, required questions, serious failures, or user-configured events should interrupt.
+- Background notifications and mobile delivery are future capabilities.
+
+The user should be able to continue other conversations while work proceeds, subject to real provider and hardware concurrency limits.
+
+## 10. Visual and interaction language
+
+The approved direction is a polished, calm, professional desktop interface.
+
+- ChatGPT-like familiarity rather than novelty for its own sake.
+- Clear hierarchy between conversation, project context, and supporting tools.
+- Restrained status colors used consistently for running, waiting, success, warning, and failure.
+- Readable prose and code.
+- Dense technical evidence hidden until requested.
+- Consistent buttons, menus, dialogs, panels, and empty states.
+- Keyboard access and visible focus.
+- No critical action available only through hover.
+- On narrow screens, the navigation drawer must expose the same conversation history, project/workspace destination controls, and secondary destinations as the desktop sidebar. It must have a labelled navigation landmark, an accessible toggle, an accessible dismissal path, and must not permanently hide unselected navigation destinations. Keep the toggle reachable while open and respect reduced-motion preferences.
+- Responsive behavior without sacrificing the desktop-first workflow.
+
+The exact palette, typography, icon set, spacing scale, and animation rules belong in a later visual design system and should be decided together rather than scattered through feature implementation.
+
+## 11. Current implementation observations
+
+The current desktop frontend already contains a chat view, conversation history, project/workspace scope controls, project management, and separate Memory, Agents, Hardware, Experiments, Configurations, and Workspaces screens.
+
+The current interaction flow still differs from the approved target in several important ways:
+
+- Projects and conversations are separate destinations rather than a unified project-aware conversation experience.
+- Project/workspace scope is selected in the sidebar above conversation history; the main header identifies the active project context.
+- The Projects screen's primary action creates a project-scoped conversation and opens it in Chat.
+- Direct coding-agent runs can now receive the active conversation ID. The backend validates that the conversation belongs to the selected project and parent workspace scope, persists the association in run metadata, and revalidates it in the worker before reusing the conversation. This keeps task messages in the originating conversation, including when execution uses an isolated child workspace.
+- A project-scoped active conversation exposes a Start coding task action in the composer footer; it opens Agents without losing the active conversation.
+- The Agents launch screen passes the active conversation to direct coding runs and plan-first proposals. Approved plan executions retain that association through the run.
+- Chat now shows a compact, collapsible task-activity section for direct and plan-execution runs associated with the active conversation. It refreshes periodically while that conversation is open and links to the detailed Agents view. Pending tool approvals for those linked runs are now shown inline with the requested tool and arguments, and require an explicit Approve or Deny action. The activity section automatically opens and changes its summary while an approval is pending. The existing scope-validated approval endpoint remains authoritative; after a decision, the inline prompt is dismissed while the worker resolves it. Recent task lifecycle events and recorded tool actions are available in separate compact, per-run disclosures. Lifecycle rows show a concise human-readable summary first, with raw event payloads available only when expanded; full event inputs, plan events, and task review remain in Agents rather than being duplicated in Chat. The Inspect action opens the exact run in Agents, including isolated child-workspace runs, while keeping the run's parent project scope visible.
+- The sidebar now prioritizes New conversation, project/workspace context, and conversation history; secondary tools sit below the history, while project management is reachable from the project selector. Chat and Projects are no longer duplicated as tool-navigation entries. On narrow screens, this same navigation is exposed through a dismissible drawer with focus transfer and Escape support.
+- The project overview now aggregates recent conversations and task activity across the project and its registered workspace scopes, with a direct Continue action that restores the conversation’s exact scope. Conversation history remains available even if task-activity retrieval fails. Continuing a listed conversation restores its project scope and opens the existing transcript in Chat; starting a new conversation remains a separate explicit action.
+- The sidebar project/workspace selector sets the destination for the next conversation. Changing it does not discard or re-scope the conversation currently open; an open conversation retains its owning project/workspace scope for transcript loading, chat turns, task activity, and approvals. Conversation list entries and creation responses expose their owning scope so the client can restore it exactly when opened.
+- The active conversation keeps a readable project name in its scope label even if that project later disappears from the active-project selector (for example, after archival). Opening a conversation from the archived-project overview also supplies its project name to the chat shell; cached names are retained for the lifetime of the frontend session.
+- Agents and Memory inspection follow the open conversation’s actual project/workspace scope while a conversation is active. The selected destination for new conversations is used when no conversation is open, preventing a destination change from silently redirecting project memory inspection.
+- Conversation rename/delete now use an in-app dialog with explicit destructive-action language; the remaining sidebar/project unification and visual hierarchy work is still pending.
+- Composer drafts are retained per conversation while navigating between conversations and secondary workspaces, and persist locally across desktop restarts. Unsent drafts in an empty chat are scoped to the selected new-conversation destination; changing that destination restores its own draft without disturbing an open conversation's draft. Storage is bounded by age, entry count, and text size, remains local to the desktop browser profile, and is not separately encrypted or synchronized.
+- The composer currently reports that generation cannot be stopped from the desktop client.
+- Conversation rows show message counts and relative update recency. Rename, delete, archive, and restore controls have explicit accessible names; the rename affordance uses a pencil icon, and row actions remain visible with usable touch targets on devices without hover.
+- Conversation archive and restore are implemented as reversible, scope-aware actions. Permanent deletion remains separately confirmed and destructive.
+- On narrow screens, the sidebar becomes an accessible navigation drawer. The top-bar toggle opens the full conversation history, project/workspace destination controls, and every secondary workspace; selecting a destination or conversation closes it, and Escape or the backdrop dismisses it. Compact scope selectors remain available in the top bar.
+- Build metadata is omitted from normal chat chrome and remains available in the connection-status tooltip.
+
+These are observations of the current frontend, not criticism of the underlying backend. Existing APIs and safety boundaries should be reused where sound.
+
+## 12. Recommended design and implementation order
+
+This is a proposed decomposition of the UX milestone, not a replacement roadmap or new phase sequence.
+
+1. **Application shell and navigation:** establish the sidebar hierarchy, project selector, conversation list, responsive behavior, and consistent header.
+2. **Conversation-first project flow:** create/open global and project conversations; make project context clear; ensure project task launch opens or creates a conversation.
+3. **Conversation activity model:** represent task progress, approvals, questions, cancellation, completion, and evidence in the transcript using real backend state.
+4. **Project overview and onboarding:** make create/import simple; show readiness, recent conversations, and clear next actions.
+5. **Secondary workspace integration:** unify Agents/Activity, Memory, Hardware, Experiments, Configurations, and Workspaces under the shared shell.
+6. **Interaction polish and validation:** keyboard/accessibility, empty/loading/error/offline states, responsive behavior, visual consistency, frontend/integration tests, and user review.
+
+Do not begin by rewriting all secondary screens. The highest-value vertical slice is: select project → create/open conversation → send request → observe task activity → approve/reject when needed → inspect result and evidence in that same conversation.
+
+## 13. Open design decisions intentionally deferred
+
+These are not blockers to the interaction model and should not trigger additional discovery before a first implementation proposal:
+
+- Exact sidebar collapse behavior and visual proportions.
+- Exact theme palette, typography, iconography, and motion.
+- Whether project overview opens as a full page or a contextual panel.
+- Fine-grained sorting/grouping controls for conversations.
+- Exact presentation of multiple simultaneous task cards.
+- Drag-and-drop editing of the Cyberdeck visualization.
+- Voice and mobile interaction details.
+
+Choose sensible, accessible defaults during visual design. Revisit only when implementation evidence shows a real usability issue.
+
+
+## Long conversation transcript pagination
+
+Opening a conversation initially loads its newest 100 user and assistant messages. When older messages exist, a **Load earlier messages** control retrieves the preceding page and prepends it to the transcript. The existing transcript remains in place and automatic scrolling to the newest message is suppressed for that prepend. Message pagination is scoped to the conversation's owning project/workspace, counts only user-visible user/assistant messages (not hidden system or tool records), is ordered chronologically for display, and is bounded by the API. New conversations and scope changes reset the older-message state. The transcript must never silently imply that the initially loaded page is the complete history.
+
+## Conversation history pagination
+
+Global and project-scoped conversation creation share one single-flight guard, preventing overlapping create requests. Starting creation invalidates pending transcript loads; if the user navigates to another conversation or destination before the create request completes, the late response cannot steal the active view. The new record remains in its original destination history, and composer/send controls stay unavailable while creation is pending.
+
+Active and archived conversation history load the newest 100 matching records first. A **Load older conversations** control retrieves the next page without replacing the visible list. Search, archive mode, or destination-scope changes start a fresh first page. In-flight pagination is invalidated immediately when search, archive mode, or destination scope changes, so late responses cannot append records from the previous view or clear the loading state of a newer request. Stale pagination failures are ignored rather than surfacing errors in a different conversation or filter. The history container exposes a named region and busy state, and pagination status changes are announced politely to assistive technology. Pagination applies after scope, archive-state, and search filters, and the API clamps offsets to a safe non-negative range. The open conversation remains pinned separately when it is outside the loaded page, so pagination does not change which conversation is active.
+
+## Draft persistence
+
+Unsent composer drafts persist locally across desktop restarts. Drafts are separated by conversation or by the selected new-conversation destination, restored when that context is reopened, and removed when sent or when their conversation is permanently deleted. Archived conversations retain their drafts so they can be restored with the conversation. Storage is local to the desktop browser profile and is not synchronized; it is not encrypted separately from the application profile. To limit stale or excessive data, drafts expire after 30 days without an update, with limits of 100 entries, 100,000 characters per draft, and 1 MB of aggregate draft text. If local storage is unavailable or full, drafts continue to work in memory for the current session.
+
+## Conversation export
+
+An open conversation can be exported as a Markdown file from the chat header. Export retrieves the full user/assistant transcript in bounded pages, preserves chronological order and message timestamps, and includes the conversation title, scope, export time, and message count. The export is read-only and does not change or archive the source conversation. If the conversation changes while export is in progress, the client stops requesting further pages and refuses to download a potentially inconsistent snapshot. Invalid or missing message timestamps are labelled as unavailable rather than breaking the export. Exports beyond the API's bounded offset range fail explicitly rather than silently truncating.
+
+## Conversation archive lifecycle
+
+Conversation history has separate active and archived views. Archiving removes a conversation from the normal history list without deleting its record, messages, or associated provenance. The archived view is scoped to the same global, project, or execution-workspace destination as active history and supports restoring a conversation to active history. Search applies within the selected view. Archive and restore are explicit, reversible actions; permanent deletion remains a separate destructive action with its existing confirmation dialog. A conversation currently open in the chat is not offered for archiving, preventing the visible working context from disappearing underneath the user. Defensive client cleanup also keeps active conversation references, transcript loading, and the composer destination coherent if an open conversation is archived through another path. The backend rejects archive requests while a conversation has an active turn and enforces the conversation's owning scope.
