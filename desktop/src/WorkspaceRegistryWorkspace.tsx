@@ -61,6 +61,7 @@ type ParticipantDescriptor = {
   availability_observed_at: string | null;
   resource_requirements: Record<string, string>;
   limits: Record<string, string | number>;
+  configuration_id: string;
   configuration_revision_id: string;
   component_key: string;
   component_version: number;
@@ -160,8 +161,8 @@ function isParticipantDescriptor(value: unknown): value is ParticipantDescriptor
     typeof value.availability === "string" &&
     (value.availability_observed_at === null || typeof value.availability_observed_at === "string") &&
     stringRecord(value.resource_requirements) && limitRecord(value.limits) &&
-    typeof value.configuration_id === "string" &&
-    typeof value.configuration_revision_id === "string" &&
+    typeof value.configuration_id === "string" && value.configuration_id.trim().length > 0 &&
+    typeof value.configuration_revision_id === "string" && value.configuration_revision_id.trim().length > 0 &&
     typeof value.component_key === "string" &&
     Number.isInteger(value.component_version) && (value.component_version as number) > 0;
 }
