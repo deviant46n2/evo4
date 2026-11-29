@@ -212,6 +212,16 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('conversationOpenRequestRef.current += 1', handler)
         self.assertIn('setMessages([])', handler)
 
+    def test_project_activity_identifies_each_workspace_scope(self):
+        self.assertIn('workspace_name?: string | null', PROJECTS)
+        self.assertIn('workspaceName: item.name', PROJECTS)
+        self.assertIn('workspace_name: scopes[index].workspaceName', PROJECTS)
+        self.assertIn('{conversation.workspace_name || "Project-wide"}', PROJECTS)
+        self.assertIn('{run.workspace_name || "Project-wide"}', PROJECTS)
+        self.assertIn('aria-label={`Continue conversation: ${conversation.title || "Untitled conversation"}`}', PROJECTS)
+        self.assertIn('aria-label={`Inspect task: ${String(run.metadata?.request || run.summary || run.kind)}`}', PROJECTS)
+        self.assertIn('(Date.parse(right || "") || 0) - (Date.parse(left || "") || 0)', PROJECTS)
+
     def test_archived_project_name_remains_in_chat_breadcrumb(self):
         self.assertIn(
             'projectNames[headerProjectId] || projects.find(project => project.project_id === headerProjectId)?.name || "Project"',
