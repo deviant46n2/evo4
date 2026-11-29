@@ -101,6 +101,7 @@ export function ConfigurationsWorkspace() {
   const [changeSummary, setChangeSummary] = useState("");
   const [mode, setMode] = useState<"view" | "create" | "edit">("view");
   const detailGeneration = useRef(0);
+  const revisionInspectGeneration = useRef(0);
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -304,6 +305,7 @@ export function ConfigurationsWorkspace() {
 
   async function inspectRevision(revision: Revision) {
     const generation = detailGeneration.current;
+    const request = ++revisionInspectGeneration.current;
     const configurationId = selected?.configuration_id;
     if (!configurationId || revision.configuration_id !== configurationId || saving) return;
     setError("");
@@ -315,9 +317,13 @@ export function ConfigurationsWorkspace() {
       if (full.configuration_id !== configurationId || full.revision_id !== revision.revision_id) {
         throw new Error("Revision detail returned a different configuration revision.");
       }
-      if (generation === detailGeneration.current) setSelectedRevision(full);
+      if (generation === detailGeneration.current && request === revisionInspectGeneration.current) {
+        setSelectedRevision(full);
+      }
     } catch (e) {
-      if (generation === detailGeneration.current) setError(errorText(e));
+      if (generation === detailGeneration.current && request === revisionInspectGeneration.current) {
+        setError(errorText(e));
+      }
     }
   }
 
