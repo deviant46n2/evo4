@@ -294,6 +294,7 @@ export default function App() {
 
   const createConversation = useCallback(async () => {
     setMobileNavOpen(false);
+    setShowArchived(false);
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
     try {
       const conversation = await request<Conversation>("/conversations", {
@@ -318,6 +319,7 @@ export default function App() {
 
   async function startProjectConversation(projectId: string) {
     setMobileNavOpen(false);
+    setShowArchived(false);
     if (busy || projectConversationStartRef.current) return;
     projectConversationStartRef.current = true;
     const requestedScope = `${projectId}:`;
