@@ -307,7 +307,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('window.addEventListener("focus", onFocus)', APP)
         self.assertIn('window.removeEventListener("focus", onFocus)', APP)
         self.assertIn('conversationListRequestRef.current += 1;', APP)
-        self.assertIn("setLoadingMoreConversations(false);", APP[APP.index("not only after the replacement request's debounce expires."):APP.index("}, [refreshConversations, search, scopeProjectId, scopeWorkspaceId])"])
+        self.assertIn("setLoadingMoreConversations(false);", APP[APP.index("not only after the replacement request's debounce expires."):APP.index("}, [refreshConversations, search, scopeProjectId, scopeWorkspaceId])")])
         self.assertIn('if (alive && activeScopeKeyRef.current === requestedScope)', APP)
         self.assertIn('const [loadingConversations, setLoadingConversations] = useState(false)', APP)
         self.assertIn('setLoadingConversations(true)', APP)
