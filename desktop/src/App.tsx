@@ -7,7 +7,7 @@ import { ConfigurationsWorkspace } from "./ConfigurationsWorkspace";
 import { ProjectsWorkspace } from "./ProjectsWorkspace";
 import { WorkspaceRegistryWorkspace } from "./WorkspaceRegistryWorkspace";
 
-type Conversation = { id: string; title: string; updated_at?: string; message_count?: number; project_id?: string | null; workspace_id?: string | null };
+type Conversation = { id: string; title: string; updated_at?: string; message_count?: number; project_id?: string | null; workspace_id?: string | null; archived_at?: string | null };
 type ConversationScope = { projectId: string | null; workspaceId: string | null };
 type Project = { project_id: string; name: string; status: string };
 type Workspace = { workspace_id: string; name: string; project_id: string; status: string };
@@ -118,6 +118,7 @@ export default function App() {
   const [status, setStatus] = useState<"connecting" | "connected" | "offline">("connecting");
   const [health, setHealth] = useState<Health | null>(null);
   const [search, setSearch] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState<number | null>(null);
@@ -180,6 +181,7 @@ export default function App() {
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
     const params = new URLSearchParams({ limit: "100" });
     if (query.trim()) params.set("q", query.trim());
+    if (showArchived) params.set("include_archived", "true");
     scopeParams().forEach((value, key) => params.set(key, value));
     const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
     if (requestId === conversationListRequestRef.current && activeScopeKeyRef.current === requestedScope) {
@@ -187,7 +189,7 @@ export default function App() {
       const openItem = items.find(item => item.id === activeRef.current);
       if (openItem) setActiveConversation(openItem);
     }
-  }, [search, scopeProjectId, scopeWorkspaceId, scopeParams]);
+  }, [search, showArchived, scopeProjectId, scopeWorkspaceId, scopeParams]);
 
   const openConversation = useCallback(async (conversation: Conversation) => {
     setMobileNavOpen(false);
@@ -728,6 +730,34 @@ export default function App() {
     }
   }
 
+  async function setConversationArchived(conversation: Conversation, archived: boolean) {
+    if (conversationActionBusy || busy) return;
+    const fallbackScope = activeRef.current === conversation.id && activeConversationScopeRef.current
+      ? activeConversationScopeRef.current
+      : { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
+    const conversationScope = {
+      projectId: conversation.project_id !== undefined ? conversation.project_id : fallbackScope.projectId,
+      workspaceId: conversation.workspace_id !== undefined ? conversation.workspace_id : fallbackScope.workspaceId,
+    };
+    const params = scopeParamsFor(conversationScope);
+    const suffix = params.toString() ? `?${params.toString()}` : "";
+    setConversationActionBusy(true);
+    try {
+      await request(`/conversations/${encodeURIComponent(conversation.id)}/${archived ? "archive" : "restore"}${suffix}`, { method: "POST" });
+      if (activeRef.current === conversation.id && archived) {
+        activeRef.current = null;
+        setActive(null);
+        setActiveConversation(null);
+        setConversationScope(null);
+        setMessages([]);
+      }
+      await refreshConversations();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setConversationActionBusy(false);
+    }
+  }
   async function copyMessage(index: number, content: string) {
     try {
       await navigator.clipboard.writeText(content);
