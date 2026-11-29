@@ -442,6 +442,10 @@ Opening a conversation initially loads its newest 100 user and assistant message
 
 Active and archived conversation history load the newest 100 matching records first. A **Load older conversations** control retrieves the next page without replacing the visible list. Search, archive mode, or destination-scope changes start a fresh first page. Pagination applies after scope, archive-state, and search filters, and the API clamps offsets to a safe non-negative range. The open conversation remains pinned separately when it is outside the loaded page, so pagination does not change which conversation is active.
 
+## Draft persistence
+
+Unsent composer drafts persist locally across desktop restarts. Drafts are separated by conversation or by the selected new-conversation destination, restored when that context is reopened, and removed when sent or when their conversation is permanently deleted. Archived conversations retain their drafts so they can be restored with the conversation. Storage is local to the desktop browser profile and is not synchronized; it is not encrypted separately from the application profile. To limit stale or excessive data, drafts expire after 30 days without an update, with limits of 100 entries, 100,000 characters per draft, and 1 MB of aggregate draft text. If local storage is unavailable or full, drafts continue to work in memory for the current session.
+
 ## Conversation export
 
 An open conversation can be exported as a Markdown file from the chat header. Export retrieves the full user/assistant transcript in bounded pages, preserves chronological order and message timestamps, and includes the conversation title, scope, export time, and message count. The export is read-only and does not change or archive the source conversation. If the conversation changes while export is in progress, the client refuses to download a potentially inconsistent snapshot; exports beyond the API's bounded offset range fail explicitly rather than silently truncating.
