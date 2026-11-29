@@ -297,7 +297,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
 
     def test_project_registry_search_supports_multi_term_queries_and_accessible_filters(self):
         self.assertIn("function matchesSearch(searchable: string, query: string): boolean", PROJECTS)
-        self.assertIn(".split(/\\\\s+/).filter(Boolean)", PROJECTS)
+        self.assertIn(".split(/\\s+/).filter(Boolean)", PROJECTS)
         self.assertIn(".every(term => normalized.includes(term))", PROJECTS)
         self.assertIn('aria-label="Project list" aria-busy={loading}', PROJECTS)
         self.assertIn('aria-pressed={filter === "active"}', PROJECTS)
