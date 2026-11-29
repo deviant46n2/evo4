@@ -793,7 +793,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                     <div className="project-overview-row" key={conversation.id}>
                       <div className="project-overview-row-copy">
                         <strong>{conversation.title || "Untitled conversation"}</strong>
-                        <small>{conversation.workspace_name || (conversation.workspace_id ? "Execution workspace" : "Project-wide")} · {conversation.updated_at ? date(conversation.updated_at) : "Recently updated"}</small>
+                        <small>Conversation scope: {conversation.workspace_name || (conversation.workspace_id ? "Execution workspace" : "Project-wide")} · {conversation.updated_at ? date(conversation.updated_at) : "Recently updated"}</small>
                       </div>
                       <button className="quiet-button" aria-label={`Continue conversation: ${conversation.title || "Untitled conversation"}`} disabled={!onOpenConversation} onClick={() => onOpenConversation?.(selected.project_id, selected.name, conversation)}>Continue</button>
                     </div>
@@ -810,7 +810,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                     <div className="project-overview-row" key={run.id}>
                       <div className="project-overview-row-copy">
                         <strong>{String(run.metadata?.request || run.summary || run.kind)}</strong>
-                        <small>{run.workspace_name || (run.workspace_id ? "Execution workspace" : "Project-wide")} · {run.started_at ? date(run.started_at) : "Start time unavailable"}</small>
+                        <small>Parent scope: {run.workspace_name || (run.workspace_id ? "Execution workspace" : "Project-wide")} · {run.started_at ? date(run.started_at) : "Start time unavailable"}</small>
                       </div>
                       <div className="inline-actions"><span className={`run-status ${run.status}`}>{run.status.replaceAll("_", " ")}</span><button className="quiet-button" aria-label={`Inspect task: ${String(run.metadata?.request || run.summary || run.kind)}`} disabled={!onOpenRun} onClick={() => onOpenRun?.(selected.project_id, run.id)}>Inspect</button></div>
                     </div>
