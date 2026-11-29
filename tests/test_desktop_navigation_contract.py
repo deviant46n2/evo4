@@ -185,6 +185,17 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('(conversation.project_id ?? null) !== scope.projectId', APP)
         self.assertIn('new Set(value.map(conversation => conversation.id)).size !== value.length', APP)
         self.assertGreaterEqual(APP.count("assertConversationList(items,"), 4)
+        refresh_start = APP.index("const refreshConversations = useCallback")
+        refresh_end = APP.index("const loadMoreConversations = useCallback", refresh_start)
+        self.assertIn("assertConversationList(items, { projectId: scopeProjectId, workspaceId: scopeWorkspaceId });", APP[refresh_start:refresh_end])
+        more_end = APP.index("const openConversation = useCallback", refresh_end)
+        self.assertIn("assertConversationList(items, { projectId: scopeProjectId, workspaceId: scopeWorkspaceId });", APP[refresh_end:more_end])
+        project_start = APP.index("async function startProjectConversation")
+        project_end = APP.index("function openProjectRun", project_start)
+        self.assertIn("assertConversationList(items, { projectId, workspaceId: null });", APP[project_start:project_end])
+        open_start = APP.index("async function openProjectConversation")
+        open_end = APP.index("const healthInFlight", open_start)
+        self.assertIn("assertConversationList(items, { projectId, workspaceId });", APP[open_start:open_end])
 
     def test_conversation_history_and_pagination_status_are_accessible(self):
         self.assertIn('role="region" aria-label={showArchived ? "Archived conversations" : "Conversation history"}', APP)
