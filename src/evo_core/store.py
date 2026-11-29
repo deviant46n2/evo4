@@ -328,7 +328,7 @@ class EvoStore:
                 self.db.rollback()
                 raise
 
-    def get_messages(self, conversation_id, limit=16, project_id=None, workspace_id=None):
+    def get_messages(self, conversation_id, limit=16, project_id=None, workspace_id=None, offset=0):
         if project_id is not None and (not isinstance(project_id, str) or not project_id.strip()):
             raise ValueError("project_id must be None or a non-empty string")
         if workspace_id is not None and (not isinstance(workspace_id, str) or not workspace_id.strip()):
@@ -345,8 +345,10 @@ class EvoStore:
             if not owned_scope_visible(conversation["project_id"], conversation["workspace_id"],
                                      request_project, request_workspace):
                 return []
-            rows = self.db.execute("SELECT role,content,created_at FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT ?",
-                                   (conversation_id, max(1, limit))).fetchall()
+            rows = self.db.execute(
+                "SELECT role,content,created_at FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
+                (conversation_id, max(1, min(int(limit), 500)), max(0, int(offset))),
+            ).fetchall()
         return list(reversed(rows))
 
     def add_memory(self, content, category="general", tags=None, source="user", confidence=1.0, metadata=None,
