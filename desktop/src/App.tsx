@@ -15,6 +15,25 @@ type Message = { role: "user" | "assistant"; content: string; created_at?: strin
 type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string; summary?: string; metadata: Record<string, unknown>; pending_approval?: { id: string; tool_name: string; arguments: Record<string, unknown> } | null; events?: Array<{ id: number; tool_name: string; output: string; status: string; created_at: string }>; background_events?: Array<{ id: number; type: string; payload: Record<string, unknown>; created_at: string }> };
 type Health = { status: string; provider: string; model: string; endpoint: string; backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null; build?: { backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null } };
 type StreamEvent = { event: string; data: unknown };
+
+function validateCreatedConversation(conversation: Conversation, scope: ConversationScope): Conversation {
+  if (
+    typeof conversation?.id !== "string" || !conversation.id.trim() ||
+    (conversation.project_id ?? null) !== scope.projectId ||
+    (conversation.workspace_id ?? null) !== scope.workspaceId
+  ) {
+    throw new Error("Conversation creation returned a mismatched conversation identity or scope.");
+  }
+  return conversation;
+}
+
+function assertMessageList(value: unknown): asserts value is Message[] {
+  if (!Array.isArray(value) || value.some(message =>
+    !message || (message.role !== "user" && message.role !== "assistant") || typeof message.content !== "string"
+  )) {
+    throw new Error("Conversation messages returned an invalid item list.");
+  }
+}
 const API = "http://127.0.0.1:8765/api/v1";
 const FRONTEND_BUILD_TIME = __BUILD_TIME__;
 const FRONTEND_BUILD_COMMIT = __BUILD_COMMIT__;
@@ -344,6 +363,7 @@ export default function App() {
       params.set("offset", "0");
       const suffix = `?${params.toString()}`;
       const rows = await request<Message[]>(`/conversations/${encodeURIComponent(conversation.id)}/messages${suffix}`);
+      assertMessageList(rows);
       if (requestId !== conversationOpenRequestRef.current || activeScopeKeyRef.current !== requestedScope) return;
       activeRef.current = conversation.id;
       setConversationScope(conversationScope);
@@ -375,6 +395,7 @@ export default function App() {
     setLoadingOlderMessages(true);
     try {
       const rows = await request<Message[]>(`/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`);
+      assertMessageList(rows);
       if (activeRef.current !== conversationId || openRequestId !== conversationOpenRequestRef.current) return;
       if (rows.length > 0) {
         preserveTranscriptPositionRef.current = true;
@@ -474,9 +495,9 @@ export default function App() {
     setLoadingMessages(false);
     setLoadingOlderMessages(false);
     try {
-      const conversation = await request<Conversation>("/conversations", {
+      const conversation = validateCreatedConversation(await request<Conversation>("/conversations", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(scopeBody()),
-      });
+      }), { projectId: scopeProjectId, workspaceId: scopeWorkspaceId });
       if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) {
         activeRef.current = conversation.id;
         setConversationScope({
@@ -533,11 +554,11 @@ export default function App() {
     setSearch("");
     setView("chat");
     try {
-      const conversation = await request<Conversation>("/conversations", {
+      const conversation = validateCreatedConversation(await request<Conversation>("/conversations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ project_id: projectId }),
-      });
+      }), { projectId, workspaceId: null });
       if (activeScopeKeyRef.current !== requestedScope) return;
       activeRef.current = conversation.id;
       setConversationScope({
@@ -615,6 +636,7 @@ export default function App() {
       const params = new URLSearchParams({ project_id: projectId });
       if (workspaceId) params.set("workspace_id", workspaceId);
       const rows = await request<Message[]>(`/conversations/${encodeURIComponent(conversation.id)}/messages?${params.toString()}`);
+      assertMessageList(rows);
       if (requestId !== conversationOpenRequestRef.current || activeScopeKeyRef.current !== requestedScope) return;
       setMessages(rows);
       setDraft(draftsByKeyRef.current[`conversation:${conversation.id}`] || "");
