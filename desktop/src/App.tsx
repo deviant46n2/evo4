@@ -376,6 +376,7 @@ export default function App() {
       setActiveConversation(conversation);
       setActive(conversation.id);
       setMessages([]);
+          setHasMoreMessages(false);
       setDraft(draftsByKeyRef.current[`conversation:${conversation.id}`] || "");
       await refreshConversations();
       draftRef.current?.focus();
@@ -399,6 +400,7 @@ export default function App() {
     setActive(null);
     activeRef.current = null;
     setMessages([]);
+          setHasMoreMessages(false);
     setConversations([]);
     setLoadingMessages(false);
     setError("");
@@ -419,6 +421,7 @@ export default function App() {
       setActiveConversation(conversation);
       setActive(conversation.id);
       setMessages([]);
+          setHasMoreMessages(false);
       setDraft(draftsByKeyRef.current[`conversation:${conversation.id}`] || "");
       const params = new URLSearchParams({ limit: "100", project_id: projectId });
       const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
@@ -448,6 +451,7 @@ export default function App() {
     setActiveConversation({ ...conversation, project_id: projectId, workspace_id: workspaceId });
     setActive(conversation.id);
     setMessages([]);
+          setHasMoreMessages(false);
     setConversations([]);
     setLoadingMessages(true);
     setError("");
@@ -794,6 +798,7 @@ export default function App() {
           setActiveConversation(null);
           setActive(null);
           setMessages([]);
+          setHasMoreMessages(false);
         }
       }
       setConversationDialog(null);
@@ -825,6 +830,7 @@ export default function App() {
         setActiveConversation(null);
         setConversationScope(null);
         setMessages([]);
+          setHasMoreMessages(false);
       }
       await refreshConversations();
     } catch (e) {
