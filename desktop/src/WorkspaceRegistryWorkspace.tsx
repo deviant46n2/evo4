@@ -230,11 +230,18 @@ export function WorkspaceRegistryWorkspace() {
     return result.items as Workspace[];
   }, []);
 
-  const loadDetail = useCallback(async (id: string, token: number) => {
+  const loadDetail = useCallback(async (id: string, token: number, expected?: Workspace) => {
     const result = await api<unknown>(`/workspaces/${encodeURIComponent(id)}`);
     if (token !== viewGeneration.current) return null;
-    if (!isWorkspace(result) || result.workspace_id !== id) {
-      throw new Error("Workspace detail returned an invalid or different workspace.");
+    if (!isWorkspace(result) || result.workspace_id !== id ||
+        (expected && (
+          result.project_id !== expected.project_id ||
+          result.configuration_id !== expected.configuration_id ||
+          result.configuration_revision_id !== expected.configuration_revision_id ||
+          result.checkout_id !== expected.checkout_id ||
+          result.status !== expected.status
+        ))) {
+      throw new Error("Workspace detail returned invalid or conflicting registry ownership.");
     }
     setSelected(result);
     return result;
@@ -250,7 +257,7 @@ export function WorkspaceRegistryWorkspace() {
       if (token !== viewGeneration.current) return;
       setWorkspaces(items);
       if (selectedId && items.some(item => item.workspace_id === selectedId)) {
-        await loadDetail(selectedId, token);
+        await loadDetail(selectedId, token, items.find(item => item.workspace_id === selectedId));
       } else {
         setSelectedId(null);
         setSelected(null);
@@ -273,7 +280,7 @@ export function WorkspaceRegistryWorkspace() {
         if (!alive || token !== viewGeneration.current) return;
         setWorkspaces(items);
         if (selectedId && items.some(item => item.workspace_id === selectedId)) {
-          return loadDetail(selectedId, token);
+          return loadDetail(selectedId, token, items.find(item => item.workspace_id === selectedId));
         }
         setSelectedId(null);
         setSelected(null);
@@ -434,7 +441,11 @@ export function WorkspaceRegistryWorkspace() {
     setSelected(null);
     setLoading(true);
     try {
-      await loadDetail(id, token);
+      const expected = workspaces.find(item => item.workspace_id === id);
+      if (!expected) {
+        throw new Error("The selected workspace is no longer in the loaded registry. Refresh the list and try again.");
+      }
+      await loadDetail(id, token, expected);
     } catch (e) {
       if (token === viewGeneration.current) {
         setError(errorText(e));
