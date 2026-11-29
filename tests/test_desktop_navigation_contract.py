@@ -830,5 +830,15 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("const expected = projects.find(item => item.project_id === id)", PROJECTS)
         self.assertIn("await loadDetail(id, token, expected)", PROJECTS)
 
+
+    def test_project_and_checkout_mutations_validate_complete_records(self):
+        self.assertIn('const created = await api<unknown>("/projects"', PROJECTS)
+        self.assertIn("!isProject(created)", PROJECTS)
+        self.assertIn("!isProject(updated)", PROJECTS)
+        self.assertIn("!isCheckout(created)", PROJECTS)
+        self.assertIn("!isCheckout(updated)", PROJECTS)
+        self.assertIn('const result = await api<unknown>(', PROJECTS)
+        self.assertIn('!isRecord(result) || result.checkout_id !== checkout.checkout_id || result.unregistered !== true', PROJECTS)
+
 if __name__ == "__main__":
     unittest.main()
