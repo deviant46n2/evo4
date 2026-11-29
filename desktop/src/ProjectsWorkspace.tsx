@@ -906,7 +906,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                     <button type="button" className={checkoutFilter === "attention" ? "selected" : ""} aria-pressed={checkoutFilter === "attention"} onClick={() => setCheckoutFilter("attention")}>Needs attention ({checkouts.length - checkoutAvailability.available})</button>
                   </div>
                 </div>
-                <div className="project-checkouts" aria-live="polite">
+                <div className="project-checkouts">
                   {visibleCheckouts.map(checkout => (
                     <article className={`project-checkout ${selectedCheckout?.checkout_id === checkout.checkout_id ? "selected" : ""}`} key={checkout.checkout_id}>
                       <div className="project-checkout-main">
@@ -917,14 +917,14 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                       </div>
                       <div className="inline-actions">
                         <button className="quiet-button" aria-label={`Copy path: ${checkout.canonical_path}`} disabled={saving} onClick={() => void copyCheckoutPath(checkout)}>Copy path</button>
-                        <button className="quiet-button" disabled={saving} onClick={() => beginEditCheckout(checkout)}>Edit metadata</button>
-                        <button className="quiet-button" disabled={saving} onClick={() => void refreshAvailability(checkout)}>Refresh availability</button>
-                        <button className="quiet-button danger" disabled={saving} onClick={() => void unregisterCheckout(checkout)}>Unregister</button>
+                        <button className="quiet-button" aria-label={`Edit checkout metadata: ${checkout.canonical_path}`} disabled={saving} onClick={() => beginEditCheckout(checkout)}>Edit metadata</button>
+                        <button className="quiet-button" aria-label={`Refresh availability: ${checkout.canonical_path}`} disabled={saving} onClick={() => void refreshAvailability(checkout)}>Refresh availability</button>
+                        <button className="quiet-button danger" aria-label={`Unregister checkout: ${checkout.canonical_path}`} disabled={saving} onClick={() => void unregisterCheckout(checkout)}>Unregister</button>
                       </div>
                     </article>
                   ))}
                   {checkouts.length === 0 && <div className="empty-state">No checkouts registered to this project.</div>}
-                  {checkouts.length > 0 && visibleCheckouts.length === 0 && <div className="empty-state">No checkouts match this filter. Change the filter or search terms.</div>}
+                  {checkouts.length > 0 && visibleCheckouts.length === 0 && <div className="empty-state" role="status">No checkouts match this filter. Change the filter or search terms.</div>}
                 </div>
               </section>
 
