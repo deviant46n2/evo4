@@ -226,6 +226,9 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('aria-label={`Inspect task: ${String(run.metadata?.request || run.summary || run.kind)}`}', PROJECTS)
         self.assertIn('(Date.parse(right || "") || 0) - (Date.parse(left || "") || 0)', PROJECTS)
         self.assertIn('aria-busy={projectActivityLoading}', PROJECTS)
+        activity_effect = PROJECTS[PROJECTS.index('if (!selectedId) {'):PROJECTS.index('useEffect(() => {\n    if (!provisionMode)')]
+        self.assertIn('setRecentConversations([])', activity_effect)
+        self.assertIn('setRecentRuns([])', activity_effect)
         self.assertIn('setProjectActivityRefresh(current => current + 1)', PROJECTS)
         self.assertIn('{projectActivityLoading ? "Refreshing…" : "Refresh activity"}', PROJECTS)
         self.assertIn('const checkoutAvailability = checkouts.reduce(', PROJECTS)
