@@ -538,6 +538,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('disabled={saving}', CONFIGURATIONS)
         self.assertIn('disabled={loading || saving}', CONFIGURATIONS)
         self.assertIn('role="status">Loading configurations…</div>', CONFIGURATIONS)
+        self.assertIn('role="status" aria-live="polite">{configurations.length}', CONFIGURATIONS)
+        self.assertIn('role="status">No revision history returned.</div>', CONFIGURATIONS)
         self.assertIn('disabled={saving} placeholder="e.g. Local coding agent"', CONFIGURATIONS)
 
 
