@@ -953,6 +953,9 @@ export default function App() {
     try {
       await request(`/conversations/${encodeURIComponent(conversation.id)}/${archived ? "archive" : "restore"}${suffix}`, { method: "POST" });
       if (!archived && showArchived) setShowArchived(false);
+      if (activeRef.current === conversation.id && !archived) {
+        setActiveConversation(current => current?.id === conversation.id ? { ...current, archived_at: null } : current);
+      }
       if (activeRef.current === conversation.id && archived) {
         // Archiving an open conversation is not normally offered in the UI,
         // but keep the active refs and composer coherent if this path is used.
