@@ -1,0 +1,129 @@
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = (ROOT / "desktop" / "src" / "App.tsx").read_text(encoding="utf-8")
+API = (ROOT / "src" / "evo_core" / "api.py").read_text(encoding="utf-8")
+STORE = (ROOT / "src" / "evo_core" / "store.py").read_text(encoding="utf-8")
+CSS = (ROOT / "desktop" / "src" / "style.css").read_text(encoding="utf-8")
+
+
+class DesktopNavigationContractTests(unittest.TestCase):
+    def test_long_conversation_transcripts_load_older_messages_incrementally(self):
+        self.assertIn('limit: int = 100, offset: int = 0', API)
+        self.assertIn('offset=min(max(offset, 0), 1000000)', API)
+        self.assertIn('ORDER BY id DESC LIMIT ? OFFSET ?', STORE)
+        self.assertIn('params.set("limit", "100")', APP)
+        self.assertIn('params.set("offset", String(messages.length))', APP)
+        self.assertIn('Load earlier messages', APP)
+        self.assertIn('setMessages(current => [...rows, ...current])', APP)
+        self.assertIn('preserveTranscriptPositionRef.current = true', APP)
+        self.assertIn('setHasMoreMessages(rows.length === 100)', APP)
+
+    def test_conversation_history_supports_incremental_pagination(self):
+        self.assertIn('offset: int = 0', API)
+        self.assertIn('offset=min(max(offset, 0), 1000000)', API)
+        self.assertIn('max(0, int(offset))', STORE)
+        self.assertIn('offset: String(conversationListOffset)', APP)
+        self.assertIn('setConversationListOffset(current => current + items.length)', APP)
+        self.assertIn('loadMoreConversations', APP)
+        self.assertIn('Load older conversations', APP)
+        self.assertIn('setHasMoreConversations(items.length === 100)', APP)
+        self.assertIn('try { await refreshConversations(); } catch { /* keep the last conversation list */ }', APP)
+        self.assertNotIn('refreshConversations("")', APP)
+
+    def test_mobile_toggle_exposes_navigation_relationship_and_state(self):
+        self.assertIn('id="primary-navigation"', APP)
+        self.assertIn('role="navigation" aria-label="Primary navigation"', APP)
+        self.assertIn('aria-controls="primary-navigation"', APP)
+        self.assertIn('aria-expanded={mobileNavOpen}', APP)
+        self.assertIn('aria-label={mobileNavOpen ? "Close navigation" : "Open navigation"}', APP)
+
+    def test_mobile_drawer_keeps_conversation_history_and_scope_controls_available(self):
+        self.assertIn('.sidebar.mobile-open .history{display:flex', CSS)
+        self.assertIn('.sidebar.mobile-open .project-context{display:block}', CSS)
+        self.assertIn('.sidebar.mobile-open .nav-item:not(.selected){display:flex', CSS)
+        self.assertIn('.mobile-nav-toggle[aria-expanded="true"]{position:relative;z-index:32}', CSS)
+
+    def test_mobile_drawer_has_backdrop_escape_and_focus_return(self):
+        self.assertIn('className="mobile-nav-backdrop"', APP)
+        self.assertIn('event.key === "Escape" && mobileNavOpen', APP)
+        self.assertIn('firstFocusable?.focus()', APP)
+        self.assertIn('mobileNavToggleRef.current?.focus()', APP)
+
+    def test_mobile_drawer_traps_keyboard_focus(self):
+        self.assertIn('mobileNavOpen && event.key === "Tab"', APP)
+        self.assertIn('event.shiftKey && document.activeElement === first', APP)
+        self.assertIn('!event.shiftKey && document.activeElement === last', APP)
+        self.assertIn('last.focus()', APP)
+        self.assertIn('first.focus()', APP)
+
+    def test_conversation_dialog_traps_focus_and_restores_its_opener(self):
+        self.assertIn('role="dialog" aria-modal="true"', APP)
+        self.assertIn('conversationDialogRef.current', APP)
+        self.assertIn('event.key === "Escape"', APP)
+        self.assertIn('event.key !== "Tab"', APP)
+        self.assertIn('!dialog?.contains(document.activeElement)', APP)
+        self.assertIn('if (opener?.isConnected) opener.focus()', APP)
+        self.assertIn('else newConversationButtonRef.current?.focus()', APP)
+        self.assertIn('conversationDialogOpenerRef.current = document.activeElement', APP)
+
+    def test_conversation_dialog_uses_safe_focus_fallback_when_opener_is_removed(self):
+        self.assertIn("const opener = conversationDialogOpenerRef.current", APP)
+        self.assertIn("if (opener?.isConnected) opener.focus()", APP)
+        self.assertIn("else newConversationButtonRef.current?.focus()", APP)
+        self.assertIn("ref={newConversationButtonRef}", APP)
+
+    def test_conversation_dialog_exposes_contextual_description(self):
+        self.assertIn('aria-describedby={conversationDialog.kind === "delete" ? "conversation-dialog-description" : "conversation-dialog-help"}', APP)
+        self.assertIn('id="conversation-dialog-description"', APP)
+        self.assertIn('id="conversation-dialog-help"', APP)
+
+    def test_mobile_drawer_respects_reduced_motion(self):
+        self.assertIn('@media(prefers-reduced-motion:reduce)', CSS)
+        self.assertIn('.sidebar{transition:none}', CSS)
+
+    def test_secondary_navigation_closes_the_mobile_drawer(self):
+        nav_lines = [line for line in APP.splitlines() if 'className={"nav-item "' in line]
+        for destination in ("agents", "memory", "hardware", "experiments", "configurations", "workspaces"):
+            line = next((item for item in nav_lines if f'view === "{destination}"' in item), "")
+            self.assertTrue(line, destination)
+            self.assertIn("setMobileNavOpen(false)", line)
+            self.assertIn(f'setView("{destination}")', line)
+
+    def test_memory_workspace_follows_open_conversation_scope(self):
+        self.assertIn('<MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId}', APP)
+        self.assertIn('workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/>', APP)
+
+    def test_conversation_actions_remain_discoverable_without_hover(self):
+        self.assertIn('title="Rename" onClick={() => openConversationDialog("rename", conversation)}>✎</button>', APP)
+        self.assertIn('aria-label={`Delete ${conversation.title}`} title="Delete"', APP)
+        self.assertIn("@media(hover:none){.history-actions{opacity:1}", CSS)
+        self.assertIn(".history-actions button:focus-visible{outline:2px solid", CSS)
+
+    def test_conversation_history_exposes_message_counts(self):
+        self.assertIn('"message_count": row["message_count"]', API)
+        self.assertIn('conversation.message_count === undefined ? formatConversationTime', APP)
+        self.assertIn('conversation.message_count === 1 ? "message" : "messages"', APP)
+
+    def test_composer_drafts_follow_their_conversation_when_navigating(self):
+        self.assertIn("const draftsByKeyRef = useRef<Record<string, string>>({});", APP)
+        self.assertIn("draftsByKeyRef.current[`conversation:${conversation.id}`] || \"\"", APP)
+        self.assertIn("const draftStorageKey = active ? `conversation:${active}` : `scope:${scopeKey}`;", APP)
+        self.assertIn("draftsByKeyRef.current[draftStorageKey] = \"\"", APP)
+        self.assertIn("draftsByKeyRef.current[active ? `conversation:${active}` : `scope:${scopeKey}`] = e.target.value", APP)
+
+    def test_archived_project_name_remains_in_chat_breadcrumb(self):
+        self.assertIn(
+            'projectNames[headerProjectId] || projects.find(project => project.project_id === headerProjectId)?.name || "Project"',
+            APP,
+        )
+
+    def test_conversation_rename_and_delete_use_the_conversations_owning_scope(self):
+        self.assertIn('const fallbackScope = activeRef.current === dialog.conversation.id', APP)
+        self.assertIn('const params = scopeParamsFor(conversationScope);', APP)
+
+
+if __name__ == "__main__":
+    unittest.main()
