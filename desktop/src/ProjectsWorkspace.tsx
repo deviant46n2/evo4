@@ -79,9 +79,10 @@ function nullable(value: string): string | null {
   return trimmed ? trimmed : null;
 }
 
-export function ProjectsWorkspace({ onStartConversation, onOpenConversation }: {
+export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onOpenRun }: {
   onStartConversation?: (projectId: string) => void;
   onOpenConversation?: (projectId: string, projectName: string, conversation: ProjectConversation) => void;
+  onOpenRun?: (projectId: string, runId: string) => void;
 } = {}) {
   const [filter, setFilter] = useState<"active" | "archived">("active");
   const [projects, setProjects] = useState<Project[]>([]);
@@ -775,7 +776,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation }: {
                         <strong>{String(run.metadata?.request || run.summary || run.kind)}</strong>
                         <small>{run.started_at ? date(run.started_at) : "Start time unavailable"}</small>
                       </div>
-                      <span className={`run-status ${run.status}`}>{run.status.replaceAll("_", " ")}</span>
+                      <div className="inline-actions"><span className={`run-status ${run.status}`}>{run.status.replaceAll("_", " ")}</span><button className="quiet-button" disabled={!onOpenRun} onClick={() => onOpenRun?.(selected.project_id, run.id)}>Inspect</button></div>
                     </div>
                   ))}
                   {!projectActivityLoading && recentRuns.length === 0 && <div className="empty-state">No task activity recorded yet.</div>}
