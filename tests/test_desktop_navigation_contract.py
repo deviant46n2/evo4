@@ -421,6 +421,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertLess(clear_index, optimistic_index)
         self.assertIn("Keep the persisted composer draft until the API accepts the turn.", send)
         self.assertIn("persistDrafts(draftsByKeyRef.current)", send)
+        self.assertIn('draftStorageKey = `conversation:${conversationId}`', send)
+        self.assertIn('delete draftsByKeyRef.current[`scope:${scopeKey}`]', send)
 
     def test_unsent_drafts_persist_locally_with_bounded_retention(self):
         self.assertIn('const DRAFT_STORAGE_KEY = "evo.desktop.drafts.v1"', APP)
