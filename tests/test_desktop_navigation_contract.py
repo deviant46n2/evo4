@@ -6,11 +6,30 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = (ROOT / "desktop" / "src" / "App.tsx").read_text(encoding="utf-8")
 API = (ROOT / "src" / "evo_core" / "api.py").read_text(encoding="utf-8")
 PROJECTS = (ROOT / "desktop" / "src" / "ProjectsWorkspace.tsx").read_text(encoding="utf-8")
+WORKSPACES = (ROOT / "desktop" / "src" / "WorkspaceRegistryWorkspace.tsx").read_text(encoding="utf-8")
 STORE = (ROOT / "src" / "evo_core" / "store.py").read_text(encoding="utf-8")
 CSS = (ROOT / "desktop" / "src" / "style.css").read_text(encoding="utf-8")
 
 
 class DesktopNavigationContractTests(unittest.TestCase):
+    def test_workspace_registry_search_and_filters_are_accessible(self):
+        self.assertIn('const [search, setSearch] = useState("")', WORKSPACES)
+        self.assertIn('const searchTerms = search.trim().toLocaleLowerCase().split(/\\s+/).filter(Boolean)', WORKSPACES)
+        self.assertIn('item.name,', WORKSPACES)
+        self.assertIn('item.description,', WORKSPACES)
+        self.assertIn('item.project_id,', WORKSPACES)
+        self.assertIn('item.configuration_id,', WORKSPACES)
+        self.assertIn('item.configuration_revision_id,', WORKSPACES)
+        self.assertIn('return searchTerms.every(term => searchable.includes(term))', WORKSPACES)
+        self.assertIn('aria-pressed={filter === "active"}', WORKSPACES)
+        self.assertIn('aria-pressed={filter === "archived"}', WORKSPACES)
+        self.assertIn('aria-label="Search workspaces"', WORKSPACES)
+        self.assertIn('aria-controls="workspace-registry-results"', WORKSPACES)
+        self.assertIn('aria-label="Clear workspace search"', WORKSPACES)
+        self.assertIn('id="workspace-registry-results"', WORKSPACES)
+        self.assertIn('No workspaces match this search.', WORKSPACES)
+
+
     def test_long_conversation_transcripts_load_older_messages_incrementally(self):
         self.assertIn('limit: int = 500, offset: int = 0', API)
         self.assertIn('offset=min(max(offset, 0), 1000000)', API)
