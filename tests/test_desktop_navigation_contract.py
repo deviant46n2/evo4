@@ -646,6 +646,8 @@ if __name__ == "__main__":
     unittest.main()
 
 def test_chat_shell_validates_remaining_api_responses_and_avoids_duplicate_history_refreshes(self):
+        self.assertIn('typeof conversation.title !== "string" || !conversation.title.trim()', APP)
+        self.assertIn('typeof message.created_at !== "string"', APP)
         self.assertIn("function assertProjectRegistry(value: unknown)", APP)
         self.assertIn('Project selector returned invalid or duplicate active projects.', APP)
         self.assertIn("function assertWorkspaceRegistry(value: unknown, projectId: string)", APP)
