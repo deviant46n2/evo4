@@ -119,6 +119,8 @@ export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
+  const [hasMoreConversations, setHasMoreConversations] = useState(false);
+  const [loadingMoreConversations, setLoadingMoreConversations] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState<number | null>(null);
@@ -179,17 +181,46 @@ export default function App() {
   const refreshConversations = useCallback(async (query = search) => {
     const requestId = ++conversationListRequestRef.current;
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
-    const params = new URLSearchParams({ limit: "100" });
+    const params = new URLSearchParams({ limit: "100", offset: "0" });
     if (query.trim()) params.set("q", query.trim());
     if (showArchived) params.set("archived_only", "true");
     scopeParams().forEach((value, key) => params.set(key, value));
     const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
     if (requestId === conversationListRequestRef.current && activeScopeKeyRef.current === requestedScope) {
       setConversations(items);
+      setHasMoreConversations(items.length === 100);
+      setLoadingMoreConversations(false);
       const openItem = items.find(item => item.id === activeRef.current);
       if (openItem) setActiveConversation(openItem);
     }
   }, [search, showArchived, scopeProjectId, scopeWorkspaceId, scopeParams]);
+
+  const loadMoreConversations = useCallback(async () => {
+    if (loadingMoreConversations || !hasMoreConversations) return;
+    const requestId = conversationListRequestRef.current;
+    const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
+    const params = new URLSearchParams({
+      limit: "100",
+      offset: String(conversations.length),
+    });
+    if (search.trim()) params.set("q", search.trim());
+    if (showArchived) params.set("archived_only", "true");
+    scopeParams().forEach((value, key) => params.set(key, value));
+    setLoadingMoreConversations(true);
+    try {
+      const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
+      if (requestId !== conversationListRequestRef.current || activeScopeKeyRef.current !== requestedScope) return;
+      setConversations(current => {
+        const known = new Set(current.map(item => item.id));
+        return [...current, ...items.filter(item => !known.has(item.id))];
+      });
+      setHasMoreConversations(items.length === 100);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoadingMoreConversations(false);
+    }
+  }, [loadingMoreConversations, hasMoreConversations, scopeProjectId, scopeWorkspaceId, conversations.length, search, showArchived, scopeParams]);
 
   const openConversation = useCallback(async (conversation: Conversation) => {
     setMobileNavOpen(false);
@@ -817,6 +848,7 @@ export default function App() {
           </div>
         </div>)}
         {conversations.length === 0 && (!showPinnedActiveConversation || showArchived) && <div className="history-empty">{showArchived ? "No archived conversations" : search ? "No matching conversations" : "Your conversations will appear here"}</div>}
+        {conversations.length > 0 && hasMoreConversations && <button type="button" className="history-load-more" onClick={() => void loadMoreConversations()} disabled={loadingMoreConversations}>{loadingMoreConversations ? "Loading…" : "Load older conversations"}</button>}
       </div>
       <div className="nav-label">TOOLS</div>
       <button className={"nav-item " + (view === "agents" ? "selected" : "")} onClick={() => { setMobileNavOpen(false); setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Agents {view === "agents" && <span className="nav-current">CURRENT</span>}</button>
