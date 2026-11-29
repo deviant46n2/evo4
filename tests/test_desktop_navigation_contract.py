@@ -39,6 +39,17 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Runtime inspection returned an invalid participant list.', WORKSPACES)
 
 
+    def test_created_workspace_is_added_to_visible_active_registry(self):
+        create_start = WORKSPACES.index('async function submit(event: FormEvent)')
+        create_end = WORKSPACES.index('async function changeStatus()', create_start)
+        create = WORKSPACES[create_start:create_end]
+        self.assertIn('setWorkspaces(previous => [', create)
+        self.assertIn('created,', create)
+        self.assertIn('setSearch("");', create)
+        self.assertIn('setSelectedId(created.workspace_id);', create)
+        self.assertIn('setFilter("active");', create)
+
+
     def test_long_conversation_transcripts_load_older_messages_incrementally(self):
         self.assertIn('limit: int = 500, offset: int = 0', API)
         self.assertIn('offset=min(max(offset, 0), 1000000)', API)
