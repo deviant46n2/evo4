@@ -533,16 +533,22 @@ class DesktopNavigationContractTests(unittest.TestCase):
 
     def test_configuration_detail_and_revision_responses_are_identity_checked(self):
         self.assertIn('Configuration detail returned a different configuration.', CONFIGURATIONS)
-        self.assertIn('history.items.some(item => item.configuration_id !== id)', CONFIGURATIONS)
-        self.assertIn('Configuration history returned invalid revision ownership.', CONFIGURATIONS)
+        self.assertIn('item.status !== status', CONFIGURATIONS)
+        self.assertIn('new Set(result.items.map(item => item.configuration_id)).size !== result.items.length', CONFIGURATIONS)
+        self.assertIn('history.items.some(item => !item.revision_id || item.configuration_id !== id)', CONFIGURATIONS)
+        self.assertIn('new Set(history.items.map(item => item.revision_id)).size !== history.items.length', CONFIGURATIONS)
+        self.assertIn('Configuration history returned invalid revision ownership or duplicate identities.', CONFIGURATIONS)
         self.assertIn('Revision detail returned a different configuration revision.', CONFIGURATIONS)
+        self.assertIn('Configuration creation returned mismatched configuration or revision identity.', CONFIGURATIONS)
+        self.assertIn('Revision creation returned mismatched configuration or revision identity.', CONFIGURATIONS)
+        self.assertIn('Revision restore returned mismatched configuration or revision identity.', CONFIGURATIONS)
         self.assertIn('result.configuration.configuration_id !== selected.configuration_id', CONFIGURATIONS)
         self.assertIn('result.revision.configuration_id !== selected.configuration_id', CONFIGURATIONS)
         self.assertIn('revision.configuration_id !== configurationId || saving', CONFIGURATIONS)
         self.assertIn('const revisionInspectGeneration = useRef(0)', CONFIGURATIONS)
         self.assertIn('request === revisionInspectGeneration.current', CONFIGURATIONS)
         self.assertIn('generation === detailGeneration.current && request === revisionInspectGeneration.current', CONFIGURATIONS)
-        self.assertIn('Configuration status update returned a different configuration.', CONFIGURATIONS)
+        self.assertIn('Configuration status update returned a different configuration or status.', CONFIGURATIONS)
 
     def test_project_and_checkout_responses_are_identity_checked(self):
         self.assertIn('item.status !== status', PROJECTS)
