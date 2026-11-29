@@ -434,6 +434,10 @@ These are not blockers to the interaction model and should not trigger additiona
 Choose sensible, accessible defaults during visual design. Revisit only when implementation evidence shows a real usability issue.
 
 
+## Long conversation transcript pagination
+
+Opening a conversation initially loads its newest 100 user and assistant messages. When older messages exist, a **Load earlier messages** control retrieves the preceding page and prepends it to the transcript. The existing transcript remains in place and automatic scrolling to the newest message is suppressed for that prepend. Message pagination is scoped to the conversation's owning project/workspace, ordered chronologically for display, and bounded by the API. New conversations and scope changes reset the older-message state. The transcript must never silently imply that the initially loaded page is the complete history.
+
 ## Conversation history pagination
 
 Active and archived conversation history load the newest 100 matching records first. A **Load older conversations** control retrieves the next page without replacing the visible list. Search, archive mode, or destination-scope changes start a fresh first page. Pagination applies after scope, archive-state, and search filters, and the API clamps offsets to a safe non-negative range. The open conversation remains pinned separately when it is outside the loaded page, so pagination does not change which conversation is active.
