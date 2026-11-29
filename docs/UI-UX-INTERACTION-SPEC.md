@@ -109,7 +109,7 @@ Conversation list items should not be cluttered with message counts or technical
 ### Conversation actions
 
 - **Rename:** inline or small dialog; no browser prompt.
-- **Archive:** removes it from the active list without destroying history.
+- **Archive:** removes it from the active list without destroying history. The currently open conversation also exposes an explicit Archive chat action in the header; archiving it closes the active transcript and returns the composer to the selected new-conversation destination. When an archived conversation is opened from the archive list, the header exposes Restore chat; restoring returns it to the active list and makes it writable again.
 - **Delete:** explicit confirmation that explains what is removed.
 - **Move to project:** explicit action that preserves the conversation and reconciles its relevant knowledge with the destination project.
 - **Search:** results identify the conversation and matching context; opening a result restores the original conversation and scope.
