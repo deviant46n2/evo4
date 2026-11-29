@@ -40,6 +40,30 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('if (requestId === conversationListRequestRef.current) setLoadingMoreConversations(false)', APP)
         self.assertNotIn('refreshConversations("")', APP)
 
+    def test_stale_conversation_and_transcript_page_errors_are_ignored(self):
+        self.assertIn("if (requestId === conversationListRequestRef.current && activeScopeKeyRef.current === requestedScope)", APP)
+        self.assertIn("if (activeRef.current === conversationId && openRequestId === conversationOpenRequestRef.current)", APP)
+        load_more_start = APP.index("const loadMoreConversations = useCallback")
+        load_more_end = APP.index("const openConversation = useCallback", load_more_start)
+        load_more = APP[load_more_start:load_more_end]
+        self.assertIn("catch (e)", load_more)
+        self.assertIn("activeScopeKeyRef.current === requestedScope", load_more)
+        older_start = APP.index("const loadOlderMessages = useCallback")
+        older_end = APP.index("useEffect(() => {", older_start)
+        older = APP[older_start:older_end]
+        self.assertIn("catch (e)", older)
+        self.assertIn("activeRef.current === conversationId", older)
+
+    def test_archiving_active_conversation_clears_active_refs_without_losing_draft(self):
+        archive_start = APP.index("async function setConversationArchived")
+        archive_end = APP.index("async function copyMessage", archive_start)
+        archive = APP[archive_start:archive_end]
+        self.assertIn("activeRef.current = null;", archive)
+        self.assertIn("conversationOpenRequestRef.current += 1;", archive)
+        self.assertIn('setDraft(draftsByKeyRef.current[`scope:${scopeKey}`] || "")', archive)
+        self.assertIn("setConversationScope(null);", archive)
+        self.assertIn("setMessages([]);", archive)
+
     def test_conversation_pagination_is_invalidated_on_destination_changes(self):
         self.assertGreaterEqual(APP.count("conversationListRequestRef.current += 1;"), 7)
         switch_start = APP.index("const switchScope = useCallback")
