@@ -117,6 +117,12 @@ function assertConversationArchiveResult(value: unknown, conversationId: string,
     throw new Error("Conversation archive action returned an unexpected identity or status.");
   }
 }
+
+function assertConversationApprovalResult(value: unknown, approved: boolean): void {
+  if (!isRecord(value) || value.decided !== true || value.approved !== approved) {
+    throw new Error("Conversation approval returned an unexpected decision.");
+  }
+}
 const API = "http://127.0.0.1:8765/api/v1";
 const FRONTEND_BUILD_TIME = __BUILD_TIME__;
 const FRONTEND_BUILD_COMMIT = __BUILD_COMMIT__;
@@ -556,9 +562,10 @@ export default function App() {
       const approvalScope = activeConversationScopeRef.current || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
       const params = scopeParamsFor(approvalScope);
       const suffix = params.toString() ? `?${params.toString()}` : "";
-      await request(`/agents/${encodeURIComponent(runId)}/approval${suffix}`, {
+      const result = await request<unknown>(`/agents/${encodeURIComponent(runId)}/approval${suffix}`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approved }),
       });
+      assertConversationApprovalResult(result, approved);
       resolvedApprovalIds.current.add(approval.id);
       if (activeRef.current === conversationAtAction) {
         setConversationRuns(current => current.map(item => item.id === runId ? { ...item, pending_approval: null } : item));
