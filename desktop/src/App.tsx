@@ -1148,7 +1148,7 @@ export default function App() {
         </select>}
       </div>
       <div className="topbar-right">
-          {view === "chat" && active && <button type="button" className="quiet-button" onClick={() => void exportActiveConversation()} disabled={exportingConversation || busy}>{exportingConversation ? "Exporting…" : "Export chat"}</button>}
+          {view === "chat" && active && <button type="button" className="quiet-button" onClick={() => void exportActiveConversation()} disabled={exportingConversation || busy} aria-busy={exportingConversation}>{exportingConversation ? "Exporting…" : "Export chat"}</button>}
           <span className="privacy-label"><span/> LOCAL API</span><div className="model-pill">{health?.model || "Model unavailable"}</div></div>
       </header>
       {view === "chat" ? <section className="chat-area">
