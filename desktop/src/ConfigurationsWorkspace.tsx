@@ -91,6 +91,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isTimestamp(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0 && Number.isFinite(Date.parse(value));
+}
+
 function isConfiguration(value: unknown): value is Configuration {
   return isRecord(value) &&
     typeof value.configuration_id === "string" && value.configuration_id.trim().length > 0 &&
@@ -98,7 +102,7 @@ function isConfiguration(value: unknown): value is Configuration {
     typeof value.description === "string" &&
     (value.status === "active" || value.status === "archived") &&
     typeof value.current_revision_id === "string" && value.current_revision_id.trim().length > 0 &&
-    typeof value.created_at === "string" && typeof value.updated_at === "string" &&
+    isTimestamp(value.created_at) && isTimestamp(value.updated_at) &&
     Number.isInteger(value.version) && (value.version as number) > 0;
 }
 
@@ -114,7 +118,7 @@ function isRevision(value: unknown, configurationId?: string): value is Revision
     (value.parent_revision_id === null ||
       (typeof value.parent_revision_id === "string" && value.parent_revision_id.trim().length > 0)) &&
     typeof value.change_summary === "string" &&
-    typeof value.created_at === "string" && value.created_at.trim().length > 0 &&
+    isTimestamp(value.created_at) &&
     isRecord(value.provenance);
 }
 
