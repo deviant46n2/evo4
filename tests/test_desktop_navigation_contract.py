@@ -296,13 +296,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('.checkout-search input{', CSS)
 
     def test_conversation_search_is_debounced_and_invalidates_stale_requests(self):
-        health_start = APP.index('useEffect(() => {\\n    void refreshHealth();')
-        health_end = APP.index('useEffect(() => {\\n    let alive = true;', health_start)
+        health_start = APP.index("const interval = window.setInterval", APP.index("const refreshHealth"))
+        health_end = APP.index("useEffect(() => {", health_start)
         health_effect = APP[health_start:health_end]
         self.assertIn('}, [refreshHealth]);', health_effect)
         self.assertNotIn('refreshConversations', health_effect)
         self.assertIn('search.trim() ? 180 : 0', APP)
         self.assertIn('window.clearTimeout(debounce)', APP)
+        self.assertIn('debounce = undefined;', APP)
         self.assertIn('window.addEventListener("focus", onFocus)', APP)
         self.assertIn('window.removeEventListener("focus", onFocus)', APP)
         self.assertIn('conversationListRequestRef.current += 1;', APP)
