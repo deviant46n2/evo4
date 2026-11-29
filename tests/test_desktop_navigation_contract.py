@@ -226,6 +226,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('{projectActivityLoading ? "Refreshing…" : "Refresh activity"}', PROJECTS)
         self.assertIn('const checkoutAvailability = checkouts.reduce(', PROJECTS)
         self.assertIn('aria-label="Checkout directory availability"', PROJECTS)
+        self.assertIn('.project-overview-activity>.panel-toolbar{grid-column:1/-1', CSS)
         self.assertIn('{checkoutAvailability.available} available', PROJECTS)
         self.assertIn('{checkoutAvailability.missing} missing', PROJECTS)
         self.assertIn('{checkoutAvailability.unavailable} unavailable', PROJECTS)
