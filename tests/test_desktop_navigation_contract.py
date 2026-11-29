@@ -723,5 +723,21 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Never silently substitute an older revision for the configuration\'s current pin.', revision_effect)
         self.assertNotIn('setProvisionRevisionId(result.items[0].revision_id)', revision_effect)
 
+
+    def test_project_and_checkout_registry_records_validate_full_response_shapes(self):
+        self.assertIn("function isProject(value: unknown): value is Project", PROJECTS)
+        self.assertIn('typeof value.description === "string"', PROJECTS)
+        self.assertIn('value.status === "active" || value.status === "archived"', PROJECTS)
+        self.assertIn("Number.isInteger(value.version)", PROJECTS)
+        self.assertIn("function isCheckout(value: unknown): value is Checkout", PROJECTS)
+        self.assertIn('typeof value.canonical_path === "string"', PROJECTS)
+        self.assertIn('typeof value.availability_status === "string"', PROJECTS)
+        self.assertIn('api<unknown>(`/projects?status=${status}`)', PROJECTS)
+        self.assertIn('!Number.isInteger(result.total)', PROJECTS)
+        self.assertIn('result.items.some(item => !isProject(item) || item.status !== status)', PROJECTS)
+        self.assertIn('api<unknown>(`/projects/${encodeURIComponent(id)}`)', PROJECTS)
+        self.assertIn('!isProject(projectResult) || projectResult.project_id !== id', PROJECTS)
+        self.assertIn('result.items.some(item => !isCheckout(item) || item.project_id !== id)', PROJECTS)
+
 if __name__ == "__main__":
     unittest.main()
