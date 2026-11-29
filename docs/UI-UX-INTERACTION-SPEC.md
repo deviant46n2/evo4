@@ -403,6 +403,7 @@ The current interaction flow still differs from the approved target in several i
 - Conversation archive and restore are implemented as reversible, scope-aware actions. Permanent deletion remains separately confirmed and destructive.
 - On narrow screens, the sidebar becomes an accessible navigation drawer. The top-bar toggle opens the full conversation history, project/workspace destination controls, and every secondary workspace; selecting a destination or conversation closes it, and Escape or the backdrop dismisses it. Compact scope selectors remain available in the top bar.
 - Build metadata is omitted from normal chat chrome and remains available in the connection-status tooltip.
+- The chat header identifies the actual open conversation by title (or “New conversation” before one exists), independently of the selected destination for future conversations. Secondary workspace navigation exposes its current destination with `aria-current="page"` semantics; the visible CURRENT marker remains a visual supplement rather than the only selected-state signal.
 
 These are observations of the current frontend, not criticism of the underlying backend. Existing APIs and safety boundaries should be reused where sound.
 
