@@ -96,3 +96,29 @@ class ConversationArchiveTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_conversation_history_offset_returns_disjoint_ordered_pages(self):
+        ids = []
+        for title in ("First", "Second", "Third"):
+            conversation_id = self.store.create_conversation(title)
+            self.store.add_message(conversation_id, "user", title)
+            ids.append(conversation_id)
+
+        first_page = self.store.list_conversations(limit=2)
+        second_page = self.store.list_conversations(limit=2, offset=2)
+        self.assertEqual(ids[::-1][:2], [row["id"] for row in first_page])
+        self.assertEqual(ids[:1], [row["id"] for row in second_page])
+        self.assertFalse(set(row["id"] for row in first_page) & set(row["id"] for row in second_page))
+
+    def test_conversation_history_offset_applies_after_search_and_archive_filters(self):
+        matching_ids = []
+        for title in ("needle one", "needle two", "needle three"):
+            conversation_id = self.store.create_conversation(title)
+            self.store.add_message(conversation_id, "user", title)
+            matching_ids.append(conversation_id)
+        self.store.archive_conversation(matching_ids[1])
+
+        active_page = self.store.list_conversations(query="needle", limit=1, offset=1)
+        archived_page = self.store.list_conversations(query="needle", archived_only=True, limit=1, offset=0)
+        self.assertEqual([matching_ids[0]], [row["id"] for row in active_page])
+        self.assertEqual([matching_ids[1]], [row["id"] for row in archived_page])
