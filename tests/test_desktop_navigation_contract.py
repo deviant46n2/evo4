@@ -77,6 +77,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("setCreatingConversation(false)", project_create)
         self.assertIn("conversationCreateInFlightRef.current = true", create)
         self.assertIn("const requestId = ++conversationOpenRequestRef.current", create)
+        self.assertIn("setLoadingMessages(false);", create)
+        self.assertIn("setLoadingOlderMessages(false);", create)
         self.assertIn("requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope", create)
         self.assertIn("if (activeScopeKeyRef.current === requestedScope && !showArchived)", create)
         self.assertIn("conversationCreateInFlightRef.current = false", create)
