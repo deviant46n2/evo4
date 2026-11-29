@@ -210,6 +210,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('setExportingConversation(false)', APP)
         self.assertIn('if (!text || busy || creatingConversation || exportingConversation) return;', APP)
         self.assertIn('disabled={exportingConversation || busy}', APP)
+        self.assertIn('aria-busy={exportingConversation}', APP)
         self.assertIn('const conversationScope = activeConversationScopeRef.current', APP)
         self.assertIn('const params = scopeParamsFor(conversationScope)', APP)
         self.assertIn('if (offset >= 1_000_000)', APP)
