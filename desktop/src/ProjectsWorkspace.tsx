@@ -293,13 +293,21 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
         })),
       ]);
       if (!alive) return;
+      const workspaceNames = new Map(workspaces.map(workspace => [workspace.workspace_id, workspace.name]));
       const conversations = new Map<string, ProjectConversation>();
       results[0].forEach((result, index) => {
         if (result.status === "fulfilled") {
           for (const conversation of result.value) {
+            // Project-wide queries may also return workspace-scoped records. Prefer
+            // the record's own scope over the query scope so duplicate results cannot
+            // relabel a workspace conversation as project-wide.
+            const workspaceId = conversation.workspace_id ?? scopes[index].workspaceId;
             conversations.set(conversation.id, {
               ...conversation,
-              workspace_name: scopes[index].workspaceName,
+              workspace_id: workspaceId,
+              workspace_name: workspaceId
+                ? workspaceNames.get(workspaceId) ?? (workspaceId === scopes[index].workspaceId ? scopes[index].workspaceName : null)
+                : null,
             });
           }
         } else {
@@ -310,7 +318,14 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       results[1].forEach((result, index) => {
         if (result.status === "fulfilled") {
           for (const run of result.value) {
-            runs.set(run.id, { ...run, workspace_id: scopes[index].workspaceId, workspace_name: scopes[index].workspaceName });
+            const workspaceId = run.workspace_id ?? scopes[index].workspaceId;
+            runs.set(run.id, {
+              ...run,
+              workspace_id: workspaceId,
+              workspace_name: workspaceId
+                ? workspaceNames.get(workspaceId) ?? (workspaceId === scopes[index].workspaceId ? scopes[index].workspaceName : null)
+                : null,
+            });
           }
         } else {
           failures.push(`Task activity: ${errorText(result.reason)}`);
