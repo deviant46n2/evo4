@@ -450,7 +450,7 @@ Unsent composer drafts persist locally across desktop restarts. Drafts are separ
 
 ## Conversation export
 
-An open conversation can be exported as a Markdown file from the chat header. Export retrieves the full user/assistant transcript in bounded pages, preserves chronological order and message timestamps, and includes the conversation title, scope, export time, and message count. The export is read-only and does not change or archive the source conversation. If the conversation changes while export is in progress, the client refuses to download a potentially inconsistent snapshot; exports beyond the API's bounded offset range fail explicitly rather than silently truncating.
+An open conversation can be exported as a Markdown file from the chat header. Export retrieves the full user/assistant transcript in bounded pages, preserves chronological order and message timestamps, and includes the conversation title, scope, export time, and message count. The export is read-only and does not change or archive the source conversation. If the conversation changes while export is in progress, the client stops requesting further pages and refuses to download a potentially inconsistent snapshot. Invalid or missing message timestamps are labelled as unavailable rather than breaking the export. Exports beyond the API's bounded offset range fail explicitly rather than silently truncating.
 
 ## Conversation archive lifecycle
 
