@@ -37,7 +37,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Runtime inspection returned a different workspace.', WORKSPACES)
         self.assertIn('result.configuration_revision_id !== selected.configuration_revision_id', WORKSPACES)
         self.assertIn('if (!Array.isArray(result.participants) || result.participants.some(item => !item.participant_id || item.configuration_revision_id !== selected.configuration_revision_id) || new Set(result.participants.map(item => item.participant_id)).size !== result.participants.length)', WORKSPACES)
-        self.assertIn('Runtime inspection returned an invalid participant list.', WORKSPACES)
+        self.assertIn('Runtime inspection returned invalid participant ownership.', WORKSPACES)
 
 
     def test_created_workspace_is_added_to_visible_active_registry(self):
