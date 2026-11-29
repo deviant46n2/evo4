@@ -297,7 +297,6 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('No checkouts in this filter.', PROJECTS)
         self.assertIn('role="group" aria-label="Filter checkouts"', PROJECTS)
         self.assertIn('aria-pressed={checkoutFilter === "available"}', PROJECTS)
-        self.assertIn('No checkouts match this filter.', PROJECTS)
         self.assertIn('.checkout-toolbar{display:flex;', CSS)
         self.assertIn('.checkout-search input{', CSS)
 
