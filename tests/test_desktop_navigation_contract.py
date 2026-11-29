@@ -706,7 +706,9 @@ class DesktopNavigationContractTests(unittest.TestCase):
     def test_project_activity_validates_records_and_detects_duplicate_or_conflicting_identities(self):
         self.assertIn("function isRecord(value: unknown): value is Record<string, unknown>", PROJECTS)
         self.assertIn("function isProjectConversation(value: unknown): value is ProjectConversation", PROJECTS)
-        self.assertIn("isTimestamp(value.created_at) && isTimestamp(value.updated_at)", PROJECTS)
+        conversation_guard_start = PROJECTS.index("function isProjectConversation")
+        conversation_guard_end = PROJECTS.index("function isProjectRun", conversation_guard_start)
+        self.assertIn("isTimestamp(value.created_at) && isTimestamp(value.updated_at)", PROJECTS[conversation_guard_start:conversation_guard_end])
         self.assertIn("function isProjectRun(value: unknown): value is ProjectRun", PROJECTS)
         self.assertIn("typeof value.metadata.project_id === \"string\"", PROJECTS)
         self.assertIn("the API returned a malformed activity record.", PROJECTS)
