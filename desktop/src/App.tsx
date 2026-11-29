@@ -1044,7 +1044,7 @@ export default function App() {
       </section>
       <div className="history-head"><span>{showArchived ? "ARCHIVED" : "CONVERSATIONS"}</span><button type="button" className="history-filter" aria-pressed={showArchived} onClick={() => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setShowArchived(value => !value); }}>{showArchived ? "Show active" : "Archive"}</button><span>{conversations.length + (showPinnedActiveConversation && !showArchived ? 1 : 0)}</span></div>
       <div className="search-wrap"><span>⌕</span><input aria-label="Search conversations" value={search} onChange={e => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setSearch(e.target.value); }} placeholder="Search chats…" /></div>
-      <div className="history">
+      <div className="history" role="region" aria-label={showArchived ? "Archived conversations" : "Conversation history"} aria-busy={loadingMoreConversations}>
         {!showArchived && showPinnedActiveConversation && activeConversation && <div className="history-row active">
           <button className="history-item" onClick={() => openConversation(activeConversation)} disabled={busy}>
             <span className="history-title">{activeConversation.title}</span>
@@ -1064,7 +1064,7 @@ export default function App() {
           </div>
         </div>)}
         {conversations.length === 0 && (!showPinnedActiveConversation || showArchived) && <div className="history-empty">{showArchived ? "No archived conversations" : search ? "No matching conversations" : "Your conversations will appear here"}</div>}
-        {conversations.length > 0 && hasMoreConversations && <button type="button" className="history-load-more" onClick={() => void loadMoreConversations()} disabled={loadingMoreConversations}>{loadingMoreConversations ? "Loading…" : "Load older conversations"}</button>}
+        {conversations.length > 0 && hasMoreConversations && <button type="button" className="history-load-more" onClick={() => void loadMoreConversations()} disabled={loadingMoreConversations} aria-live="polite">{loadingMoreConversations ? "Loading…" : "Load older conversations"}</button>}
       </div>
       <div className="nav-label">TOOLS</div>
       <button className={"nav-item " + (view === "agents" ? "selected" : "")} onClick={() => { setMobileNavOpen(false); setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Agents {view === "agents" && <span className="nav-current">CURRENT</span>}</button>
@@ -1124,7 +1124,7 @@ export default function App() {
           <p>Ask a question, explore an idea, or continue building Evo.</p>
           <div className="welcome-note"><span>✳</span> Persistent conversations · Local-first · You stay in control</div>
         </div> : <div className="message-list">
-          {hasMoreMessages && <button type="button" className="history-load-more transcript-load-older" onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages}>{loadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}</button>}
+          {hasMoreMessages && <button type="button" className="history-load-more transcript-load-older" onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages} aria-live="polite">{loadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}</button>}
           {messages.map((message, index) => <article key={`${message.created_at || index}-${index}`} className={`message ${message.role}`}>
             <div className="avatar">{message.role === "user" ? "Y" : "E"}</div>
             <div className="message-body">
