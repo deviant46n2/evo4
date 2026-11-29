@@ -545,14 +545,21 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Configuration status update returned a different configuration.', CONFIGURATIONS)
 
     def test_project_and_checkout_responses_are_identity_checked(self):
-        self.assertIn('if (!Array.isArray(result.items))', PROJECTS)
-        self.assertIn('Project list returned an invalid item list.', PROJECTS)
+        self.assertIn('item.status !== status', PROJECTS)
+        self.assertIn('Project list returned invalid items for the requested status.', PROJECTS)
+        self.assertIn('new Set(result.items.map(item => item.project_id)).size !== result.items.length', PROJECTS)
         self.assertIn('Project detail returned a different project.', PROJECTS)
-        self.assertIn('checkoutResult.items.some(item => item.project_id !== id)', PROJECTS)
-        self.assertIn('Project checkout list returned invalid project ownership.', PROJECTS)
-        self.assertIn('Checkout registration returned a different project.', PROJECTS)
-        self.assertIn('Checkout update returned a different checkout or project.', PROJECTS)
-        self.assertIn('Availability refresh returned a different checkout or project.', PROJECTS)
+        self.assertIn('checkoutResult.items.some(item => !item.checkout_id || item.project_id !== id)', PROJECTS)
+        self.assertIn('new Set(checkoutResult.items.map(item => item.checkout_id)).size !== checkoutResult.items.length', PROJECTS)
+        self.assertIn('Project checkout list returned invalid project ownership or duplicate identities.', PROJECTS)
+        self.assertIn('Project workspace activity returned invalid or duplicate workspace identities.', PROJECTS)
+        self.assertIn('Project creation returned mismatched project identity or fields.', PROJECTS)
+        self.assertIn('Project update returned an unexpected project identity, status, or name.', PROJECTS)
+        self.assertIn('Project status update returned an unexpected project or status.', PROJECTS)
+        self.assertIn('Checkout registration returned a different project or missing checkout identity.', PROJECTS)
+        self.assertIn('Checkout update returned a different checkout, project, or canonical path.', PROJECTS)
+        self.assertIn('Availability refresh returned a different checkout, project, or canonical path.', PROJECTS)
+        self.assertIn('Checkout unregister returned an unexpected identity or outcome.', PROJECTS)
 
     def test_configuration_registry_is_accessible_and_locked_during_saves(self):
         self.assertIn('aria-label="Configuration registry" aria-busy={loading || saving}', CONFIGURATIONS)
