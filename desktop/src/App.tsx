@@ -778,7 +778,7 @@ export default function App() {
             <small>{formatConversationTime(conversation.updated_at)}</small>
           </button>
           <div className="history-actions">
-            <button aria-label={`Rename ${conversation.title}`} title="Rename" onClick={() => openConversationDialog("rename", conversation)}>···</button>
+            <button aria-label={`Rename ${conversation.title}`} title="Rename" onClick={() => openConversationDialog("rename", conversation)}>✎</button>
             <button aria-label={`Delete ${conversation.title}`} title="Delete" onClick={() => openConversationDialog("delete", conversation)}>×</button>
           </div>
         </div>)}
