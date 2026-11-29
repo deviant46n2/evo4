@@ -186,6 +186,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('draftsByKeyRef.current[draftStorageKey] = ""', APP)
         self.assertIn('persistDrafts(draftsByKeyRef.current)', APP)
 
+    def test_active_conversation_can_be_archived_and_restored_from_chat_header(self):
+        self.assertIn('setConversationArchived(activeConversation, !activeConversation.archived_at)', APP)
+        self.assertIn('aria-label={activeConversation.archived_at ? "Restore active conversation" : "Archive active conversation"}', APP)
+        self.assertIn('{activeConversation.archived_at ? "Restore chat" : "Archive chat"}', APP)
+        self.assertIn('if (!archived && showArchived) setShowArchived(false)', APP)
+        self.assertIn('setActiveConversation(current => current?.id === conversation.id ? { ...current, archived_at: null } : current)', APP)
+        self.assertIn('disabled={conversationActionBusy || busy || exportingConversation}', APP)
+
     def test_archived_project_name_remains_in_chat_breadcrumb(self):
         self.assertIn(
             'projectNames[headerProjectId] || projects.find(project => project.project_id === headerProjectId)?.name || "Project"',
