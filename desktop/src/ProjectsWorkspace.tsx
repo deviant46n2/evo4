@@ -206,6 +206,8 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
     const token = ++generation.current;
     setError("");
     setNotice("");
+    setCheckoutFilter("all");
+    setCheckoutSearch("");
     setSelectedCheckout(null);
     setProjectMode("view");
     setCheckoutMode("view");
@@ -415,6 +417,9 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       setProjects(items.items);
       if (result.project) {
         const token = ++generation.current;
+        setCheckoutFilter("all");
+        setCheckoutSearch("");
+        setSelectedCheckout(null);
         setSelectedId(result.project.project_id);
         await loadDetail(result.project.project_id, token);
       }
