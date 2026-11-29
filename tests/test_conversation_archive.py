@@ -94,8 +94,28 @@ class ConversationArchiveTests(unittest.TestCase):
         self.assertEqual([archived_id], [row["id"] for row in self.store.list_conversations(query="topic", archived_only=True)])
 
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_message_history_offset_returns_older_messages_in_chronological_order(self):
+        conversation_id = self.store.create_conversation("Long transcript")
+        for content in ("First", "Second", "Third", "Fourth", "Fifth"):
+            self.store.add_message(conversation_id, "user", content)
+
+        latest_page = self.store.get_messages(conversation_id, limit=2)
+        older_page = self.store.get_messages(conversation_id, limit=2, offset=2)
+        self.assertEqual(["Fourth", "Fifth"], [row["content"] for row in latest_page])
+        self.assertEqual(["Second", "Third"], [row["content"] for row in older_page])
+        self.assertFalse(
+            {row["content"] for row in latest_page}
+            & {row["content"] for row in older_page}
+        )
+
+    def test_message_history_offset_is_clamped_to_non_negative(self):
+        conversation_id = self.store.create_conversation("Transcript offset")
+        self.store.add_message(conversation_id, "user", "First")
+        self.store.add_message(conversation_id, "user", "Second")
+        self.assertEqual(
+            ["First", "Second"],
+            [row["content"] for row in self.store.get_messages(conversation_id, limit=10, offset=-20)],
+        )
 
     def test_conversation_history_offset_returns_disjoint_ordered_pages(self):
         ids = []
@@ -132,3 +152,7 @@ if __name__ == "__main__":
         archived_page = self.store.list_conversations(query="needle", archived_only=True, limit=1, offset=0)
         self.assertEqual([matching_ids[0]], [row["id"] for row in active_page])
         self.assertEqual([matching_ids[1]], [row["id"] for row in archived_page])
+
+
+if __name__ == "__main__":
+    unittest.main()
