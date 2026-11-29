@@ -121,6 +121,7 @@ export default function App() {
   const [showArchived, setShowArchived] = useState(false);
   const [hasMoreConversations, setHasMoreConversations] = useState(false);
   const [loadingMoreConversations, setLoadingMoreConversations] = useState(false);
+  const [conversationListOffset, setConversationListOffset] = useState(0);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState<number | null>(null);
@@ -188,6 +189,7 @@ export default function App() {
     const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
     if (requestId === conversationListRequestRef.current && activeScopeKeyRef.current === requestedScope) {
       setConversations(items);
+      setConversationListOffset(items.length);
       setHasMoreConversations(items.length === 100);
       setLoadingMoreConversations(false);
       const openItem = items.find(item => item.id === activeRef.current);
@@ -201,7 +203,7 @@ export default function App() {
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
     const params = new URLSearchParams({
       limit: "100",
-      offset: String(conversations.length),
+      offset: String(conversationListOffset),
     });
     if (search.trim()) params.set("q", search.trim());
     if (showArchived) params.set("archived_only", "true");
@@ -214,13 +216,14 @@ export default function App() {
         const known = new Set(current.map(item => item.id));
         return [...current, ...items.filter(item => !known.has(item.id))];
       });
+      setConversationListOffset(current => current + items.length);
       setHasMoreConversations(items.length === 100);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoadingMoreConversations(false);
     }
-  }, [loadingMoreConversations, hasMoreConversations, scopeProjectId, scopeWorkspaceId, conversations.length, search, showArchived, scopeParams]);
+  }, [loadingMoreConversations, hasMoreConversations, scopeProjectId, scopeWorkspaceId, conversationListOffset, search, showArchived, scopeParams]);
 
   const openConversation = useCallback(async (conversation: Conversation) => {
     setMobileNavOpen(false);
