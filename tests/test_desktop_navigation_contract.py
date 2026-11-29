@@ -11,7 +11,7 @@ CSS = (ROOT / "desktop" / "src" / "style.css").read_text(encoding="utf-8")
 
 class DesktopNavigationContractTests(unittest.TestCase):
     def test_long_conversation_transcripts_load_older_messages_incrementally(self):
-        self.assertIn('limit: int = 100, offset: int = 0', API)
+        self.assertIn('limit: int = 500, offset: int = 0', API)
         self.assertIn('offset=min(max(offset, 0), 1000000)', API)
         self.assertIn('visible_only=True', API)
         self.assertIn("role IN ('user','assistant')", STORE)
