@@ -442,6 +442,10 @@ Opening a conversation initially loads its newest 100 user and assistant message
 
 Active and archived conversation history load the newest 100 matching records first. A **Load older conversations** control retrieves the next page without replacing the visible list. Search, archive mode, or destination-scope changes start a fresh first page. Pagination applies after scope, archive-state, and search filters, and the API clamps offsets to a safe non-negative range. The open conversation remains pinned separately when it is outside the loaded page, so pagination does not change which conversation is active.
 
+## Conversation export
+
+An open conversation can be exported as a Markdown file from the chat header. Export retrieves the full user/assistant transcript in bounded pages, preserves chronological order and message timestamps, and includes the conversation title, scope, export time, and message count. The export is read-only and does not change or archive the source conversation. If the conversation changes while export is in progress, the client refuses to download a potentially inconsistent snapshot; exports beyond the API's bounded offset range fail explicitly rather than silently truncating.
+
 ## Conversation archive lifecycle
 
 Conversation history has separate active and archived views. Archiving removes a conversation from the normal history list without deleting its record, messages, or associated provenance. The archived view is scoped to the same global, project, or execution-workspace destination as active history and supports restoring a conversation to active history. Search applies within the selected view. Archive and restore are explicit, reversible actions; permanent deletion remains a separate destructive action with its existing confirmation dialog. A conversation currently open in the chat is not offered for archiving, preventing the visible working context from disappearing underneath the user. The backend rejects archive requests while a conversation has an active turn and enforces the conversation's owning scope.
