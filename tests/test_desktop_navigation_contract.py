@@ -775,5 +775,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("!isWorkspace(created)", submit)
         self.assertIn('created.checkout_id !== (checkoutId || null)', submit)
 
+
+    def test_workspace_detail_must_match_the_selected_registry_record(self):
+        self.assertIn("async (id: string, token: number, expected?: Workspace)", WORKSPACES)
+        for field in ("project_id", "configuration_id", "configuration_revision_id", "checkout_id", "status"):
+            self.assertIn(f"result.{field} !== expected.{field}", WORKSPACES)
+        self.assertIn("const expected = workspaces.find(item => item.workspace_id === id)", WORKSPACES)
+        self.assertIn("await loadDetail(id, token, expected)", WORKSPACES)
+
 if __name__ == "__main__":
     unittest.main()
