@@ -892,9 +892,9 @@ export default function App() {
       ];
       const body = messages.map(message => {
         const timestamp = message.created_at ? new Date(message.created_at).toISOString() : "Timestamp unavailable";
-        return `## ${message.role === "user" ? "You" : "Evo"} · ${timestamp}\\n\\n${message.content}`;
+        return `## ${message.role === "user" ? "You" : "Evo"} · ${timestamp}\n\n${message.content}`;
       });
-      const markdown = [...heading, ...body].join("\\n");
+      const markdown = [...heading, ...body].join("\n");
       const filename = conversation.title.trim().toLowerCase()
         .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 64) || "conversation";
       const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
