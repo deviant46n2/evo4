@@ -159,7 +159,7 @@ class EvoStore:
                 raise
         return cid
 
-    def list_conversations(self, limit=20, query=None, project_id=None, workspace_id=None, include_archived=False):
+    def list_conversations(self, limit=20, query=None, project_id=None, workspace_id=None, include_archived=False, archived_only=False):
         if project_id is not None and (not isinstance(project_id, str) or not project_id.strip()):
             raise ValueError("project_id must be None or a non-empty string")
         if workspace_id is not None and (not isinstance(workspace_id, str) or not workspace_id.strip()):
@@ -177,7 +177,7 @@ class EvoStore:
         else:
             scope_sql = "(c.project_id = ? AND (c.workspace_id IS NULL OR c.workspace_id = ?))"
             scope_params = [request_project, request_workspace]
-        archive_sql = "" if include_archived else " AND c.archived_at IS NULL"
+        archive_sql = " AND c.archived_at IS NOT NULL" if archived_only else ("" if include_archived else " AND c.archived_at IS NULL")
         with self.lock:
             if query and query.strip():
                 pattern = _like_pattern(query.strip())
