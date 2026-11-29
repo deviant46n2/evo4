@@ -144,5 +144,20 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('disabled={exportingConversation || busy}', APP)
 
 
+    def test_unsent_drafts_persist_locally_with_bounded_retention(self):
+        self.assertIn('const DRAFT_STORAGE_KEY = "evo.desktop.drafts.v1"', APP)
+        self.assertIn('const DRAFT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000', APP)
+        self.assertIn('const DRAFT_MAX_ENTRIES = 100', APP)
+        self.assertIn('const DRAFT_MAX_CHARS = 100_000', APP)
+        self.assertIn('const DRAFT_MAX_STORAGE_CHARS = 1_000_000', APP)
+        self.assertIn('loadPersistedDrafts()', APP)
+        self.assertIn('localStorage.getItem(DRAFT_STORAGE_KEY)', APP)
+        self.assertIn('localStorage.setItem(DRAFT_STORAGE_KEY', APP)
+        self.assertIn('persistDrafts(draftsByKeyRef.current)', APP)
+        self.assertIn('persistDrafts(draftsByKeyRef.current); }}', APP)
+        self.assertIn('draftsByKeyRef.current[active ? `conversation:${active}` : `scope:${scopeKey}`]', APP)
+        self.assertIn('delete draftsByKeyRef.current[`conversation:${dialog.conversation.id}`]', APP)
+
+
 if __name__ == "__main__":
     unittest.main()
