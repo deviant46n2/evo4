@@ -30,7 +30,7 @@ type Checkout = {
 type ProjectList = { items: Project[]; total: number };
 type CheckoutList = { items: Checkout[]; total: number };
 type ProjectConversation = { id: string; title: string; updated_at?: string; project_id?: string | null; workspace_id?: string | null; workspace_name?: string | null };
-type ProjectRun = { id: string; kind: string; status: string; started_at: string; summary?: string; metadata?: Record<string, unknown>; workspace_name?: string | null };
+type ProjectRun = { id: string; kind: string; status: string; started_at: string; summary?: string; metadata?: Record<string, unknown>; workspace_id?: string | null; workspace_name?: string | null };
 type ProjectWorkspace = { workspace_id: string; name: string; status: string };
 
 class ApiError extends Error {
@@ -305,7 +305,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       results[1].forEach((result, index) => {
         if (result.status === "fulfilled") {
           for (const run of result.value) {
-            runs.set(run.id, { ...run, workspace_name: scopes[index].workspaceName });
+            runs.set(run.id, { ...run, workspace_id: scopes[index].workspaceId, workspace_name: scopes[index].workspaceName });
           }
         } else {
           failures.push(`Task activity: ${errorText(result.reason)}`);
@@ -778,6 +778,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
               <section className="project-overview-activity" aria-label="Project activity" aria-busy={projectActivityLoading}>
                 <div className="panel-toolbar">
                   <div><h3>Project activity</h3><p>Recent conversations and tasks across this project’s scopes.</p></div>
+                  <span role="status" aria-live="polite">{projectActivityLoading ? "Refreshing project activity…" : ""}</span>
                   <button className="quiet-button" disabled={projectActivityLoading} onClick={() => setProjectActivityRefresh(current => current + 1)}>{projectActivityLoading ? "Refreshing…" : "Refresh activity"}</button>
                 </div>
                 <div className="project-overview-column">
@@ -790,7 +791,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                     <div className="project-overview-row" key={conversation.id}>
                       <div className="project-overview-row-copy">
                         <strong>{conversation.title || "Untitled conversation"}</strong>
-                        <small>{conversation.workspace_name || "Project-wide"} · {conversation.updated_at ? date(conversation.updated_at) : "Recently updated"}</small>
+                        <small>{conversation.workspace_name || (conversation.workspace_id ? "Execution workspace" : "Project-wide")} · {conversation.updated_at ? date(conversation.updated_at) : "Recently updated"}</small>
                       </div>
                       <button className="quiet-button" aria-label={`Continue conversation: ${conversation.title || "Untitled conversation"}`} disabled={!onOpenConversation} onClick={() => onOpenConversation?.(selected.project_id, selected.name, conversation)}>Continue</button>
                     </div>
@@ -807,7 +808,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                     <div className="project-overview-row" key={run.id}>
                       <div className="project-overview-row-copy">
                         <strong>{String(run.metadata?.request || run.summary || run.kind)}</strong>
-                        <small>{run.workspace_name || "Project-wide"} · {run.started_at ? date(run.started_at) : "Start time unavailable"}</small>
+                        <small>{run.workspace_name || (run.workspace_id ? "Execution workspace" : "Project-wide")} · {run.started_at ? date(run.started_at) : "Start time unavailable"}</small>
                       </div>
                       <div className="inline-actions"><span className={`run-status ${run.status}`}>{run.status.replaceAll("_", " ")}</span><button className="quiet-button" aria-label={`Inspect task: ${String(run.metadata?.request || run.summary || run.kind)}`} disabled={!onOpenRun} onClick={() => onOpenRun?.(selected.project_id, run.id)}>Inspect</button></div>
                     </div>
