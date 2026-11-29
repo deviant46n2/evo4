@@ -140,6 +140,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('link.download = `${filename}.md`', APP)
         self.assertIn('activeRef.current !== conversationId', APP)
         self.assertIn('setExportingConversation(false)', APP)
+        self.assertIn('if (!text || busy || exportingConversation) return;', APP)
+        self.assertIn('disabled={exportingConversation || busy}', APP)
 
 
 if __name__ == "__main__":
