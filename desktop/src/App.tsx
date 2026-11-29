@@ -523,7 +523,7 @@ export default function App() {
           } catch { return run; }
           assertConversationRunDetail(detail);
           const pending = detail.pending_approval || null;
-          return { ...run, pending_approval: pending && resolvedApprovalIds.current.has(pending.id) ? null : pending, events: detail.events || [], background_events: detail.background_events || []; }
+          return { ...run, pending_approval: pending && resolvedApprovalIds.current.has(pending.id) ? null : pending, events: detail.events || [], background_events: detail.background_events || [] };
         }));
         if (!alive) return;
         setConversationRuns(detailed);
