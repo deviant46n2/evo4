@@ -642,10 +642,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('disabled={saving} placeholder="e.g. Local coding agent"', CONFIGURATIONS)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-def test_chat_shell_validates_remaining_api_responses_and_avoids_duplicate_history_refreshes(self):
+    def test_chat_shell_validates_remaining_api_responses_and_avoids_duplicate_history_refreshes(self):
         self.assertIn('typeof conversation.title !== "string" || !conversation.title.trim()', APP)
         self.assertIn('typeof message.created_at !== "string"', APP)
         self.assertIn("function assertProjectRegistry(value: unknown)", APP)
@@ -671,7 +668,7 @@ def test_chat_shell_validates_remaining_api_responses_and_avoids_duplicate_histo
         activity_end = APP.index("setConversationRuns(detailed)", activity_start)
         activity = APP[activity_start:activity_end]
         self.assertIn("assertConversationRunList(rows)", activity)
-        self.assertIn("assertConversationRunDetail(detail)", activity)
+        self.assertIn("assertConversationRunDetail(detail, run.id, active)", activity)
 
         self.assertIn('request<unknown>("/projects?status=active")', APP)
         self.assertIn("assertProjectRegistry(result)", APP)
@@ -679,7 +676,7 @@ def test_chat_shell_validates_remaining_api_responses_and_avoids_duplicate_histo
         self.assertIn("assertWorkspaceRegistry(result, scopeProjectId)", APP)
         self.assertNotIn("refreshConversations(search).catch", APP)
 
-def test_conversation_mutations_and_export_validate_server_results(self):
+    def test_conversation_mutations_and_export_validate_server_results(self):
         self.assertIn("function assertConversationRenameResult(value: unknown", APP)
         self.assertIn("function assertConversationArchiveResult(value: unknown", APP)
         self.assertIn("assertConversationRenameResult(result, dialog.conversation.id, title)", APP)
@@ -689,4 +686,5 @@ def test_conversation_mutations_and_export_validate_server_results(self):
         export = APP[export_start:export_end]
         self.assertIn("const page = await request<unknown>", export)
         self.assertIn("assertMessageList(page)", export)
-
+if __name__ == "__main__":
+    unittest.main()
