@@ -760,5 +760,18 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('triState(value.completion_verified)', WORKSPACES)
         self.assertIn('result.ephemeral === true', WORKSPACES)
 
+
+    def test_workspace_creation_revalidates_all_selected_bindings_before_post(self):
+        start = WORKSPACES.index("async function submit(event: FormEvent)")
+        end = WORKSPACES.index("async function changeStatus()", start)
+        submit = WORKSPACES[start:end]
+        self.assertIn('projects.find(item => item.project_id === projectId && item.status === "active")', submit)
+        self.assertIn('item.configuration_id === configurationId && item.status === "active"', submit)
+        self.assertIn('item.revision_id === revisionId && item.configuration_id === configurationId', submit)
+        self.assertIn('item.project_id === projectId && item.availability_status === "available"', submit)
+        self.assertLess(submit.index("if (!selectedProject || !selectedConfiguration || !selectedRevision"), submit.index('const created = await api<unknown>'))
+        self.assertIn("!isWorkspace(created)", submit)
+        self.assertIn('created.checkout_id !== (checkoutId || null)', submit)
+
 if __name__ == "__main__":
     unittest.main()
