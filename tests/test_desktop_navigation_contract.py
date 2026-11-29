@@ -308,6 +308,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('window.removeEventListener("focus", onFocus)', APP)
         self.assertIn('conversationListRequestRef.current += 1;', APP)
         self.assertIn('if (alive && activeScopeKeyRef.current === requestedScope)', APP)
+        self.assertIn('const [loadingConversations, setLoadingConversations] = useState(false)', APP)
+        self.assertIn('setLoadingConversations(true)', APP)
+        self.assertIn('if (requestId === conversationListRequestRef.current) setLoadingConversations(false)', APP)
+        self.assertIn('aria-busy={loadingConversations || loadingMoreConversations}', APP)
+        self.assertIn('aria-label="Clear conversation search"', APP)
+        self.assertIn('role="status">Updating conversations…</div>', APP)
+        self.assertIn('.search-clear-button:focus-visible{', CSS)
 
     def test_project_registry_search_supports_multi_term_queries_and_accessible_filters(self):
         self.assertIn("function matchesSearch(searchable: string, query: string): boolean", PROJECTS)
