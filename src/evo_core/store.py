@@ -180,14 +180,18 @@ class EvoStore:
         archive_sql = " AND c.archived_at IS NOT NULL" if archived_only else ("" if include_archived else " AND c.archived_at IS NULL")
         with self.lock:
             if query and query.strip():
-                pattern = _like_pattern(query.strip())
+                terms = query.split()
+                matches = " AND ".join(
+                    "(c.title LIKE ? ESCAPE '!' OR EXISTS "
+                    "(SELECT 1 FROM messages m WHERE m.conversation_id=c.id "
+                    "AND m.content LIKE ? ESCAPE '!'))"
+                    for _ in terms
+                )
                 sql = """SELECT c.*, (SELECT COUNT(*) FROM messages m WHERE m.conversation_id=c.id) AS message_count
-                         FROM conversations c WHERE (c.title LIKE ? ESCAPE '!'
-                         OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id
-                                    AND m.content LIKE ? ESCAPE '!'))
-                         AND """ + scope_sql + archive_sql + """
+                         FROM conversations c WHERE """ + matches + " AND " + scope_sql + archive_sql + """
                          ORDER BY c.updated_at DESC, c.id DESC LIMIT ?"""
-                params = [pattern, pattern] + scope_params + [
+                patterns = [_like_pattern(term) for term in terms]
+                params = [pattern for pattern in patterns for _ in range(2)] + scope_params + [
                     max(1, min(int(limit), 500)), max(0, int(offset))
                 ]
                 return self.db.execute(sql + " OFFSET ?", params).fetchall()
