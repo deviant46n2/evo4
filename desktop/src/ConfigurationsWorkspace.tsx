@@ -299,6 +299,7 @@ export function ConfigurationsWorkspace() {
     }
 
     setSaving(true);
+    revisionInspectGeneration.current += 1;
     setError("");
     setNotice("");
     try {
@@ -313,6 +314,7 @@ export function ConfigurationsWorkspace() {
           !result.configuration.configuration_id ||
           result.configuration.name !== name.trim() ||
           result.configuration.status !== "active" ||
+          result.configuration.version !== 1 ||
           result.revision.configuration_id !== result.configuration.configuration_id ||
           result.configuration.current_revision_id !== result.revision.revision_id ||
           result.revision.revision_number !== 1 ||
@@ -328,6 +330,10 @@ export function ConfigurationsWorkspace() {
         setNotice("Configuration created.");
         setConfigurations(await loadConfigurations(filter));
       } else if (mode === "edit" && selected) {
+        const previousRevision = revisions.find(item => item.revision_id === selected.current_revision_id);
+        if (!previousRevision) {
+          throw new Error("The current configuration revision is missing from the loaded history. Reload before editing.");
+        }
         const result = await api<unknown>(
           `/configurations/${encodeURIComponent(selected.configuration_id)}/revisions`,
           json({
@@ -343,9 +349,11 @@ export function ConfigurationsWorkspace() {
           result.configuration.configuration_id !== selected.configuration_id ||
           result.configuration.status !== selected.status ||
           result.configuration.name !== name.trim() ||
+          result.configuration.version !== selected.version + 1 ||
           result.revision.configuration_id !== selected.configuration_id ||
           result.configuration.current_revision_id !== result.revision.revision_id ||
           result.revision.parent_revision_id !== selected.current_revision_id ||
+          result.revision.revision_number !== previousRevision.revision_number + 1 ||
           !result.revision.revision_id ||
           result.revision.revision_id === selected.current_revision_id
         ) {
@@ -391,6 +399,12 @@ export function ConfigurationsWorkspace() {
 
   async function restoreRevision(revision: Revision) {
     if (!selected || saving) return;
+    const previousRevision = revisions.find(item => item.revision_id === selected.current_revision_id);
+    if (!previousRevision || revision.configuration_id !== selected.configuration_id ||
+        !revisions.some(item => item.revision_id === revision.revision_id)) {
+      setError("The selected revision is not part of the loaded configuration history. Reload before restoring.");
+      return;
+    }
     const summary = window.prompt(
       `Restore revision ${revision.revision_number} as a new current revision.\n\nDescribe this change:`,
       `Restore revision ${revision.revision_number}`,
@@ -398,6 +412,7 @@ export function ConfigurationsWorkspace() {
     if (summary === null) return;
 
     setSaving(true);
+    revisionInspectGeneration.current += 1;
     setError("");
     setNotice("");
     try {
@@ -413,7 +428,9 @@ export function ConfigurationsWorkspace() {
         result.configuration.status !== selected.status ||
         result.revision.configuration_id !== selected.configuration_id ||
         result.configuration.current_revision_id !== result.revision.revision_id ||
+        result.configuration.version !== selected.version + 1 ||
         result.revision.parent_revision_id !== selected.current_revision_id ||
+        result.revision.revision_number !== previousRevision.revision_number + 1 ||
         !result.revision.revision_id ||
         result.revision.revision_id === revision.revision_id
       ) {
@@ -438,6 +455,7 @@ export function ConfigurationsWorkspace() {
     if (!window.confirm(`${action} "${selected.name || "Untitled configuration"}"?`)) return;
 
     detailGeneration.current += 1;
+    revisionInspectGeneration.current += 1;
     setSaving(true);
     setError("");
     setNotice("");
