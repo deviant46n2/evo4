@@ -68,7 +68,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
         start = APP.index("const createConversation = useCallback")
         end = APP.index("async function startProjectConversation", start)
         create = APP[start:end]
-        self.assertIn("conversationCreateInFlightRef.current || busy", create)
+        self.assertIn("conversationCreateInFlightRef.current || projectConversationStartRef.current || busy", create)
+        self.assertIn("conversationCreateInFlightRef.current || busy", APP[APP.index("async function startProjectConversation"):APP.index("async function openProjectConversation")])
+        project_start = APP.index("async function startProjectConversation")
+        project_end = APP.index("async function openProjectConversation", project_start)
+        project_create = APP[project_start:project_end]
+        self.assertIn("setCreatingConversation(true)", project_create)
+        self.assertIn("setCreatingConversation(false)", project_create)
         self.assertIn("conversationCreateInFlightRef.current = true", create)
         self.assertIn("const requestId = ++conversationOpenRequestRef.current", create)
         self.assertIn("requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope", create)
