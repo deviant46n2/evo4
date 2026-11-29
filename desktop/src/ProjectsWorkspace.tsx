@@ -31,7 +31,8 @@ type ProjectList = { items: Project[]; total: number };
 type CheckoutList = { items: Checkout[]; total: number };
 type ProjectConversation = { id: string; title: string; updated_at?: string; project_id?: string | null; workspace_id?: string | null; workspace_name?: string | null };
 type ProjectRun = { id: string; kind: string; status: string; started_at: string; summary?: string; metadata?: Record<string, unknown>; workspace_id?: string | null; workspace_name?: string | null };
-type ProjectWorkspace = { workspace_id: string; name: string; status: string; project_id: string; configuration_id: string; configuration_revision_id: string; checkout_id: string | null };
+type ProjectWorkspace = { workspace_id: string; name: string; status: string };
+type ProvisionWorkspace = ProjectWorkspace & { project_id: string; configuration_id: string; configuration_revision_id: string; checkout_id: string | null };
 type ProvisionConfiguration = { configuration_id: string; name: string; status: "active" | "archived"; current_revision_id: string };
 type ProvisionRevision = { revision_id: string; configuration_id: string; revision_number: number; change_summary: string };
 type ProjectProvisionResult = {
@@ -40,7 +41,7 @@ type ProjectProvisionResult = {
   canonical_path: string | null;
   project: Project | null;
   checkout: Checkout | null;
-  workspace: ProjectWorkspace | null;
+  workspace: ProvisionWorkspace | null;
   workspace_bound: boolean;
   error: string | null;
 };
