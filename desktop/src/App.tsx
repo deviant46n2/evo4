@@ -812,7 +812,7 @@ export default function App() {
           <div className="history-actions">
             {!showArchived && <button aria-label={`Archive ${conversation.title}`} title="Archive" disabled={conversationActionBusy || active === conversation.id} onClick={() => void setConversationArchived(conversation, true)}>▣</button>}
             {showArchived && <button aria-label={`Restore ${conversation.title}`} title="Restore" disabled={conversationActionBusy} onClick={() => void setConversationArchived(conversation, false)}>↶</button>}
-            {!showArchived && <button aria-label={`Rename ${conversation.title}`} title="Rename" onClick={() => openConversationDialog("rename", conversation)}>✎</button>}
+            <button aria-label={`Rename ${conversation.title}`} title="Rename" onClick={() => openConversationDialog("rename", conversation)}>✎</button>
             <button aria-label={`Delete ${conversation.title}`} title="Delete" onClick={() => openConversationDialog("delete", conversation)}>×</button>
           </div>
         </div>)}
