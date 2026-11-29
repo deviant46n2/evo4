@@ -64,6 +64,12 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("setConversationScope(null);", archive)
         self.assertIn("setMessages([]);", archive)
 
+    def test_conversation_history_and_pagination_status_are_accessible(self):
+        self.assertIn('role="region" aria-label={showArchived ? "Archived conversations" : "Conversation history"}', APP)
+        self.assertIn('aria-busy={loadingMoreConversations}', APP)
+        self.assertIn('className="history-load-more" onClick={() => void loadMoreConversations()} disabled={loadingMoreConversations} aria-live="polite"', APP)
+        self.assertIn('className="history-load-more transcript-load-older" onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages} aria-live="polite"', APP)
+
     def test_conversation_pagination_is_invalidated_on_destination_changes(self):
         self.assertGreaterEqual(APP.count("conversationListRequestRef.current += 1;"), 7)
         switch_start = APP.index("const switchScope = useCallback")
