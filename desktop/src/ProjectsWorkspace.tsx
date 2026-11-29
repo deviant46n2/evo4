@@ -133,8 +133,8 @@ function isProjectConversation(value: unknown): value is ProjectConversation {
     typeof value.title === "string" && value.title.trim().length > 0 &&
     typeof value.created_at === "string" && typeof value.updated_at === "string" &&
     Number.isInteger(value.message_count) && (value.message_count as number) >= 0 &&
-    typeof value.project_id === "string" &&
-    (value.workspace_id === null || typeof value.workspace_id === "string");
+    typeof value.project_id === "string" && value.project_id.trim().length > 0 &&
+    (value.workspace_id === null || (typeof value.workspace_id === "string" && value.workspace_id.trim().length > 0));
 }
 
 function isProjectRun(value: unknown): value is ProjectRun {
@@ -144,9 +144,17 @@ function isProjectRun(value: unknown): value is ProjectRun {
     typeof value.status === "string" && value.status.trim().length > 0 &&
     typeof value.started_at === "string" &&
     (value.summary === undefined || value.summary === null || typeof value.summary === "string") &&
-    isRecord(value.metadata) && typeof value.metadata.project_id === "string" &&
+    isRecord(value.metadata) && typeof value.metadata.project_id === "string" && value.metadata.project_id.trim().length > 0 &&
     (value.metadata.workspace_id === null || value.metadata.workspace_id === undefined ||
-      typeof value.metadata.workspace_id === "string");
+      (typeof value.metadata.workspace_id === "string" && value.metadata.workspace_id.trim().length > 0));
+}
+
+function isProjectWorkspace(value: unknown, projectId: string): value is ProjectWorkspace {
+  return isRecord(value) &&
+    typeof value.workspace_id === "string" && value.workspace_id.trim().length > 0 &&
+    typeof value.name === "string" && value.name.trim().length > 0 &&
+    value.project_id === projectId &&
+    (value.status === "active" || value.status === "archived");
 }
 
 export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onOpenRun }: {
@@ -364,11 +372,12 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       const failures: string[] = [];
       let workspaces: ProjectWorkspace[] = [];
       try {
-        const result = await api<{ items: ProjectWorkspace[] }>(`/workspaces?project_id=${encodeURIComponent(selectedId)}`);
+        const result = await api<unknown>(`/workspaces?project_id=${encodeURIComponent(selectedId)}`);
         if (
-          !Array.isArray(result.items) ||
-          result.items.some(item => !item.workspace_id || !item.name || item.project_id !== selectedId || item.status !== "active" && item.status !== "archived") ||
-          new Set(result.items.map(item => item.workspace_id)).size !== result.items.length
+          !isRecord(result) || !Array.isArray(result.items) ||
+          !Number.isInteger(result.total) || (result.total as number) < result.items.length ||
+          result.items.some(item => !isProjectWorkspace(item, selectedId)) ||
+          new Set(result.items.map(item => (item as ProjectWorkspace).workspace_id)).size !== result.items.length
         ) {
           throw new Error("Project workspace activity returned invalid or duplicate workspace identities.");
         }
