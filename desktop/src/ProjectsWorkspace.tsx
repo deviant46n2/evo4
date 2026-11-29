@@ -102,6 +102,31 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isProject(value: unknown): value is Project {
+  return isRecord(value) &&
+    typeof value.project_id === "string" && value.project_id.trim().length > 0 &&
+    typeof value.name === "string" && value.name.trim().length > 0 &&
+    typeof value.description === "string" &&
+    (value.git_remote === null || typeof value.git_remote === "string") &&
+    (value.default_ref === null || typeof value.default_ref === "string") &&
+    (value.project_type === null || typeof value.project_type === "string") &&
+    (value.status === "active" || value.status === "archived") &&
+    typeof value.created_at === "string" && typeof value.updated_at === "string" &&
+    Number.isInteger(value.version) && (value.version as number) > 0;
+}
+
+function isCheckout(value: unknown): value is Checkout {
+  return isRecord(value) &&
+    typeof value.checkout_id === "string" && value.checkout_id.trim().length > 0 &&
+    typeof value.project_id === "string" && value.project_id.trim().length > 0 &&
+    typeof value.canonical_path === "string" && value.canonical_path.trim().length > 0 &&
+    (value.branch_or_ref === null || typeof value.branch_or_ref === "string") &&
+    (value.last_known_commit === null || typeof value.last_known_commit === "string") &&
+    typeof value.availability_status === "string" && value.availability_status.trim().length > 0 &&
+    typeof value.created_at === "string" && typeof value.updated_at === "string" &&
+    Number.isInteger(value.version) && (value.version as number) > 0;
+}
+
 function isProjectConversation(value: unknown): value is ProjectConversation {
   return isRecord(value) &&
     typeof value.id === "string" && value.id.trim().length > 0 &&
@@ -170,36 +195,35 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
   const generation = useRef(0);
 
   const fetchProjects = useCallback(async (status: "active" | "archived") => {
-    const result = await api<ProjectList>(`/projects?status=${status}`);
-    if (
-      !Array.isArray(result.items) ||
-      result.items.some(item => !item.project_id || item.status !== status) ||
-      new Set(result.items.map(item => item.project_id)).size !== result.items.length
-    ) {
+    const result = await api<unknown>(`/projects?status=${status}`);
+    if (!isRecord(result) || !Array.isArray(result.items) ||
+        !Number.isInteger(result.total) || (result.total as number) < result.items.length ||
+        result.items.some(item => !isProject(item) || item.status !== status) ||
+        new Set(result.items.map(item => (item as Project).project_id)).size !== result.items.length) {
       throw new Error("Project list returned invalid items for the requested status.");
     }
-    return result.items;
+    return result.items as Project[];
   }, []);
 
   const loadDetail = useCallback(async (id: string, token: number) => {
-    const [project, checkoutResult] = await Promise.all([
-      api<Project>(`/projects/${encodeURIComponent(id)}`),
-      api<CheckoutList>(`/projects/${encodeURIComponent(id)}/checkouts`),
+    const [projectResult, checkoutResult] = await Promise.all([
+      api<unknown>(`/projects/${encodeURIComponent(id)}`),
+      api<unknown>(`/projects/${encodeURIComponent(id)}/checkouts`),
     ]);
     if (token !== generation.current) return null;
-    if (project.project_id !== id) {
-      throw new Error("Project detail returned a different project.");
+    if (!isProject(projectResult) || projectResult.project_id !== id) {
+      throw new Error("Project detail returned an invalid or different project.");
     }
-    if (
-      !Array.isArray(checkoutResult.items) ||
-      checkoutResult.items.some(item => !item.checkout_id || item.project_id !== id) ||
-      new Set(checkoutResult.items.map(item => item.checkout_id)).size !== checkoutResult.items.length
-    ) {
+    if (!isRecord(checkoutResult) || !Array.isArray(checkoutResult.items) ||
+        !Number.isInteger(checkoutResult.total) || (checkoutResult.total as number) < checkoutResult.items.length ||
+        checkoutResult.items.some(item => !isCheckout(item) || item.project_id !== id) ||
+        new Set(checkoutResult.items.map(item => (item as Checkout).checkout_id)).size !== checkoutResult.items.length) {
       throw new Error("Project checkout list returned invalid project ownership or duplicate identities.");
     }
-    setSelected(project);
-    setCheckouts(checkoutResult.items);
-    return { project, checkouts: checkoutResult.items };
+    const checkouts = checkoutResult.items as Checkout[];
+    setSelected(projectResult);
+    setCheckouts(checkouts);
+    return { project: projectResult, checkouts };
   }, []);
 
   const refresh = useCallback(async () => {
