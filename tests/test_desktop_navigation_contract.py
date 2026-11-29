@@ -739,5 +739,26 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('!isProject(projectResult) || projectResult.project_id !== id', PROJECTS)
         self.assertIn('result.items.some(item => !isCheckout(item) || item.project_id !== id)', PROJECTS)
 
+
+    def test_workspace_registry_validates_full_records_dependencies_and_runtime_evidence(self):
+        self.assertIn("function isWorkspace(value: unknown): value is Workspace", WORKSPACES)
+        self.assertIn('typeof value.configuration_revision_id === "string"', WORKSPACES)
+        self.assertIn('Number.isInteger(value.version)', WORKSPACES)
+        self.assertIn('api<unknown>(`/workspaces?status=${status}`)', WORKSPACES)
+        self.assertIn('!isWorkspace(result) || result.workspace_id !== id', WORKSPACES)
+        self.assertIn('api<unknown>("/projects?status=active")', WORKSPACES)
+        self.assertIn('typeof item.current_revision_id !== "string"', WORKSPACES)
+        self.assertIn('typeof item.canonical_path !== "string"', WORKSPACES)
+        self.assertIn('typeof item.created_at !== "string"', WORKSPACES)
+        self.assertIn('Never silently bind an older revision.', WORKSPACES)
+        self.assertNotIn('setRevisionId(result.items[0].revision_id)', WORKSPACES)
+        self.assertIn("function isParticipantDescriptor(value: unknown): value is ParticipantDescriptor", WORKSPACES)
+        self.assertIn("function isParticipantAvailability(value: unknown): value is ParticipantAvailability", WORKSPACES)
+        self.assertIn('item.configuration_id !== selected.configuration_id', WORKSPACES)
+        self.assertIn('item.configuration_revision_id !== selected.configuration_revision_id', WORKSPACES)
+        self.assertIn('result.project_id !== selected.project_id || result.configuration_id !== selected.configuration_id', WORKSPACES)
+        self.assertIn('result.completion_verified', WORKSPACES)
+        self.assertIn('result.ephemeral === true', WORKSPACES)
+
 if __name__ == "__main__":
     unittest.main()
