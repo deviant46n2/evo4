@@ -594,7 +594,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Project list returned invalid items for the requested status.', PROJECTS)
         self.assertIn('new Set(result.items.map(item => item.project_id)).size !== result.items.length', PROJECTS)
         self.assertIn('Project detail returned an invalid or different project.', PROJECTS)
-        self.assertIn('checkoutResult.items.some(item => !item.checkout_id || item.project_id !== id)', PROJECTS)
+        self.assertIn('checkoutResult.items.some(item => !isCheckout(item) || item.project_id !== id)', PROJECTS)
         self.assertIn('new Set(checkoutResult.items.map(item => item.checkout_id)).size !== checkoutResult.items.length', PROJECTS)
         self.assertIn('Project checkout list returned invalid project ownership or duplicate identities.', PROJECTS)
         self.assertIn('Project workspace activity returned invalid or duplicate workspace identities.', PROJECTS)
