@@ -467,12 +467,19 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
   useEffect(() => {
     if (!provisionMode) return;
     let alive = true;
-    api<{items: ProvisionConfiguration[]}>("/configurations?status=active")
+    setProvisionConfigurations([]);
+    setProvisionRevisions([]);
+    setProvisionRevisionId("");
+    api<unknown>("/configurations?status=active")
       .then(result => {
         if (!alive) return;
-        if (!Array.isArray(result.items) ||
-            result.items.some(item => !item.configuration_id || item.status !== "active" || !item.current_revision_id) ||
-            new Set(result.items.map(item => item.configuration_id)).size !== result.items.length) {
+        if (!isRecord(result) || !Array.isArray(result.items) ||
+            result.items.some(item => !isRecord(item) ||
+              typeof item.configuration_id !== "string" || !item.configuration_id.trim() ||
+              typeof item.name !== "string" || !item.name.trim() ||
+              item.status !== "active" ||
+              typeof item.current_revision_id !== "string" || !item.current_revision_id.trim()) ||
+            new Set(result.items.map(item => (item as ProvisionConfiguration).configuration_id)).size !== result.items.length) {
           throw new Error("Provisioning configuration options returned invalid identities or status.");
         }
         setProvisionConfigurations(result.items);
@@ -488,13 +495,18 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       return;
     }
     let alive = true;
-    api<{items: ProvisionRevision[]}>(`/configurations/${encodeURIComponent(provisionConfigId)}/revisions`)
+    setProvisionRevisions([]);
+    setProvisionRevisionId("");
+    api<unknown>(`/configurations/${encodeURIComponent(provisionConfigId)}/revisions`)
       .then(result => {
         if (!alive) return;
-        if (!Array.isArray(result.items) ||
-            result.items.some(item => !item.revision_id || item.configuration_id !== provisionConfigId ||
-              !Number.isInteger(item.revision_number) || item.revision_number < 1) ||
-            new Set(result.items.map(item => item.revision_id)).size !== result.items.length) {
+        if (!isRecord(result) || !Array.isArray(result.items) ||
+            result.items.some(item => !isRecord(item) ||
+              typeof item.revision_id !== "string" || !item.revision_id.trim() ||
+              item.configuration_id !== provisionConfigId ||
+              !Number.isInteger(item.revision_number) || (item.revision_number as number) < 1 ||
+              typeof item.change_summary !== "string") ||
+            new Set(result.items.map(item => (item as ProvisionRevision).revision_id)).size !== result.items.length) {
           throw new Error("Provisioning revision list returned invalid configuration ownership or duplicate identities.");
         }
         setProvisionRevisions(result.items);
@@ -502,9 +514,8 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
         const current = configuration?.current_revision_id;
         if (current && result.items.some(item => item.revision_id === current)) {
           setProvisionRevisionId(current);
-        } else if (result.items.length > 0) {
-          setProvisionRevisionId(result.items[0].revision_id);
         } else {
+          // Never silently substitute an older revision for the configuration's current pin.
           setProvisionRevisionId("");
         }
       })
