@@ -249,7 +249,8 @@ export function WorkspaceRegistryWorkspace() {
           result.configuration_id !== expected.configuration_id ||
           result.configuration_revision_id !== expected.configuration_revision_id ||
           result.checkout_id !== expected.checkout_id ||
-          result.status !== expected.status
+          result.status !== expected.status ||
+          result.version !== expected.version
         ))) {
       throw new Error("Workspace detail returned invalid or conflicting registry ownership.");
     }
