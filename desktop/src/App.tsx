@@ -477,8 +477,12 @@ export default function App() {
         setDraft(draftsByKeyRef.current[`conversation:${conversation.id}`] || "");
         draftRef.current?.focus();
       }
-      // Refresh destination history even if another chat was opened while creation was in flight.
-      await refreshConversations();
+      // Refresh only while the original destination is still selected. If the
+      // archive view was active, the state change above triggers its own refresh
+      // with the new active-history filter after React commits the update.
+      if (activeScopeKeyRef.current === requestedScope && !showArchived) {
+        await refreshConversations();
+      }
     } catch (e) {
       if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) {
         setError(e instanceof Error ? e.message : String(e));
@@ -487,7 +491,7 @@ export default function App() {
       conversationCreateInFlightRef.current = false;
       setCreatingConversation(false);
     }
-  }, [busy, scopeProjectId, scopeWorkspaceId, scopeBody, refreshConversations, setConversationScope]);
+  }, [busy, showArchived, scopeProjectId, scopeWorkspaceId, scopeBody, refreshConversations, setConversationScope]);
 
   async function startProjectConversation(projectId: string) {
     setMobileNavOpen(false);
