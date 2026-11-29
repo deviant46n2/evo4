@@ -688,5 +688,21 @@ class DesktopNavigationContractTests(unittest.TestCase):
         export = APP[export_start:export_end]
         self.assertIn("const page = await request<unknown>", export)
         self.assertIn("assertMessageList(page)", export)
+
+    def test_project_activity_validates_records_and_detects_duplicate_or_conflicting_identities(self):
+        self.assertIn("function isRecord(value: unknown): value is Record<string, unknown>", PROJECTS)
+        self.assertIn("function isProjectConversation(value: unknown): value is ProjectConversation", PROJECTS)
+        self.assertIn("typeof value.created_at === \"string\" && typeof value.updated_at === \"string\"", PROJECTS)
+        self.assertIn("function isProjectRun(value: unknown): value is ProjectRun", PROJECTS)
+        self.assertIn("typeof value.metadata.project_id === \"string\"", PROJECTS)
+        self.assertIn("the API returned a malformed activity record.", PROJECTS)
+        self.assertIn("const responseIds = new Set<string>();", PROJECTS)
+        self.assertIn("the API returned a duplicate identity in one scope response.", PROJECTS)
+        self.assertIn("the same identity returned conflicting ownership or content across scopes.", PROJECTS)
+        self.assertIn("the same identity returned conflicting ownership or state across scopes.", PROJECTS)
+        self.assertIn("previous.workspace_id !== workspaceId", PROJECTS)
+        self.assertIn("previous.updated_at !== conversation.updated_at", PROJECTS)
+        self.assertIn("previous.started_at !== run.started_at", PROJECTS)
+
 if __name__ == "__main__":
     unittest.main()
