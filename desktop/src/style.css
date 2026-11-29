@@ -160,6 +160,8 @@
 .project-fields>div{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px;border:1px solid #2b3948;background:#141c25;border-radius:6px}
 .project-fields small{font-size:8px;color:#8294a8;text-transform:uppercase;letter-spacing:.6px}
 .project-fields strong{font-size:10px;color:#dce5ef;font-weight:550;overflow-wrap:anywhere}
+.project-list-search{display:flex;flex-direction:column;gap:5px;margin:10px 12px;color:#91a2b5;font-size:9px}
+.project-list-search input{box-sizing:border-box;width:100%;border:1px solid #354454;border-radius:6px;background:#111923;color:#dce5ef;padding:8px 10px;font:inherit}
 .project-checkouts{display:flex;flex-direction:column;gap:8px}
 .checkout-toolbar{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:12px 0}
 .checkout-search{display:flex;flex:1;max-width:420px;flex-direction:column;gap:5px;color:#91a2b5;font-size:9px}
