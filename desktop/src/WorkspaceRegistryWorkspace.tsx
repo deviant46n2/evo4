@@ -120,6 +120,64 @@ function date(value: string): string {
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isWorkspace(value: unknown): value is Workspace {
+  return isRecord(value) &&
+    typeof value.workspace_id === "string" && value.workspace_id.trim().length > 0 &&
+    typeof value.name === "string" && value.name.trim().length > 0 &&
+    typeof value.description === "string" &&
+    typeof value.project_id === "string" && value.project_id.trim().length > 0 &&
+    (value.checkout_id === null || typeof value.checkout_id === "string") &&
+    typeof value.configuration_id === "string" && value.configuration_id.trim().length > 0 &&
+    typeof value.configuration_revision_id === "string" && value.configuration_revision_id.trim().length > 0 &&
+    (value.status === "active" || value.status === "archived") &&
+    typeof value.created_at === "string" && typeof value.updated_at === "string" &&
+    Number.isInteger(value.version) && (value.version as number) > 0;
+}
+
+function isParticipantDescriptor(value: unknown): value is ParticipantDescriptor {
+  const stringRecord = (item: unknown) => isRecord(item) &&
+    Object.values(item).every(entry => typeof entry === "string");
+  const limitRecord = (item: unknown) => isRecord(item) &&
+    Object.values(item).every(entry => typeof entry === "string" || typeof entry === "number");
+  return isRecord(value) &&
+    typeof value.participant_id === "string" && value.participant_id.trim().length > 0 &&
+    typeof value.integration_id === "string" && value.integration_id.trim().length > 0 &&
+    typeof value.participant_type === "string" && value.participant_type.trim().length > 0 &&
+    typeof value.display_name === "string" && value.display_name.trim().length > 0 &&
+    typeof value.adapter_id === "string" && value.adapter_id.trim().length > 0 &&
+    Number.isInteger(value.adapter_contract_version) && (value.adapter_contract_version as number) > 0 &&
+    typeof value.adapter_implementation_version === "string" &&
+    Array.isArray(value.capabilities) && value.capabilities.every(item => typeof item === "string") &&
+    Array.isArray(value.input_contract_versions) && value.input_contract_versions.every(item => typeof item === "string") &&
+    Array.isArray(value.output_contract_versions) && value.output_contract_versions.every(item => typeof item === "string") &&
+    typeof value.execution_location === "string" &&
+    typeof value.availability === "string" &&
+    (value.availability_observed_at === null || typeof value.availability_observed_at === "string") &&
+    stringRecord(value.resource_requirements) && limitRecord(value.limits) &&
+    typeof value.configuration_id === "string" &&
+    typeof value.configuration_revision_id === "string" &&
+    typeof value.component_key === "string" &&
+    Number.isInteger(value.component_version) && (value.component_version as number) > 0;
+}
+
+function isParticipantAvailability(value: unknown): value is ParticipantAvailability {
+  const triState = (item: unknown) => item === null || typeof item === "boolean";
+  return isRecord(value) &&
+    typeof value.workspace_id === "string" &&
+    typeof value.participant_id === "string" &&
+    (value.availability === "available" || value.availability === "unavailable" || value.availability === "unknown") &&
+    triState(value.transport_reachable) && triState(value.model_advertised) &&
+    triState(value.completion_verified) &&
+    typeof value.observed_at_utc === "string" &&
+    typeof value.probe_kind === "string" && value.probe_kind.length > 0 &&
+    value.ephemeral === true &&
+    (value.metadata_preflight === undefined || typeof value.metadata_preflight === "string");
+}
+
 export function WorkspaceRegistryWorkspace() {
   const [filter, setFilter] = useState<"active" | "archived">("active");
   const [search, setSearch] = useState("");
