@@ -819,10 +819,17 @@ export default function App() {
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       if (mobileNavOpen && event.key === "Tab") {
-        const focusable = mobileNavRef.current?.querySelectorAll<HTMLElement>(
+        const drawerItems = mobileNavRef.current?.querySelectorAll<HTMLElement>(
           'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
         );
-        if (focusable?.length) {
+        // The close toggle sits in the top bar outside the drawer, but remains
+        // above the backdrop. Include it as the final focus stop so keyboard
+        // users can close the drawer without relying on Escape.
+        const focusable = [
+          ...(drawerItems ? Array.from(drawerItems) : []),
+          ...(mobileNavToggleRef.current ? [mobileNavToggleRef.current] : []),
+        ];
+        if (focusable.length) {
           const first = focusable[0];
           const last = focusable[focusable.length - 1];
           if (event.shiftKey && document.activeElement === first) {
