@@ -876,11 +876,6 @@ export default function App() {
         setActiveConversation(created);
         setActive(conversationId);
       }
-      setDraft("");
-      draftsByKeyRef.current[draftStorageKey] = "";
-      if (conversationId) draftsByKeyRef.current[`conversation:${conversationId}`] = "";
-      persistDrafts(draftsByKeyRef.current);
-      setMessages(previous => [...previous, { role: "user", content: text }, { role: "assistant", content: "" }]);
       const response = await fetch(API + "/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
@@ -891,6 +886,13 @@ export default function App() {
         try { const body = await response.json(); detail = body.detail || detail; } catch { /* ignore */ }
         throw new Error(detail);
       }
+      // Keep the persisted composer draft until the API accepts the turn. A
+      // connection or request failure before this point must not lose user text.
+      setDraft("");
+      draftsByKeyRef.current[draftStorageKey] = "";
+      if (conversationId) draftsByKeyRef.current[`conversation:${conversationId}`] = "";
+      persistDrafts(draftsByKeyRef.current);
+      setMessages(previous => [...previous, { role: "user", content: text }, { role: "assistant", content: "" }]);
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
