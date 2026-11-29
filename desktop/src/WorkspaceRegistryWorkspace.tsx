@@ -54,6 +54,8 @@ type ParticipantDescriptor = {
   adapter_contract_version: number;
   adapter_implementation_version: string;
   capabilities: string[];
+  input_contract_versions: number[];
+  output_contract_versions: number[];
   execution_location: string;
   availability: string;
   availability_observed_at: string | null;
@@ -152,8 +154,8 @@ function isParticipantDescriptor(value: unknown): value is ParticipantDescriptor
     Number.isInteger(value.adapter_contract_version) && (value.adapter_contract_version as number) > 0 &&
     typeof value.adapter_implementation_version === "string" &&
     Array.isArray(value.capabilities) && value.capabilities.every(item => typeof item === "string") &&
-    Array.isArray(value.input_contract_versions) && value.input_contract_versions.every(item => typeof item === "string") &&
-    Array.isArray(value.output_contract_versions) && value.output_contract_versions.every(item => typeof item === "string") &&
+    Array.isArray(value.input_contract_versions) && value.input_contract_versions.every(item => Number.isInteger(item) && item > 0) &&
+    Array.isArray(value.output_contract_versions) && value.output_contract_versions.every(item => Number.isInteger(item) && item > 0) &&
     typeof value.execution_location === "string" &&
     typeof value.availability === "string" &&
     (value.availability_observed_at === null || typeof value.availability_observed_at === "string") &&
