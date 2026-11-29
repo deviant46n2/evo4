@@ -2034,6 +2034,7 @@ def create_app(config_path="config.toml", provider_name=None):
                 "title": row["title"],
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
+                "message_count": row["message_count"],
                 "project_id": row["project_id"],
                 "workspace_id": row["workspace_id"],
                 "archived_at": row["archived_at"],
