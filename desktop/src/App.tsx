@@ -43,10 +43,14 @@ function assertConversationList(value: unknown, scope: ConversationScope): asser
   }
 }
 
+function isTimestamp(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0 && Number.isFinite(Date.parse(value));
+}
+
 function assertMessageList(value: unknown): asserts value is Message[] {
   if (!Array.isArray(value) || value.some(message =>
     !message || (message.role !== "user" && message.role !== "assistant") || typeof message.content !== "string" ||
-    (message.created_at !== undefined && message.created_at !== null && typeof message.created_at !== "string")
+    (message.created_at !== undefined && message.created_at !== null && !isTimestamp(message.created_at))
   )) {
     throw new Error("Conversation messages returned an invalid item list.");
   }
@@ -79,7 +83,8 @@ function assertWorkspaceRegistry(value: unknown, projectId: string): asserts val
 function assertConversationRunList(value: unknown): asserts value is ConversationRun[] {
   if (!Array.isArray(value) || value.some(run => !isRecord(run) ||
     typeof run.id !== "string" || !run.id.trim() || typeof run.kind !== "string" ||
-    typeof run.status !== "string" || typeof run.started_at !== "string" || !isRecord(run.metadata)
+    typeof run.status !== "string" || !run.status.trim() || !isTimestamp(run.started_at) || !isRecord(run.metadata) ||
+    (run.finished_at !== undefined && run.finished_at !== null && !isTimestamp(run.finished_at))
   ) || new Set(value.map(run => (run as ConversationRun).id)).size !== value.length) {
     throw new Error("Conversation task activity returned invalid or duplicate runs.");
   }
@@ -91,16 +96,16 @@ function assertConversationRunDetail(value: unknown, runId: string, conversation
   if (!isRecord(value) || value.id !== runId || !isRecord(value.metadata) ||
     value.metadata.conversation_id !== conversationId ||
     (value.events !== undefined && (!Array.isArray(value.events) || value.events.some(event =>
-      !isRecord(event) || typeof event.id !== "number" || typeof event.tool_name !== "string" ||
-      (typeof event.output !== "string" && event.output !== null) || typeof event.status !== "string" || typeof event.created_at !== "string"
+      !isRecord(event) || !Number.isInteger(event.id) || typeof event.tool_name !== "string" || !event.tool_name.trim() ||
+      (typeof event.output !== "string" && event.output !== null) || typeof event.status !== "string" || !event.status.trim() || !isTimestamp(event.created_at)
     ))) ||
     (value.background_events !== undefined && (!Array.isArray(value.background_events) || value.background_events.some(event =>
-      !isRecord(event) || typeof event.id !== "number" || typeof event.type !== "string" ||
-      !isRecord(event.payload) || typeof event.created_at !== "string"
+      !isRecord(event) || !Number.isInteger(event.id) || typeof event.type !== "string" || !event.type.trim() ||
+      !isRecord(event.payload) || !isTimestamp(event.created_at)
     ))) ||
     (value.pending_approval !== undefined && value.pending_approval !== null &&
-      (!isRecord(value.pending_approval) || typeof value.pending_approval.id !== "string" ||
-        typeof value.pending_approval.tool_name !== "string" || !isRecord(value.pending_approval.arguments)))
+      (!isRecord(value.pending_approval) || typeof value.pending_approval.id !== "string" || !value.pending_approval.id.trim() ||
+        typeof value.pending_approval.tool_name !== "string" || !value.pending_approval.tool_name.trim() || !isRecord(value.pending_approval.arguments)))
   ) {
     throw new Error("Conversation task detail returned invalid approval or event data.");
   }
