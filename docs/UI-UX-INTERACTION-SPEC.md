@@ -156,6 +156,7 @@ Initial requirements:
 - File attachment affordance when supported by the current input path.
 - Keyboard focus after creating a conversation.
 - Preserve a draft when navigating away where feasible.
+- Keep the draft intact until the chat endpoint accepts the request; a rejected or failed request must not silently discard unsent text.
 - Show active project context without requiring the user to repeat it.
 
 Future input types (images, documents, audio, video, structured data) should extend the same composer rather than introduce separate task-launch screens. Unsupported input types must be clearly identified before submission.
