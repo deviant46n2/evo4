@@ -424,7 +424,7 @@ export function ConfigurationsWorkspace() {
               <button type="button" className={filter === "active" ? "selected" : ""} aria-pressed={filter === "active"} onClick={() => setFilter("active")} disabled={saving}>Active</button>
               <button type="button" className={filter === "archived" ? "selected" : ""} aria-pressed={filter === "archived"} onClick={() => setFilter("archived")} disabled={saving}>Archived</button>
             </div>
-            <span>{configurations.length}</span>
+            <span role="status" aria-live="polite">{configurations.length}</span>
           </div>
           {loading && <div className="empty-state" role="status">Loading configurations…</div>}
           {!loading && configurations.map(item => (
@@ -518,7 +518,7 @@ export function ConfigurationsWorkspace() {
                 {currentRevision ? (
                   <pre className="configuration-json">{pretty(currentRevision.definition)}</pre>
                 ) : (
-                  <div className="empty-state">Loading current revision details, or no revision is available.</div>
+                  <div className="empty-state" role="status">Loading current revision details, or no revision is available.</div>
                 )}
               </section>
 
@@ -544,7 +544,7 @@ export function ConfigurationsWorkspace() {
                       </div>
                     </article>
                   ))}
-                  {revisions.length === 0 && <div className="empty-state">No revision history returned.</div>}
+                  {revisions.length === 0 && <div className="empty-state" role="status">No revision history returned.</div>}
                 </div>
               </section>
 
