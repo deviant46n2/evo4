@@ -27,6 +27,21 @@ function validateCreatedConversation(conversation: Conversation, scope: Conversa
   return conversation;
 }
 
+function assertConversationList(value: unknown, scope: ConversationScope): asserts value is Conversation[] {
+  if (
+    !Array.isArray(value) ||
+    value.some(conversation =>
+      !conversation || typeof conversation.id !== "string" || !conversation.id.trim() ||
+      typeof conversation.title !== "string" ||
+      (conversation.project_id ?? null) !== scope.projectId ||
+      ((conversation.workspace_id ?? null) !== null && (conversation.workspace_id ?? null) !== scope.workspaceId)
+    ) ||
+    new Set(value.map(conversation => conversation.id)).size !== value.length
+  ) {
+    throw new Error("Conversation history returned invalid or out-of-scope items.");
+  }
+}
+
 function assertMessageList(value: unknown): asserts value is Message[] {
   if (!Array.isArray(value) || value.some(message =>
     !message || (message.role !== "user" && message.role !== "assistant") || typeof message.content !== "string"
@@ -298,6 +313,9 @@ export default function App() {
     setLoadingConversations(true);
     try {
       const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
+      assertConversationList(items, { projectId, workspaceId: null });
+      assertConversationList(items, { projectId: scopeProjectId, workspaceId: scopeWorkspaceId });
+      assertConversationList(items, { projectId: scopeProjectId, workspaceId: scopeWorkspaceId });
       if (requestId === conversationListRequestRef.current && activeScopeKeyRef.current === requestedScope) {
         setConversations(items);
         setConversationListOffset(items.length);
@@ -643,6 +661,7 @@ export default function App() {
       const listParams = new URLSearchParams({ limit: "100", project_id: projectId });
       if (workspaceId) listParams.set("workspace_id", workspaceId);
       const items = await request<Conversation[]>(`/conversations?${listParams.toString()}`);
+      assertConversationList(items, { projectId, workspaceId });
       if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) setConversations(items);
     } catch (e) {
       if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) {
