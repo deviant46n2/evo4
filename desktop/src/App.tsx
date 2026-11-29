@@ -952,6 +952,7 @@ export default function App() {
     setConversationActionBusy(true);
     try {
       await request(`/conversations/${encodeURIComponent(conversation.id)}/${archived ? "archive" : "restore"}${suffix}`, { method: "POST" });
+      if (!archived && showArchived) setShowArchived(false);
       if (activeRef.current === conversation.id && archived) {
         // Archiving an open conversation is not normally offered in the UI,
         // but keep the active refs and composer coherent if this path is used.
@@ -1148,6 +1149,7 @@ export default function App() {
         </select>}
       </div>
       <div className="topbar-right">
+          {view === "chat" && active && activeConversation && <button type="button" className="quiet-button" onClick={() => void setConversationArchived(activeConversation, !activeConversation.archived_at)} disabled={conversationActionBusy || busy || exportingConversation} aria-label={activeConversation.archived_at ? "Restore active conversation" : "Archive active conversation"}>{activeConversation.archived_at ? "Restore chat" : "Archive chat"}</button>}
           {view === "chat" && active && <button type="button" className="quiet-button" onClick={() => void exportActiveConversation()} disabled={exportingConversation || busy} aria-busy={exportingConversation}>{exportingConversation ? "Exporting…" : "Export chat"}</button>}
           <span className="privacy-label"><span/> LOCAL API</span><div className="model-pill">{health?.model || "Model unavailable"}</div></div>
       </header>
