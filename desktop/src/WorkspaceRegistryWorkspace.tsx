@@ -576,21 +576,26 @@ export function WorkspaceRegistryWorkspace() {
     try {
       const result = await api<unknown>(`/workspaces/${encodeURIComponent(selected.workspace_id)}/participants`);
       if (token !== participantGeneration.current) return;
-      if (!isRecord(result) ||
-          result.workspace_id !== selected.workspace_id ||
-          result.configuration_revision_id !== selected.configuration_revision_id ||
-          typeof result.project_id !== "string" ||
-          typeof result.configuration_id !== "string" ||
-          typeof result.revision_hash !== "string" ||
-          typeof result.dispatch_enabled !== "boolean" ||
-          !Array.isArray(result.participants) ||
-          result.participants.some(item => !isParticipantDescriptor(item) ||
-            item.configuration_revision_id !== selected.configuration_revision_id) ||
-          new Set(result.participants.map(item => (item as ParticipantDescriptor).participant_id)).size !== result.participants.length) {
+      if (!isRecord(result)) {
+        throw new Error("Runtime inspection returned a malformed response.");
+      }
+      if (result.workspace_id !== selected.workspace_id) {
         throw new Error("Runtime inspection returned a different workspace.");
+      }
+      if (result.project_id !== selected.project_id || result.configuration_id !== selected.configuration_id) {
+        throw new Error("Runtime inspection returned different project or configuration ownership.");
       }
       if (result.configuration_revision_id !== selected.configuration_revision_id) {
         throw new Error("Runtime inspection returned a different pinned configuration revision.");
+      }
+      if (typeof result.revision_hash !== "string" || !result.revision_hash ||
+          typeof result.dispatch_enabled !== "boolean" ||
+          !Array.isArray(result.participants) ||
+          result.participants.some(item => !isParticipantDescriptor(item) ||
+            item.configuration_id !== selected.configuration_id ||
+            item.configuration_revision_id !== selected.configuration_revision_id) ||
+          new Set(result.participants.map(item => (item as ParticipantDescriptor).participant_id)).size !== result.participants.length) {
+        throw new Error("Runtime inspection returned invalid participant metadata or duplicate identities.");
       }
       setParticipants(result.participants as ParticipantDescriptor[]);
       setAvailability({});
