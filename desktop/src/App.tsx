@@ -531,10 +531,7 @@ export default function App() {
         if (!alive) return;
         const linked = rows.filter(run => run.metadata.conversation_id === active).slice(0, 20);
         const detailed = await Promise.all(linked.map(async run => {
-          let detail: unknown;
-          try {
-            detail = await request<unknown>(`/agents/${encodeURIComponent(run.id)}?${params.toString()}`);
-          } catch { return run; }
+          const detail = await request<unknown>(`/agents/${encodeURIComponent(run.id)}?${params.toString()}`);
           assertConversationRunDetail(detail, run.id, active);
           const pending = detail.pending_approval || null;
           return { ...run, pending_approval: pending && resolvedApprovalIds.current.has(pending.id) ? null : pending, events: detail.events || [], background_events: detail.background_events || [] };
