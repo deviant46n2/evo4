@@ -515,8 +515,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Revision detail returned a different configuration revision.', CONFIGURATIONS)
         self.assertIn('result.configuration.configuration_id !== selected.configuration_id', CONFIGURATIONS)
         self.assertIn('result.revision.configuration_id !== selected.configuration_id', CONFIGURATIONS)
+        self.assertIn('revision.configuration_id !== configurationId || saving', CONFIGURATIONS)
+        self.assertIn('generation === detailGeneration.current) setSelectedRevision(full)', CONFIGURATIONS)
+        self.assertIn('Configuration status update returned a different configuration.', CONFIGURATIONS)
 
     def test_project_and_checkout_responses_are_identity_checked(self):
+        self.assertIn('if (!Array.isArray(result.items))', PROJECTS)
+        self.assertIn('Project list returned an invalid item list.', PROJECTS)
         self.assertIn('Project detail returned a different project.', PROJECTS)
         self.assertIn('checkoutResult.items.some(item => item.project_id !== id)', PROJECTS)
         self.assertIn('Project checkout list returned invalid project ownership.', PROJECTS)
