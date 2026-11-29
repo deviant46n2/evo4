@@ -194,6 +194,7 @@ export default function App() {
   const [initialDraftCache] = useState(() => loadPersistedDrafts());
   const draftsByKeyRef = useRef<Record<string, string>>(initialDraftCache);
   const [busy, setBusy] = useState(false);
+  const [creatingConversation, setCreatingConversation] = useState(false);
   const [status, setStatus] = useState<"connecting" | "connected" | "offline">("connecting");
   const [health, setHealth] = useState<Health | null>(null);
   const [search, setSearch] = useState("");
@@ -224,6 +225,7 @@ export default function App() {
   const conversationListRequestRef = useRef(0);
   const conversationOpenRequestRef = useRef(0);
   const projectConversationStartRef = useRef(false);
+  const conversationCreateInFlightRef = useRef(false);
 
   const scopeKeyFor = useCallback((scope: ConversationScope) => `${scope.projectId || "global"}:${scope.workspaceId || ""}`, []);
   const setConversationScope = useCallback((scope: ConversationScope | null) => {
@@ -450,31 +452,42 @@ export default function App() {
   }
 
   const createConversation = useCallback(async () => {
+    if (conversationCreateInFlightRef.current || busy) return;
+    conversationCreateInFlightRef.current = true;
+    setCreatingConversation(true);
     setMobileNavOpen(false);
     setShowArchived(false);
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
+    const requestId = ++conversationOpenRequestRef.current;
     try {
       const conversation = await request<Conversation>("/conversations", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(scopeBody()),
       });
-      if (activeScopeKeyRef.current !== requestedScope) return;
-      activeRef.current = conversation.id;
-      setConversationScope({
-        projectId: conversation.project_id !== undefined ? conversation.project_id : scopeProjectId,
-        workspaceId: conversation.workspace_id !== undefined ? conversation.workspace_id : scopeWorkspaceId,
-      });
-      setActiveConversation(conversation);
-      setActive(conversation.id);
-      setMessages([]);
-          setHasMoreMessages(false);
-          setLoadingOlderMessages(false);
-      setDraft(draftsByKeyRef.current[`conversation:${conversation.id}`] || "");
+      if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) {
+        activeRef.current = conversation.id;
+        setConversationScope({
+          projectId: conversation.project_id !== undefined ? conversation.project_id : scopeProjectId,
+          workspaceId: conversation.workspace_id !== undefined ? conversation.workspace_id : scopeWorkspaceId,
+        });
+        setActiveConversation(conversation);
+        setActive(conversation.id);
+        setMessages([]);
+        setHasMoreMessages(false);
+        setLoadingOlderMessages(false);
+        setDraft(draftsByKeyRef.current[`conversation:${conversation.id}`] || "");
+        draftRef.current?.focus();
+      }
+      // Refresh destination history even if another chat was opened while creation was in flight.
       await refreshConversations();
-      draftRef.current?.focus();
     } catch (e) {
-      if (activeScopeKeyRef.current === requestedScope) setError(e instanceof Error ? e.message : String(e));
+      if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+    } finally {
+      conversationCreateInFlightRef.current = false;
+      setCreatingConversation(false);
     }
-  }, [scopeProjectId, scopeWorkspaceId, scopeBody, refreshConversations, setConversationScope]);
+  }, [busy, scopeProjectId, scopeWorkspaceId, scopeBody, refreshConversations, setConversationScope]);
 
   async function startProjectConversation(projectId: string) {
     setMobileNavOpen(false);
@@ -760,16 +773,16 @@ export default function App() {
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        if (!busy) void createConversation();
+        if (!busy && !creatingConversation && !conversationDialogOpen && !conversationActionBusy) void createConversation();
       }
     };
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
-  }, [busy, createConversation, mobileNavOpen]);
+  }, [busy, creatingConversation, conversationDialogOpen, conversationActionBusy, createConversation, mobileNavOpen]);
 
   async function send() {
     const text = draft.trim();
-    if (!text || busy || exportingConversation) return;
+    if (!text || busy || creatingConversation || exportingConversation) return;
     const draftStorageKey = active ? `conversation:${active}` : `scope:${scopeKey}`;
     setError("");
     const turnScope = activeConversationScopeRef.current || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
@@ -1026,7 +1039,7 @@ export default function App() {
   return <div className="app-shell">
     <aside ref={mobileNavRef} id="primary-navigation" role="navigation" aria-label="Primary navigation" className={`sidebar ${mobileNavOpen ? "mobile-open" : ""}`}>
       <div className="brand"><div className="brand-mark">E</div><div><strong>Evo</strong><small>PERSONAL AI WORKSPACE</small></div></div>
-      <button ref={newConversationButtonRef} className="new-chat" onClick={createConversation} disabled={busy}>＋ <span>New conversation</span><kbd>⌘ K</kbd></button>
+      <button ref={newConversationButtonRef} className="new-chat" onClick={createConversation} disabled={busy || creatingConversation}>＋ <span>{creatingConversation ? "Creating…" : "New conversation"}</span><kbd>⌘ K</kbd></button>
       <section className="project-context" aria-label="New conversation destination">
         <div className="project-context-heading"><span>NEW CONVERSATIONS IN</span><button type="button" onClick={() => { setMobileNavOpen(false); setView("projects"); }}>Manage</button></div>
         <select aria-label="Select project scope" value={scopeProjectId || ""} disabled={busy || scopeLoading}
@@ -1174,8 +1187,8 @@ export default function App() {
           </div>)}
         </details>}
         <div className="composer-wrap">
-          <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => { const value = e.target.value; const key = active ? `conversation:${active}` : `scope:${scopeKey}`; setDraft(value); draftsByKeyRef.current[key] = value; persistDrafts(draftsByKeyRef.current, key); }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy || exportingConversation}/>
-            <button className="send-button" onClick={() => void send()} disabled={busy || exportingConversation || !draft.trim() || status !== "connected"} aria-label="Send message">↑</button>
+          <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => { const value = e.target.value; const key = active ? `conversation:${active}` : `scope:${scopeKey}`; setDraft(value); draftsByKeyRef.current[key] = value; persistDrafts(draftsByKeyRef.current, key); }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy || creatingConversation || exportingConversation}/>
+            <button className="send-button" onClick={() => void send()} disabled={busy || creatingConversation || exportingConversation || !draft.trim() || status !== "connected"} aria-label="Send message">↑</button>
           </div>
           <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span>{active && activeConversationScope?.projectId && <button className="quiet-button" onClick={() => { setFocusedAgentRun(null); setView("agents"); }}>Start coding task</button>}</div>
         </div>
