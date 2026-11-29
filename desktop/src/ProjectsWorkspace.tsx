@@ -98,6 +98,30 @@ function matchesSearch(searchable: string, query: string): boolean {
     .every(term => normalized.includes(term));
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isProjectConversation(value: unknown): value is ProjectConversation {
+  return isRecord(value) &&
+    typeof value.id === "string" && value.id.trim().length > 0 &&
+    typeof value.title === "string" && value.title.trim().length > 0 &&
+    typeof value.created_at === "string" && typeof value.updated_at === "string" &&
+    typeof value.project_id === "string" &&
+    (value.workspace_id === null || typeof value.workspace_id === "string");
+}
+
+function isProjectRun(value: unknown): value is ProjectRun {
+  return isRecord(value) &&
+    typeof value.id === "string" && value.id.trim().length > 0 &&
+    typeof value.kind === "string" && value.kind.trim().length > 0 &&
+    typeof value.status === "string" && value.status.trim().length > 0 &&
+    typeof value.started_at === "string" && isRecord(value.metadata) &&
+    typeof value.metadata.project_id === "string" &&
+    (value.metadata.workspace_id === null || value.metadata.workspace_id === undefined ||
+      typeof value.metadata.workspace_id === "string");
+}
+
 export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onOpenRun }: {
   onStartConversation?: (projectId: string) => void;
   onOpenConversation?: (projectId: string, projectName: string, conversation: ProjectConversation) => void;
@@ -346,13 +370,28 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             failures.push("Conversations: the API returned an invalid item list.");
             return;
           }
-          for (const conversation of result.value) {
+          const responseIds = new Set<string>();
+          for (const candidate of result.value as unknown[]) {
+            if (!isProjectConversation(candidate)) {
+              failures.push("Conversations: the API returned a malformed activity record.");
+              continue;
+            }
+            const conversation = candidate;
             const workspaceId = conversation.workspace_id ?? null;
-            if (
-              !conversation.id || conversation.project_id !== selectedId ||
-              (workspaceId !== null && workspaceId !== scopes[index].workspaceId)
-            ) {
+            if (conversation.project_id !== selectedId ||
+                (workspaceId !== null && workspaceId !== scopes[index].workspaceId)) {
               failures.push("Conversations: the API returned an item outside the requested project/workspace scope.");
+              continue;
+            }
+            if (responseIds.has(conversation.id)) {
+              failures.push("Conversations: the API returned a duplicate identity in one scope response.");
+              continue;
+            }
+            responseIds.add(conversation.id);
+            const previous = conversations.get(conversation.id);
+            if (previous && (previous.workspace_id !== workspaceId ||
+                previous.title !== conversation.title || previous.updated_at !== conversation.updated_at)) {
+              failures.push("Conversations: the same identity returned conflicting ownership or content across scopes.");
               continue;
             }
             conversations.set(conversation.id, {
@@ -372,16 +411,30 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             failures.push("Task activity: the API returned an invalid item list.");
             return;
           }
-          for (const run of result.value) {
-            const metadata = run.metadata;
-            const rawWorkspaceId = metadata?.workspace_id;
+          const responseIds = new Set<string>();
+          for (const candidate of result.value as unknown[]) {
+            if (!isProjectRun(candidate)) {
+              failures.push("Task activity: the API returned a malformed activity record.");
+              continue;
+            }
+            const run = candidate;
+            const rawWorkspaceId = run.metadata?.workspace_id;
             const workspaceId = typeof rawWorkspaceId === "string" ? rawWorkspaceId : null;
-            if (
-              !run.id || !metadata || metadata.project_id !== selectedId ||
-              (rawWorkspaceId !== null && rawWorkspaceId !== undefined && typeof rawWorkspaceId !== "string") ||
-              (workspaceId !== null && workspaceId !== scopes[index].workspaceId)
-            ) {
+            if (run.metadata.project_id !== selectedId ||
+                (workspaceId !== null && workspaceId !== scopes[index].workspaceId)) {
               failures.push("Task activity: the API returned an item outside the requested project/workspace scope.");
+              continue;
+            }
+            if (responseIds.has(run.id)) {
+              failures.push("Task activity: the API returned a duplicate identity in one scope response.");
+              continue;
+            }
+            responseIds.add(run.id);
+            const previous = runs.get(run.id);
+            if (previous && (previous.workspace_id !== workspaceId ||
+                previous.kind !== run.kind || previous.status !== run.status ||
+                previous.started_at !== run.started_at)) {
+              failures.push("Task activity: the same identity returned conflicting ownership or state across scopes.");
               continue;
             }
             runs.set(run.id, {
