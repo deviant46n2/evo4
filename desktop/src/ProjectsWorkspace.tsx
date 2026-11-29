@@ -622,6 +622,19 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       setSaving(false);
     }
   }
+  
+  const checkoutAvailability = checkouts.reduce(
+    (counts, checkout) => {
+      const status = checkout.availability_status;
+      if (status === "available" || status === "missing" || status === "unavailable") {
+        counts[status] += 1;
+      } else {
+        counts.unknown += 1;
+      }
+      return counts;
+    },
+    { available: 0, missing: 0, unavailable: 0, unknown: 0 },
+  );
 
   return (
     <div className="workspace-page projects-page">
@@ -757,6 +770,9 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                 <span>Type <strong>{selected.project_type || "Not set"}</strong></span>
                 <span>Default ref <strong>{selected.default_ref || "Not set"}</strong></span>
                 <span>Created <strong>{date(selected.created_at)}</strong></span>
+              </div>
+              <div className="configuration-meta" aria-label="Checkout directory availability">
+                <span>Checkout availability <strong>{checkoutAvailability.available} available · {checkoutAvailability.missing} missing · {checkoutAvailability.unavailable} unavailable{checkoutAvailability.unknown ? ` · ${checkoutAvailability.unknown} unknown` : ""}</strong></span>
               </div>
 
               <section className="project-overview-activity" aria-label="Project activity" aria-busy={projectActivityLoading}>
