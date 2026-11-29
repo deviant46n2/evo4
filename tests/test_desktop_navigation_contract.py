@@ -516,7 +516,9 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('result.configuration.configuration_id !== selected.configuration_id', CONFIGURATIONS)
         self.assertIn('result.revision.configuration_id !== selected.configuration_id', CONFIGURATIONS)
         self.assertIn('revision.configuration_id !== configurationId || saving', CONFIGURATIONS)
-        self.assertIn('generation === detailGeneration.current) setSelectedRevision(full)', CONFIGURATIONS)
+        self.assertIn('const revisionInspectGeneration = useRef(0)', CONFIGURATIONS)
+        self.assertIn('request === revisionInspectGeneration.current', CONFIGURATIONS)
+        self.assertIn('generation === detailGeneration.current && request === revisionInspectGeneration.current', CONFIGURATIONS)
         self.assertIn('Configuration status update returned a different configuration.', CONFIGURATIONS)
 
     def test_project_and_checkout_responses_are_identity_checked(self):
