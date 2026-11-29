@@ -475,7 +475,7 @@ export function WorkspaceRegistryWorkspace() {
     setError("");
     setNotice("");
     try {
-      const created = await api<Workspace>(
+      const created = await api<unknown>(
         "/workspaces",
         json("POST", {
           name: name.trim(),
@@ -486,7 +486,7 @@ export function WorkspaceRegistryWorkspace() {
           checkout_id: checkoutId || null,
         }),
       );
-      if (!created.workspace_id || created.name !== name.trim() || created.status !== "active" || created.project_id !== projectId || created.configuration_id !== configurationId || created.configuration_revision_id !== revisionId || created.checkout_id !== (checkoutId || null)) {
+      if (!isWorkspace(created) || created.name !== name.trim() || created.status !== "active" || created.project_id !== projectId || created.configuration_id !== configurationId || created.configuration_revision_id !== revisionId || created.checkout_id !== (checkoutId || null)) {
         throw new Error("Workspace creation returned mismatched workspace bindings.");
       }
       if (token === viewGeneration.current) {
@@ -521,11 +521,11 @@ export function WorkspaceRegistryWorkspace() {
     setError("");
     setNotice("");
     try {
-      const updated = await api<Workspace>(
+      const updated = await api<unknown>(
         `/workspaces/${encodeURIComponent(selected.workspace_id)}/${next === "archived" ? "archive" : "reactivate"}`,
         json("POST", { expected_version: selected.version }),
       );
-      if (updated.workspace_id !== selected.workspace_id || updated.status !== next || updated.project_id !== selected.project_id || updated.configuration_id !== selected.configuration_id || updated.configuration_revision_id !== selected.configuration_revision_id || updated.checkout_id !== selected.checkout_id) {
+      if (!isWorkspace(updated) || updated.workspace_id !== selected.workspace_id || updated.status !== next || updated.project_id !== selected.project_id || updated.configuration_id !== selected.configuration_id || updated.configuration_revision_id !== selected.configuration_revision_id || updated.checkout_id !== selected.checkout_id) {
         throw new Error("Workspace status update returned an unexpected workspace or status.");
       }
       if (token === viewGeneration.current) {
@@ -574,23 +574,25 @@ export function WorkspaceRegistryWorkspace() {
     setParticipantLoading(true);
     setParticipantError("");
     try {
-      const result = await api<{
-        workspace_id: string;
-        configuration_revision_id: string;
-        dispatch_enabled: boolean;
-        participants: ParticipantDescriptor[];
-      }>(`/workspaces/${encodeURIComponent(selected.workspace_id)}/participants`);
+      const result = await api<unknown>(`/workspaces/${encodeURIComponent(selected.workspace_id)}/participants`);
       if (token !== participantGeneration.current) return;
-      if (result.workspace_id !== selected.workspace_id) {
+      if (!isRecord(result) ||
+          result.workspace_id !== selected.workspace_id ||
+          result.configuration_revision_id !== selected.configuration_revision_id ||
+          typeof result.project_id !== "string" ||
+          typeof result.configuration_id !== "string" ||
+          typeof result.revision_hash !== "string" ||
+          typeof result.dispatch_enabled !== "boolean" ||
+          !Array.isArray(result.participants) ||
+          result.participants.some(item => !isParticipantDescriptor(item) ||
+            item.configuration_revision_id !== selected.configuration_revision_id) ||
+          new Set(result.participants.map(item => (item as ParticipantDescriptor).participant_id)).size !== result.participants.length) {
         throw new Error("Runtime inspection returned a different workspace.");
       }
       if (result.configuration_revision_id !== selected.configuration_revision_id) {
         throw new Error("Runtime inspection returned a different pinned configuration revision.");
       }
-      if (!Array.isArray(result.participants) || result.participants.some(item => !item.participant_id || item.configuration_revision_id !== selected.configuration_revision_id) || new Set(result.participants.map(item => item.participant_id)).size !== result.participants.length) {
-        throw new Error("Runtime inspection returned invalid participant ownership.");
-      }
-      setParticipants(result.participants);
+      setParticipants(result.participants as ParticipantDescriptor[]);
       setAvailability({});
     } catch (e) {
       if (token === participantGeneration.current) {
@@ -622,16 +624,13 @@ export function WorkspaceRegistryWorkspace() {
     setAvailabilityLoadingId(participantId);
     setParticipantError("");
     try {
-      const result = await api<ParticipantAvailability>(
+      const result = await api<unknown>(
         `/workspaces/${encodeURIComponent(selected.workspace_id)}/participants/${encodeURIComponent(participantId)}/availability?timeout_seconds=4`,
       );
       if (token === availabilityGeneration.current) {
-        if (
-          result.workspace_id !== selected.workspace_id ||
-          result.participant_id !== participantId ||
-          result.ephemeral !== true ||
-          !["available", "unavailable", "unknown"].includes(result.availability)
-        ) {
+        if (!isParticipantAvailability(result) ||
+            result.workspace_id !== selected.workspace_id ||
+            result.participant_id !== participantId) {
           throw new Error("Participant availability returned mismatched workspace, participant, or evidence.");
         }
         setAvailability(previous => ({ ...previous, [participantId]: result }));
