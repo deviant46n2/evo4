@@ -5,10 +5,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 APP = (ROOT / "desktop" / "src" / "App.tsx").read_text(encoding="utf-8")
 API = (ROOT / "src" / "evo_core" / "api.py").read_text(encoding="utf-8")
+STORE = (ROOT / "src" / "evo_core" / "store.py").read_text(encoding="utf-8")
 CSS = (ROOT / "desktop" / "src" / "style.css").read_text(encoding="utf-8")
 
 
 class DesktopNavigationContractTests(unittest.TestCase):
+    def test_conversation_history_supports_incremental_pagination(self):
+        self.assertIn('offset: int = 0', API)
+        self.assertIn('offset=min(max(offset, 0), 1000000)', API)
+        self.assertIn('max(0, int(offset))', STORE)
+        self.assertIn('offset: String(conversations.length)', APP)
+        self.assertIn('loadMoreConversations', APP)
+        self.assertIn('Load older conversations', APP)
+        self.assertIn('setHasMoreConversations(items.length === 100)', APP)
+
     def test_mobile_toggle_exposes_navigation_relationship_and_state(self):
         self.assertIn('id="primary-navigation"', APP)
         self.assertIn('role="navigation" aria-label="Primary navigation"', APP)
