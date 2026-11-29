@@ -446,7 +446,7 @@ Active and archived conversation history load the newest 100 matching records fi
 
 ## Conversation search responsiveness
 
-Conversation-history search waits briefly after typing before requesting results, avoiding a request for every keystroke. A changed search or destination immediately invalidates older in-flight list requests so stale results cannot replace the new scope's results during the debounce interval. The history region exposes its loading state, retains existing results while refreshing, and offers a direct clear-search action. Health polling is independent of conversation search; returning to the application refreshes both health and the current conversation list.
+Conversation-history search waits briefly after typing before requesting results, avoiding a request for every keystroke. Search splits input into terms and returns conversations containing every term across the title or message history, rather than requiring the full input to appear as one exact phrase. A changed search or destination immediately invalidates older in-flight list requests so stale results cannot replace the new scope's results during the debounce interval. The history region exposes its loading state, retains existing results while refreshing, and offers a direct clear-search action. Health polling is independent of conversation search; returning to the application refreshes both health and the current conversation list.
 
 ## Project registry search
 
