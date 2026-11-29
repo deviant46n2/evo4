@@ -424,5 +424,11 @@ class DesktopNavigationContractTests(unittest.TestCase):
 
 
 
+    def test_chat_header_identifies_the_open_conversation_and_secondary_navigation_exposes_current_page(self):
+        self.assertIn('className="conversation-header-title" title={activeConversation?.title || "New conversation"}', APP)
+        self.assertIn('{activeConversation?.title || "New conversation"}', APP)
+        for destination in ("agents", "memory", "hardware", "experiments", "configurations", "workspaces"):
+            self.assertIn(f'aria-current={{view === "{destination}" ? "page" : undefined}}', APP)
+
 if __name__ == "__main__":
     unittest.main()
