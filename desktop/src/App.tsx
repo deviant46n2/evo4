@@ -130,6 +130,7 @@ export default function App() {
   const [copied, setCopied] = useState<number | null>(null);
   const [conversationDialog, setConversationDialog] = useState<{ kind: "rename" | "delete"; conversation: Conversation; title: string } | null>(null);
   const [conversationActionBusy, setConversationActionBusy] = useState(false);
+  const [exportingConversation, setExportingConversation] = useState(false);
   const conversationActionBusyRef = useRef(false);
   conversationActionBusyRef.current = conversationActionBusy;
   const conversationDialogOpen = conversationDialog !== null;
@@ -855,6 +856,63 @@ export default function App() {
     } catch { setError("Clipboard access was denied by the browser."); }
   }
 
+  async function exportActiveConversation() {
+    const conversation = activeConversation;
+    const conversationId = activeRef.current;
+    const conversationScope = activeConversationScopeRef.current;
+    if (!conversation || !conversationId || !conversationScope || exportingConversation) return;
+    setExportingConversation(true);
+    setError("");
+    try {
+      const params = scopeParamsFor(conversationScope);
+      const messages: Message[] = [];
+      let offset = 0;
+      while (true) {
+        if (offset >= 1_000_000) throw new Error("This conversation exceeds the export safety limit.");
+        const pageParams = new URLSearchParams(params);
+        pageParams.set("limit", "500");
+        pageParams.set("offset", String(offset));
+        const page = await request<Message[]>(
+          `/conversations/${encodeURIComponent(conversationId)}/messages?${pageParams.toString()}`,
+        );
+        messages.push(...page);
+        offset += page.length;
+        if (page.length < 500) break;
+      }
+      if (activeRef.current !== conversationId) throw new Error("The active conversation changed before export completed. Try again.");
+      const heading = [
+        `# ${conversation.title}`,
+        "",
+        `- Exported: ${new Date().toISOString()}`,
+        `- Scope: ${conversationScope.projectId ? projectNames[conversationScope.projectId] || "Project" : "Global"}${conversationScope.workspaceId ? ` · ${workspaceNames[conversationScope.workspaceId] || "Workspace"}` : ""}`,
+        `- Messages: ${messages.length}`,
+        "",
+        "---",
+        "",
+      ];
+      const body = messages.map(message => {
+        const timestamp = message.created_at ? new Date(message.created_at).toISOString() : "Timestamp unavailable";
+        return `## ${message.role === "user" ? "You" : "Evo"} · ${timestamp}\\n\\n${message.content}`;
+      });
+      const markdown = [...heading, ...body].join("\\n");
+      const filename = conversation.title.trim().toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 64) || "conversation";
+      const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${filename}.md`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setExportingConversation(false);
+    }
+  }
+
   const headerProjectId = view === "chat" && active ? activeConversationScope?.projectId ?? null : scopeProjectId;
   const headerWorkspaceId = view === "chat" && active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId;
   const headerIsGlobal = view === "chat" && (active ? activeConversationScope !== null && !activeConversationScope.projectId : !scopeProjectId);
@@ -954,6 +1012,7 @@ export default function App() {
         </select>}
       </div>
       <div className="topbar-right">
+          {view === "chat" && active && <button type="button" className="quiet-button" onClick={() => void exportActiveConversation()} disabled={exportingConversation}>{exportingConversation ? "Exporting…" : "Export chat"}</button>}
           <span className="privacy-label"><span/> LOCAL API</span><div className="model-pill">{health?.model || "Model unavailable"}</div></div>
       </header>
       {view === "chat" ? <section className="chat-area">
