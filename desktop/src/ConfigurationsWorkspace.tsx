@@ -105,15 +105,16 @@ function isConfiguration(value: unknown): value is Configuration {
 function isRevision(value: unknown, configurationId?: string): value is Revision {
   return isRecord(value) &&
     typeof value.revision_id === "string" && value.revision_id.trim().length > 0 &&
-    typeof value.configuration_id === "string" &&
+    typeof value.configuration_id === "string" && value.configuration_id.trim().length > 0 &&
     (!configurationId || value.configuration_id === configurationId) &&
     Number.isInteger(value.revision_number) && (value.revision_number as number) > 0 &&
     Number.isInteger(value.schema_version) && (value.schema_version as number) > 0 &&
     isRecord(value.definition) &&
-    typeof value.content_hash === "string" && value.content_hash.length > 0 &&
-    (value.parent_revision_id === null || typeof value.parent_revision_id === "string") &&
+    typeof value.content_hash === "string" && value.content_hash.trim().length > 0 &&
+    (value.parent_revision_id === null ||
+      (typeof value.parent_revision_id === "string" && value.parent_revision_id.trim().length > 0)) &&
     typeof value.change_summary === "string" &&
-    typeof value.created_at === "string" &&
+    typeof value.created_at === "string" && value.created_at.trim().length > 0 &&
     isRecord(value.provenance);
 }
 
