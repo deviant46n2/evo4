@@ -267,4 +267,4 @@
   .breadcrumbs{min-width:0;flex:1}
   .mobile-scope-controls{flex:0 1 190px}
 }
-@media(prefers-reduced-motion:reduce){.sidebar{transition:none}}
+@media(hover:none){.history-actions{opacity:1}.history-actions button{min-width:30px;min-height:30px}}\n.history-actions button:focus-visible{outline:2px solid #83a9d2;outline-offset:1px;border-radius:4px}\n@media(prefers-reduced-motion:reduce){.sidebar{transition:none}}
