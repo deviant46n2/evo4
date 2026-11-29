@@ -71,6 +71,12 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('<MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId}', APP)
         self.assertIn('workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/>', APP)
 
+    def test_conversation_actions_remain_discoverable_without_hover(self):
+        self.assertIn('title="Rename" onClick={() => openConversationDialog("rename", conversation)}>✎</button>', APP)
+        self.assertIn('aria-label={`Delete ${conversation.title}`} title="Delete"', APP)
+        self.assertIn("@media(hover:none){.history-actions{opacity:1}", CSS)
+        self.assertIn(".history-actions button:focus-visible{outline:2px solid", CSS)
+
     def test_composer_drafts_follow_their_conversation_when_navigating(self):
         self.assertIn("const draftsByKeyRef = useRef<Record<string, string>>({});", APP)
         self.assertIn("draftsByKeyRef.current[`conversation:${conversation.id}`] || \"\"", APP)
