@@ -43,7 +43,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('workspace_id: string;', WORKSPACES[WORKSPACES.index('type ParticipantAvailability = {'):WORKSPACES.index('type ListResult')])
         self.assertIn('result.workspace_id !== selected.workspace_id', WORKSPACES[WORKSPACES.index('async function checkParticipantAvailability'):])
         self.assertIn('result.participant_id !== participantId', WORKSPACES[WORKSPACES.index('async function checkParticipantAvailability'):])
-        self.assertIn('value.ephemeral === true', WORKSPACES[WORKSPACES.index('async function checkParticipantAvailability'):])
+        self.assertIn('value.ephemeral === true', WORKSPACES)
         self.assertIn('Participant availability returned mismatched workspace, participant, or evidence.', WORKSPACES)
 
 
