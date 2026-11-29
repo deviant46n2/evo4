@@ -38,6 +38,11 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('result.configuration_revision_id !== selected.configuration_revision_id', WORKSPACES)
         self.assertIn('if (!Array.isArray(result.participants) || result.participants.some(item => !item.participant_id || item.configuration_revision_id !== selected.configuration_revision_id) || new Set(result.participants.map(item => item.participant_id)).size !== result.participants.length)', WORKSPACES)
         self.assertIn('Runtime inspection returned invalid participant ownership.', WORKSPACES)
+        self.assertIn('workspace_id: string;', WORKSPACES[WORKSPACES.index('type ParticipantAvailability = {'):WORKSPACES.index('type ListResult')])
+        self.assertIn('result.workspace_id !== selected.workspace_id', WORKSPACES[WORKSPACES.index('async function checkParticipantAvailability'):])
+        self.assertIn('result.participant_id !== participantId', WORKSPACES[WORKSPACES.index('async function checkParticipantAvailability'):])
+        self.assertIn('result.ephemeral !== true', WORKSPACES[WORKSPACES.index('async function checkParticipantAvailability'):])
+        self.assertIn('Participant availability returned mismatched workspace, participant, or evidence.', WORKSPACES)
 
 
     def test_created_workspace_is_added_to_visible_active_registry(self):
