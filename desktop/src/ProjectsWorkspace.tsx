@@ -81,7 +81,7 @@ function nullable(value: string): string | null {
 
 function matchesSearch(searchable: string, query: string): boolean {
   const normalized = searchable.toLocaleLowerCase();
-  return query.trim().toLocaleLowerCase().split(/\\s+/).filter(Boolean)
+  return query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
     .every(term => normalized.includes(term));
 }
 
