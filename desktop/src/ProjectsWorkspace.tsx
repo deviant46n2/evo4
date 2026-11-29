@@ -134,8 +134,12 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
 
   const fetchProjects = useCallback(async (status: "active" | "archived") => {
     const result = await api<ProjectList>(`/projects?status=${status}`);
-    if (!Array.isArray(result.items)) {
-      throw new Error("Project list returned an invalid item list.");
+    if (
+      !Array.isArray(result.items) ||
+      result.items.some(item => !item.project_id || item.status !== status) ||
+      new Set(result.items.map(item => item.project_id)).size !== result.items.length
+    ) {
+      throw new Error("Project list returned invalid items for the requested status.");
     }
     return result.items;
   }, []);
@@ -149,8 +153,12 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
     if (project.project_id !== id) {
       throw new Error("Project detail returned a different project.");
     }
-    if (!Array.isArray(checkoutResult.items) || checkoutResult.items.some(item => item.project_id !== id)) {
-      throw new Error("Project checkout list returned invalid project ownership.");
+    if (
+      !Array.isArray(checkoutResult.items) ||
+      checkoutResult.items.some(item => !item.checkout_id || item.project_id !== id) ||
+      new Set(checkoutResult.items.map(item => item.checkout_id)).size !== checkoutResult.items.length
+    ) {
+      throw new Error("Project checkout list returned invalid project ownership or duplicate identities.");
     }
     setSelected(project);
     setCheckouts(checkoutResult.items);
@@ -289,6 +297,13 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       let workspaces: ProjectWorkspace[] = [];
       try {
         const result = await api<{ items: ProjectWorkspace[] }>(`/workspaces?project_id=${encodeURIComponent(selectedId)}`);
+        if (
+          !Array.isArray(result.items) ||
+          result.items.some(item => !item.workspace_id || item.status !== "active" && item.status !== "archived") ||
+          new Set(result.items.map(item => item.workspace_id)).size !== result.items.length
+        ) {
+          throw new Error("Project workspace activity returned invalid or duplicate workspace identities.");
+        }
         workspaces = result.items;
       } catch (e) {
         failures.push(`Workspace list: ${errorText(e)}`);
@@ -467,6 +482,9 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
           default_ref: nullable(defaultRef),
           project_type: nullable(projectType),
         }));
+        if (!result.project_id || result.name !== projectName.trim() || result.status !== "active") {
+          throw new Error("Project creation returned mismatched project identity or fields.");
+        }
         if (mutationGeneration === generation.current) setNotice("Project created.");
       } else if (projectMode === "edit" && selected) {
         result = await api<Project>(
@@ -480,6 +498,9 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             expected_version: selected.version,
           }),
         );
+        if (result.project_id !== selected.project_id || result.status !== selected.status || result.name !== projectName.trim()) {
+          throw new Error("Project update returned an unexpected project identity, status, or name.");
+        }
         if (mutationGeneration === generation.current) setNotice("Project updated.");
       } else {
         return;
@@ -516,6 +537,9 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
         `/projects/${encodeURIComponent(selected.project_id)}/${next === "archived" ? "archive" : "reactivate"}`,
         json("POST", { expected_version: selected.version }),
       );
+      if (updated.project_id !== selected.project_id || updated.status !== next) {
+        throw new Error("Project status update returned an unexpected project or status.");
+      }
       if (token === generation.current) {
         setNotice(`Project ${next}.`);
         setSelected(updated);
@@ -575,8 +599,8 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             last_known_commit: nullable(checkoutCommit),
           }),
         );
-        if (created.project_id !== selected.project_id) {
-          throw new Error("Checkout registration returned a different project.");
+        if (!created.checkout_id || created.project_id !== selected.project_id) {
+          throw new Error("Checkout registration returned a different project or missing checkout identity.");
         }
         if (mutationGeneration === generation.current) {
           setCheckouts(previous => [...previous, created]);
@@ -593,8 +617,8 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             expected_version: selectedCheckout.version,
           }),
         );
-        if (updated.checkout_id !== selectedCheckout.checkout_id || updated.project_id !== selected.project_id) {
-          throw new Error("Checkout update returned a different checkout or project.");
+        if (updated.checkout_id !== selectedCheckout.checkout_id || updated.project_id !== selected.project_id || updated.canonical_path !== selectedCheckout.canonical_path) {
+          throw new Error("Checkout update returned a different checkout, project, or canonical path.");
         }
         if (mutationGeneration === generation.current) {
           setCheckouts(previous => previous.map(item =>
@@ -623,8 +647,8 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
         `/checkouts/${encodeURIComponent(checkout.checkout_id)}/refresh-availability`,
         { method: "POST" },
       );
-      if (updated.checkout_id !== checkout.checkout_id || updated.project_id !== checkout.project_id) {
-        throw new Error("Availability refresh returned a different checkout or project.");
+      if (updated.checkout_id !== checkout.checkout_id || updated.project_id !== checkout.project_id || updated.canonical_path !== checkout.canonical_path) {
+        throw new Error("Availability refresh returned a different checkout, project, or canonical path.");
       }
       if (mutationGeneration === generation.current) {
         setCheckouts(previous => previous.map(item =>
@@ -653,10 +677,13 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
     setNotice("");
     const mutationGeneration = ++generation.current;
     try {
-      await api<{ checkout_id: string; unregistered: boolean }>(
+      const result = await api<{ checkout_id: string; unregistered: boolean }>(
         `/checkouts/${encodeURIComponent(checkout.checkout_id)}/unregister`,
         json("POST", { expected_version: checkout.version }),
       );
+      if (result.checkout_id !== checkout.checkout_id || result.unregistered !== true) {
+        throw new Error("Checkout unregister returned an unexpected identity or outcome.");
+      }
       if (mutationGeneration === generation.current) {
         setCheckouts(previous => previous.filter(item => item.checkout_id !== checkout.checkout_id));
         setSelectedCheckout(current =>
