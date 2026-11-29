@@ -2022,12 +2022,12 @@ def create_app(config_path="config.toml", provider_name=None):
         return {"decided": True, "approved": payload.approved}
 
     @app.get("/api/v1/conversations")
-    def conversations(limit: int = 30, q: str | None = None, project_id: str | None = None, workspace_id: str | None = None):
+    def conversations(limit: int = 30, q: str | None = None, project_id: str | None = None, workspace_id: str | None = None, include_archived: bool = False):
         try:
             validated_project_id, validated_workspace_id = store.validate_scope(project_id, workspace_id)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        rows = store.list_conversations(min(max(limit, 1), 100), query=q, project_id=validated_project_id, workspace_id=validated_workspace_id)
+        rows = store.list_conversations(min(max(limit, 1), 100), query=q, project_id=validated_project_id, workspace_id=validated_workspace_id, include_archived=include_archived)
         return [
             {
                 "id": row["id"],
@@ -2036,6 +2036,7 @@ def create_app(config_path="config.toml", provider_name=None):
                 "updated_at": row["updated_at"],
                 "project_id": row["project_id"],
                 "workspace_id": row["workspace_id"],
+                "archived_at": row["archived_at"],
             }
             for row in rows
         ]
@@ -2072,6 +2073,32 @@ def create_app(config_path="config.toml", provider_name=None):
         if not updated:
             raise HTTPException(status_code=404, detail="Conversation not found")
         return {"id": conversation_id, "title": payload.title.strip()}
+
+    @app.post("/api/v1/conversations/{conversation_id}/archive")
+    def archive_conversation(conversation_id: str, project_id: str | None = None, workspace_id: str | None = None):
+        try:
+            validated_project_id, validated_workspace_id = store.validate_scope(project_id, workspace_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if store.get_conversation(conversation_id, project_id=validated_project_id, workspace_id=validated_workspace_id) is None:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        with locks_guard:
+            entry = conversation_locks.get(conversation_id)
+            if entry and entry["users"]:
+                raise HTTPException(status_code=409, detail="Conversation is currently active")
+            if not store.archive_conversation(conversation_id, project_id=validated_project_id, workspace_id=validated_workspace_id):
+                raise HTTPException(status_code=404, detail="Conversation not found")
+        return {"id": conversation_id, "archived": True}
+
+    @app.post("/api/v1/conversations/{conversation_id}/restore")
+    def restore_conversation(conversation_id: str, project_id: str | None = None, workspace_id: str | None = None):
+        try:
+            validated_project_id, validated_workspace_id = store.validate_scope(project_id, workspace_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if not store.restore_conversation(conversation_id, project_id=validated_project_id, workspace_id=validated_workspace_id):
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        return {"id": conversation_id, "archived": False}
 
     @app.delete("/api/v1/conversations/{conversation_id}", status_code=204)
     def delete_conversation(conversation_id: str, project_id: str | None = None, workspace_id: str | None = None):
