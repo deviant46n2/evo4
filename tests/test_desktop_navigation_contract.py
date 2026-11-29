@@ -312,6 +312,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('const [loadingConversations, setLoadingConversations] = useState(false)', APP)
         self.assertIn('setLoadingConversations(true)', APP)
         self.assertIn('if (requestId === conversationListRequestRef.current) setLoadingConversations(false)', APP)
+        self.assertIn('A superseded search/scope request must not surface an error over newer results.', APP)
+        self.assertIn('if (requestId !== conversationListRequestRef.current || activeScopeKeyRef.current !== requestedScope) return;', APP)
         self.assertIn('aria-busy={loadingConversations || loadingMoreConversations}', APP)
         self.assertIn('aria-label="Clear conversation search"', APP)
         self.assertIn('role="status">Updating conversations…</div>', APP)
