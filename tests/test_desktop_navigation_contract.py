@@ -219,6 +219,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('workspace_id: scopes[index].workspaceId', PROJECTS)
         self.assertIn('(conversation.workspace_id ? "Execution workspace" : "Project-wide")', PROJECTS)
         self.assertIn('(run.workspace_id ? "Execution workspace" : "Project-wide")', PROJECTS)
+        self.assertIn('Conversation scope: {conversation.workspace_name', PROJECTS)
+        self.assertIn('Parent scope: {run.workspace_name', PROJECTS)
         self.assertIn('role="status" aria-live="polite"', PROJECTS)
         self.assertIn('{conversation.workspace_name || (conversation.workspace_id ? "Execution workspace" : "Project-wide")}', PROJECTS)
         self.assertIn('{run.workspace_name || (run.workspace_id ? "Execution workspace" : "Project-wide")}', PROJECTS)
