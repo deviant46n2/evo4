@@ -221,6 +221,9 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('aria-label={`Continue conversation: ${conversation.title || "Untitled conversation"}`}', PROJECTS)
         self.assertIn('aria-label={`Inspect task: ${String(run.metadata?.request || run.summary || run.kind)}`}', PROJECTS)
         self.assertIn('(Date.parse(right || "") || 0) - (Date.parse(left || "") || 0)', PROJECTS)
+        self.assertIn('aria-busy={projectActivityLoading}', PROJECTS)
+        self.assertIn('setProjectActivityRefresh(current => current + 1)', PROJECTS)
+        self.assertIn('{projectActivityLoading ? "Refreshing…" : "Refresh activity"}', PROJECTS)
 
     def test_archived_project_name_remains_in_chat_breadcrumb(self):
         self.assertIn(
