@@ -176,10 +176,10 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("@media(hover:none){.history-actions{opacity:1}", CSS)
         self.assertIn(".history-actions button:focus-visible{outline:2px solid", CSS)
 
-    def test_conversation_history_exposes_message_counts(self):
-        self.assertIn('"message_count": row["message_count"]', API)
-        self.assertIn('conversation.message_count === undefined ? formatConversationTime', APP)
-        self.assertIn('conversation.message_count === 1 ? "message" : "messages"', APP)
+    def test_conversation_history_rows_prioritize_recency_over_message_counts(self):
+        self.assertIn('formatConversationTime(conversation.updated_at)', APP)
+        self.assertNotIn('conversation.message_count === undefined ? formatConversationTime', APP)
+        self.assertNotIn('conversation.message_count === 1 ? "message" : "messages"', APP)
 
     def test_composer_drafts_follow_their_conversation_when_navigating(self):
         self.assertIn("const [initialDraftCache] = useState(() => loadPersistedDrafts());", APP)
