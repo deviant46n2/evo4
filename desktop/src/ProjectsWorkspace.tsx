@@ -260,6 +260,8 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       return;
     }
     let alive = true;
+    setRecentConversations([]);
+    setRecentRuns([]);
     setProjectActivityLoading(true);
     setProjectActivityError("");
     void (async () => {
