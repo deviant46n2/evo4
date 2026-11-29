@@ -66,6 +66,16 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('disabled={!configurationId || revisions.length === 0 || saving}', WORKSPACES)
 
 
+    def test_workspace_registry_validates_related_response_ownership(self):
+        self.assertIn('Workspace list returned an invalid item list.', WORKSPACES)
+        self.assertIn('Project options returned an invalid item list.', WORKSPACES)
+        self.assertIn('Configuration options returned an invalid item list.', WORKSPACES)
+        self.assertIn('Checkout list returned invalid project ownership.', WORKSPACES)
+        self.assertIn('Revision list returned invalid configuration ownership.', WORKSPACES)
+        self.assertIn('created.configuration_revision_id !== revisionId', WORKSPACES)
+        self.assertIn('updated.workspace_id !== selected.workspace_id || updated.status !== next', WORKSPACES)
+        self.assertIn('item.configuration_revision_id !== selected.configuration_revision_id', WORKSPACES)
+
     def test_long_conversation_transcripts_load_older_messages_incrementally(self):
         self.assertIn('limit: int = 500, offset: int = 0', API)
         self.assertIn('offset=min(max(offset, 0), 1000000)', API)
