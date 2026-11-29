@@ -342,17 +342,23 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       const conversations = new Map<string, ProjectConversation>();
       results[0].forEach((result, index) => {
         if (result.status === "fulfilled") {
+          if (!Array.isArray(result.value)) {
+            failures.push("Conversations: the API returned an invalid item list.");
+            return;
+          }
           for (const conversation of result.value) {
-            // Project-wide queries may also return workspace-scoped records. Prefer
-            // the record's own scope over the query scope so duplicate results cannot
-            // relabel a workspace conversation as project-wide.
-            const workspaceId = conversation.workspace_id ?? scopes[index].workspaceId;
+            const workspaceId = conversation.workspace_id ?? null;
+            if (
+              !conversation.id || conversation.project_id !== selectedId ||
+              (workspaceId !== null && workspaceId !== scopes[index].workspaceId)
+            ) {
+              failures.push("Conversations: the API returned an item outside the requested project/workspace scope.");
+              continue;
+            }
             conversations.set(conversation.id, {
               ...conversation,
               workspace_id: workspaceId,
-              workspace_name: workspaceId
-                ? workspaceNames.get(workspaceId) ?? (workspaceId === scopes[index].workspaceId ? scopes[index].workspaceName : null)
-                : null,
+              workspace_name: workspaceId ? workspaceNames.get(workspaceId) ?? null : null,
             });
           }
         } else {
@@ -362,14 +368,24 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       const runs = new Map<string, ProjectRun>();
       results[1].forEach((result, index) => {
         if (result.status === "fulfilled") {
+          if (!Array.isArray(result.value)) {
+            failures.push("Task activity: the API returned an invalid item list.");
+            return;
+          }
           for (const run of result.value) {
-            const workspaceId = run.workspace_id ?? scopes[index].workspaceId;
+            const metadata = run.metadata;
+            const workspaceId = metadata?.workspace_id ?? null;
+            if (
+              !run.id || !metadata || metadata.project_id !== selectedId ||
+              (workspaceId !== null && workspaceId !== scopes[index].workspaceId)
+            ) {
+              failures.push("Task activity: the API returned an item outside the requested project/workspace scope.");
+              continue;
+            }
             runs.set(run.id, {
               ...run,
               workspace_id: workspaceId,
-              workspace_name: workspaceId
-                ? workspaceNames.get(workspaceId) ?? (workspaceId === scopes[index].workspaceId ? scopes[index].workspaceName : null)
-                : null,
+              workspace_name: workspaceId ? workspaceNames.get(workspaceId) ?? null : null,
             });
           }
         } else {
