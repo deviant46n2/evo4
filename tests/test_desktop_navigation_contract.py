@@ -169,6 +169,18 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("if (!text || busy || creatingConversation || exportingConversation) return", APP)
         self.assertIn("disabled={status !== \"connected\" || busy || creatingConversation || exportingConversation}", APP)
 
+    def test_conversation_creation_and_transcript_responses_are_validated(self):
+        self.assertIn("function validateCreatedConversation(conversation: Conversation, scope: ConversationScope)", APP)
+        self.assertIn('typeof conversation?.id !== "string" || !conversation.id.trim()', APP)
+        self.assertIn('(conversation.project_id ?? null) !== scope.projectId', APP)
+        self.assertIn('(conversation.workspace_id ?? null) !== scope.workspaceId', APP)
+        self.assertIn("function assertMessageList(value: unknown): asserts value is Message[]", APP)
+        self.assertIn('message.role !== "user" && message.role !== "assistant"', APP)
+        self.assertIn('typeof message.content !== "string"', APP)
+        self.assertGreaterEqual(APP.count("assertMessageList(rows);"), 3)
+        self.assertIn('}), { projectId: scopeProjectId, workspaceId: scopeWorkspaceId });', APP)
+        self.assertIn('}), { projectId, workspaceId: null });', APP)
+
     def test_conversation_history_and_pagination_status_are_accessible(self):
         self.assertIn('role="region" aria-label={showArchived ? "Archived conversations" : "Conversation history"}', APP)
         self.assertIn('aria-busy={loadingConversations || loadingMoreConversations}', APP)
