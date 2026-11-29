@@ -303,18 +303,21 @@ export function ConfigurationsWorkspace() {
   }
 
   async function inspectRevision(revision: Revision) {
+    const generation = detailGeneration.current;
+    const configurationId = selected?.configuration_id;
+    if (!configurationId || revision.configuration_id !== configurationId || saving) return;
     setError("");
     setNotice("");
     try {
       const full = await api<Revision>(
-        `/configurations/${encodeURIComponent(revision.configuration_id)}/revisions/${encodeURIComponent(revision.revision_id)}`,
+        `/configurations/${encodeURIComponent(configurationId)}/revisions/${encodeURIComponent(revision.revision_id)}`,
       );
-      if (full.configuration_id !== revision.configuration_id || full.revision_id !== revision.revision_id) {
+      if (full.configuration_id !== configurationId || full.revision_id !== revision.revision_id) {
         throw new Error("Revision detail returned a different configuration revision.");
       }
-      setSelectedRevision(full);
+      if (generation === detailGeneration.current) setSelectedRevision(full);
     } catch (e) {
-      setError(errorText(e));
+      if (generation === detailGeneration.current) setError(errorText(e));
     }
   }
 
@@ -371,6 +374,9 @@ export function ConfigurationsWorkspace() {
           body: JSON.stringify({ status: nextStatus, expected_version: selected.version }),
         },
       );
+      if (updated.configuration_id !== selected.configuration_id) {
+        throw new Error("Configuration status update returned a different configuration.");
+      }
       setSelected(updated);
       setNotice(`Configuration ${nextStatus}.`);
       setFilter(nextStatus);
