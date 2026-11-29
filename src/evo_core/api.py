@@ -2133,7 +2133,7 @@ def create_app(config_path="config.toml", provider_name=None):
                 "content": row["content"],
                 "created_at": row["created_at"],
             }
-            for row in store.get_messages(conversation_id, min(max(limit, 1), 100), project_id=validated_project_id, workspace_id=validated_workspace_id, offset=min(max(offset, 0), 1000000))
+            for row in store.get_messages(conversation_id, min(max(limit, 1), 100), project_id=validated_project_id, workspace_id=validated_workspace_id, offset=min(max(offset, 0), 1000000), visible_only=True)
             if row["role"] in {"user", "assistant"}
         ]
 
