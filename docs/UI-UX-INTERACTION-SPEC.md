@@ -432,3 +432,8 @@ These are not blockers to the interaction model and should not trigger additiona
 - Voice and mobile interaction details.
 
 Choose sensible, accessible defaults during visual design. Revisit only when implementation evidence shows a real usability issue.
+
+
+## Conversation archive lifecycle
+
+Conversation history has separate active and archived views. Archiving removes a conversation from the normal history list without deleting its record, messages, or associated provenance. The archived view is scoped to the same global, project, or execution-workspace destination as active history and supports restoring a conversation to active history. Search applies within the selected view. Archive and restore are explicit, reversible actions; permanent deletion remains a separate destructive action with its existing confirmation dialog. A conversation currently open in the chat is not offered for archiving, preventing the visible working context from disappearing underneath the user. The backend rejects archive requests while a conversation has an active turn and enforces the conversation's owning scope.
