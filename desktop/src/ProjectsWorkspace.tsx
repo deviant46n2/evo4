@@ -659,13 +659,8 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       setProvisionRevisionId("");
       setProvisionRevisions([]);
       setNotice(`Project provisioned at ${result.canonical_path}. ${result.workspace_bound ? "Bound to a workspace." : "Not bound to a workspace."}`);
-      const items = await api<ProjectList>("/projects?status=" + filter);
-      if (!Array.isArray(items.items) ||
-          items.items.some(item => !item.project_id || item.status !== filter) ||
-          new Set(items.items.map(item => item.project_id)).size !== items.items.length) {
-        throw new Error("Project list returned invalid items after provisioning.");
-      }
-      setProjects(items.items);
+      const items = await fetchProjects(filter);
+      setProjects(items);
       const token = ++generation.current;
       setCheckoutFilter("all");
       setCheckoutSearch("");
