@@ -328,7 +328,11 @@ export function ConfigurationsWorkspace() {
         setSelectedRevision(result.revision);
         setMode("view");
         setNotice("Configuration created.");
-        setConfigurations(await loadConfigurations(filter));
+        if (filter !== "active") {
+          setFilter("active");
+        } else {
+          setConfigurations(await loadConfigurations("active"));
+        }
       } else if (mode === "edit" && selected) {
         const previousRevision = revisions.find(item => item.revision_id === selected.current_revision_id);
         if (!previousRevision) {
