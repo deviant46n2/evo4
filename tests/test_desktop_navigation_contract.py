@@ -57,6 +57,12 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('aria-controls="workspace-registry-results" disabled={saving}', WORKSPACES)
         self.assertIn('disabled={saving}\n              onClick={() => void selectWorkspace(item.workspace_id)}', WORKSPACES)
         self.assertIn('disabled={loading || saving}', WORKSPACES)
+        self.assertIn('aria-busy={loading || saving}', WORKSPACES)
+        self.assertIn('maxLength={200}\n                  disabled={saving}', WORKSPACES)
+        self.assertIn('maxLength={4000}\n                  disabled={saving}', WORKSPACES)
+        self.assertIn('required disabled={saving}', WORKSPACES)
+        self.assertIn('disabled={!projectId || saving}', WORKSPACES)
+        self.assertIn('disabled={!configurationId || revisions.length === 0 || saving}', WORKSPACES)
 
 
     def test_long_conversation_transcripts_load_older_messages_incrementally(self):
