@@ -40,6 +40,16 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('if (requestId === conversationListRequestRef.current) setLoadingMoreConversations(false)', APP)
         self.assertNotIn('refreshConversations("")', APP)
 
+    def test_conversation_pagination_is_invalidated_on_destination_changes(self):
+        self.assertGreaterEqual(APP.count("conversationListRequestRef.current += 1;"), 7)
+        switch_start = APP.index("const switchScope = useCallback")
+        switch_end = APP.index("const refreshConversations", switch_start)
+        switch_scope = APP[switch_start:switch_end]
+        self.assertIn("conversationListRequestRef.current += 1;", switch_scope)
+        self.assertIn("setLoadingMoreConversations(false);", switch_scope)
+        self.assertIn("activeScopeKeyRef.current = requestedScope;", APP)
+        self.assertIn("if (requestId === conversationListRequestRef.current) setLoadingMoreConversations(false)", APP)
+
     def test_mobile_toggle_exposes_navigation_relationship_and_state(self):
         self.assertIn('id="primary-navigation"', APP)
         self.assertIn('role="navigation" aria-label="Primary navigation"', APP)
