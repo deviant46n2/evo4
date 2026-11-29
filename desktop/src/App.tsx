@@ -12,7 +12,7 @@ type ConversationScope = { projectId: string | null; workspaceId: string | null 
 type Project = { project_id: string; name: string; status: string };
 type Workspace = { workspace_id: string; name: string; project_id: string; status: string };
 type Message = { role: "user" | "assistant"; content: string; created_at?: string };
-type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string; summary?: string; metadata: Record<string, unknown>; pending_approval?: { id: string; tool_name: string; arguments: Record<string, unknown> } | null; events?: Array<{ id: number; tool_name: string; output: string; status: string; created_at: string }>; background_events?: Array<{ id: number; type: string; payload: Record<string, unknown>; created_at: string }> };
+type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string; summary?: string; metadata: Record<string, unknown>; pending_approval?: { id: string; tool_name: string; arguments: Record<string, unknown> } | null; events?: Array<{ id: number; tool_name: string; output: string | null; status: string; created_at: string }>; background_events?: Array<{ id: number; type: string; payload: Record<string, unknown>; created_at: string }> };
 type Health = { status: string; provider: string; model: string; endpoint: string; backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null; build?: { backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null } };
 type StreamEvent = { event: string; data: unknown };
 
@@ -92,7 +92,7 @@ function assertConversationRunDetail(value: unknown, runId: string, conversation
     value.metadata.conversation_id !== conversationId ||
     (value.events !== undefined && (!Array.isArray(value.events) || value.events.some(event =>
       !isRecord(event) || typeof event.id !== "number" || typeof event.tool_name !== "string" ||
-      typeof event.output !== "string" || typeof event.status !== "string" || typeof event.created_at !== "string"
+      (typeof event.output !== "string" && event.output !== null) || typeof event.status !== "string" || typeof event.created_at !== "string"
     ))) ||
     (value.background_events !== undefined && (!Array.isArray(value.background_events) || value.background_events.some(event =>
       !isRecord(event) || typeof event.id !== "number" || typeof event.type !== "string" ||
