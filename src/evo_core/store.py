@@ -347,7 +347,7 @@ class EvoStore:
                 return []
             rows = self.db.execute(
                 "SELECT role,content,created_at FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
-                (conversation_id, max(1, min(int(limit), 500)), max(0, int(offset))),
+                (conversation_id, max(1, int(limit)), max(0, int(offset))),
             ).fetchall()
         return list(reversed(rows))
 
