@@ -794,7 +794,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
 
     def test_workspace_detail_must_match_the_selected_registry_record(self):
         self.assertIn("async (id: string, token: number, expected?: Workspace)", WORKSPACES)
-        for field in ("project_id", "configuration_id", "configuration_revision_id", "checkout_id", "status"):
+        for field in ("project_id", "configuration_id", "configuration_revision_id", "checkout_id", "status", "version"):
             self.assertIn(f"result.{field} !== expected.{field}", WORKSPACES)
         self.assertIn("const expected = workspaces.find(item => item.workspace_id === id)", WORKSPACES)
         self.assertIn("await loadDetail(id, token, expected)", WORKSPACES)
