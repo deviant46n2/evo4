@@ -161,6 +161,9 @@ export function WorkspaceRegistryWorkspace() {
     const result = await api<ListResult<Workspace>>(
       `/workspaces?status=${status}`,
     );
+    if (!Array.isArray(result.items) || result.items.some(item => !item.workspace_id)) {
+      throw new Error("Workspace list returned an invalid item list.");
+    }
     return result.items;
   }, []);
 
@@ -240,6 +243,12 @@ export function WorkspaceRegistryWorkspace() {
     ])
       .then(([projectResult, configurationResult]) => {
         if (!alive || token !== dependencyGeneration.current) return;
+        if (!Array.isArray(projectResult.items) || projectResult.items.some(item => !item.project_id)) {
+          throw new Error("Project options returned an invalid item list.");
+        }
+        if (!Array.isArray(configurationResult.items) || configurationResult.items.some(item => !item.configuration_id)) {
+          throw new Error("Configuration options returned an invalid item list.");
+        }
         setProjects(projectResult.items);
         setConfigurations(configurationResult.items);
       })
@@ -274,11 +283,13 @@ export function WorkspaceRegistryWorkspace() {
       `/projects/${encodeURIComponent(projectId)}/checkouts`,
     )
       .then(result => {
-        if (alive && token === checkoutGeneration.current) {
-          setCheckouts(
-            result.items.filter(item => item.availability_status === "available"),
-          );
+        if (!alive || token !== checkoutGeneration.current) return;
+        if (!Array.isArray(result.items) || result.items.some(item => item.project_id !== projectId)) {
+          throw new Error("Checkout list returned invalid project ownership.");
         }
+        setCheckouts(
+          result.items.filter(item => item.availability_status === "available"),
+        );
       })
       .catch(e => {
         if (alive && token === checkoutGeneration.current) {
@@ -307,6 +318,9 @@ export function WorkspaceRegistryWorkspace() {
     )
       .then(result => {
         if (!alive || token !== revisionGeneration.current) return;
+        if (!Array.isArray(result.items) || result.items.some(item => item.configuration_id !== configurationId)) {
+          throw new Error("Revision list returned invalid configuration ownership.");
+        }
         setRevisions(result.items);
         const configuration = configurations.find(
           item => item.configuration_id === configurationId,
@@ -392,6 +406,9 @@ export function WorkspaceRegistryWorkspace() {
           checkout_id: checkoutId || null,
         }),
       );
+      if (created.project_id !== projectId || created.configuration_id !== configurationId || created.configuration_revision_id !== revisionId || created.checkout_id !== (checkoutId || null)) {
+        throw new Error("Workspace creation returned mismatched workspace bindings.");
+      }
       if (token === viewGeneration.current) {
         setWorkspaces(previous => [
           created,
@@ -428,6 +445,9 @@ export function WorkspaceRegistryWorkspace() {
         `/workspaces/${encodeURIComponent(selected.workspace_id)}/${next === "archived" ? "archive" : "reactivate"}`,
         json("POST", { expected_version: selected.version }),
       );
+      if (updated.workspace_id !== selected.workspace_id || updated.status !== next) {
+        throw new Error("Workspace status update returned an unexpected workspace or status.");
+      }
       if (token === viewGeneration.current) {
         setNotice(`Workspace ${next}.`);
         setWorkspaces(previous => previous.filter(
@@ -487,8 +507,8 @@ export function WorkspaceRegistryWorkspace() {
       if (result.configuration_revision_id !== selected.configuration_revision_id) {
         throw new Error("Runtime inspection returned a different pinned configuration revision.");
       }
-      if (!Array.isArray(result.participants)) {
-        throw new Error("Runtime inspection returned an invalid participant list.");
+      if (!Array.isArray(result.participants) || result.participants.some(item => !item.participant_id || item.configuration_revision_id !== selected.configuration_revision_id)) {
+        throw new Error("Runtime inspection returned invalid participant ownership.");
       }
       setParticipants(result.participants);
       setAvailability({});
@@ -550,7 +570,7 @@ export function WorkspaceRegistryWorkspace() {
       {notice && <div className="configuration-notice" role="status">{notice}</div>}
 
       <div className="configuration-layout">
-        <aside className="configuration-list-panel" aria-label="Workspace registry" aria-busy={loading}>
+        <aside className="configuration-list-panel" aria-label="Workspace registry" aria-busy={loading || saving}>
           <div className="configuration-list-head">
             <div className="configuration-filters">
               <button type="button" className={filter === "active" ? "selected" : ""} aria-pressed={filter === "active"} onClick={() => setFilter("active")} disabled={saving}>Active</button>
@@ -700,7 +720,7 @@ export function WorkspaceRegistryWorkspace() {
                 )}
               </label>
 
-              {dependenciesLoading && <div className="empty-state">Loading projects and configurations…</div>}
+              {dependenciesLoading && <div className="empty-state" role="status">Loading projects and configurations…</div>}
 
               {!dependenciesLoading && projects.length === 0 && (
                 <div className="empty-state">No active projects are available. Register or reactivate a project first.</div>
@@ -798,7 +818,7 @@ export function WorkspaceRegistryWorkspace() {
                   </button>
                 </div>
                 {participantError && <div className="workspace-error" role="alert">{participantError}</div>}
-                {participantLoading && <div className="empty-state">Resolving the pinned runtime…</div>}
+                {participantLoading && <div className="empty-state" role="status">Resolving the pinned runtime…</div>}
                 {!participantLoading && participants.length === 0 && !participantError && (
                   <div className="empty-state">No executable participants are available for this workspace revision.</div>
                 )}
