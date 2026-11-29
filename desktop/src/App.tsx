@@ -1145,13 +1145,13 @@ export default function App() {
       </div>
       <div className="history" role="region" aria-label={showArchived ? "Archived conversations" : "Conversation history"} aria-busy={loadingConversations || loadingMoreConversations}>
         {!showArchived && showPinnedActiveConversation && activeConversation && <div className="history-row active">
-          <button className="history-item" onClick={() => openConversation(activeConversation)} disabled={busy}>
+          <button className="history-item" aria-current="page" onClick={() => openConversation(activeConversation)} disabled={busy}>
             <span className="history-title">{activeConversation.title}</span>
             <small>Currently open · {activeConversationScopeLabel || "Current conversation"}</small>
           </button>
         </div>}
         {conversations.map(conversation => <div key={conversation.id} className={active === conversation.id ? "history-row active" : "history-row"}>
-          <button className="history-item" onClick={() => openConversation(conversation)} disabled={busy}>
+          <button className="history-item" aria-current={active === conversation.id ? "page" : undefined} onClick={() => openConversation(conversation)} disabled={busy}>
             <span className="history-title">{conversation.title}</span>
             <small>{formatConversationTime(conversation.updated_at)}</small>
           </button>
@@ -1163,7 +1163,7 @@ export default function App() {
           </div>
         </div>)}
         {loadingConversations && <div className="history-empty" role="status">Updating conversations…</div>}
-        {!loadingConversations && conversations.length === 0 && (!showPinnedActiveConversation || showArchived) && <div className="history-empty">{showArchived ? "No archived conversations" : search ? "No matching conversations" : "Your conversations will appear here"}</div>}
+        {!loadingConversations && conversations.length === 0 && (!showPinnedActiveConversation || showArchived) && <div className="history-empty" role="status">{showArchived ? "No archived conversations" : search ? "No matching conversations" : "Your conversations will appear here"}</div>}
         {conversations.length > 0 && hasMoreConversations && <button type="button" className="history-load-more" onClick={() => void loadMoreConversations()} disabled={loadingMoreConversations} aria-live="polite">{loadingMoreConversations ? "Loading…" : "Load older conversations"}</button>}
       </div>
       <div className="nav-label">TOOLS</div>
