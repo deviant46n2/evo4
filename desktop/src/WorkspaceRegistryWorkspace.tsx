@@ -543,7 +543,7 @@ export function WorkspaceRegistryWorkspace() {
           <h1>Workspaces</h1>
           <p>Bind a project to an immutable AI configuration revision, with an optional available checkout.</p>
         </div>
-        <button className="quiet-button" onClick={beginCreate}>＋ New workspace</button>
+        <button className="quiet-button" onClick={beginCreate} disabled={saving}>＋ New workspace</button>
       </div>
 
       {error && <div className="workspace-error" role="alert">{error}</div>}
@@ -553,8 +553,8 @@ export function WorkspaceRegistryWorkspace() {
         <aside className="configuration-list-panel" aria-label="Workspace registry" aria-busy={loading}>
           <div className="configuration-list-head">
             <div className="configuration-filters">
-              <button type="button" className={filter === "active" ? "selected" : ""} aria-pressed={filter === "active"} onClick={() => setFilter("active")}>Active</button>
-              <button type="button" className={filter === "archived" ? "selected" : ""} aria-pressed={filter === "archived"} onClick={() => setFilter("archived")}>Archived</button>
+              <button type="button" className={filter === "active" ? "selected" : ""} aria-pressed={filter === "active"} onClick={() => setFilter("active")} disabled={saving}>Active</button>
+              <button type="button" className={filter === "archived" ? "selected" : ""} aria-pressed={filter === "archived"} onClick={() => setFilter("archived")} disabled={saving}>Archived</button>
             </div>
             <span role="status" aria-live="polite">{visibleWorkspaces.length === workspaces.length ? workspaces.length : `${visibleWorkspaces.length} / ${workspaces.length}`}</span>
           </div>
@@ -562,9 +562,9 @@ export function WorkspaceRegistryWorkspace() {
           <div className="checkout-search-row">
             <label className="checkout-search">
               <span>Search workspaces</span>
-              <input aria-label="Search workspaces" aria-controls="workspace-registry-results" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, project, configuration…" />
+              <input aria-label="Search workspaces" aria-controls="workspace-registry-results" disabled={saving} value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, project, configuration…" />
             </label>
-            {search && <button type="button" className="quiet-button search-clear" aria-label="Clear workspace search" onClick={() => setSearch("")}>Clear</button>}
+            {search && <button type="button" className="quiet-button search-clear" aria-label="Clear workspace search" onClick={() => setSearch("")} disabled={saving}>Clear</button>}
           </div>
 
           <div id="workspace-registry-results" role="region" aria-label="Workspace results" aria-busy={loading}>
@@ -575,6 +575,7 @@ export function WorkspaceRegistryWorkspace() {
               type="button"
               className={`configuration-list-item ${selectedId === item.workspace_id ? "selected" : ""}`}
               key={item.workspace_id}
+              disabled={saving}
               onClick={() => void selectWorkspace(item.workspace_id)}
             >
               <strong>{item.name}</strong>
@@ -595,7 +596,7 @@ export function WorkspaceRegistryWorkspace() {
 
           <button
             className="quiet-button configuration-refresh"
-            disabled={loading}
+            disabled={loading || saving}
             onClick={() => void refresh()}
           >
             Refresh list
@@ -839,7 +840,7 @@ export function WorkspaceRegistryWorkspace() {
               <h2>{loading ? "Loading workspace…" : "Select a workspace"}</h2>
               <p>{loading ? "Retrieving the latest workspace record." : "Choose a workspace from the list, or create a new one."}</p>
               {!loading && (
-                <button className="quiet-button" onClick={beginCreate}>＋ New workspace</button>
+                <button className="quiet-button" onClick={beginCreate} disabled={saving}>＋ New workspace</button>
               )}
             </div>
           )}
