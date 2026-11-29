@@ -169,6 +169,9 @@ export function WorkspaceRegistryWorkspace() {
       `/workspaces/${encodeURIComponent(id)}`,
     );
     if (token !== viewGeneration.current) return null;
+    if (result.workspace_id !== id) {
+      throw new Error("Workspace detail returned a different workspace.");
+    }
     setSelected(result);
     return result;
   }, []);
@@ -473,8 +476,14 @@ export function WorkspaceRegistryWorkspace() {
         participants: ParticipantDescriptor[];
       }>(`/workspaces/${encodeURIComponent(selected.workspace_id)}/participants`);
       if (token !== participantGeneration.current) return;
+      if (result.workspace_id !== selected.workspace_id) {
+        throw new Error("Runtime inspection returned a different workspace.");
+      }
       if (result.configuration_revision_id !== selected.configuration_revision_id) {
         throw new Error("Runtime inspection returned a different pinned configuration revision.");
+      }
+      if (!Array.isArray(result.participants)) {
+        throw new Error("Runtime inspection returned an invalid participant list.");
       }
       setParticipants(result.participants);
       setAvailability({});
