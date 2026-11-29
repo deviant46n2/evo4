@@ -65,6 +65,8 @@ type ParticipantDescriptor = {
 };
 
 type ParticipantAvailability = {
+  workspace_id: string;
+  participant_id: string;
   availability: "available" | "unavailable" | "unknown";
   metadata_preflight?: string;
   transport_reachable: boolean | null;
@@ -546,6 +548,14 @@ export function WorkspaceRegistryWorkspace() {
         `/workspaces/${encodeURIComponent(selected.workspace_id)}/participants/${encodeURIComponent(participantId)}/availability?timeout_seconds=4`,
       );
       if (token === availabilityGeneration.current) {
+        if (
+          result.workspace_id !== selected.workspace_id ||
+          result.participant_id !== participantId ||
+          result.ephemeral !== true ||
+          !["available", "unavailable", "unknown"].includes(result.availability)
+        ) {
+          throw new Error("Participant availability returned mismatched workspace, participant, or evidence.");
+        }
         setAvailability(previous => ({ ...previous, [participantId]: result }));
       }
     } catch (e) {
