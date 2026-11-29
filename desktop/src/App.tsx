@@ -19,6 +19,65 @@ const API = "http://127.0.0.1:8765/api/v1";
 const FRONTEND_BUILD_TIME = __BUILD_TIME__;
 const FRONTEND_BUILD_COMMIT = __BUILD_COMMIT__;
 
+const DRAFT_STORAGE_KEY = "evo.desktop.drafts.v1";
+const DRAFT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const DRAFT_MAX_ENTRIES = 100;
+const DRAFT_MAX_CHARS = 100_000;
+const DRAFT_MAX_STORAGE_CHARS = 1_000_000;
+
+function loadPersistedDrafts(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as { version?: unknown; drafts?: unknown };
+    if (parsed.version !== 1 || !parsed.drafts || typeof parsed.drafts !== "object" || Array.isArray(parsed.drafts)) return {};
+    const now = Date.now();
+    const entries = Object.entries(parsed.drafts as Record<string, unknown>)
+      .filter(([key, value]) => {
+        if (!(key.startsWith("conversation:") || key.startsWith("scope:")) || !value || typeof value !== "object") return false;
+        const item = value as { content?: unknown; updatedAt?: unknown };
+        return typeof item.content === "string" && item.content.length > 0 &&
+          item.content.length <= DRAFT_MAX_CHARS && typeof item.updatedAt === "number" &&
+          Number.isFinite(item.updatedAt) && item.updatedAt <= now + 60_000 &&
+          now - item.updatedAt <= DRAFT_RETENTION_MS;
+      })
+      .sort((a, b) => Number((b[1] as { updatedAt: number }).updatedAt) - Number((a[1] as { updatedAt: number }).updatedAt))
+      .slice(0, DRAFT_MAX_ENTRIES);
+    const result: Record<string, string> = {};
+    let total = 0;
+    for (const [key, value] of entries) {
+      const content = (value as { content: string }).content;
+      if (total + content.length > DRAFT_MAX_STORAGE_CHARS) continue;
+      result[key] = content;
+      total += content.length;
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function persistDrafts(drafts: Record<string, string>): void {
+  try {
+    const now = Date.now();
+    const entries = Object.entries(drafts)
+      .filter(([key, content]) => (key.startsWith("conversation:") || key.startsWith("scope:")) &&
+        typeof content === "string" && content.length > 0 && content.length <= DRAFT_MAX_CHARS)
+      .map(([key, content]) => [key, { content, updatedAt: now }] as const)
+      .slice(-DRAFT_MAX_ENTRIES);
+    let total = 0;
+    const bounded: Record<string, { content: string; updatedAt: number }> = {};
+    for (const [key, value] of entries.reverse()) {
+      if (total + value.content.length > DRAFT_MAX_STORAGE_CHARS) continue;
+      bounded[key] = value;
+      total += value.content.length;
+    }
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ version: 1, drafts: bounded }));
+  } catch {
+    // Drafts remain available in memory when browser storage is unavailable or full.
+  }
+}
+
 function formatBuildTime(value: string): string {
   if (!value) return "unknown";
   const date = new Date(value);
@@ -116,7 +175,8 @@ export default function App() {
   const [focusedAgentRun, setFocusedAgentRun] = useState<string | null>(null);
   const resolvedApprovalIds = useRef(new Set<string>());
   const [draft, setDraft] = useState("");
-  const draftsByKeyRef = useRef<Record<string, string>>({});
+  const [initialDraftCache] = useState(() => loadPersistedDrafts());
+  const draftsByKeyRef = useRef<Record<string, string>>(initialDraftCache);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<"connecting" | "connected" | "offline">("connecting");
   const [health, setHealth] = useState<Health | null>(null);
@@ -701,6 +761,7 @@ export default function App() {
       setDraft("");
       draftsByKeyRef.current[draftStorageKey] = "";
       if (conversationId) draftsByKeyRef.current[`conversation:${conversationId}`] = "";
+      persistDrafts(draftsByKeyRef.current);
       setMessages(previous => [...previous, { role: "user", content: text }, { role: "assistant", content: "" }]);
       const response = await fetch(API + "/chat", {
         method: "POST",
@@ -800,6 +861,7 @@ export default function App() {
         if (activeRef.current === dialog.conversation.id) {
           activeRef.current = null;
           delete draftsByKeyRef.current[`conversation:${dialog.conversation.id}`];
+          persistDrafts(draftsByKeyRef.current);
           setDraft(draftsByKeyRef.current[`scope:${scopeKey}`] || "");
           setConversationScope(null);
           setActiveConversation(null);
@@ -1072,7 +1134,7 @@ export default function App() {
           </div>)}
         </details>}
         <div className="composer-wrap">
-          <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => { setDraft(e.target.value); draftsByKeyRef.current[active ? `conversation:${active}` : `scope:${scopeKey}`] = e.target.value; }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy || exportingConversation}/>
+          <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => { const value = e.target.value; setDraft(value); draftsByKeyRef.current[active ? `conversation:${active}` : `scope:${scopeKey}`] = value; persistDrafts(draftsByKeyRef.current); }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy || exportingConversation}/>
             <button className="send-button" onClick={() => void send()} disabled={busy || exportingConversation || !draft.trim() || status !== "connected"} aria-label="Send message">↑</button>
           </div>
           <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span>{active && activeConversationScope?.projectId && <button className="quiet-button" onClick={() => { setFocusedAgentRun(null); setView("agents"); }}>Start coding task</button>}</div>
