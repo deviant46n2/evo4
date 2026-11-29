@@ -224,6 +224,11 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('aria-busy={projectActivityLoading}', PROJECTS)
         self.assertIn('setProjectActivityRefresh(current => current + 1)', PROJECTS)
         self.assertIn('{projectActivityLoading ? "Refreshing…" : "Refresh activity"}', PROJECTS)
+        self.assertIn('const checkoutAvailability = checkouts.reduce(', PROJECTS)
+        self.assertIn('aria-label="Checkout directory availability"', PROJECTS)
+        self.assertIn('{checkoutAvailability.available} available', PROJECTS)
+        self.assertIn('{checkoutAvailability.missing} missing', PROJECTS)
+        self.assertIn('{checkoutAvailability.unavailable} unavailable', PROJECTS)
 
     def test_archived_project_name_remains_in_chat_breadcrumb(self):
         self.assertIn(
