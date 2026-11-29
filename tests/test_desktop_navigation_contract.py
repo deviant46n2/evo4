@@ -147,6 +147,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
 
     def test_mobile_drawer_traps_keyboard_focus(self):
         self.assertIn('mobileNavOpen && event.key === "Tab"', APP)
+        self.assertIn('...(mobileNavToggleRef.current ? [mobileNavToggleRef.current] : []),', APP)
         self.assertIn('event.shiftKey && document.activeElement === first', APP)
         self.assertIn('!event.shiftKey && document.activeElement === last', APP)
         self.assertIn('last.focus()', APP)
