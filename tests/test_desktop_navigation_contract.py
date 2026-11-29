@@ -650,7 +650,11 @@ class DesktopNavigationContractTests(unittest.TestCase):
 
     def test_chat_shell_validates_remaining_api_responses_and_avoids_duplicate_history_refreshes(self):
         self.assertIn('typeof conversation.title !== "string" || !conversation.title.trim()', APP)
-        self.assertIn('typeof message.created_at !== "string"', APP)
+        self.assertIn("function isTimestamp(value: unknown): value is string", APP)
+        self.assertIn("!isTimestamp(message.created_at)", APP)
+        self.assertIn("!isTimestamp(run.started_at)", APP)
+        self.assertIn("!isTimestamp(event.created_at)", APP)
+        self.assertIn("Number.isInteger(event.id)", APP)
         self.assertIn("function assertProjectRegistry(value: unknown)", APP)
         self.assertIn('Project selector returned invalid or duplicate active projects.', APP)
         self.assertIn("function assertWorkspaceRegistry(value: unknown, projectId: string)", APP)
