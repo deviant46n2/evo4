@@ -784,6 +784,10 @@ class DesktopNavigationContractTests(unittest.TestCase):
     def test_configuration_registry_loads_are_generation_safe_and_revision_complete(self):
         self.assertIn("function isConfiguration(value: unknown): value is Configuration", CONFIGURATIONS)
         self.assertIn("function isRevision(value: unknown, configurationId?: string): value is Revision", CONFIGURATIONS)
+        self.assertIn('value.configuration_id.trim().length > 0', CONFIGURATIONS)
+        self.assertIn('value.content_hash.trim().length > 0', CONFIGURATIONS)
+        self.assertIn('value.parent_revision_id.trim().length > 0', CONFIGURATIONS)
+        self.assertIn('value.created_at.trim().length > 0', CONFIGURATIONS)
         self.assertIn("function isRevisionResult(value: unknown): value is RevisionResult", CONFIGURATIONS)
         self.assertIn('!historyResult.items.some(item => (item as Revision).revision_id === configurationResult.current_revision_id)', CONFIGURATIONS)
         self.assertIn('new Set(historyResult.items.map(item => (item as Revision).revision_number)).size !== historyResult.items.length', CONFIGURATIONS)
