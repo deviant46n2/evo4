@@ -340,6 +340,20 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn(".checkout-search-row{", CSS)
         self.assertIn(".search-clear{", CSS)
 
+    def test_project_and_checkout_search_feedback_is_consistent_and_accessible(self):
+        self.assertIn('role="status" aria-live="polite">{visibleProjects.length} shown of {projects.length}', PROJECTS)
+        self.assertIn('aria-controls="project-list-results"', PROJECTS)
+        self.assertIn('id="project-list-results" role="region" aria-label="Project list"', PROJECTS)
+        self.assertIn('role="status">Loading projects…</div>', PROJECTS)
+        self.assertIn('role="status">No active projects.', PROJECTS)
+        self.assertIn('role="status" aria-live="polite">{visibleCheckouts.length} shown of {checkouts.length} checkouts', PROJECTS)
+        self.assertIn('aria-controls="registered-checkout-results"', PROJECTS)
+        self.assertIn('id="registered-checkout-results" role="region" aria-label="Registered checkouts"', PROJECTS)
+        self.assertIn('No checkouts match your search and filter.', PROJECTS)
+        self.assertIn('No checkouts match your search.', PROJECTS)
+        self.assertIn('No checkouts in this filter.', PROJECTS)
+        self.assertIn('role="status">No checkouts registered to this project.</div>', PROJECTS)
+
     def test_archived_project_name_remains_in_chat_breadcrumb(self):
         self.assertIn(
             'projectNames[headerProjectId] || projects.find(project => project.project_id === headerProjectId)?.name || "Project"',
