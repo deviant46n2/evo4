@@ -674,3 +674,14 @@ def test_chat_shell_validates_remaining_api_responses_and_avoids_duplicate_histo
         self.assertIn("assertWorkspaceRegistry(result, scopeProjectId)", APP)
         self.assertNotIn("refreshConversations(search).catch", APP)
 
+def test_conversation_mutations_and_export_validate_server_results(self):
+        self.assertIn("function assertConversationRenameResult(value: unknown", APP)
+        self.assertIn("function assertConversationArchiveResult(value: unknown", APP)
+        self.assertIn("assertConversationRenameResult(result, dialog.conversation.id, title)", APP)
+        self.assertIn("assertConversationArchiveResult(result, conversation.id, archived)", APP)
+        export_start = APP.index("async function exportActiveConversation()")
+        export_end = APP.index("const headerProjectId", export_start)
+        export = APP[export_start:export_end]
+        self.assertIn("const page = await request<unknown>", export)
+        self.assertIn("assertMessageList(page)", export)
+
