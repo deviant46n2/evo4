@@ -1,0 +1,54 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from evo_core.store import EvoStore
+
+
+class ConversationArchiveTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.store = EvoStore(Path(self.temp_dir.name) / "evo.sqlite3")
+
+    def tearDown(self):
+        self.store.db.close()
+        self.temp_dir.cleanup()
+
+    def test_archive_hides_conversation_without_deleting_messages_and_restore_recovers_it(self):
+        conversation_id = self.store.create_conversation("Keep this history")
+        self.store.add_message(conversation_id, "user", "Important original message")
+
+        self.assertTrue(self.store.archive_conversation(conversation_id))
+        self.assertEqual([], self.store.list_conversations())
+        archived = self.store.list_conversations(archived_only=True)
+        self.assertEqual([conversation_id], [row["id"] for row in archived])
+        self.assertIsNotNone(archived[0]["archived_at"])
+        self.assertEqual("Important original message", self.store.get_messages(conversation_id)[0]["content"])
+
+        self.assertTrue(self.store.restore_conversation(conversation_id))
+        self.assertEqual([conversation_id], [row["id"] for row in self.store.list_conversations()])
+        self.assertEqual([], self.store.list_conversations(archived_only=True))
+        self.assertIsNone(self.store.get_conversation_record(conversation_id)["archived_at"])
+
+    def test_archive_and_restore_are_idempotent(self):
+        conversation_id = self.store.create_conversation("Idempotent")
+        self.assertTrue(self.store.archive_conversation(conversation_id))
+        self.assertTrue(self.store.archive_conversation(conversation_id))
+        self.assertTrue(self.store.restore_conversation(conversation_id))
+        self.assertTrue(self.store.restore_conversation(conversation_id))
+
+    def test_archive_respects_conversation_scope(self):
+        conversation_id = self.store.create_conversation("Global")
+        self.assertFalse(self.store.archive_conversation(conversation_id, project_id="unknown-project"))
+        self.assertEqual([conversation_id], [row["id"] for row in self.store.list_conversations()])
+
+    def test_archive_filter_and_search_work_together(self):
+        active_id = self.store.create_conversation("Active topic")
+        archived_id = self.store.create_conversation("Archived topic")
+        self.store.archive_conversation(archived_id)
+        self.assertEqual([active_id], [row["id"] for row in self.store.list_conversations(query="topic")])
+        self.assertEqual([archived_id], [row["id"] for row in self.store.list_conversations(query="topic", archived_only=True)])
+
+
+if __name__ == "__main__":
+    unittest.main()
