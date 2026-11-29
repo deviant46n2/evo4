@@ -304,8 +304,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('workspace_name?: string | null', PROJECTS)
         self.assertIn('workspaceName: item.name', PROJECTS)
         self.assertIn('const workspaceNames = new Map(workspaces.map(workspace => [workspace.workspace_id, workspace.name]))', PROJECTS)
-        self.assertIn('const workspaceId = conversation.workspace_id ?? scopes[index].workspaceId', PROJECTS)
-        self.assertIn('const workspaceId = run.workspace_id ?? scopes[index].workspaceId', PROJECTS)
+        self.assertIn('const workspaceId = conversation.workspace_id ?? null', PROJECTS)
+        self.assertIn('const rawWorkspaceId = metadata?.workspace_id', PROJECTS)
         self.assertIn('workspace_name: workspaceId', PROJECTS)
         self.assertIn('workspace_id: workspaceId', PROJECTS)
         self.assertIn('(conversation.workspace_id ? "Execution workspace" : "Project-wide")', PROJECTS)
@@ -331,14 +331,20 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('{checkoutAvailability.missing} missing', PROJECTS)
         self.assertIn('{checkoutAvailability.unavailable} unavailable', PROJECTS)
 
-    def test_project_activity_prefers_record_scope_when_project_query_returns_workspace_items(self):
+    def test_project_activity_preserves_null_scope_and_rejects_cross_scope_records(self):
         activity_start = PROJECTS.index("const workspaceNames = new Map(")
         activity_end = PROJECTS.index("const newestFirst =", activity_start)
         activity = PROJECTS[activity_start:activity_end]
-        self.assertIn("conversation.workspace_id ?? scopes[index].workspaceId", activity)
-        self.assertIn("run.workspace_id ?? scopes[index].workspaceId", activity)
-        self.assertIn("workspaceNames.get(workspaceId)", activity)
-        self.assertIn("workspaceId === scopes[index].workspaceId ? scopes[index].workspaceName : null", activity)
+        self.assertIn("conversation.workspace_id ?? null", activity)
+        self.assertIn("const rawWorkspaceId = metadata?.workspace_id", activity)
+        self.assertIn("metadata.project_id !== selectedId", activity)
+        self.assertIn("conversation.project_id !== selectedId", activity)
+        self.assertIn("workspaceId !== scopes[index].workspaceId", activity)
+        self.assertIn("rawWorkspaceId !== null && rawWorkspaceId !== undefined && typeof rawWorkspaceId !== \"string\"", activity)
+        self.assertIn("the API returned an invalid item list.", activity)
+        self.assertIn("the API returned an item outside the requested project/workspace scope.", activity)
+        self.assertIn("workspace_name: workspaceId ? workspaceNames.get(workspaceId) ?? null : null", activity)
+        self.assertNotIn("scopes[index].workspaceName", activity)
 
     def test_project_registry_supports_search_and_deterministic_order(self):
         self.assertIn('projectSearch, setProjectSearch', PROJECTS)
