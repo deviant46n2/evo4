@@ -685,9 +685,10 @@ export default function App() {
       alive = false;
       if (debounce !== undefined) window.clearTimeout(debounce);
       window.removeEventListener("focus", onFocus);
-      // Invalidate an in-flight request immediately when search or scope changes,
+      // Invalidate in-flight requests immediately when search or scope changes,
       // not only after the replacement request's debounce expires.
       conversationListRequestRef.current += 1;
+      setLoadingMoreConversations(false);
     };
   }, [refreshConversations, search, scopeProjectId, scopeWorkspaceId]);
 
