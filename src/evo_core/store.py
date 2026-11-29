@@ -107,7 +107,7 @@ class EvoStore:
             CREATE INDEX IF NOT EXISTS idx_run_feedback_run ON run_feedback(run_id,created_at);
             """)
             scope_columns = {
-                "conversations": ("project_id", "workspace_id"),
+                "conversations": ("project_id", "workspace_id", "archived_at"),
                 "memories": ("project_id", "workspace_id"),
                 "memory_candidates": ("project_id", "workspace_id"),
                 "lessons": ("project_id", "workspace_id"),
@@ -159,7 +159,7 @@ class EvoStore:
                 raise
         return cid
 
-    def list_conversations(self, limit=20, query=None, project_id=None, workspace_id=None):
+    def list_conversations(self, limit=20, query=None, project_id=None, workspace_id=None, include_archived=False):
         if project_id is not None and (not isinstance(project_id, str) or not project_id.strip()):
             raise ValueError("project_id must be None or a non-empty string")
         if workspace_id is not None and (not isinstance(workspace_id, str) or not workspace_id.strip()):
@@ -177,6 +177,7 @@ class EvoStore:
         else:
             scope_sql = "(c.project_id = ? AND (c.workspace_id IS NULL OR c.workspace_id = ?))"
             scope_params = [request_project, request_workspace]
+        archive_sql = "" if include_archived else " AND c.archived_at IS NULL"
         with self.lock:
             if query and query.strip():
                 pattern = _like_pattern(query.strip())
@@ -184,12 +185,12 @@ class EvoStore:
                          FROM conversations c WHERE (c.title LIKE ? ESCAPE '!'
                          OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id
                                     AND m.content LIKE ? ESCAPE '!'))
-                         AND """ + scope_sql + """
+                         AND """ + scope_sql + archive_sql + """
                          ORDER BY c.updated_at DESC LIMIT ?"""
                 params = [pattern, pattern] + scope_params + [max(1, min(int(limit), 500))]
                 return self.db.execute(sql, params).fetchall()
             sql = """SELECT c.*, (SELECT COUNT(*) FROM messages m WHERE m.conversation_id=c.id) AS message_count
-                     FROM conversations c WHERE """ + scope_sql + """
+                     FROM conversations c WHERE """ + scope_sql + archive_sql + """
                      ORDER BY c.updated_at DESC LIMIT ?"""
             params = scope_params + [max(1, min(int(limit), 500))]
             return self.db.execute(sql, params).fetchall()
@@ -235,6 +236,35 @@ class EvoStore:
                                   (title, utc_now(), conversation_id))
             self.db.commit()
             return cur.rowcount == 1
+
+    def archive_conversation(self, conversation_id, project_id=None, workspace_id=None):
+        """Hide a conversation from normal history without deleting its messages."""
+        from .scope_validation import validate_scope, owned_scope_visible
+        project_id, workspace_id = validate_scope(self, project_id, workspace_id)
+        with self.lock:
+            row = self.db.execute("SELECT project_id, workspace_id, archived_at FROM conversations WHERE id=?", (conversation_id,)).fetchone()
+            if row is None or not owned_scope_visible(row["project_id"], row["workspace_id"], project_id, workspace_id):
+                return False
+            if row["archived_at"] is not None:
+                return True
+            now = utc_now()
+            self.db.execute("UPDATE conversations SET archived_at=?, updated_at=? WHERE id=?", (now, now, conversation_id))
+            self.db.commit()
+            return True
+
+    def restore_conversation(self, conversation_id, project_id=None, workspace_id=None):
+        """Return an archived conversation to normal history without changing its contents."""
+        from .scope_validation import validate_scope, owned_scope_visible
+        project_id, workspace_id = validate_scope(self, project_id, workspace_id)
+        with self.lock:
+            row = self.db.execute("SELECT project_id, workspace_id, archived_at FROM conversations WHERE id=?", (conversation_id,)).fetchone()
+            if row is None or not owned_scope_visible(row["project_id"], row["workspace_id"], project_id, workspace_id):
+                return False
+            if row["archived_at"] is None:
+                return True
+            self.db.execute("UPDATE conversations SET archived_at=NULL, updated_at=? WHERE id=?", (utc_now(), conversation_id))
+            self.db.commit()
+            return True
 
     def delete_conversation(self, conversation_id, project_id=None, workspace_id=None):
         from .scope_validation import validate_scope, owned_scope_visible
