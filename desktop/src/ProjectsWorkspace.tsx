@@ -627,7 +627,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       setSaving(false);
     }
   }
-  
+
   const visibleProjects = useMemo(() => {
     const query = projectSearch.trim().toLocaleLowerCase();
     return projects
