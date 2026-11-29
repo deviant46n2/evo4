@@ -200,6 +200,7 @@ export default function App() {
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [hasMoreConversations, setHasMoreConversations] = useState(false);
+  const [loadingConversations, setLoadingConversations] = useState(false);
   const [loadingMoreConversations, setLoadingMoreConversations] = useState(false);
   const [conversationListOffset, setConversationListOffset] = useState(0);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -275,14 +276,19 @@ export default function App() {
     if (query.trim()) params.set("q", query.trim());
     if (showArchived) params.set("archived_only", "true");
     scopeParams().forEach((value, key) => params.set(key, value));
-    const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
-    if (requestId === conversationListRequestRef.current && activeScopeKeyRef.current === requestedScope) {
-      setConversations(items);
-      setConversationListOffset(items.length);
-      setHasMoreConversations(items.length === 100);
-      setLoadingMoreConversations(false);
-      const openItem = items.find(item => item.id === activeRef.current);
-      if (openItem) setActiveConversation(openItem);
+    setLoadingConversations(true);
+    try {
+      const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
+      if (requestId === conversationListRequestRef.current && activeScopeKeyRef.current === requestedScope) {
+        setConversations(items);
+        setConversationListOffset(items.length);
+        setHasMoreConversations(items.length === 100);
+        setLoadingMoreConversations(false);
+        const openItem = items.find(item => item.id === activeRef.current);
+        if (openItem) setActiveConversation(openItem);
+      }
+    } finally {
+      if (requestId === conversationListRequestRef.current) setLoadingConversations(false);
     }
   }, [search, showArchived, scopeProjectId, scopeWorkspaceId, scopeParams]);
 
@@ -1129,8 +1135,10 @@ export default function App() {
           <p className="project-context-note">Open conversation: {activeConversationScopeLabel}. New conversations use the selected destination above.</p>}
       </section>
       <div className="history-head"><span>{showArchived ? "ARCHIVED" : "CONVERSATIONS"}</span><button type="button" className="history-filter" aria-pressed={showArchived} onClick={() => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setShowArchived(value => !value); }}>{showArchived ? "Show active" : "Archive"}</button><span>{conversations.length + (showPinnedActiveConversation && !showArchived ? 1 : 0)}</span></div>
-      <div className="search-wrap"><span>⌕</span><input aria-label="Search conversations" value={search} onChange={e => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setSearch(e.target.value); }} placeholder="Search chats…" /></div>
-      <div className="history" role="region" aria-label={showArchived ? "Archived conversations" : "Conversation history"} aria-busy={loadingMoreConversations}>
+      <div className="search-wrap"><span aria-hidden="true">⌕</span><input aria-label="Search conversations" value={search} onChange={e => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setSearch(e.target.value); }} placeholder="Search chats…" />
+        {search && <button type="button" className="search-clear-button" aria-label="Clear conversation search" onClick={() => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setSearch(""); }}>×</button>}
+      </div>
+      <div className="history" role="region" aria-label={showArchived ? "Archived conversations" : "Conversation history"} aria-busy={loadingConversations || loadingMoreConversations}>
         {!showArchived && showPinnedActiveConversation && activeConversation && <div className="history-row active">
           <button className="history-item" onClick={() => openConversation(activeConversation)} disabled={busy}>
             <span className="history-title">{activeConversation.title}</span>
@@ -1149,7 +1157,8 @@ export default function App() {
             <button aria-label={`Delete ${conversation.title}`} title="Delete" onClick={() => openConversationDialog("delete", conversation)}>×</button>
           </div>
         </div>)}
-        {conversations.length === 0 && (!showPinnedActiveConversation || showArchived) && <div className="history-empty">{showArchived ? "No archived conversations" : search ? "No matching conversations" : "Your conversations will appear here"}</div>}
+        {loadingConversations && <div className="history-empty" role="status">Updating conversations…</div>}
+        {!loadingConversations && conversations.length === 0 && (!showPinnedActiveConversation || showArchived) && <div className="history-empty">{showArchived ? "No archived conversations" : search ? "No matching conversations" : "Your conversations will appear here"}</div>}
         {conversations.length > 0 && hasMoreConversations && <button type="button" className="history-load-more" onClick={() => void loadMoreConversations()} disabled={loadingMoreConversations} aria-live="polite">{loadingMoreConversations ? "Loading…" : "Load older conversations"}</button>}
       </div>
       <div className="nav-label">TOOLS</div>
