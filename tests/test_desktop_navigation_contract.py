@@ -506,5 +506,32 @@ class DesktopNavigationContractTests(unittest.TestCase):
         for destination in ("agents", "memory", "hardware", "experiments", "configurations", "workspaces"):
             self.assertIn(f'aria-current={{view === "{destination}" ? "page" : undefined}}', APP)
 
+
+    def test_configuration_detail_and_revision_responses_are_identity_checked(self):
+        self.assertIn('Configuration detail returned a different configuration.', CONFIGURATIONS)
+        self.assertIn('history.items.some(item => item.configuration_id !== id)', CONFIGURATIONS)
+        self.assertIn('Configuration history returned invalid revision ownership.', CONFIGURATIONS)
+        self.assertIn('Revision detail returned a different configuration revision.', CONFIGURATIONS)
+        self.assertIn('result.configuration.configuration_id !== selected.configuration_id', CONFIGURATIONS)
+        self.assertIn('result.revision.configuration_id !== selected.configuration_id', CONFIGURATIONS)
+
+    def test_project_and_checkout_responses_are_identity_checked(self):
+        self.assertIn('Project detail returned a different project.', PROJECTS)
+        self.assertIn('checkoutResult.items.some(item => item.project_id !== id)', PROJECTS)
+        self.assertIn('Project checkout list returned invalid project ownership.', PROJECTS)
+        self.assertIn('Checkout registration returned a different project.', PROJECTS)
+        self.assertIn('Checkout update returned a different checkout or project.', PROJECTS)
+        self.assertIn('Availability refresh returned a different checkout or project.', PROJECTS)
+
+    def test_configuration_registry_is_accessible_and_locked_during_saves(self):
+        self.assertIn('aria-label="Configuration registry" aria-busy={loading || saving}', CONFIGURATIONS)
+        self.assertIn('aria-pressed={filter === "active"}', CONFIGURATIONS)
+        self.assertIn('aria-pressed={filter === "archived"}', CONFIGURATIONS)
+        self.assertIn('disabled={saving}', CONFIGURATIONS)
+        self.assertIn('disabled={loading || saving}', CONFIGURATIONS)
+        self.assertIn('role="status">Loading configurations…</div>', CONFIGURATIONS)
+        self.assertIn('disabled={saving} placeholder="e.g. Local coding agent"', CONFIGURATIONS)
+
+
 if __name__ == "__main__":
     unittest.main()
