@@ -10,6 +10,17 @@ CSS = (ROOT / "desktop" / "src" / "style.css").read_text(encoding="utf-8")
 
 
 class DesktopNavigationContractTests(unittest.TestCase):
+    def test_long_conversation_transcripts_load_older_messages_incrementally(self):
+        self.assertIn('limit: int = 100, offset: int = 0', API)
+        self.assertIn('offset=min(max(offset, 0), 1000000)', API)
+        self.assertIn('ORDER BY id DESC LIMIT ? OFFSET ?', STORE)
+        self.assertIn('params.set("limit", "100")', APP)
+        self.assertIn('params.set("offset", String(messages.length))', APP)
+        self.assertIn('Load earlier messages', APP)
+        self.assertIn('setMessages(current => [...rows, ...current])', APP)
+        self.assertIn('preserveTranscriptPositionRef.current = true', APP)
+        self.assertIn('setHasMoreMessages(rows.length === 100)', APP)
+
     def test_conversation_history_supports_incremental_pagination(self):
         self.assertIn('offset: int = 0', API)
         self.assertIn('offset=min(max(offset, 0), 1000000)', API)
