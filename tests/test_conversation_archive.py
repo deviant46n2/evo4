@@ -64,6 +64,28 @@ class ConversationArchiveTests(unittest.TestCase):
         finally:
             migrated.db.close()
 
+    def test_archived_conversation_rejects_new_messages_without_mutating_history(self):
+        conversation_id = self.store.create_conversation("Archived history")
+        self.store.add_message(conversation_id, "user", "Original message")
+        self.store.archive_conversation(conversation_id)
+
+        with self.assertRaisesRegex(ValueError, "restore it before adding messages"):
+            self.store.add_message(conversation_id, "user", "Should not be appended")
+
+        messages = self.store.get_messages(conversation_id)
+        self.assertEqual(["Original message"], [row["content"] for row in messages])
+        self.assertIsNotNone(self.store.get_conversation_record(conversation_id)["archived_at"])
+
+    def test_restored_conversation_accepts_new_messages_again(self):
+        conversation_id = self.store.create_conversation("Restore then continue")
+        self.store.archive_conversation(conversation_id)
+        self.assertTrue(self.store.restore_conversation(conversation_id))
+        self.store.add_message(conversation_id, "user", "New message after restore")
+        self.assertEqual(
+            ["New message after restore"],
+            [row["content"] for row in self.store.get_messages(conversation_id)],
+        )
+
     def test_archive_filter_and_search_work_together(self):
         active_id = self.store.create_conversation("Active topic")
         archived_id = self.store.create_conversation("Archived topic")
