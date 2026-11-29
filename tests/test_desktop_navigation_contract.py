@@ -634,7 +634,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('result.workspace.configuration_revision_id !== revisionId', provision)
         self.assertIn('result.workspace.checkout_id !== result.checkout.checkout_id', provision)
         self.assertIn('result.workspace_bound !== Boolean(configurationId)', provision)
-        self.assertIn('Project list returned invalid items after provisioning.', provision)
+        self.assertIn('const items = await fetchProjects(filter);', provision)
+        self.assertNotIn('api<ProjectList>("/projects?status=" + filter)', provision)
 
     def test_configuration_registry_is_accessible_and_locked_during_saves(self):
         self.assertIn('aria-label="Configuration registry" aria-busy={loading || saving}', CONFIGURATIONS)
