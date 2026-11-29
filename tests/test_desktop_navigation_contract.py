@@ -295,6 +295,25 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('.checkout-toolbar{display:flex;', CSS)
         self.assertIn('.checkout-search input{', CSS)
 
+    def test_project_registry_search_supports_multi_term_queries_and_accessible_filters(self):
+        self.assertIn("function matchesSearch(searchable: string, query: string): boolean", PROJECTS)
+        self.assertIn(".split(/\\\\s+/).filter(Boolean)", PROJECTS)
+        self.assertIn(".every(term => normalized.includes(term))", PROJECTS)
+        self.assertIn('aria-label="Project list" aria-busy={loading}', PROJECTS)
+        self.assertIn('aria-pressed={filter === "active"}', PROJECTS)
+        self.assertIn('aria-pressed={filter === "archived"}', PROJECTS)
+        self.assertIn('aria-pressed={selectedId === project.project_id}', PROJECTS)
+        self.assertIn('className="project-list-search-row"', PROJECTS)
+        self.assertIn('onClick={() => setProjectSearch("")}', PROJECTS)
+        self.assertIn('className="checkout-search-row"', PROJECTS)
+        self.assertIn('onClick={() => setCheckoutSearch("")}', PROJECTS)
+        self.assertIn('aria-label="Registered checkouts" aria-busy={saving}', PROJECTS)
+        self.assertIn('role="status">No projects match this search.', PROJECTS)
+        self.assertIn('role="status">No checkouts match this filter.', PROJECTS)
+        self.assertIn(".project-list-search-row{", CSS)
+        self.assertIn(".checkout-search-row{", CSS)
+        self.assertIn(".search-clear{", CSS)
+
     def test_archived_project_name_remains_in_chat_breadcrumb(self):
         self.assertIn(
             'projectNames[headerProjectId] || projects.find(project => project.project_id === headerProjectId)?.name || "Project"',
