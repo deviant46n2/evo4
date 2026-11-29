@@ -277,6 +277,8 @@ export function ConfigurationsWorkspace() {
           result.configuration.name !== name.trim() ||
           result.configuration.status !== "active" ||
           result.revision.configuration_id !== result.configuration.configuration_id ||
+          result.configuration.current_revision_id !== result.revision.revision_id ||
+          result.revision.revision_number !== 1 ||
           !result.revision.revision_id
         ) {
           throw new Error("Configuration creation returned mismatched configuration or revision identity.");
@@ -305,6 +307,8 @@ export function ConfigurationsWorkspace() {
           result.configuration.status !== selected.status ||
           result.configuration.name !== name.trim() ||
           result.revision.configuration_id !== selected.configuration_id ||
+          result.configuration.current_revision_id !== result.revision.revision_id ||
+          result.revision.parent_revision_id !== selected.current_revision_id ||
           !result.revision.revision_id ||
           result.revision.revision_id === selected.current_revision_id
         ) {
@@ -371,6 +375,8 @@ export function ConfigurationsWorkspace() {
         result.configuration.configuration_id !== selected.configuration_id ||
         result.configuration.status !== selected.status ||
         result.revision.configuration_id !== selected.configuration_id ||
+        result.configuration.current_revision_id !== result.revision.revision_id ||
+        result.revision.parent_revision_id !== selected.current_revision_id ||
         !result.revision.revision_id ||
         result.revision.revision_id === revision.revision_id
       ) {
