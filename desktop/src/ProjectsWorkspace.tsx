@@ -127,7 +127,7 @@ function isCheckout(value: unknown): value is Checkout {
     (value.branch_or_ref === null || typeof value.branch_or_ref === "string") &&
     (value.last_known_commit === null || typeof value.last_known_commit === "string") &&
     typeof value.availability_status === "string" && value.availability_status.trim().length > 0 &&
-    typeof value.created_at === "string" && typeof value.updated_at === "string" &&
+    isTimestamp(value.created_at) && isTimestamp(value.updated_at) &&
     Number.isInteger(value.version) && (value.version as number) > 0;
 }
 
