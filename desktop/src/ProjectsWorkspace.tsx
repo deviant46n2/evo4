@@ -729,7 +729,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
               <span>Find a project</span>
               <input type="search" value={projectSearch} onChange={event => setProjectSearch(event.target.value)} placeholder="Search name, description, or type" />
             </label>
-            {projectSearch && <button type="button" className="quiet-button search-clear" onClick={() => setProjectSearch("")}>Clear</button>}
+            {projectSearch && <button type="button" className="quiet-button search-clear" aria-label="Clear project search" onClick={() => setProjectSearch("")}>Clear</button>}
           </div>
           {loading && <div className="empty-state">Loading projects…</div>}
           {!loading && visibleProjects.map(project => (
@@ -930,7 +930,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                         placeholder="Search path, branch, or commit"
                       />
                     </label>
-                    {checkoutSearch && <button type="button" className="quiet-button search-clear" onClick={() => setCheckoutSearch("")}>Clear</button>}
+                    {checkoutSearch && <button type="button" className="quiet-button search-clear" aria-label="Clear checkout search" onClick={() => setCheckoutSearch("")}>Clear</button>}
                   </div>
                   <div className="configuration-filters" role="group" aria-label="Filter checkouts">
                     <button type="button" className={checkoutFilter === "all" ? "selected" : ""} aria-pressed={checkoutFilter === "all"} onClick={() => setCheckoutFilter("all")}>All ({checkouts.length})</button>
