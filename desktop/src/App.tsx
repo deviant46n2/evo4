@@ -452,7 +452,7 @@ export default function App() {
   }
 
   const createConversation = useCallback(async () => {
-    if (conversationCreateInFlightRef.current || busy) return;
+    if (conversationCreateInFlightRef.current || projectConversationStartRef.current || busy) return;
     conversationCreateInFlightRef.current = true;
     setCreatingConversation(true);
     setMobileNavOpen(false);
@@ -496,8 +496,9 @@ export default function App() {
   async function startProjectConversation(projectId: string) {
     setMobileNavOpen(false);
     setShowArchived(false);
-    if (busy || projectConversationStartRef.current) return;
+    if (busy || projectConversationStartRef.current || conversationCreateInFlightRef.current) return;
     projectConversationStartRef.current = true;
+    setCreatingConversation(true);
     const requestedScope = `${projectId}:`;
     activeScopeKeyRef.current = requestedScope;
     conversationListRequestRef.current += 1;
@@ -545,6 +546,7 @@ export default function App() {
       }
     } finally {
       projectConversationStartRef.current = false;
+      setCreatingConversation(false);
     }
   }
 
