@@ -49,6 +49,59 @@ function assertMessageList(value: unknown): asserts value is Message[] {
     throw new Error("Conversation messages returned an invalid item list.");
   }
 }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function assertProjectRegistry(value: unknown): asserts value is { items: Project[] } {
+  if (!isRecord(value) || !Array.isArray(value.items) ||
+    value.items.some(item => !isRecord(item) || typeof item.project_id !== "string" || !item.project_id.trim() ||
+      typeof item.name !== "string" || !item.name.trim() || item.status !== "active") ||
+    new Set(value.items.map(item => (item as Project).project_id)).size !== value.items.length
+  ) {
+    throw new Error("Project selector returned invalid or duplicate active projects.");
+  }
+}
+
+function assertWorkspaceRegistry(value: unknown, projectId: string): asserts value is { items: Workspace[] } {
+  if (!isRecord(value) || !Array.isArray(value.items) ||
+    value.items.some(item => !isRecord(item) || typeof item.workspace_id !== "string" || !item.workspace_id.trim() ||
+      typeof item.name !== "string" || !item.name.trim() || item.project_id !== projectId || item.status !== "active") ||
+    new Set(value.items.map(item => (item as Workspace).workspace_id)).size !== value.items.length
+  ) {
+    throw new Error("Workspace selector returned invalid, duplicate, or out-of-project workspaces.");
+  }
+}
+
+function assertConversationRunList(value: unknown): asserts value is ConversationRun[] {
+  if (!Array.isArray(value) || value.some(run => !isRecord(run) ||
+    typeof run.id !== "string" || !run.id.trim() || typeof run.kind !== "string" ||
+    typeof run.status !== "string" || typeof run.started_at !== "string" || !isRecord(run.metadata)
+  ) || new Set(value.map(run => (run as ConversationRun).id)).size !== value.length) {
+    throw new Error("Conversation task activity returned invalid or duplicate runs.");
+  }
+}
+
+type ConversationRunDetail = Pick<ConversationRun, "pending_approval" | "events" | "background_events">;
+
+function assertConversationRunDetail(value: unknown): asserts value is ConversationRunDetail {
+  if (!isRecord(value) ||
+    (value.events !== undefined && (!Array.isArray(value.events) || value.events.some(event =>
+      !isRecord(event) || typeof event.id !== "number" || typeof event.tool_name !== "string" ||
+      typeof event.output !== "string" || typeof event.status !== "string" || typeof event.created_at !== "string"
+    ))) ||
+    (value.background_events !== undefined && (!Array.isArray(value.background_events) || value.background_events.some(event =>
+      !isRecord(event) || typeof event.id !== "number" || typeof event.type !== "string" ||
+      !isRecord(event.payload) || typeof event.created_at !== "string"
+    ))) ||
+    (value.pending_approval !== undefined && value.pending_approval !== null &&
+      (!isRecord(value.pending_approval) || typeof value.pending_approval.id !== "string" ||
+        typeof value.pending_approval.tool_name !== "string" || !isRecord(value.pending_approval.arguments)))
+  ) {
+    throw new Error("Conversation task detail returned invalid approval or event data.");
+  }
+}
 const API = "http://127.0.0.1:8765/api/v1";
 const FRONTEND_BUILD_TIME = __BUILD_TIME__;
 const FRONTEND_BUILD_COMMIT = __BUILD_COMMIT__;
@@ -447,12 +500,14 @@ export default function App() {
         if (conversationScope.projectId) params.set("project_id", conversationScope.projectId);
         // Fetch the full project scope: isolated runs belong to child workspaces,
         // while their originating conversation may remain in the parent scope.
-        const rows = await request<ConversationRun[]>(`/agents?${params.toString()}`);
+        const rows = await request<unknown>(`/agents?${params.toString()}`);
+        assertConversationRunList(rows);
         if (!alive) return;
-        const linked = rows.filter(run => run.metadata?.conversation_id === active).slice(0, 20);
+        const linked = rows.filter(run => run.metadata.conversation_id === active).slice(0, 20);
         const detailed = await Promise.all(linked.map(async run => {
           try {
-            const detail = await request<{ pending_approval?: ConversationRun["pending_approval"]; events?: NonNullable<ConversationRun["events"]>; background_events?: NonNullable<ConversationRun["background_events"]> }>(`/agents/${encodeURIComponent(run.id)}?${params.toString()}`);
+            const detail = await request<unknown>(`/agents/${encodeURIComponent(run.id)}?${params.toString()}`);
+            assertConversationRunDetail(detail);
             const pending = detail.pending_approval || null;
             return { ...run, pending_approval: pending && resolvedApprovalIds.current.has(pending.id) ? null : pending, events: detail.events || [], background_events: detail.background_events || [] };
           } catch { return run; }
@@ -740,10 +795,11 @@ export default function App() {
   useEffect(() => {
     let alive = true;
     setScopeLoading(true);
-    request<{ items: Project[] }>("/projects?status=active")
+    request<unknown>("/projects?status=active")
       .then(result => {
+        assertProjectRegistry(result);
         if (!alive) return;
-        const available = result.items || [];
+        const available = result.items;
         setProjects(available);
         // Keep names for projects that disappear from the active list so an
         // already-open conversation can continue to identify its original scope.
@@ -775,10 +831,11 @@ export default function App() {
       return () => { alive = false; };
     }
     setWorkspaceLoading(true);
-    request<{ items: Workspace[] }>(`/workspaces?project_id=${encodeURIComponent(scopeProjectId)}&status=active`)
+    request<unknown>(`/workspaces?project_id=${encodeURIComponent(scopeProjectId)}&status=active`)
       .then(result => {
+        assertWorkspaceRegistry(result, scopeProjectId);
         if (!alive) return;
-        const available = result.items || [];
+        const available = result.items;
         setWorkspaces(available);
         setWorkspaceNames(previous => ({ ...previous, ...Object.fromEntries(available.map(workspace => [workspace.workspace_id, workspace.name])) }));
         if (scopeWorkspaceId && !available.some(item => item.workspace_id === scopeWorkspaceId)) {
@@ -796,13 +853,6 @@ export default function App() {
       });
     return () => { alive = false; };
   }, [scopeProjectId, scopeWorkspaceId]);
-
-  useEffect(() => {
-    const handle = window.setTimeout(() => {
-      refreshConversations(search).catch(e => setError(e instanceof Error ? e.message : String(e)));
-    }, 180);
-    return () => window.clearTimeout(handle);
-  }, [search, refreshConversations, scopeKey]);
 
   useEffect(() => {
     if (preserveTranscriptPositionRef.current) {
@@ -906,14 +956,15 @@ export default function App() {
     const turnScope = activeConversationScopeRef.current || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
     const requestedScope = scopeKeyFor(turnScope);
     let conversationId = activeRef.current;
+    let shouldRefreshConversations = false;
     const isCurrentTurn = () => activeRef.current === conversationId &&
       scopeKeyFor(activeConversationScopeRef.current || turnScope) === requestedScope;
     setBusy(true);
     try {
       if (!conversationId) {
-        const created = await request<Conversation>("/conversations", {
+        const created = validateCreatedConversation(await request<Conversation>("/conversations", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(scopeBodyFor(turnScope)),
-        });
+        }), turnScope);
         if (activeScopeKeyRef.current !== scopeKey) return;
         conversationId = created.id;
         activeRef.current = conversationId;
@@ -926,6 +977,7 @@ export default function App() {
         // The first turn creates its conversation lazily. Move the existing
         // scope draft to that durable conversation key before attempting chat.
         draftStorageKey = `conversation:${conversationId}`;
+        shouldRefreshConversations = true;
         draftsByKeyRef.current[draftStorageKey] = text;
         delete draftsByKeyRef.current[`scope:${scopeKey}`];
         persistDrafts(draftsByKeyRef.current, draftStorageKey);
@@ -942,6 +994,7 @@ export default function App() {
       }
       // Keep the persisted composer draft until the API accepts the turn. A
       // connection or request failure before this point must not lose user text.
+      shouldRefreshConversations = true;
       setDraft("");
       draftsByKeyRef.current[draftStorageKey] = "";
       if (conversationId) draftsByKeyRef.current[`conversation:${conversationId}`] = "";
@@ -981,10 +1034,10 @@ export default function App() {
       if (conversationId && activeRef.current === conversationId) {
         const params = scopeParamsFor(turnScope);
         const suffix = params.toString() ? `?${params.toString()}` : "";
-        const persisted = await request<Message[]>(`/conversations/${encodeURIComponent(conversationId)}/messages${suffix}`);
+        const persisted = await request<unknown>(`/conversations/${encodeURIComponent(conversationId)}/messages${suffix}`);
+        assertMessageList(persisted);
         if (isCurrentTurn()) setMessages(persisted);
       }
-      if (isCurrentTurn()) await refreshConversations();
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (isCurrentTurn()) setError(message);
@@ -996,7 +1049,9 @@ export default function App() {
       });
     } finally {
       setBusy(false);
-      if (isCurrentTurn()) refreshConversations().catch(() => undefined);
+      if (shouldRefreshConversations && isCurrentTurn()) refreshConversations().catch(error => {
+        if (isCurrentTurn()) setError(error instanceof Error ? error.message : String(error));
+      });
     }
   }
 
