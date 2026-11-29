@@ -704,5 +704,24 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("previous.updated_at !== conversation.updated_at", PROJECTS)
         self.assertIn("previous.started_at !== run.started_at", PROJECTS)
 
+
+    def test_project_provisioning_never_substitutes_an_unrequested_configuration_revision(self):
+        config_start = PROJECTS.index('api<unknown>("/configurations?status=active")')
+        config_end = PROJECTS.index('}, [provisionMode]);', config_start)
+        config_effect = PROJECTS[config_start:config_end]
+        self.assertIn('typeof item.configuration_id !== "string"', config_effect)
+        self.assertIn('typeof item.name !== "string"', config_effect)
+        self.assertIn('typeof item.current_revision_id !== "string"', config_effect)
+        revision_start = PROJECTS.index('api<unknown>(`/configurations/${encodeURIComponent(provisionConfigId)}/revisions`)')
+        revision_end = PROJECTS.index('}, [provisionMode, provisionConfigId, provisionConfigurations]);', revision_start)
+        revision_effect = PROJECTS[revision_start:revision_end]
+        self.assertIn('typeof item.revision_id !== "string"', revision_effect)
+        self.assertIn('item.configuration_id !== provisionConfigId', revision_effect)
+        self.assertIn('typeof item.change_summary !== "string"', revision_effect)
+        self.assertIn('setProvisionRevisions([]);', revision_effect)
+        self.assertIn('setProvisionRevisionId("");', revision_effect)
+        self.assertIn('Never silently substitute an older revision for the configuration\'s current pin.', revision_effect)
+        self.assertNotIn('setProvisionRevisionId(result.items[0].revision_id)', revision_effect)
+
 if __name__ == "__main__":
     unittest.main()
