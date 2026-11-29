@@ -652,19 +652,20 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
     try {
       let result: Project;
       if (projectMode === "create") {
-        result = await api<Project>("/projects", json("POST", {
+        const created = await api<unknown>("/projects", json("POST", {
           name: projectName.trim(),
           description: projectDescription,
           git_remote: nullable(gitRemote),
           default_ref: nullable(defaultRef),
           project_type: nullable(projectType),
         }));
-        if (!result.project_id || result.name !== projectName.trim() || result.status !== "active") {
+        if (!isProject(created) || created.name !== projectName.trim() || created.status !== "active") {
           throw new Error("Project creation returned mismatched project identity or fields.");
         }
+        result = created;
         if (mutationGeneration === generation.current) setNotice("Project created.");
       } else if (projectMode === "edit" && selected) {
-        result = await api<Project>(
+        const updated = await api<unknown>(
           `/projects/${encodeURIComponent(selected.project_id)}`,
           json("PATCH", {
             name: projectName.trim(),
@@ -675,9 +676,10 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             expected_version: selected.version,
           }),
         );
-        if (result.project_id !== selected.project_id || result.status !== selected.status || result.name !== projectName.trim()) {
+        if (!isProject(updated) || updated.project_id !== selected.project_id || updated.status !== selected.status || updated.name !== projectName.trim()) {
           throw new Error("Project update returned an unexpected project identity, status, or name.");
         }
+        result = updated;
         if (mutationGeneration === generation.current) setNotice("Project updated.");
       } else {
         return;
@@ -710,11 +712,11 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
     setError("");
     setNotice("");
     try {
-      const updated = await api<Project>(
+      const updated = await api<unknown>(
         `/projects/${encodeURIComponent(selected.project_id)}/${next === "archived" ? "archive" : "reactivate"}`,
         json("POST", { expected_version: selected.version }),
       );
-      if (updated.project_id !== selected.project_id || updated.status !== next) {
+      if (!isProject(updated) || updated.project_id !== selected.project_id || updated.status !== next) {
         throw new Error("Project status update returned an unexpected project or status.");
       }
       if (token === generation.current) {
@@ -768,7 +770,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
           setError("A checkout directory path is required.");
           return;
         }
-        const created = await api<Checkout>(
+        const created = await api<unknown>(
           `/projects/${encodeURIComponent(selected.project_id)}/checkouts`,
           json("POST", {
             path: checkoutPath.trim(),
@@ -776,7 +778,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             last_known_commit: nullable(checkoutCommit),
           }),
         );
-        if (!created.checkout_id || created.project_id !== selected.project_id) {
+        if (!isCheckout(created) || created.project_id !== selected.project_id) {
           throw new Error("Checkout registration returned a different project or missing checkout identity.");
         }
         if (mutationGeneration === generation.current) {
@@ -786,7 +788,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
           setNotice("Checkout registered. The directory was validated by the backend; no files were changed.");
         }
       } else if (checkoutMode === "edit" && selectedCheckout) {
-        const updated = await api<Checkout>(
+        const updated = await api<unknown>(
           `/checkouts/${encodeURIComponent(selectedCheckout.checkout_id)}`,
           json("PATCH", {
             branch_or_ref: nullable(checkoutBranch),
@@ -794,7 +796,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             expected_version: selectedCheckout.version,
           }),
         );
-        if (updated.checkout_id !== selectedCheckout.checkout_id || updated.project_id !== selected.project_id || updated.canonical_path !== selectedCheckout.canonical_path) {
+        if (!isCheckout(updated) || updated.checkout_id !== selectedCheckout.checkout_id || updated.project_id !== selected.project_id || updated.canonical_path !== selectedCheckout.canonical_path) {
           throw new Error("Checkout update returned a different checkout, project, or canonical path.");
         }
         if (mutationGeneration === generation.current) {
@@ -820,11 +822,11 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
     setNotice("");
     const mutationGeneration = ++generation.current;
     try {
-      const updated = await api<Checkout>(
+      const updated = await api<unknown>(
         `/checkouts/${encodeURIComponent(checkout.checkout_id)}/refresh-availability`,
         { method: "POST" },
       );
-      if (updated.checkout_id !== checkout.checkout_id || updated.project_id !== checkout.project_id || updated.canonical_path !== checkout.canonical_path) {
+      if (!isCheckout(updated) || updated.checkout_id !== checkout.checkout_id || updated.project_id !== checkout.project_id || updated.canonical_path !== checkout.canonical_path) {
         throw new Error("Availability refresh returned a different checkout, project, or canonical path.");
       }
       if (mutationGeneration === generation.current) {
@@ -854,11 +856,11 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
     setNotice("");
     const mutationGeneration = ++generation.current;
     try {
-      const result = await api<{ checkout_id: string; unregistered: boolean }>(
+      const result = await api<unknown>(
         `/checkouts/${encodeURIComponent(checkout.checkout_id)}/unregister`,
         json("POST", { expected_version: checkout.version }),
       );
-      if (result.checkout_id !== checkout.checkout_id || result.unregistered !== true) {
+      if (!isRecord(result) || result.checkout_id !== checkout.checkout_id || result.unregistered !== true) {
         throw new Error("Checkout unregister returned an unexpected identity or outcome.");
       }
       if (mutationGeneration === generation.current) {
