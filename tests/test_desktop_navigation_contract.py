@@ -568,12 +568,12 @@ class DesktopNavigationContractTests(unittest.TestCase):
 
 
     def test_configuration_detail_and_revision_responses_are_identity_checked(self):
-        self.assertIn('Configuration detail returned a different configuration.', CONFIGURATIONS)
+        self.assertIn('Configuration detail returned an invalid or different configuration.', CONFIGURATIONS)
         self.assertIn('item.status !== status', CONFIGURATIONS)
         self.assertIn('new Set(result.items.map(item => item.configuration_id)).size !== result.items.length', CONFIGURATIONS)
-        self.assertIn('history.items.some(item => !item.revision_id || item.configuration_id !== id)', CONFIGURATIONS)
-        self.assertIn('new Set(history.items.map(item => item.revision_id)).size !== history.items.length', CONFIGURATIONS)
-        self.assertIn('Configuration history returned invalid revision ownership or duplicate identities.', CONFIGURATIONS)
+        self.assertIn('historyResult.items.some(item => !isRevision(item, id))', CONFIGURATIONS)
+        self.assertIn('new Set(historyResult.items.map(item => (item as Revision).revision_id)).size !== historyResult.items.length', CONFIGURATIONS)
+        self.assertIn('Configuration history returned invalid ownership, duplicate revisions, or a missing current revision.', CONFIGURATIONS)
         self.assertIn('Revision detail returned a different configuration revision.', CONFIGURATIONS)
         self.assertIn('Configuration creation returned mismatched configuration or revision identity.', CONFIGURATIONS)
         self.assertIn('Revision creation returned mismatched configuration or revision identity.', CONFIGURATIONS)
@@ -785,6 +785,24 @@ class DesktopNavigationContractTests(unittest.TestCase):
             self.assertIn(f"result.{field} !== expected.{field}", WORKSPACES)
         self.assertIn("const expected = workspaces.find(item => item.workspace_id === id)", WORKSPACES)
         self.assertIn("await loadDetail(id, token, expected)", WORKSPACES)
+
+
+    def test_configuration_registry_loads_are_generation_safe_and_revision_complete(self):
+        self.assertIn("function isConfiguration(value: unknown): value is Configuration", CONFIGURATIONS)
+        self.assertIn("function isRevision(value: unknown, configurationId?: string): value is Revision", CONFIGURATIONS)
+        self.assertIn("function isRevisionResult(value: unknown): value is RevisionResult", CONFIGURATIONS)
+        self.assertIn('!historyResult.items.some(item => (item as Revision).revision_id === configurationResult.current_revision_id)', CONFIGURATIONS)
+        self.assertIn('new Set(historyResult.items.map(item => (item as Revision).revision_number)).size !== historyResult.items.length', CONFIGURATIONS)
+        load_start = CONFIGURATIONS.index("const loadConfigurations = useCallback")
+        load_end = CONFIGURATIONS.index("const loadDetail = useCallback", load_start)
+        loader = CONFIGURATIONS[load_start:load_end]
+        self.assertIn("return result.items as Configuration[]", loader)
+        self.assertNotIn("setConfigurations(", loader)
+        self.assertIn("setConfigurations(items);", CONFIGURATIONS[CONFIGURATIONS.index("const refresh = useCallback"):CONFIGURATIONS.index("useEffect(() =>", CONFIGURATIONS.index("const refresh = useCallback"))])
+        self.assertIn("if (!alive || generation !== detailGeneration.current) return;\n        setConfigurations(items);", CONFIGURATIONS)
+        self.assertIn("!isRevisionResult(result)", CONFIGURATIONS)
+        self.assertIn("!isRevision(full, configurationId)", CONFIGURATIONS)
+        self.assertIn("!isConfiguration(updated)", CONFIGURATIONS)
 
 if __name__ == "__main__":
     unittest.main()
