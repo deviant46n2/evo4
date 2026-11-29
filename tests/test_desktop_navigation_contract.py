@@ -32,7 +32,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
 
     def test_workspace_detail_and_runtime_inspection_reject_cross_workspace_data(self):
         self.assertIn('if (result.workspace_id !== id)', WORKSPACES)
-        self.assertIn('Workspace detail returned a different workspace.', WORKSPACES)
+        self.assertIn('Workspace detail returned invalid or conflicting registry ownership.', WORKSPACES)
         self.assertIn('if (result.workspace_id !== selected.workspace_id)', WORKSPACES)
         self.assertIn('Runtime inspection returned a different workspace.', WORKSPACES)
         self.assertIn('result.configuration_revision_id !== selected.configuration_revision_id', WORKSPACES)
@@ -82,7 +82,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("new Set(result.participants.map(item => item.participant_id)).size !== result.participants.length", WORKSPACES)
         self.assertIn('Project options returned an invalid item list.', WORKSPACES)
         self.assertIn('Configuration options returned an invalid item list.', WORKSPACES)
-        self.assertIn('Checkout list returned invalid project ownership.', WORKSPACES)
+        self.assertIn('Checkout list returned invalid project ownership or identities.', WORKSPACES)
         self.assertIn('Revision list returned invalid configuration ownership.', WORKSPACES)
         self.assertIn('!created.workspace_id || created.name !== name.trim() || created.status !== "active"', WORKSPACES)
         self.assertIn('created.configuration_revision_id !== revisionId', WORKSPACES)
