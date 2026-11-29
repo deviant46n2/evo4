@@ -240,6 +240,16 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('{checkoutAvailability.missing} missing', PROJECTS)
         self.assertIn('{checkoutAvailability.unavailable} unavailable', PROJECTS)
 
+    def test_project_registry_supports_search_and_deterministic_order(self):
+        self.assertIn('projectSearch, setProjectSearch', PROJECTS)
+        self.assertIn('const visibleProjects = useMemo(() => {', PROJECTS)
+        self.assertIn('[project.name, project.description, project.project_type || ""]', PROJECTS)
+        self.assertIn('left.name.localeCompare(right.name)', PROJECTS)
+        self.assertIn('visibleProjects.map(project => (', PROJECTS)
+        self.assertIn('Find a project', PROJECTS)
+        self.assertIn('No projects match this search.', PROJECTS)
+        self.assertIn('.project-list-search input{', CSS)
+
     def test_project_checkouts_support_search_filtering_and_path_copy(self):
         self.assertIn('checkoutFilter, setCheckoutFilter', PROJECTS)
         self.assertIn('checkoutSearch, setCheckoutSearch', PROJECTS)
