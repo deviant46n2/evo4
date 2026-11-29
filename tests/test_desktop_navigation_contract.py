@@ -760,7 +760,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('item.configuration_revision_id !== selected.configuration_revision_id', WORKSPACES)
         self.assertIn('result.project_id !== selected.project_id || result.configuration_id !== selected.configuration_id', WORKSPACES)
         self.assertIn('triState(value.completion_verified)', WORKSPACES)
-        self.assertIn('result.ephemeral === true', WORKSPACES)
+        self.assertIn('value.ephemeral === true', WORKSPACES)
 
 
     def test_workspace_creation_revalidates_all_selected_bindings_before_post(self):
