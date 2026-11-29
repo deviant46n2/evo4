@@ -287,6 +287,10 @@ export default function App() {
         const openItem = items.find(item => item.id === activeRef.current);
         if (openItem) setActiveConversation(openItem);
       }
+    } catch (error) {
+      // A superseded search/scope request must not surface an error over newer results.
+      if (requestId !== conversationListRequestRef.current || activeScopeKeyRef.current !== requestedScope) return;
+      throw error;
     } finally {
       if (requestId === conversationListRequestRef.current) setLoadingConversations(false);
     }
