@@ -94,6 +94,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
   const [recentRuns, setRecentRuns] = useState<ProjectRun[]>([]);
   const [projectActivityLoading, setProjectActivityLoading] = useState(false);
   const [projectActivityError, setProjectActivityError] = useState("");
+  const [projectActivityRefresh, setProjectActivityRefresh] = useState(0);
 
   const [projectMode, setProjectMode] = useState<"view" | "create" | "edit">("view");
   const [provisionMode, setProvisionMode] = useState(false);
@@ -325,7 +326,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       if (alive) setProjectActivityLoading(false);
     });
     return () => { alive = false; };
-  }, [selectedId]);
+  }, [selectedId, projectActivityRefresh]);
 
   useEffect(() => {
     if (!provisionMode) return;
@@ -758,7 +759,11 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                 <span>Created <strong>{date(selected.created_at)}</strong></span>
               </div>
 
-              <section className="project-overview-activity" aria-label="Project activity">
+              <section className="project-overview-activity" aria-label="Project activity" aria-busy={projectActivityLoading}>
+                <div className="panel-toolbar">
+                  <div><h3>Project activity</h3><p>Recent conversations and tasks across this project’s scopes.</p></div>
+                  <button className="quiet-button" disabled={projectActivityLoading} onClick={() => setProjectActivityRefresh(current => current + 1)}>{projectActivityLoading ? "Refreshing…" : "Refresh activity"}</button>
+                </div>
                 <div className="project-overview-column">
                   <div className="panel-toolbar">
                     <div><h3>Recent conversations</h3><p>Pick up where you left off in this project.</p></div>
