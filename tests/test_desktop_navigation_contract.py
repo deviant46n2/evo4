@@ -679,6 +679,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
     def test_conversation_mutations_and_export_validate_server_results(self):
         self.assertIn("function assertConversationRenameResult(value: unknown", APP)
         self.assertIn("function assertConversationArchiveResult(value: unknown", APP)
+        self.assertIn("function assertConversationApprovalResult(value: unknown", APP)
+        self.assertIn("assertConversationApprovalResult(result, approved)", APP)
         self.assertIn("assertConversationRenameResult(result, dialog.conversation.id, title)", APP)
         self.assertIn("assertConversationArchiveResult(result, conversation.id, archived)", APP)
         export_start = APP.index("async function exportActiveConversation()")
