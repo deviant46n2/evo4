@@ -50,6 +50,15 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('setFilter("active");', create)
 
 
+    def test_workspace_registry_navigation_is_locked_during_save(self):
+        self.assertIn('onClick={beginCreate} disabled={saving}', WORKSPACES)
+        self.assertIn('onClick={() => setFilter("active")} disabled={saving}', WORKSPACES)
+        self.assertIn('onClick={() => setFilter("archived")} disabled={saving}', WORKSPACES)
+        self.assertIn('aria-controls="workspace-registry-results" disabled={saving}', WORKSPACES)
+        self.assertIn('disabled={saving}\n              onClick={() => void selectWorkspace(item.workspace_id)}', WORKSPACES)
+        self.assertIn('disabled={loading || saving}', WORKSPACES)
+
+
     def test_long_conversation_transcripts_load_older_messages_incrementally(self):
         self.assertIn('limit: int = 500, offset: int = 0', API)
         self.assertIn('offset=min(max(offset, 0), 1000000)', API)
