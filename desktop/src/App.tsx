@@ -98,11 +98,11 @@ function assertConversationRunDetail(value: unknown, runId: string, conversation
     (value.events !== undefined && (!Array.isArray(value.events) || value.events.some(event =>
       !isRecord(event) || !Number.isInteger(event.id) || typeof event.tool_name !== "string" || !event.tool_name.trim() ||
       (typeof event.output !== "string" && event.output !== null) || typeof event.status !== "string" || !event.status.trim() || !isTimestamp(event.created_at)
-    ))) ||
+    ) || new Set(value.events.map(event => (event as { id: number }).id)).size !== value.events.length)) ||
     (value.background_events !== undefined && (!Array.isArray(value.background_events) || value.background_events.some(event =>
       !isRecord(event) || !Number.isInteger(event.id) || typeof event.type !== "string" || !event.type.trim() ||
       !isRecord(event.payload) || !isTimestamp(event.created_at)
-    ))) ||
+    ) || new Set(value.background_events.map(event => (event as { id: number }).id)).size !== value.background_events.length)) ||
     (value.pending_approval !== undefined && value.pending_approval !== null &&
       (!isRecord(value.pending_approval) || typeof value.pending_approval.id !== "string" || !value.pending_approval.id.trim() ||
         typeof value.pending_approval.tool_name !== "string" || !value.pending_approval.tool_name.trim() || !isRecord(value.pending_approval.arguments)))
