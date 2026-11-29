@@ -161,14 +161,18 @@ export function ConfigurationsWorkspace() {
     return result.items as Configuration[];
   }, []);
 
-  const loadDetail = useCallback(async (id: string, generation: number) => {
+  const loadDetail = useCallback(async (id: string, generation: number, expected?: Configuration) => {
     const [configurationResult, historyResult] = await Promise.all([
       api<unknown>(`/configurations/${encodeURIComponent(id)}`),
       api<unknown>(`/configurations/${encodeURIComponent(id)}/revisions`),
     ]);
     if (generation !== detailGeneration.current) return null;
-    if (!isConfiguration(configurationResult) || configurationResult.configuration_id !== id) {
-      throw new Error("Configuration detail returned an invalid or different configuration.");
+    if (!isConfiguration(configurationResult) || configurationResult.configuration_id !== id ||
+        (expected && (
+          configurationResult.status !== expected.status ||
+          configurationResult.version !== expected.version
+        ))) {
+      throw new Error("Configuration detail returned an invalid, different, or stale configuration snapshot.");
     }
     if (!isRecord(historyResult) || !Array.isArray(historyResult.items) ||
         !Number.isInteger(historyResult.total) || (historyResult.total as number) < historyResult.items.length ||
@@ -194,7 +198,7 @@ export function ConfigurationsWorkspace() {
       if (generation !== detailGeneration.current) return;
       setConfigurations(items);
       if (selectedId && items.some(item => item.configuration_id === selectedId)) {
-        await loadDetail(selectedId, generation);
+        await loadDetail(selectedId, generation, items.find(item => item.configuration_id === selectedId));
       } else {
         setSelectedId(null);
         setSelected(null);
@@ -219,7 +223,7 @@ export function ConfigurationsWorkspace() {
         if (!alive || generation !== detailGeneration.current) return;
         setConfigurations(items);
         if (selectedId && items.some(item => item.configuration_id === selectedId)) {
-          return loadDetail(selectedId, generation);
+          return loadDetail(selectedId, generation, items.find(item => item.configuration_id === selectedId));
         }
         setSelectedId(null);
         setSelected(null);
@@ -251,7 +255,9 @@ export function ConfigurationsWorkspace() {
     setSelectedId(id);
     setLoading(true);
     try {
-      await loadDetail(id, generation);
+      const expected = configurations.find(item => item.configuration_id === id);
+      if (!expected) throw new Error("The selected configuration is no longer in the loaded registry. Refresh the list and try again.");
+      await loadDetail(id, generation, expected);
     } catch (e) {
       if (generation === detailGeneration.current) {
         setError(errorText(e));
