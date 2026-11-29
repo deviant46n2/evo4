@@ -1193,9 +1193,10 @@ export default function App() {
         const pageParams = new URLSearchParams(params);
         pageParams.set("limit", "500");
         pageParams.set("offset", String(offset));
-        const page = await request<Message[]>(
+        const page = await request<unknown>(
           `/conversations/${encodeURIComponent(conversationId)}/messages?${pageParams.toString()}`,
         );
+        assertMessageList(page);
         if (!isCurrentExport()) return;
         messages.push(...page);
         offset += page.length;
