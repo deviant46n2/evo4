@@ -43,6 +43,27 @@ class ConversationArchiveTests(unittest.TestCase):
             self.store.archive_conversation(conversation_id, workspace_id="orphan-workspace")
         self.assertEqual([conversation_id], [row["id"] for row in self.store.list_conversations()])
 
+    def test_archive_filter_can_include_both_active_and_archived(self):
+        active_id = self.store.create_conversation("Active")
+        archived_id = self.store.create_conversation("Archived")
+        self.store.archive_conversation(archived_id)
+        rows = self.store.list_conversations(include_archived=True)
+        self.assertEqual({active_id, archived_id}, {row["id"] for row in rows})
+
+    def test_existing_database_receives_archive_column_during_migration(self):
+        legacy_path = Path(self.temp_dir.name) / "legacy.sqlite3"
+        import sqlite3
+        legacy_db = sqlite3.connect(legacy_path)
+        legacy_db.execute("CREATE TABLE conversations (id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
+        legacy_db.commit()
+        legacy_db.close()
+        migrated = EvoStore(legacy_path)
+        try:
+            columns = {row["name"] for row in migrated.db.execute("PRAGMA table_info(conversations)")}
+            self.assertIn("archived_at", columns)
+        finally:
+            migrated.db.close()
+
     def test_archive_filter_and_search_work_together(self):
         active_id = self.store.create_conversation("Active topic")
         archived_id = self.store.create_conversation("Archived topic")
