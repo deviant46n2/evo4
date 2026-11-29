@@ -399,7 +399,8 @@ The current interaction flow still differs from the approved target in several i
 - Conversation rename/delete now use an in-app dialog with explicit destructive-action language; the remaining sidebar/project unification and visual hierarchy work is still pending.
 - Composer drafts are retained per conversation while navigating between conversations and secondary workspaces during the current application session; unsent drafts in an empty chat are scoped to the selected new-conversation destination. Drafts are not yet persisted across application restarts.
 - The composer currently reports that generation cannot be stopped from the desktop client.
-- Conversation rows show relative update recency rather than message counts.
+- Conversation rows show relative update recency rather than message counts. Rename and delete controls have explicit accessible names; the rename affordance uses a pencil icon, and both actions remain visible with usable touch targets on devices without hover.
+- Conversation archive is specified as a desired action but is not exposed in the current UI because the conversation API does not yet provide an archive lifecycle; deletion remains the only destructive conversation action.
 - On narrow screens, the sidebar becomes an accessible navigation drawer. The top-bar toggle opens the full conversation history, project/workspace destination controls, and every secondary workspace; selecting a destination or conversation closes it, and Escape or the backdrop dismisses it. Compact scope selectors remain available in the top bar.
 - Build metadata is omitted from normal chat chrome and remains available in the connection-status tooltip.
 
