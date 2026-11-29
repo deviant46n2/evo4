@@ -29,8 +29,8 @@ type Checkout = {
 
 type ProjectList = { items: Project[]; total: number };
 type CheckoutList = { items: Checkout[]; total: number };
-type ProjectConversation = { id: string; title: string; updated_at?: string; project_id?: string | null; workspace_id?: string | null };
-type ProjectRun = { id: string; kind: string; status: string; started_at: string; summary?: string; metadata?: Record<string, unknown> };
+type ProjectConversation = { id: string; title: string; updated_at?: string; project_id?: string | null; workspace_id?: string | null; workspace_name?: string | null };
+type ProjectRun = { id: string; kind: string; status: string; started_at: string; summary?: string; metadata?: Record<string, unknown>; workspace_name?: string | null };
 type ProjectWorkspace = { workspace_id: string; name: string; status: string };
 
 class ApiError extends Error {
@@ -270,14 +270,17 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       } catch (e) {
         failures.push(`Workspace list: ${errorText(e)}`);
       }
-      const scopes: Array<string | null> = [null, ...workspaces.map(item => item.workspace_id)];
+      const scopes = [
+        { workspaceId: null as string | null, workspaceName: null as string | null },
+        ...workspaces.map(item => ({ workspaceId: item.workspace_id, workspaceName: item.name })),
+      ];
       const results = await Promise.all([
-        Promise.allSettled(scopes.map(workspaceId => {
+        Promise.allSettled(scopes.map(({ workspaceId }) => {
           const query = new URLSearchParams({ limit: "100", project_id: selectedId });
           if (workspaceId) query.set("workspace_id", workspaceId);
           return api<ProjectConversation[]>(`/conversations?${query.toString()}`);
         })),
-        Promise.allSettled(scopes.map(workspaceId => {
+        Promise.allSettled(scopes.map(({ workspaceId }) => {
           const query = new URLSearchParams({ limit: "100", project_id: selectedId });
           if (workspaceId) query.set("workspace_id", workspaceId);
           return api<ProjectRun[]>(`/agents?${query.toString()}`);
@@ -285,26 +288,35 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       ]);
       if (!alive) return;
       const conversations = new Map<string, ProjectConversation>();
-      for (const result of results[0]) {
+      results[0].forEach((result, index) => {
         if (result.status === "fulfilled") {
-          for (const conversation of result.value) conversations.set(conversation.id, conversation);
+          for (const conversation of result.value) {
+            conversations.set(conversation.id, {
+              ...conversation,
+              workspace_name: scopes[index].workspaceName,
+            });
+          }
         } else {
           failures.push(`Conversations: ${errorText(result.reason)}`);
         }
-      }
+      });
       const runs = new Map<string, ProjectRun>();
-      for (const result of results[1]) {
+      results[1].forEach((result, index) => {
         if (result.status === "fulfilled") {
-          for (const run of result.value) runs.set(run.id, run);
+          for (const run of result.value) {
+            runs.set(run.id, { ...run, workspace_name: scopes[index].workspaceName });
+          }
         } else {
           failures.push(`Task activity: ${errorText(result.reason)}`);
         }
-      }
+      });
+      const newestFirst = (left: string | undefined, right: string | undefined) =>
+        (Date.parse(right || "") || 0) - (Date.parse(left || "") || 0);
       setRecentConversations([...conversations.values()].sort((a, b) =>
-        Date.parse(b.updated_at || "") - Date.parse(a.updated_at || ""),
+        newestFirst(a.updated_at, b.updated_at),
       ).slice(0, 6));
       setRecentRuns([...runs.values()].sort((a, b) =>
-        Date.parse(b.started_at || "") - Date.parse(a.started_at || ""),
+        newestFirst(a.started_at, b.started_at),
       ).slice(0, 6));
       setProjectActivityError([...new Set(failures)].join(" · "));
     })().catch(e => {
@@ -757,9 +769,9 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                     <div className="project-overview-row" key={conversation.id}>
                       <div className="project-overview-row-copy">
                         <strong>{conversation.title || "Untitled conversation"}</strong>
-                        <small>{conversation.updated_at ? date(conversation.updated_at) : "Recently updated"}</small>
+                        <small>{conversation.workspace_name || "Project-wide"} · {conversation.updated_at ? date(conversation.updated_at) : "Recently updated"}</small>
                       </div>
-                      <button className="quiet-button" disabled={!onOpenConversation} onClick={() => onOpenConversation?.(selected.project_id, selected.name, conversation)}>Continue</button>
+                      <button className="quiet-button" aria-label={`Continue conversation: ${conversation.title || "Untitled conversation"}`} disabled={!onOpenConversation} onClick={() => onOpenConversation?.(selected.project_id, selected.name, conversation)}>Continue</button>
                     </div>
                   ))}
                   {!projectActivityLoading && recentConversations.length === 0 && <div className="empty-state">No conversations yet. Start one to build this project’s history.</div>}
@@ -774,9 +786,9 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
                     <div className="project-overview-row" key={run.id}>
                       <div className="project-overview-row-copy">
                         <strong>{String(run.metadata?.request || run.summary || run.kind)}</strong>
-                        <small>{run.started_at ? date(run.started_at) : "Start time unavailable"}</small>
+                        <small>{run.workspace_name || "Project-wide"} · {run.started_at ? date(run.started_at) : "Start time unavailable"}</small>
                       </div>
-                      <div className="inline-actions"><span className={`run-status ${run.status}`}>{run.status.replaceAll("_", " ")}</span><button className="quiet-button" disabled={!onOpenRun} onClick={() => onOpenRun?.(selected.project_id, run.id)}>Inspect</button></div>
+                      <div className="inline-actions"><span className={`run-status ${run.status}`}>{run.status.replaceAll("_", " ")}</span><button className="quiet-button" aria-label={`Inspect task: ${String(run.metadata?.request || run.summary || run.kind)}`} disabled={!onOpenRun} onClick={() => onOpenRun?.(selected.project_id, run.id)}>Inspect</button></div>
                     </div>
                   ))}
                   {!projectActivityLoading && recentRuns.length === 0 && <div className="empty-state">No task activity recorded yet.</div>}
