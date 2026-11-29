@@ -850,5 +850,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("value.project_id.trim().length > 0", PROJECTS)
         self.assertIn("value.metadata.project_id.trim().length > 0", PROJECTS)
 
+
+    def test_project_provisioning_uses_complete_dependency_and_result_guards(self):
+        self.assertIn("function isProvisionConfiguration(value: unknown)", PROJECTS)
+        self.assertIn("function isProvisionRevision(value: unknown, configurationId: string)", PROJECTS)
+        self.assertIn("function isProvisionResult(value: unknown): value is ProjectProvisionResult", PROJECTS)
+        self.assertIn("const result = await api<unknown>(\n        \"/projects/provision\",", PROJECTS)
+        self.assertIn("!isProvisionResult(result)", PROJECTS)
+        self.assertIn("new Set(result.items.map(item => (item as ProvisionRevision).revision_number)).size !== result.items.length", PROJECTS)
+
 if __name__ == "__main__":
     unittest.main()
