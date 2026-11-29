@@ -20,6 +20,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('setMessages(current => [...rows, ...current])', APP)
         self.assertIn('preserveTranscriptPositionRef.current = true', APP)
         self.assertIn('setHasMoreMessages(rows.length === 100)', APP)
+        self.assertIn('setLoadingOlderMessages(false)', APP)
+        self.assertIn('if (preserveTranscriptPositionRef.current)', APP)
 
     def test_conversation_history_supports_incremental_pagination(self):
         self.assertIn('offset: int = 0', API)
