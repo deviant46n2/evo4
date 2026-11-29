@@ -416,7 +416,7 @@ export function WorkspaceRegistryWorkspace() {
               typeof item.revision_id !== "string" || !item.revision_id.trim() ||
               item.configuration_id !== configurationId ||
               !Number.isInteger(item.revision_number) || (item.revision_number as number) < 1 ||
-              typeof item.change_summary !== "string" || typeof item.created_at !== "string") ||
+              typeof item.change_summary !== "string" || !isTimestamp(item.created_at)) ||
             new Set(result.items.map(item => (item as Revision).revision_id)).size !== result.items.length) {
           throw new Error("Revision list returned invalid configuration ownership.");
         }
