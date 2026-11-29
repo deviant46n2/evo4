@@ -240,6 +240,22 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('{checkoutAvailability.missing} missing', PROJECTS)
         self.assertIn('{checkoutAvailability.unavailable} unavailable', PROJECTS)
 
+    def test_project_checkouts_support_search_filtering_and_path_copy(self):
+        self.assertIn('checkoutFilter, setCheckoutFilter', PROJECTS)
+        self.assertIn('checkoutSearch, setCheckoutSearch', PROJECTS)
+        self.assertIn('const visibleCheckouts = useMemo(() => {', PROJECTS)
+        self.assertIn('checkout.canonical_path, checkout.branch_or_ref || "", checkout.last_known_commit || ""', PROJECTS)
+        self.assertIn('checkoutFilter === "attention" && status !== "available"', PROJECTS)
+        self.assertIn('localeCompare(right.canonical_path)', PROJECTS)
+        self.assertIn('navigator.clipboard.writeText(checkout.canonical_path)', PROJECTS)
+        self.assertIn('Could not copy the checkout path.', PROJECTS)
+        self.assertIn('aria-label={`Copy path: ${checkout.canonical_path}`}', PROJECTS)
+        self.assertIn('role="group" aria-label="Filter checkouts"', PROJECTS)
+        self.assertIn('aria-pressed={checkoutFilter === "available"}', PROJECTS)
+        self.assertIn('No checkouts match this filter.', PROJECTS)
+        self.assertIn('.checkout-toolbar{display:flex;', CSS)
+        self.assertIn('.checkout-search input{', CSS)
+
     def test_archived_project_name_remains_in_chat_breadcrumb(self):
         self.assertIn(
             'projectNames[headerProjectId] || projects.find(project => project.project_id === headerProjectId)?.name || "Project"',
