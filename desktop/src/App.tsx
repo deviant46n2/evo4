@@ -251,6 +251,8 @@ export default function App() {
     // Selection is the destination for the next conversation, not a command to
     // discard or re-scope the conversation currently open.
     activeScopeKeyRef.current = nextKey;
+    conversationListRequestRef.current += 1;
+    setLoadingMoreConversations(false);
     conversationOpenRequestRef.current += 1;
     setLoadingOlderMessages(false);
     // With no open conversation, changing the destination also changes which
@@ -477,6 +479,8 @@ export default function App() {
     projectConversationStartRef.current = true;
     const requestedScope = `${projectId}:`;
     activeScopeKeyRef.current = requestedScope;
+    conversationListRequestRef.current += 1;
+    setLoadingMoreConversations(false);
     conversationOpenRequestRef.current += 1;
     setScopeProjectId(projectId);
     setScopeWorkspaceId(null);
@@ -530,6 +534,8 @@ export default function App() {
     const workspaceId = conversation.workspace_id ?? null;
     const requestedScope = `${projectId}:${workspaceId || ""}`;
     activeScopeKeyRef.current = requestedScope;
+    conversationListRequestRef.current += 1;
+    setLoadingMoreConversations(false);
     const requestId = ++conversationOpenRequestRef.current;
     setScopeProjectId(projectId);
     setScopeWorkspaceId(workspaceId);
@@ -616,6 +622,8 @@ export default function App() {
         setProjectNames(previous => ({ ...previous, ...Object.fromEntries(available.map(project => [project.project_id, project.name])) }));
         if (scopeProjectId && !available.some(project => project.project_id === scopeProjectId)) {
           activeScopeKeyRef.current = "global:";
+          conversationListRequestRef.current += 1;
+          setLoadingMoreConversations(false);
           setScopeProjectId(null);
           setScopeWorkspaceId(null);
           setConversations([]);
@@ -648,6 +656,8 @@ export default function App() {
         if (scopeWorkspaceId && !available.some(item => item.workspace_id === scopeWorkspaceId)) {
           setScopeWorkspaceId(null);
           activeScopeKeyRef.current = `${scopeProjectId}:`;
+          conversationListRequestRef.current += 1;
+          setLoadingMoreConversations(false);
         }
       })
       .catch(e => {
