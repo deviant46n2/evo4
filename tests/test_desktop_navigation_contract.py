@@ -154,7 +154,9 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('localStorage.getItem(DRAFT_STORAGE_KEY)', APP)
         self.assertIn('localStorage.setItem(DRAFT_STORAGE_KEY', APP)
         self.assertIn('persistDrafts(draftsByKeyRef.current)', APP)
-        self.assertIn('persistDrafts(draftsByKeyRef.current); }}', APP)
+        self.assertIn('persistDrafts(draftsByKeyRef.current, key); }}', APP)
+        self.assertIn('prior?.content === content', APP)
+        self.assertIn('now - value.updatedAt <= DRAFT_RETENTION_MS', APP)
         self.assertIn('draftsByKeyRef.current[active ? `conversation:${active}` : `scope:${scopeKey}`]', APP)
         self.assertIn('delete draftsByKeyRef.current[`conversation:${dialog.conversation.id}`]', APP)
 
