@@ -682,6 +682,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         activity = APP[activity_start:activity_end]
         self.assertIn("assertConversationRunList(rows)", activity)
         self.assertIn("assertConversationRunDetail(detail, run.id, active)", activity)
+        self.assertIn('const detail = await request<unknown>(`/agents/${encodeURIComponent(run.id)}?${params.toString()}`)', activity)
 
         self.assertIn('request<unknown>("/projects?status=active")', APP)
         self.assertIn("assertProjectRegistry(result)", APP)
