@@ -102,6 +102,18 @@ function assertConversationRunDetail(value: unknown): asserts value is Conversat
     throw new Error("Conversation task detail returned invalid approval or event data.");
   }
 }
+
+function assertConversationRenameResult(value: unknown, conversationId: string, title: string): void {
+  if (!isRecord(value) || value.id !== conversationId || value.title !== title) {
+    throw new Error("Conversation rename returned an unexpected identity or title.");
+  }
+}
+
+function assertConversationArchiveResult(value: unknown, conversationId: string, archived: boolean): void {
+  if (!isRecord(value) || value.id !== conversationId || value.archived !== archived) {
+    throw new Error("Conversation archive action returned an unexpected identity or status.");
+  }
+}
 const API = "http://127.0.0.1:8765/api/v1";
 const FRONTEND_BUILD_TIME = __BUILD_TIME__;
 const FRONTEND_BUILD_COMMIT = __BUILD_COMMIT__;
@@ -505,12 +517,13 @@ export default function App() {
         if (!alive) return;
         const linked = rows.filter(run => run.metadata.conversation_id === active).slice(0, 20);
         const detailed = await Promise.all(linked.map(async run => {
+          let detail: unknown;
           try {
-            const detail = await request<unknown>(`/agents/${encodeURIComponent(run.id)}?${params.toString()}`);
-            assertConversationRunDetail(detail);
-            const pending = detail.pending_approval || null;
-            return { ...run, pending_approval: pending && resolvedApprovalIds.current.has(pending.id) ? null : pending, events: detail.events || [], background_events: detail.background_events || [] };
+            detail = await request<unknown>(`/agents/${encodeURIComponent(run.id)}?${params.toString()}`);
           } catch { return run; }
+          assertConversationRunDetail(detail);
+          const pending = detail.pending_approval || null;
+          return { ...run, pending_approval: pending && resolvedApprovalIds.current.has(pending.id) ? null : pending, events: detail.events || [], background_events: detail.background_events || []; }
         }));
         if (!alive) return;
         setConversationRuns(detailed);
@@ -1081,9 +1094,10 @@ export default function App() {
       const suffix = params.toString() ? `?${params.toString()}` : "";
       const path = `/conversations/${encodeURIComponent(dialog.conversation.id)}${suffix}`;
       if (dialog.kind === "rename") {
-        await request(path, {
+        const result = await request<unknown>(path, {
           method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }),
         });
+        assertConversationRenameResult(result, dialog.conversation.id, title);
         setActiveConversation(current => current?.id === dialog.conversation.id ? { ...current, title } : current);
       } else {
         await request(path, { method: "DELETE" });
@@ -1122,7 +1136,8 @@ export default function App() {
     const suffix = params.toString() ? `?${params.toString()}` : "";
     setConversationActionBusy(true);
     try {
-      await request(`/conversations/${encodeURIComponent(conversation.id)}/${archived ? "archive" : "restore"}${suffix}`, { method: "POST" });
+      const result = await request<unknown>(`/conversations/${encodeURIComponent(conversation.id)}/${archived ? "archive" : "restore"}${suffix}`, { method: "POST" });
+      assertConversationArchiveResult(result, conversation.id, archived);
       if (!archived && showArchived) setShowArchived(false);
       if (activeRef.current === conversation.id && !archived) {
         setActiveConversation(current => current?.id === conversation.id ? { ...current, archived_at: null } : current);
