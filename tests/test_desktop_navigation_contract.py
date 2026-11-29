@@ -35,6 +35,9 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Load older conversations', APP)
         self.assertIn('setHasMoreConversations(items.length === 100)', APP)
         self.assertIn('try { await refreshConversations(); } catch { /* keep the last conversation list */ }', APP)
+        self.assertIn('conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setSearch(e.target.value)', APP)
+        self.assertIn('conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setShowArchived(value => !value)', APP)
+        self.assertIn('if (requestId === conversationListRequestRef.current) setLoadingMoreConversations(false)', APP)
         self.assertNotIn('refreshConversations("")', APP)
 
     def test_mobile_toggle_exposes_navigation_relationship_and_state(self):
