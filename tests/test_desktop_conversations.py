@@ -40,6 +40,26 @@ class ConversationManagementTests(unittest.TestCase):
         self.assertEqual({row["id"] for row in self.store.list_conversations(query="hardware")}, {first})
         self.assertEqual({row["id"] for row in self.store.list_conversations(query="CUDA")}, {second})
 
+    def test_search_requires_all_terms_across_title_and_messages(self):
+        matching = self.store.create_conversation("Hardware notes")
+        self.store.add_message(matching, "user", "Investigate CUDA memory fragmentation")
+        title_only = self.store.create_conversation("Hardware CUDA notes")
+        message_only = self.store.create_conversation("Untitled")
+        self.store.add_message(message_only, "user", "Hardware and CUDA memory")
+
+        self.assertEqual(
+            {matching, title_only, message_only},
+            {row["id"] for row in self.store.list_conversations(query="hardware cuda")},
+        )
+        self.assertEqual(
+            {matching, message_only},
+            {row["id"] for row in self.store.list_conversations(query="hardware fragmentation")},
+        )
+        self.assertEqual(
+            [],
+            self.store.list_conversations(query="hardware nonexistent"),
+        )
+
     def test_search_escapes_like_wildcards(self):
         literal = self.store.create_conversation("100% local")
         other = self.store.create_conversation("100x local")
