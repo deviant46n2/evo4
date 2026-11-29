@@ -306,7 +306,9 @@ export default function App() {
       setConversationListOffset(current => current + items.length);
       setHasMoreConversations(items.length === 100);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (requestId === conversationListRequestRef.current && activeScopeKeyRef.current === requestedScope) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
     } finally {
       // A stale page must not clear the loading state of a newer request.
       if (requestId === conversationListRequestRef.current) setLoadingMoreConversations(false);
@@ -368,7 +370,9 @@ export default function App() {
       }
       setHasMoreMessages(rows.length === 100);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (activeRef.current === conversationId && openRequestId === conversationOpenRequestRef.current) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
     } finally {
       if (activeRef.current === conversationId && openRequestId === conversationOpenRequestRef.current) {
         setLoadingOlderMessages(false);
@@ -926,13 +930,18 @@ export default function App() {
     try {
       await request(`/conversations/${encodeURIComponent(conversation.id)}/${archived ? "archive" : "restore"}${suffix}`, { method: "POST" });
       if (activeRef.current === conversation.id && archived) {
+        // Archiving an open conversation is not normally offered in the UI,
+        // but keep the active refs and composer coherent if this path is used.
         activeRef.current = null;
+        conversationOpenRequestRef.current += 1;
+        setLoadingMessages(false);
+        setDraft(draftsByKeyRef.current[`scope:${scopeKey}`] || "");
         setActive(null);
         setActiveConversation(null);
         setConversationScope(null);
         setMessages([]);
-          setHasMoreMessages(false);
-          setLoadingOlderMessages(false);
+        setHasMoreMessages(false);
+        setLoadingOlderMessages(false);
       }
       await refreshConversations();
     } catch (e) {
