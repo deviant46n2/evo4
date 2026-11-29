@@ -159,7 +159,7 @@ class EvoStore:
                 raise
         return cid
 
-    def list_conversations(self, limit=20, query=None, project_id=None, workspace_id=None, include_archived=False, archived_only=False):
+    def list_conversations(self, limit=20, query=None, project_id=None, workspace_id=None, include_archived=False, archived_only=False, offset=0):
         if project_id is not None and (not isinstance(project_id, str) or not project_id.strip()):
             raise ValueError("project_id must be None or a non-empty string")
         if workspace_id is not None and (not isinstance(workspace_id, str) or not workspace_id.strip()):
@@ -187,13 +187,17 @@ class EvoStore:
                                     AND m.content LIKE ? ESCAPE '!'))
                          AND """ + scope_sql + archive_sql + """
                          ORDER BY c.updated_at DESC LIMIT ?"""
-                params = [pattern, pattern] + scope_params + [max(1, min(int(limit), 500))]
-                return self.db.execute(sql, params).fetchall()
+                params = [pattern, pattern] + scope_params + [
+                    max(1, min(int(limit), 500)), max(0, int(offset))
+                ]
+                return self.db.execute(sql + " OFFSET ?", params).fetchall()
             sql = """SELECT c.*, (SELECT COUNT(*) FROM messages m WHERE m.conversation_id=c.id) AS message_count
                      FROM conversations c WHERE """ + scope_sql + archive_sql + """
                      ORDER BY c.updated_at DESC LIMIT ?"""
-            params = scope_params + [max(1, min(int(limit), 500))]
-            return self.db.execute(sql, params).fetchall()
+            params = scope_params + [
+                max(1, min(int(limit), 500)), max(0, int(offset))
+            ]
+            return self.db.execute(sql + " OFFSET ?", params).fetchall()
 
     def get_conversation(self, conversation_id, project_id=None, workspace_id=None):
         if project_id is not None and (not isinstance(project_id, str) or not project_id.strip()):
