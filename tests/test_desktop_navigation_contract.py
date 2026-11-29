@@ -822,5 +822,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("result.configuration.version !== selected.version + 1", restore)
         self.assertIn("result.revision.revision_number !== previousRevision.revision_number + 1", restore)
 
+
+    def test_project_detail_must_match_the_selected_registry_snapshot(self):
+        self.assertIn("async (id: string, token: number, expected?: Project)", PROJECTS)
+        self.assertIn("projectResult.status !== expected.status", PROJECTS)
+        self.assertIn("projectResult.version !== expected.version", PROJECTS)
+        self.assertIn("const expected = projects.find(item => item.project_id === id)", PROJECTS)
+        self.assertIn("await loadDetail(id, token, expected)", PROJECTS)
+
 if __name__ == "__main__":
     unittest.main()
