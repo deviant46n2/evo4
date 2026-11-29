@@ -306,7 +306,8 @@ export default function App() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoadingMoreConversations(false);
+      // A stale page must not clear the loading state of a newer request.
+      if (requestId === conversationListRequestRef.current) setLoadingMoreConversations(false);
     }
   }, [loadingMoreConversations, hasMoreConversations, scopeProjectId, scopeWorkspaceId, conversationListOffset, search, showArchived, scopeParams]);
 
@@ -1022,8 +1023,8 @@ export default function App() {
         {active && activeConversationScope && scopeKeyFor(activeConversationScope) !== scopeKey &&
           <p className="project-context-note">Open conversation: {activeConversationScopeLabel}. New conversations use the selected destination above.</p>}
       </section>
-      <div className="history-head"><span>{showArchived ? "ARCHIVED" : "CONVERSATIONS"}</span><button type="button" className="history-filter" aria-pressed={showArchived} onClick={() => setShowArchived(value => !value)}>{showArchived ? "Show active" : "Archive"}</button><span>{conversations.length + (showPinnedActiveConversation && !showArchived ? 1 : 0)}</span></div>
-      <div className="search-wrap"><span>⌕</span><input aria-label="Search conversations" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search chats…" /></div>
+      <div className="history-head"><span>{showArchived ? "ARCHIVED" : "CONVERSATIONS"}</span><button type="button" className="history-filter" aria-pressed={showArchived} onClick={() => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setShowArchived(value => !value); }}>{showArchived ? "Show active" : "Archive"}</button><span>{conversations.length + (showPinnedActiveConversation && !showArchived ? 1 : 0)}</span></div>
+      <div className="search-wrap"><span>⌕</span><input aria-label="Search conversations" value={search} onChange={e => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setSearch(e.target.value); }} placeholder="Search chats…" /></div>
       <div className="history">
         {!showArchived && showPinnedActiveConversation && activeConversation && <div className="history-row active">
           <button className="history-item" onClick={() => openConversation(activeConversation)} disabled={busy}>
