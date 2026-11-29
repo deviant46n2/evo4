@@ -79,9 +79,9 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Configuration options returned an invalid item list.', WORKSPACES)
         self.assertIn('Checkout list returned invalid project ownership.', WORKSPACES)
         self.assertIn('Revision list returned invalid configuration ownership.', WORKSPACES)
-        self.assertIn('!created.workspace_id || created.status !== "active"', WORKSPACES)
+        self.assertIn('!created.workspace_id || created.name !== name.trim() || created.status !== "active"', WORKSPACES)
         self.assertIn('created.configuration_revision_id !== revisionId', WORKSPACES)
-        self.assertIn('updated.workspace_id !== selected.workspace_id || updated.status !== next', WORKSPACES)
+        self.assertIn('updated.workspace_id !== selected.workspace_id || updated.status !== next || updated.project_id !== selected.project_id || updated.configuration_id !== selected.configuration_id || updated.configuration_revision_id !== selected.configuration_revision_id || updated.checkout_id !== selected.checkout_id', WORKSPACES)
         self.assertIn('item.configuration_revision_id !== selected.configuration_revision_id', WORKSPACES)
 
     def test_long_conversation_transcripts_load_older_messages_incrementally(self):
