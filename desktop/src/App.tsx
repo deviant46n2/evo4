@@ -1650,7 +1650,7 @@ export default function App() {
                 <p className="conversation-run-events-note">Showing the latest 8 updates; {(run.background_events ?? []).length - 8} earlier updates are available below.</p>
                 <details className="conversation-run-older-events">
                   <summary>Show {(run.background_events ?? []).length - 8} earlier updates</summary>
-                  {recentBackgroundEvents(run.background_events ?? []).slice(0, -8).map(event => <div className="conversation-run-event" key={event.id}>
+                  {recentBackgroundEvents(run.background_events ?? [], (run.background_events ?? []).length).slice(0, -8).map(event => <div className="conversation-run-event" key={event.id}>
                     <span><strong>{event.type.replaceAll("_", " ")}</strong><small><time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time></small></span>
                     <p>{lifecycleEventSummary(event.payload)}</p>
                     {Object.keys(event.payload || {}).length > 0 && <details>
@@ -1675,7 +1675,7 @@ export default function App() {
                 <p className="conversation-run-events-note">Showing the latest 8 recorded actions; {(run.events?.length ?? 0) - 8} earlier actions are available below.</p>
                 <details className="conversation-run-older-events">
                   <summary>Show {(run.events?.length ?? 0) - 8} earlier recorded actions</summary>
-                  {recentToolEvents(run.events ?? []).slice(0, -8).map(event => <div className="conversation-run-event" key={event.id}>
+                  {recentToolEvents(run.events ?? [], (run.events ?? []).length).slice(0, -8).map(event => <div className="conversation-run-event" key={event.id}>
                     <span><strong>{event.tool_name}</strong><small><time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time></small></span>
                     <span className={`run-status ${event.status}`}>{event.status.replaceAll("_", " ")}</span>
                     {event.output && <p>{event.output}</p>}
