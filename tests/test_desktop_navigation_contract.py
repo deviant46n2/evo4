@@ -631,6 +631,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('new Set(checkoutResult.items.map(item => (item as Checkout).checkout_id)).size !== checkoutResult.items.length', PROJECTS)
         self.assertIn('Project checkout list returned invalid project ownership or duplicate identities.', PROJECTS)
         self.assertIn('Project workspace activity returned invalid or duplicate workspace identities.', PROJECTS)
+        self.assertIn('isTimestamp(value.created_at) && isTimestamp(value.updated_at)', PROJECTS)
+        self.assertIn('Number.isInteger(value.version) && (value.version as number) > 0', PROJECTS)
         self.assertIn('Project creation returned mismatched project identity or fields.', PROJECTS)
         self.assertIn('created.version !== 1', PROJECTS)
         self.assertIn('isTimestamp(workspace.created_at) && isTimestamp(workspace.updated_at)', PROJECTS)
