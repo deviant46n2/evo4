@@ -5,6 +5,7 @@ processes. A caller remains responsible for starting a reserved workload and
 reporting its completion.
 """
 from datetime import datetime, timedelta, timezone
+import math
 import json
 import sqlite3
 import uuid
@@ -66,7 +67,8 @@ def create_job(connection, payload, now=None):
     values = {}
     for key in ("estimated_vram_mib", "estimated_ram_mib"):
         value = payload.get(key)
-        if value is not None and (not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0 or value > 1000000):
+        if value is not None and (not isinstance(value, (int, float)) or isinstance(value, bool)
+                                  or not math.isfinite(value) or value < 0 or value > 1000000):
             raise ValueError(key + " must be between 0 and 1000000 MiB")
         values[key] = float(value) if value is not None else None
     now_text = _stamp(now)
