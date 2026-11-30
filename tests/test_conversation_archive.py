@@ -122,6 +122,35 @@ class ConversationArchiveTests(unittest.TestCase):
         self.assertEqual(["Third", "Fourth"], [row["content"] for row in latest_page])
         self.assertEqual(["First", "Second"], [row["content"] for row in older_page])
 
+    def test_message_history_cursor_is_stable_when_new_messages_arrive(self):
+        conversation_id = self.store.create_conversation("Cursor transcript")
+        for content in ("First", "Second", "Third", "Fourth", "Fifth"):
+            self.store.add_message(conversation_id, "user", content)
+
+        latest_page = self.store.get_messages(conversation_id, limit=2, include_id=True)
+        self.assertEqual(["Fourth", "Fifth"], [row["content"] for row in latest_page])
+        self.store.add_message(conversation_id, "user", "Sixth")
+
+        older_page = self.store.get_messages(
+            conversation_id,
+            limit=2,
+            before_id=latest_page[0]["id"],
+            visible_only=True,
+            include_id=True,
+        )
+        self.assertEqual(["Second", "Third"], [row["content"] for row in older_page])
+        self.assertFalse(
+            {row["id"] for row in latest_page}
+            & {row["id"] for row in older_page}
+        )
+
+    def test_message_history_cursor_requires_a_positive_integer(self):
+        conversation_id = self.store.create_conversation("Invalid cursor")
+        for before_id in (0, -1, True, "12"):
+            with self.subTest(before_id=before_id):
+                with self.assertRaisesRegex(ValueError, "before_id must be a positive message ID"):
+                    self.store.get_messages(conversation_id, before_id=before_id)
+
     def test_message_history_offset_is_clamped_to_non_negative(self):
         conversation_id = self.store.create_conversation("Transcript offset")
         self.store.add_message(conversation_id, "user", "First")
