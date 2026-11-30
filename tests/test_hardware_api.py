@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 try:
     from fastapi import FastAPI
-    from evo_core.api import create_app
+    from evo_core.api import RuntimeProfileInput, create_app
     FASTAPI_AVAILABLE = True
 except ImportError:
     FASTAPI_AVAILABLE = False
@@ -56,6 +56,75 @@ class HardwareApiTests(unittest.TestCase):
         self.assertEqual({pair["left"]["id"], pair["right"]["id"]}, {first, second})
         after = {row["id"]: row["access_count"] for row in store.list_memories(10)}
         self.assertEqual(before, after)
+
+    def _route(self, path, method):
+        return next(route.endpoint for route in self.app.routes
+                    if getattr(route, "path", None) == path
+                    and method in (getattr(route, "methods", None) or set()))
+
+    def test_runtime_profiles_can_be_created_updated_and_estimated_without_launching(self):
+        create = self._route("/api/v1/hardware/profiles", "POST")
+        payload = RuntimeProfileInput(
+            name="Qwen local baseline", model="Qwen 27B", runtime="llama.cpp",
+            context_size=65536, layers=64, kv_heads=8, head_dim=128,
+            key_bytes=1, value_bytes=1,
+        )
+        saved = create(payload)
+        self.assertTrue(saved["id"])
+        self.assertEqual(saved["layers"], 64)
+        self.assertEqual(saved["key_bytes"], 1)
+
+        profiles = self._route("/api/v1/hardware/profiles", "GET")()
+        self.assertEqual(len(profiles), 1)
+        self.assertEqual(profiles[0]["id"], saved["id"])
+
+        update = self._route("/api/v1/hardware/profiles/{profile_id}", "PUT")
+        revised = update(saved["id"], RuntimeProfileInput(
+            name="Qwen local baseline", model="Qwen 27B", runtime="llama.cpp",
+            context_size=98304, layers=64, kv_heads=8, head_dim=128,
+            key_bytes=1, value_bytes=1,
+        ))
+        self.assertEqual(revised["id"], saved["id"])
+        self.assertEqual(revised["context_size"], 98304)
+
+        sample = {
+            "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 6000,
+            "ram_available_bytes": 12 * 1024**3, "gpu_available": True,
+        }
+        with patch("evo_core.api.sample_nvidia_smi", return_value=sample):
+            estimate = self._route(
+                "/api/v1/hardware/profiles/{profile_id}/estimate", "GET")(saved["id"])
+        self.assertEqual(estimate["profile"]["id"], saved["id"])
+        self.assertEqual(estimate["profile"]["name"], "Qwen local baseline")
+        self.assertEqual(estimate["estimate"]["kv_cache_mib_estimate"],
+                         round(98304 * 64 * 8 * 128 * 2 / 1048576 * 1.15, 1))
+        self.assertEqual(estimate["estimate"]["vram_free_mib"], 10384)
+        self.assertEqual(estimate["assessment"], "unknown")
+        self.assertTrue(estimate["limitations"])
+        self.assertEqual(len(self._route("/api/v1/hardware/profiles", "GET")()), 1)
+
+    def test_runtime_profile_update_rejects_unknown_or_mismatched_ids(self):
+        from fastapi import HTTPException
+        update = self._route("/api/v1/hardware/profiles/{profile_id}", "PUT")
+        payload = RuntimeProfileInput(name="Profile")
+        with self.assertRaises(HTTPException) as missing:
+            update("missing", payload)
+        self.assertEqual(missing.exception.status_code, 404)
+
+        saved = self._route("/api/v1/hardware/profiles", "POST")(payload)
+        with self.assertRaises(HTTPException) as mismatch:
+            update(saved["id"], RuntimeProfileInput(id="another-id", name="Profile"))
+        self.assertEqual(mismatch.exception.status_code, 422)
+
+    def test_saved_profile_estimate_reports_unknown_when_telemetry_is_unavailable(self):
+        saved = self._route("/api/v1/hardware/profiles", "POST")(
+            RuntimeProfileInput(name="Incomplete profile", context_size=32768))
+        with patch("evo_core.api.sample_nvidia_smi", side_effect=RuntimeError("probe unavailable")):
+            result = self._route(
+                "/api/v1/hardware/profiles/{profile_id}/estimate", "GET")(saved["id"])
+        self.assertEqual(result["assessment"], "unknown")
+        self.assertIn("RuntimeError", result["telemetry_error"])
+        self.assertIsNone(result["estimate"]["kv_cache_mib_estimate"])
 
     def test_hardware_endpoint_is_observe_only_and_surfaces_pressure(self):
         sample = {
