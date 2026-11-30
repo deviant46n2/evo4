@@ -232,7 +232,9 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('role="region" aria-label={showArchived ? "Archived conversations" : "Conversation history"}', APP)
         self.assertIn('aria-busy={loadingConversations || loadingMoreConversations}', APP)
         self.assertIn('className="history-load-more" onClick={() => void loadMoreConversations()} disabled={loadingMoreConversations} aria-live="polite"', APP)
-        self.assertIn('className="history-load-more transcript-load-older" onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages} aria-live="polite"', APP)
+        self.assertIn('className="history-load-more transcript-load-older" onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages} aria-controls="conversation-transcript" aria-busy={loadingOlderMessages} aria-live="polite"', APP)
+        self.assertIn('id="conversation-transcript" role="region" aria-label="Conversation transcript" tabIndex={0}', APP)
+        self.assertIn('className="jump-to-latest" aria-controls="conversation-transcript"', APP)
 
     def test_conversation_pagination_is_invalidated_on_destination_changes(self):
         self.assertGreaterEqual(APP.count("conversationListRequestRef.current += 1;"), 7)
