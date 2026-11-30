@@ -1766,14 +1766,16 @@ export default function App() {
                   <button type="button" onClick={() => void startProjectConversation(project.project_id, false)} disabled={busy || creatingConversation}>＋ New chat</button>
                 </div>
                 {selected && <>
-                  <div className="project-conversations-heading">CONVERSATIONS</div>
-                  {conversations.filter(conversation => !conversation.archived_at).slice(0, 30).map(conversation =>
+                  <div className="project-conversations-toolbar"><div className="project-conversations-heading">{showArchived ? "ARCHIVED CONVERSATIONS" : "CONVERSATIONS"}</div><button type="button" className="project-archive-toggle" aria-pressed={showArchived} onClick={() => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setShowArchived(value => !value); }}>{showArchived ? "Active" : "Archive"}</button></div>
+                  <div className="project-search-wrap"><input aria-label="Search project conversations" value={search} onChange={event => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setSearch(event.target.value); }} placeholder="Search conversations…" /></div>
+                  {conversations.filter(conversation => showArchived ? Boolean(conversation.archived_at) : !conversation.archived_at).slice(0, 30).map(conversation =>
                     <div key={conversation.id} className={active === conversation.id ? "project-conversation-row active" : "project-conversation-row"}>
                       <button type="button" title={conversation.title} onClick={() => void openConversation(conversation)}>{conversation.title}</button>
+                      <div className="project-conversation-actions"><button type="button" title={showArchived ? "Restore conversation" : "Archive conversation"} aria-label={showArchived ? "Restore conversation" : "Archive conversation"} disabled={conversationActionBusy || (!showArchived && active === conversation.id)} onClick={() => void setConversationArchived(conversation, !showArchived)}>{showArchived ? "↶" : "▣"}</button><button type="button" title="Rename conversation" aria-label="Rename conversation" disabled={conversationActionBusy} onClick={() => openConversationDialog("rename", conversation)}>✎</button></div>
                     </div>)}
                   {loadingConversations && <div className="project-navigation-empty" role="status">Loading conversations…</div>}
-                  {!loadingConversations && conversations.filter(conversation => !conversation.archived_at).length === 0 &&
-                    <div className="project-navigation-empty">No conversations yet</div>}
+                  {!loadingConversations && conversations.filter(conversation => showArchived ? Boolean(conversation.archived_at) : !conversation.archived_at).length === 0 &&
+                    <div className="project-navigation-empty">{showArchived ? "No archived conversations" : "No conversations yet"}</div>}
                   <button type="button" className="project-navigation-manage" onClick={() => { setView("projects"); setMobileNavOpen(false); }}>Project details and settings →</button>
                 </>}
               </div>}
