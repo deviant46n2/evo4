@@ -218,6 +218,7 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
   const [recentConversations, setRecentConversations] = useState<ProjectConversation[]>([]);
   const [recentRuns, setRecentRuns] = useState<ProjectRun[]>([]);
   const [projectWorkspaces, setProjectWorkspaces] = useState<ProjectWorkspace[]>([]);
+  const [projectWorkspacesLoaded, setProjectWorkspacesLoaded] = useState(false);
   const [projectActivityLoading, setProjectActivityLoading] = useState(false);
   const [projectActivityError, setProjectActivityError] = useState("");
   const [projectActivityRefresh, setProjectActivityRefresh] = useState(0);
@@ -405,6 +406,7 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
       setRecentConversations([]);
       setRecentRuns([]);
       setProjectWorkspaces([]);
+      setProjectWorkspacesLoaded(false);
       setProjectActivityError("");
       setProjectActivityLoading(false);
       return;
@@ -413,6 +415,7 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
     setRecentConversations([]);
     setRecentRuns([]);
     setProjectWorkspaces([]);
+    setProjectWorkspacesLoaded(false);
     setProjectActivityLoading(true);
     setProjectActivityError("");
     void (async () => {
@@ -429,7 +432,10 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
           throw new Error("Project workspace activity returned invalid or duplicate workspace identities.");
         }
         workspaces = result.items;
-        if (alive) setProjectWorkspaces(workspaces);
+        if (alive) {
+          setProjectWorkspaces(workspaces);
+          setProjectWorkspacesLoaded(true);
+        }
       } catch (e) {
         failures.push(`Workspace list: ${errorText(e)}`);
       }
@@ -1157,8 +1163,10 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
                 ) : (
                   <p>{checkoutAvailability.available} checkout{checkoutAvailability.available === 1 ? "" : "s"} confirmed available. Starting a coding task also requires an active workspace and configuration; the task launcher checks all prerequisites before launch.</p>
                 )}
-                <p>{projectWorkspaces.filter(workspace => workspace.status === "active").length} active execution workspace{projectWorkspaces.filter(workspace => workspace.status === "active").length === 1 ? "" : "s"} registered. The launcher also checks that the selected workspace is linked to an active configuration; these counts alone do not establish task readiness.</p>
-                {projectWorkspaces.every(workspace => workspace.status !== "active") && onOpenWorkspaces && <button className="quiet-button" disabled={saving} onClick={() => onOpenWorkspaces(selected.project_id)}>Manage workspaces</button>}
+                {projectWorkspacesLoaded ? <>
+                  <p>{projectWorkspaces.filter(workspace => workspace.status === "active").length} active execution workspace{projectWorkspaces.filter(workspace => workspace.status === "active").length === 1 ? "" : "s"} registered. The launcher also checks that the selected workspace is linked to an active configuration; these counts alone do not establish task readiness.</p>
+                  {projectWorkspaces.every(workspace => workspace.status !== "active") && onOpenWorkspaces && <button className="quiet-button" disabled={saving} onClick={() => onOpenWorkspaces(selected.project_id)}>Manage workspaces</button>}
+                </> : <p>{projectActivityLoading ? "Checking registered execution workspaces…" : "Workspace readiness could not be confirmed. Refresh project activity to retry."}</p>}
               </section>}
 
               <section className="project-overview-activity" aria-label="Project activity" aria-busy={projectActivityLoading}>
