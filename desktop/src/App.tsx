@@ -33,7 +33,10 @@ function assertConversationList(value: unknown, scope: ConversationScope): asser
     !Array.isArray(value) ||
     value.some(conversation =>
       !conversation || typeof conversation.id !== "string" || !conversation.id.trim() ||
-      typeof conversation.title !== "string" ||
+      typeof conversation.title !== "string" || !isTimestamp(conversation.created_at) ||
+      !isTimestamp(conversation.updated_at) ||
+      !Number.isInteger(conversation.message_count) || (conversation.message_count as number) < 0 ||
+      (conversation.archived_at !== undefined && conversation.archived_at !== null && !isTimestamp(conversation.archived_at)) ||
       (conversation.project_id ?? null) !== scope.projectId ||
       ((conversation.workspace_id ?? null) !== null && (conversation.workspace_id ?? null) !== scope.workspaceId)
     ) ||
