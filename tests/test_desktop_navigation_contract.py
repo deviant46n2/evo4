@@ -1434,7 +1434,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
 
 
     def test_task_review_polling_stops_after_terminal_workspace_state(self):
-        self.assertIn('if (review || operationStatus === "completed" || operationStatus === "failed" || operationStatus === "recovery_required") return;', AGENT_WORKSPACES)
+        self.assertIn('if (refreshing || review || operationStatus === "completed" || operationStatus === "failed" || operationStatus === "recovery_required") return;', AGENT_WORKSPACES)
         self.assertIn('"Review artifact unavailable"', AGENT_WORKSPACES)
         self.assertIn('"Refresh review"', AGENT_WORKSPACES)
 
