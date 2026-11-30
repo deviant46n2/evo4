@@ -886,6 +886,39 @@ export default function App() {
     }
   }
 
+  async function openOriginatingConversation(projectId: string, conversationId: string) {
+    try {
+      const workspaceResult = await request<unknown>(`/workspaces?project_id=${encodeURIComponent(projectId)}`);
+      if (!workspaceResult || typeof workspaceResult !== "object" || Array.isArray(workspaceResult) ||
+          !Array.isArray((workspaceResult as Record<string, unknown>).items) ||
+          (workspaceResult as Record<string, unknown>).items!.some(item =>
+            !item || typeof item !== "object" || Array.isArray(item) ||
+            typeof (item as Record<string, unknown>).workspace_id !== "string" ||
+            (item as Record<string, unknown>).project_id !== projectId)) {
+        throw new Error("Project workspace lookup returned invalid or out-of-scope records.");
+      }
+      const workspaceIds = [
+        null,
+        ...((workspaceResult as { items: Array<{ workspace_id: string }> }).items).map(item => item.workspace_id),
+      ];
+      const conversationLists = await Promise.all(workspaceIds.map(async workspaceId => {
+        const query = new URLSearchParams({ limit: "100", project_id: projectId });
+        if (workspaceId) query.set("workspace_id", workspaceId);
+        const items = await request<Conversation[]>(`/conversations?${query.toString()}`);
+        assertConversationList(items, { projectId, workspaceId });
+        return items;
+      }));
+      const conversation = conversationLists.flat().find(item => item.id === conversationId);
+      if (!conversation) {
+        throw new Error("The originating conversation is not available in the project's current conversation history.");
+      }
+      const projectName = projectNames[projectId] || projects.find(item => item.project_id === projectId)?.name || "Project";
+      await openProjectConversation(projectId, projectName, conversation);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   const healthInFlight = useRef(false);
   const refreshHealth = useCallback(async () => {
     if (healthInFlight.current) return;
@@ -1633,7 +1666,7 @@ export default function App() {
           </div>
           <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span>{active && activeConversationScope?.projectId && <button className="quiet-button" onClick={() => setTaskLauncherOpen(value => !value)} aria-expanded={taskLauncherOpen}>{taskLauncherOpen ? "Close task launcher" : "Start coding task"}</button>}</div>
         </div>
-      </section> : view === "agents" ? <AgentsWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope}/> : view === "memory" ? <MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }} onStartTask={(projectId) => { void startProjectConversation(projectId, true); }} onOpenConversation={(projectId, projectName, conversation) => { void openProjectConversation(projectId, projectName, conversation); }} onOpenRun={openProjectRun}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
+      </section> : view === "agents" ? <AgentsWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope} onOpenConversation={openOriginatingConversation}/> : view === "memory" ? <MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }} onStartTask={(projectId) => { void startProjectConversation(projectId, true); }} onOpenConversation={(projectId, projectName, conversation) => { void openProjectConversation(projectId, projectName, conversation); }} onOpenRun={openProjectRun}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
     </main>
   </div>;
 }
