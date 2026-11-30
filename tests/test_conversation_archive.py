@@ -122,6 +122,34 @@ class ConversationArchiveTests(unittest.TestCase):
         self.assertEqual(["Third", "Fourth"], [row["content"] for row in latest_page])
         self.assertEqual(["First", "Second"], [row["content"] for row in older_page])
 
+    def test_conversation_history_cursor_is_stable_when_new_conversations_arrive(self):
+        ids = [self.store.create_conversation(f"Conversation {index}") for index in range(5)]
+        baseline = self.store.list_conversations(limit=5)
+        first_page = self.store.list_conversations(limit=2)
+        self.assertEqual([row["id"] for row in baseline[:2]], [row["id"] for row in first_page])
+
+        self.store.create_conversation("New conversation")
+        self.store.db.execute(
+            "UPDATE conversations SET updated_at=? WHERE title=?",
+            ("9999-12-31T23:59:59+00:00", "New conversation"),
+        )
+        self.store.db.commit()
+
+        cursor = first_page[-1]
+        second_page = self.store.list_conversations(
+            limit=2,
+            before_updated_at=cursor["updated_at"],
+            before_id=cursor["id"],
+        )
+        self.assertEqual([row["id"] for row in baseline[2:4]], [row["id"] for row in second_page])
+        self.assertFalse({row["id"] for row in first_page} & {row["id"] for row in second_page})
+
+    def test_conversation_history_cursor_requires_both_values(self):
+        with self.assertRaisesRegex(ValueError, "must be supplied together"):
+            self.store.list_conversations(before_updated_at="2026-01-01T00:00:00Z")
+        with self.assertRaisesRegex(ValueError, "must be supplied together"):
+            self.store.list_conversations(before_id="conversation-id")
+
     def test_message_history_cursor_is_stable_when_new_messages_arrive(self):
         conversation_id = self.store.create_conversation("Cursor transcript")
         for content in ("First", "Second", "Third", "Fourth", "Fifth"):
