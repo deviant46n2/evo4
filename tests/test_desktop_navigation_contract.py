@@ -116,6 +116,11 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('setHasMoreMessages(rows.length === 100)', APP)
         self.assertIn('setLoadingOlderMessages(false)', APP)
         self.assertIn('if (preserveTranscriptPositionRef.current)', APP)
+        self.assertIn('transcriptAnchorRef.current = { scrollTop: transcript.scrollTop, scrollHeight: transcript.scrollHeight }', APP)
+        self.assertIn('transcript.scrollTop = anchor.scrollTop + (transcript.scrollHeight - anchor.scrollHeight)', APP)
+        self.assertIn('useLayoutEffect(() =>', APP)
+        self.assertIn('shouldAutoScrollRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 96', APP)
+        self.assertIn('if (shouldAutoScrollRef.current)', APP)
 
     def test_conversation_history_supports_incremental_pagination(self):
         self.assertIn('offset: int = 0', API)
