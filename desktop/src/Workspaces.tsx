@@ -645,7 +645,7 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
         <button type="button" className="quiet-button" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh review"}</button>
       </div>
       {error && <p className="activity-error" role="status">{error}</p>}
-      {operationDetail?.operation_id === operationId && operationDetail.status === "recovery_required" && <div className="conversation-task-review-warning" role="status">
+      {operationDetail?.operation_id === operationId && operationDetail.status === "recovery_required" && <div className="conversation-task-review-warning conversation-task-review-recovery" role="status">
         <strong>Recovery inspection required</strong>
         <p>{operationDetail.recovery_guidance || "Inspect the recorded destination and Git worktree metadata before taking action."}</p>
         <small>Recorded destination: {operationDetail.filesystem.path_is_symlink ? "is a symbolic link" : operationDetail.filesystem.path_is_directory ? "directory exists" : operationDetail.filesystem.path_exists ? "path exists but is not a directory" : "path is not present"} · {operationDetail.error_recorded ? "an error was recorded" : "no error detail was recorded"}</small>
