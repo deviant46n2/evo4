@@ -44,6 +44,11 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('result.workspace_id !== selected.workspace_id', WORKSPACES[WORKSPACES.index('async function checkParticipantAvailability'):])
         self.assertIn('result.participant_id !== participantId', WORKSPACES[WORKSPACES.index('async function checkParticipantAvailability'):])
         self.assertIn('value.ephemeral === true', WORKSPACES)
+        self.assertIn('typeof value.probe_performed === "boolean"', WORKSPACES)
+        self.assertIn('value.probe_kind === "metadata_only"', WORKSPACES)
+        self.assertIn('value.probe_kind === "local_binding" && value.availability === "available"', WORKSPACES)
+        self.assertIn("value.timeout_seconds as number) <= 10", WORKSPACES)
+        self.assertIn("value.compliance_reference === undefined || value.compliance_reference === null", WORKSPACES)
         self.assertIn('Participant availability returned mismatched workspace, participant, or evidence.', WORKSPACES)
 
 
