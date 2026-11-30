@@ -666,8 +666,8 @@ export default function App() {
     setActive(null);
     activeRef.current = null;
     setMessages([]);
-          setHasMoreMessages(false);
-          setLoadingOlderMessages(false);
+      setHasMoreMessages(false);
+      setLoadingOlderMessages(false);
     setConversations([]);
     setLoadingMessages(false);
     setError("");
@@ -688,8 +688,8 @@ export default function App() {
       setActiveConversation(conversation);
       setActive(conversation.id);
       setMessages([]);
-          setHasMoreMessages(false);
-          setLoadingOlderMessages(false);
+      setHasMoreMessages(false);
+      setLoadingOlderMessages(false);
       setDraft(draftsByKeyRef.current[`conversation:${conversation.id}`] || "");
       const params = new URLSearchParams({ limit: "100", project_id: projectId });
       const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
@@ -748,8 +748,8 @@ export default function App() {
     setActiveConversation({ ...conversation, project_id: projectId, workspace_id: workspaceId });
     setActive(conversation.id);
     setMessages([]);
-          setHasMoreMessages(false);
-          setLoadingOlderMessages(false);
+      setHasMoreMessages(false);
+      setLoadingOlderMessages(false);
     setConversations([]);
     setLoadingMessages(true);
     setError("");
@@ -1161,8 +1161,8 @@ export default function App() {
           setActiveConversation(null);
           setActive(null);
           setMessages([]);
-          setHasMoreMessages(false);
-          setLoadingOlderMessages(false);
+      setHasMoreMessages(false);
+      setLoadingOlderMessages(false);
         }
       }
       setConversationDialog(null);
@@ -1402,13 +1402,13 @@ export default function App() {
           <div className="welcome-icon">E</div><div className="eyebrow">YOUR PRIVATE WORKSPACE</div><h1>What are we working on?</h1>
           <p>Ask a question, explore an idea, or continue building Evo.</p>
           <div className="welcome-note"><span>✳</span> Persistent conversations · Local-first · You stay in control</div>
-        </div> : <div className="message-list" ref={transcriptRef} onScroll={event => {
+        </div> : <div className="message-list" id="conversation-transcript" role="region" aria-label="Conversation transcript" tabIndex={0} ref={transcriptRef} onScroll={event => {
           const element = event.currentTarget;
           const following = element.scrollHeight - element.scrollTop - element.clientHeight < 96;
           shouldAutoScrollRef.current = following;
           setShowJumpToLatest(!following);
         }}>
-          {hasMoreMessages && <button type="button" className="history-load-more transcript-load-older" onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages} aria-live="polite">{loadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}</button>}
+          {hasMoreMessages && <button type="button" className="history-load-more transcript-load-older" onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages} aria-controls="conversation-transcript" aria-busy={loadingOlderMessages} aria-live="polite">{loadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}</button>}
           {messages.map((message, index) => <article key={`${message.created_at || index}-${index}`} className={`message ${message.role}`}>
             <div className="avatar">{message.role === "user" ? "Y" : "E"}</div>
             <div className="message-body">
@@ -1457,7 +1457,7 @@ export default function App() {
             </details>}
           </div>)}
         </details>}
-        {showJumpToLatest && <button type="button" className="jump-to-latest" onClick={() => {
+        {showJumpToLatest && <button type="button" className="jump-to-latest" aria-controls="conversation-transcript" onClick={() => {
           shouldAutoScrollRef.current = true;
           setShowJumpToLatest(false);
           endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
