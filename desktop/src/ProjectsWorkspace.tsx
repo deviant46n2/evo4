@@ -29,7 +29,7 @@ type Checkout = {
 
 type ProjectConversation = { id: string; title: string; created_at: string; updated_at: string; message_count: number; project_id: string; workspace_id?: string | null; workspace_name?: string | null };
 type ProjectRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string | null; summary?: string | null; metadata: Record<string, unknown>; workspace_id?: string | null; workspace_name?: string | null };
-type ProjectWorkspace = { workspace_id: string; name: string; status: "active" | "archived"; project_id: string; created_at: string; updated_at: string; version: number };
+type ProjectWorkspace = { workspace_id: string; name: string; status: "active" | "archived"; project_id: string; checkout_id: string | null; configuration_id: string; configuration_revision_id: string; created_at: string; updated_at: string; version: number };
 type ProvisionWorkspace = ProjectWorkspace & { configuration_id: string; configuration_revision_id: string; checkout_id: string | null };
 type ProvisionConfiguration = { configuration_id: string; name: string; status: "active" | "archived"; current_revision_id: string };
 type ProvisionRevision = { revision_id: string; configuration_id: string; revision_number: number; change_summary: string };
@@ -171,6 +171,9 @@ function isProjectWorkspace(value: unknown, projectId: string): value is Project
     typeof value.workspace_id === "string" && value.workspace_id.trim().length > 0 &&
     typeof value.name === "string" && value.name.trim().length > 0 &&
     value.project_id === projectId &&
+    (value.checkout_id === null || (typeof value.checkout_id === "string" && value.checkout_id.trim().length > 0)) &&
+    typeof value.configuration_id === "string" && value.configuration_id.trim().length > 0 &&
+    typeof value.configuration_revision_id === "string" && value.configuration_revision_id.trim().length > 0 &&
     (value.status === "active" || value.status === "archived") &&
     isTimestamp(value.created_at) && isTimestamp(value.updated_at) &&
     Number.isInteger(value.version) && (value.version as number) > 0;
@@ -233,6 +236,8 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
   const [recentRuns, setRecentRuns] = useState<ProjectRun[]>([]);
   const [projectWorkspaces, setProjectWorkspaces] = useState<ProjectWorkspace[]>([]);
   const [projectWorkspacesLoaded, setProjectWorkspacesLoaded] = useState(false);
+  const [activeConfigurations, setActiveConfigurations] = useState<ProvisionConfiguration[]>([]);
+  const [activeConfigurationsLoaded, setActiveConfigurationsLoaded] = useState(false);
   const [projectActivityLoading, setProjectActivityLoading] = useState(false);
   const [projectActivityError, setProjectActivityError] = useState("");
   const [projectActivityRefresh, setProjectActivityRefresh] = useState(0);
@@ -571,6 +576,30 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
     }).finally(() => {
       if (alive) setProjectActivityLoading(false);
     });
+    return () => { alive = false; };
+  }, [selectedId, projectActivityRefresh]);
+
+  useEffect(() => {
+    if (!selectedId) {
+      setActiveConfigurations([]);
+      setActiveConfigurationsLoaded(false);
+      return;
+    }
+    let alive = true;
+    setActiveConfigurations([]);
+    setActiveConfigurationsLoaded(false);
+    api<unknown>("/configurations?status=active")
+      .then(result => {
+        if (!alive) return;
+        if (!isRecord(result) || !Array.isArray(result.items) ||
+            result.items.some(item => !isProvisionConfiguration(item)) ||
+            new Set(result.items.map(item => (item as ProvisionConfiguration).configuration_id)).size !== result.items.length) {
+          throw new Error("Active configuration inventory returned invalid or duplicate identities.");
+        }
+        setActiveConfigurations(result.items);
+        setActiveConfigurationsLoaded(true);
+      })
+      .catch(() => { if (alive) setActiveConfigurationsLoaded(false); });
     return () => { alive = false; };
   }, [selectedId, projectActivityRefresh]);
 
