@@ -133,21 +133,40 @@ class SettingsRegistryTests(unittest.TestCase):
             16,
         )
 
-    def test_set_setting_tool_schema_and_description_preserve_native_types(self):
-        tool = next(
-            item for item in settings.setting_tools()
-            if item["function"]["name"] == "set_setting"
-        )
-        function = tool["function"]
-        value_schema = function["parameters"]["properties"]["value"]
+    def test_setting_specific_tools_have_unambiguous_native_value_types(self):
+        tools = {
+            item["function"]["name"]: item["function"]
+            for item in settings.setting_tools()
+        }
+        temperature = tools["set_setting_assistant_temperature"]
         self.assertEqual(
-            [variant["type"] for variant in value_schema["anyOf"]],
-            ["number", "string"],
+            temperature["parameters"]["properties"]["value"]["type"],
+            "number",
         )
-        self.assertNotIn("oneOf", value_schema)
-        self.assertIn("unquoted JSON number", value_schema["description"])
-        self.assertIn("quoted string", function["description"])
-        self.assertIn("assistant.temperature", function["description"])
+        self.assertIn("JSON number", temperature["description"])
+        max_tokens = tools["set_setting_assistant_max_tokens"]
+        self.assertEqual(
+            max_tokens["parameters"]["properties"]["value"]["type"],
+            "integer",
+        )
+        prompt = tools["set_setting_system_prompt"]
+        self.assertEqual(
+            prompt["parameters"]["properties"]["value"]["type"],
+            "string",
+        )
+        self.assertNotIn("key", temperature["parameters"]["properties"])
+
+    def test_setting_specific_tool_updates_temperature(self):
+        result = settings.execute_setting_tool(
+            self.store, self.assistant, "set_setting_assistant_temperature",
+            {"value": 0.35},
+            conversation_id="conversation-typed-tool",
+        )
+        self.assertTrue(result["changed"])
+        self.assertEqual(self.assistant.config.temperature, 0.35)
+        history = settings.list_setting_history(self.store)
+        self.assertEqual(history[0]["key"], "assistant.temperature")
+        self.assertEqual(history[0]["source"], "conversation")
 
     def test_conversation_tools_use_the_same_registry(self):
         result = settings.execute_setting_tool(
