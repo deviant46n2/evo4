@@ -294,6 +294,27 @@ class EvoStore:
             self.db.commit()
             return True
 
+    def move_conversation(self, conversation_id, target_project_id, project_id=None, workspace_id=None):
+        """Move a conversation to a project or global scope without changing its contents."""
+        from .scope_validation import validate_scope, owned_scope_visible
+        project_id, workspace_id = validate_scope(self, project_id, workspace_id)
+        target_project_id, _ = validate_scope(self, target_project_id, None)
+        with self.lock:
+            row = self.db.execute(
+                "SELECT project_id, workspace_id FROM conversations WHERE id=?", (conversation_id,)
+            ).fetchone()
+            if row is None or not owned_scope_visible(
+                row["project_id"], row["workspace_id"], project_id, workspace_id
+            ):
+                return False
+            now = utc_now()
+            self.db.execute(
+                "UPDATE conversations SET project_id=?, workspace_id=NULL, updated_at=? WHERE id=?",
+                (target_project_id, now, conversation_id),
+            )
+            self.db.commit()
+            return True
+
     def delete_conversation(self, conversation_id, project_id=None, workspace_id=None):
         from .scope_validation import validate_scope, owned_scope_visible
         project_id, workspace_id = validate_scope(self, project_id, workspace_id)
