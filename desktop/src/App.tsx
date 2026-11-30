@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import "./style.css";
-import { AgentsWorkspace, MemoryWorkspace, HardwareWorkspace, ExperimentsWorkspace } from "./Workspaces";
+import { AgentsWorkspace, ConversationTaskLauncher, ConversationTaskReview, MemoryWorkspace, HardwareWorkspace, ExperimentsWorkspace } from "./Workspaces";
 import { ConfigurationsWorkspace } from "./ConfigurationsWorkspace";
 import { ProjectsWorkspace } from "./ProjectsWorkspace";
 import { WorkspaceRegistryWorkspace } from "./WorkspaceRegistryWorkspace";
@@ -324,6 +324,8 @@ export default function App() {
   const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
   const [cancellingRunId, setCancellingRunId] = useState<string | null>(null);
   const [focusedAgentRun, setFocusedAgentRun] = useState<string | null>(null);
+  const [taskLauncherOpen, setTaskLauncherOpen] = useState(false);
+  const [taskActivityRefresh, setTaskActivityRefresh] = useState(0);
   const resolvedApprovalIds = useRef(new Set<string>());
   const [draft, setDraft] = useState("");
   const [initialDraftCache] = useState(() => loadPersistedDrafts());
@@ -593,7 +595,7 @@ export default function App() {
       alive = false;
       window.clearInterval(interval);
     };
-  }, [view, active, activeConversationScope, scopeProjectId, scopeWorkspaceId]);
+  }, [view, active, activeConversationScope, scopeProjectId, scopeWorkspaceId, taskActivityRefresh]);
 
   async function cancelConversationRun(runId: string) {
     const run = conversationRuns.find(item => item.id === runId);
@@ -699,9 +701,10 @@ export default function App() {
     }
   }, [busy, showArchived, scopeProjectId, scopeWorkspaceId, scopeBody, refreshConversations, setConversationScope]);
 
-  async function startProjectConversation(projectId: string) {
+  async function startProjectConversation(projectId: string, launchTask = false) {
     setMobileNavOpen(false);
     setShowArchived(false);
+    setTaskLauncherOpen(false);
     if (busy || projectConversationStartRef.current || conversationCreateInFlightRef.current) return;
     shouldAutoScrollRef.current = true;
     setShowJumpToLatest(false);
@@ -740,6 +743,7 @@ export default function App() {
       });
       setActiveConversation(conversation);
       setActive(conversation.id);
+      setTaskLauncherOpen(launchTask);
       setMessages([]);
       setHasMoreMessages(false);
       setLoadingOlderMessages(false);
@@ -1493,6 +1497,7 @@ export default function App() {
             </div>
           </article>)}<div ref={endRef}/>
         </div>}
+        {taskLauncherOpen && active && activeConversationScope?.projectId && <ConversationTaskLauncher key={active} projectId={activeConversationScope.projectId} workspaceId={activeConversationScope.workspaceId} conversationId={active} onClose={() => setTaskLauncherOpen(false)} onOpenWorkspaces={() => { setTaskLauncherOpen(false); setView("workspaces"); }} onStarted={() => { setTaskLauncherOpen(false); setTaskActivityRefresh(value => value + 1); }}/>} 
         {active && (conversationRuns.length > 0 || activityError) && <details className="conversation-activity" open={conversationRuns.some(run => Boolean(run.pending_approval))}>
           <summary>{conversationRuns.some(run => Boolean(run.pending_approval)) ? "Action needs approval" : "Task activity"} {conversationRuns.length > 0 ? `· ${conversationRuns.length}` : ""}</summary>
           {activityError && <p className="activity-error" role="status">{activityError}</p>}
@@ -1500,6 +1505,7 @@ export default function App() {
             <span className={`run-status ${run.background_task?.status || run.status}`}>{(run.background_task?.status || run.status).replaceAll("_", " ")}</span>
             <span>{String(run.metadata.request || run.summary || run.kind)}</span>
             <small>{new Date(run.started_at).toLocaleString()}</small>
+            {typeof run.metadata.task_workspace_operation_id === "string" && <ConversationTaskReview operationId={run.metadata.task_workspace_operation_id}/>}
             <button className="quiet-button" onClick={() => { setFocusedAgentRun(run.id); setView("agents"); }}>Inspect</button>
             {run.background_task && ["queued", "running", "awaiting_approval", "cancel_requested"].includes(run.background_task.status) &&
               <button className="quiet-button danger" disabled={cancellingRunId !== null || run.background_task.cancel_requested || run.background_task.status === "cancel_requested"} onClick={() => void cancelConversationRun(run.id)}>
@@ -1544,9 +1550,9 @@ export default function App() {
           <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => { const value = e.target.value; const key = active ? `conversation:${active}` : `scope:${scopeKey}`; setDraft(value); draftsByKeyRef.current[key] = value; persistDrafts(draftsByKeyRef.current, key); }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy || creatingConversation || exportingConversation}/>
             <button className="send-button" onClick={() => void send()} disabled={busy || creatingConversation || exportingConversation || !draft.trim() || status !== "connected"} aria-label="Send message">↑</button>
           </div>
-          <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span>{active && activeConversationScope?.projectId && <button className="quiet-button" onClick={() => { setFocusedAgentRun(null); setView("agents"); }}>Start coding task</button>}</div>
+          <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span>{active && activeConversationScope?.projectId && <button className="quiet-button" onClick={() => setTaskLauncherOpen(value => !value)} aria-expanded={taskLauncherOpen}>{taskLauncherOpen ? "Close task launcher" : "Start coding task"}</button>}</div>
         </div>
-      </section> : view === "agents" ? <AgentsWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope}/> : view === "memory" ? <MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }} onOpenConversation={(projectId, projectName, conversation) => { void openProjectConversation(projectId, projectName, conversation); }} onOpenRun={openProjectRun}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
+      </section> : view === "agents" ? <AgentsWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope}/> : view === "memory" ? <MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }} onStartTask={(projectId) => { void startProjectConversation(projectId, true); }} onOpenConversation={(projectId, projectName, conversation) => { void openProjectConversation(projectId, projectName, conversation); }} onOpenRun={openProjectRun}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
     </main>
   </div>;
 }

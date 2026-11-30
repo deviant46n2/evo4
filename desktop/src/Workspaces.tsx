@@ -539,6 +539,202 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
   </div>;
 }
 
+export function ConversationTaskReview({ operationId }: { operationId: string }) {
+  const [review, setReview] = useState<TaskWorkspaceReview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const generation = useRef(0);
+  const refresh = useCallback(async () => {
+    const token = ++generation.current;
+    setLoading(true);
+    setError("");
+    try {
+      const result = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId) + "/review");
+      if (token !== generation.current) return;
+      if (!isTaskWorkspaceReview(result, operationId)) {
+        throw new Error("Task workspace review returned invalid or mismatched change evidence.");
+      }
+      setReview(result);
+    } catch (e) {
+      if (token === generation.current) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (token === generation.current) setLoading(false);
+    }
+  }, [operationId]);
+  useEffect(() => {
+    void refresh();
+    return () => { generation.current += 1; };
+  }, [refresh]);
+  return <details className="conversation-task-review">
+    <summary>{loading ? "Loading task review…" : review ? "Review changes · " + review.changed_file_count + " files · " + (review.stable ? "stable snapshot" : "snapshot needs attention") : "Task review unavailable"}</summary>
+    <div className="conversation-task-review-body">
+      <div className="conversation-task-review-toolbar">
+        {review && <small>Source {review.source_revision.slice(0, 12)} · Current HEAD {review.current_head.slice(0, 12)} · {review.patch_bytes.toLocaleString()} patch bytes</small>}
+        <button type="button" className="quiet-button" disabled={loading} onClick={() => void refresh()}>{loading ? "Refreshing…" : "Refresh review"}</button>
+      </div>
+      {error && <p className="activity-error" role="status">{error}</p>}
+      {review && <>
+        <div className="conversation-task-review-files">
+          {review.changed_files.slice(0, 12).map(file => <div key={file.path}><span>{file.status}</span><code>{file.path}</code></div>)}
+          {review.changed_files_omitted > 0 && <small>{review.changed_files_omitted} additional changed files omitted by the review limit.</small>}
+          {review.changed_files.length === 0 && <small>No reviewable file changes were found.</small>}
+        </div>
+        <div className="conversation-task-review-summary">
+          <span>{review.file_change_summary.applied} applied</span>
+          <span>{review.file_change_summary.pending} pending</span>
+          <span>{review.file_change_summary.failed} failed</span>
+          <span>{review.file_change_summary.indeterminate} indeterminate</span>
+        </div>
+        {(review.execution_evidence || []).map(run => <div className="conversation-task-review-execution" key={run.run_id}>
+          <strong>Verification · {run.status}</strong>
+          <span>{run.verification_state.replaceAll("_", " ")}</span>
+          {run.verification_summary && <small>{run.verification_summary.passed} passed · {run.verification_summary.failed} failed · {run.verification_summary.not_run} not run</small>}
+        </div>)}
+        <details className="conversation-task-review-patch">
+          <summary>View patch ({review.patch_bytes.toLocaleString()} bytes{review.truncated ? " · truncated" : ""})</summary>
+          <pre>{review.patch || "No patch content."}</pre>
+        </details>
+      </>}
+    </div>
+  </details>;
+}
+
+type ConversationLaunchWorkspace = {
+  workspace_id: string;
+  name: string;
+  project_id: string;
+  checkout_id: string;
+  configuration_id: string;
+};
+type ConversationLaunchProject = { project_id: string; name: string; status: string };
+type ConversationLaunchConfiguration = { configuration_id: string; status: string };
+type ConversationLaunchCheckout = { checkout_id: string; canonical_path: string; availability_status: string };
+
+export function ConversationTaskLauncher({ projectId, workspaceId: conversationWorkspaceId, conversationId, onStarted, onClose, onOpenWorkspaces }: {
+  projectId: string;
+  workspaceId: string | null;
+  conversationId: string;
+  onStarted: (runId: string) => void;
+  onClose: () => void;
+  onOpenWorkspaces: () => void;
+}) {
+  const [workspaces, setWorkspaces] = useState<Array<ConversationLaunchWorkspace & { checkout_path: string }>>([]);
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(conversationWorkspaceId || "");
+  const [request, setRequest] = useState("");
+  const [isolateWorkspace, setIsolateWorkspace] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const generation = useRef(0);
+
+  useEffect(() => {
+    let alive = true;
+    const token = ++generation.current;
+    setLoading(true);
+    setError("");
+    (async () => {
+      try {
+        const [workspaceResult, projectResult, configurationResult] = await Promise.all([
+          api<unknown>("/workspaces?status=active"),
+          api<unknown>("/projects?status=active"),
+          api<unknown>("/configurations?status=active"),
+        ]);
+        const items = (value: unknown, label: string): Record<string, unknown>[] => {
+          if (!isTaskWorkspaceRecord(value) || !Array.isArray(value.items) || !value.items.every(isTaskWorkspaceRecord)) {
+            throw new Error(label + " registry returned invalid data.");
+          }
+          return value.items;
+        };
+        const projects = items(projectResult, "Project").filter(item =>
+          typeof item.project_id === "string" && typeof item.status === "string" && item.status === "active") as unknown as ConversationLaunchProject[];
+        const configurations = items(configurationResult, "Configuration").filter(item =>
+          typeof item.configuration_id === "string" && item.status === "string" && item.status === "active") as unknown as ConversationLaunchConfiguration[];
+        const projectIds = new Set(projects.map(item => item.project_id));
+        const configurationIds = new Set(configurations.map(item => item.configuration_id));
+        const candidates = items(workspaceResult, "Workspace").filter(item =>
+          typeof item.workspace_id === "string" && typeof item.name === "string" &&
+          typeof item.project_id === "string" && item.project_id === projectId &&
+          item.status === "active" && typeof item.checkout_id === "string" &&
+          typeof item.configuration_id === "string" && projectIds.has(item.project_id) &&
+          configurationIds.has(item.configuration_id) &&
+          (!conversationWorkspaceId || item.workspace_id === conversationWorkspaceId)) as unknown as ConversationLaunchWorkspace[];
+        const checkoutIds = [...new Set(candidates.map(item => item.checkout_id))];
+        const checkoutEntries = await Promise.all(checkoutIds.map(async id => {
+          try {
+            const checkout = await api<unknown>("/checkouts/" + encodeURIComponent(id));
+            if (!isTaskWorkspaceRecord(checkout) || checkout.checkout_id !== id ||
+                typeof checkout.canonical_path !== "string" || checkout.availability_status !== "available") return null;
+            return [id, checkout as unknown as ConversationLaunchCheckout] as const;
+          } catch { return null; }
+        }));
+        if (!alive || token !== generation.current) return;
+        const checkouts = new Map(checkoutEntries.filter((entry): entry is readonly [string, ConversationLaunchCheckout] => entry !== null));
+        const executable = candidates.filter(item => checkouts.has(item.checkout_id)).map(item => ({
+          ...item, checkout_path: checkouts.get(item.checkout_id)!.canonical_path,
+        }));
+        setWorkspaces(executable);
+        setSelectedWorkspaceId(current => {
+          if (current && executable.some(item => item.workspace_id === current)) return current;
+          return executable[0]?.workspace_id || "";
+        });
+      } catch (e) {
+        if (alive && token === generation.current) setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        if (alive && token === generation.current) setLoading(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, [projectId, conversationWorkspaceId]);
+
+  async function start(event: FormEvent) {
+    event.preventDefault();
+    const selectedWorkspace = workspaces.find(item => item.workspace_id === selectedWorkspaceId);
+    if (!selectedWorkspace || !request.trim() || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api<unknown>("/agents", json({
+        request: request.trim(),
+        workspace_id: selectedWorkspace.workspace_id,
+        isolate_workspace: isolateWorkspace,
+        conversation_id: conversationId,
+      }));
+      if (!isTaskWorkspaceRecord(result) || typeof result.run_id !== "string" || !result.run_id.trim() ||
+          (result.task_workspace_operation_id !== undefined &&
+            (typeof result.task_workspace_operation_id !== "string" || !result.task_workspace_operation_id.trim()))) {
+        throw new Error("Agent start returned invalid run or task workspace identity evidence.");
+      }
+      onStarted(result.run_id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="workspace-panel conversation-task-launcher" aria-label="Start a coding task" aria-busy={loading || busy}>
+    <div className="panel-toolbar">
+      <div><h2>Start a coding task</h2><p>Launch work from this conversation. Progress, approvals, and results will remain attached to this chat.</p></div>
+      <button type="button" className="quiet-button" onClick={onClose} disabled={busy}>Close</button>
+    </div>
+    {error && <div className="workspace-error" role="alert">{error}</div>}
+    {loading ? <p className="policy-note">Checking registered execution workspaces…</p> : <form className="agent-launch" onSubmit={start}>
+      <label className="policy-note" htmlFor="conversation-task-request">What should Evo do?</label>
+      <textarea id="conversation-task-request" value={request} onChange={event => setRequest(event.target.value)} rows={3} placeholder="Describe the coding task. Evo will inspect first and request approval before file writes or commands." disabled={busy}/>
+      <div className="agent-launch-footer">
+        <select aria-label="Execution workspace" value={selectedWorkspaceId} onChange={event => setSelectedWorkspaceId(event.target.value)} disabled={busy || workspaces.length === 0}>
+          <option value="">Select an executable workspace…</option>
+          {workspaces.map(item => <option key={item.workspace_id} value={item.workspace_id}>{item.name} — {item.checkout_path}</option>)}
+        </select>
+        <button type="submit" disabled={busy || !request.trim() || !selectedWorkspaceId}>{busy ? "Starting…" : "Start task"}</button>
+      </div>
+      <label className="policy-note conversation-task-isolation"><input type="checkbox" checked={isolateWorkspace} onChange={event => setIsolateWorkspace(event.target.checked)} disabled={busy}/> Create a separate, revision-pinned task worktree (requires a clean source checkout)</label>
+      {workspaces.length === 0 && <div className="conversation-task-prerequisite"><p className="policy-note">No executable workspace is available in this conversation’s project scope. An active project, configuration, registered checkout, and workspace are required.</p><button type="button" className="quiet-button" onClick={onOpenWorkspaces}>Manage workspaces</button></div>}
+    </form>}
+    <p className="policy-note">Inspection is read-only. File writes and allowlisted commands retain their existing approval requirements. Cancellation and recovery remain available in task activity.</p>
+  </section>;
+}
+
 export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conversationId, focusRunId, onScopeChange }: {
   projectId: string | null;
   workspaceId: string | null;

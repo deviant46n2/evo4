@@ -198,8 +198,9 @@ function isProvisionResult(value: unknown): value is ProjectProvisionResult {
   return projectValid && checkoutValid && workspaceValid;
 }
 
-export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onOpenRun }: {
+export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConversation, onOpenRun }: {
   onStartConversation?: (projectId: string) => void;
+  onStartTask?: (projectId: string) => void;
   onOpenConversation?: (projectId: string, projectName: string, conversation: ProjectConversation) => void;
   onOpenRun?: (projectId: string, runId: string) => void;
 } = {}) {
@@ -1192,6 +1193,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
 
               <div className="inline-actions configuration-actions">
                 <button className="primary-button" disabled={saving || !onStartConversation} onClick={() => onStartConversation?.(selected.project_id)}>New conversation</button>
+                <button className="quiet-button" disabled={saving || !onStartTask || selected.status !== "active"} onClick={() => onStartTask?.(selected.project_id)}>New coding task</button>
                 <button className="quiet-button" disabled={saving} onClick={beginEditProject}>Edit project</button>
                 <button className="quiet-button" disabled={saving} onClick={() => void changeProjectStatus()}>{selected.status === "active" ? "Archive project" : "Reactivate project"}</button>
                 <button className="quiet-button" disabled={loading || saving} onClick={() => void refresh()}>Reload from server</button>

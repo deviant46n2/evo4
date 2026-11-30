@@ -80,7 +80,7 @@ Given a GPT-6-authored, bounded repository task and an explicitly selected works
 - The existing Phase 4 cooperative-experiment ledger/accounting work is retained as reusable evaluation infrastructure. The live multi-participant benchmark is deferred; it is not a prerequisite for local execution.
 
 ### Product UX milestone — Chat-first redesign
-**Status: immediate product priority; proceeds in parallel with Phase 4 closure. Product vision and interaction specification approved; implementation beginning.**
+**Status: immediate product priority; proceeds in parallel with Phase 4 closure. Product vision and interaction specification approved; implementation in progress.**
 
 The approved product vision and requirements are defined in `docs/PRODUCT-REDESIGN-PLAN.md`; the screen-by-screen interaction specification is in `docs/UI-UX-INTERACTION-SPEC.md`. The redesign is an explicit product priority, not optional polish. The goal is to make Evo feel like one coherent, continuous, model-agnostic assistant/workbench rather than a collection of disconnected subsystem screens. Chat is the primary interaction surface; projects provide persistent working context; activity, approvals, artifacts, and results remain connected to the initiating conversation. Preserve the existing backend, Registry, execution, approval, and evidence foundations; redesign how users reach and understand them.
 
@@ -92,6 +92,10 @@ The approved product vision and requirements are defined in `docs/PRODUCT-REDESI
 - Visual hierarchy, responsive layout, accessibility, empty/error/loading states, and interaction consistency receive a deliberate pass.
 - Preserve project/workspace isolation, explicit approvals, least privilege, and truthful capability status. The redesign must not bypass backend safety controls.
 - Reuse current APIs and components where sound; redesign is not permission for an unnecessary backend rewrite.
+
+
+
+**Implementation progress:** The desktop now supports launching a project-scoped coding task from the project detail view or directly from an existing conversation; project launch creates the conversation and opens the task launcher there. The launcher resolves only active registered workspaces with active project/configuration records and available checkouts, attaches the run to the conversation, and reuses the existing dispatch and approval boundaries. Conversation activity already exposes run status, approvals, cooperative cancellation, and inline review summaries for isolated task workspaces, with expandable patch evidence and a route to detailed lifecycle inspection. This is a first vertical slice, not completion of the redesign. Remaining work includes richer in-chat progress and result/review presentation, clearer project workspace readiness and next steps, and the broader visual/accessibility/responsive pass.
 
 **Acceptance**
 - A user can enter a project, start a bounded task, follow it in chat, approve/reject consequential actions, and inspect its final review/evidence without navigating an unrelated subsystem.
