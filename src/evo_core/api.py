@@ -1320,9 +1320,11 @@ def create_app(config_path="config.toml", provider_name=None):
         result = serialize_run(row)
         with lab_db.lock:
             task = background_agent.get(lab_db.connection, run_id)
-            task_events = background_agent.events(lab_db.connection, run_id, limit=300) if task else []
+            total_task_events = background_agent.event_count(lab_db.connection, run_id) if task else 0
+            task_events = background_agent.recent_events(lab_db.connection, run_id, limit=300) if task else []
         result["background_task"] = task
         result["background_events"] = task_events
+        result["background_events_omitted"] = max(0, total_task_events - len(task_events))
         result["events"] = [{
             "id": event["id"], "tool_name": event["tool_name"],
             "input": json.loads(event["input_json"] or "{}"),
