@@ -44,7 +44,7 @@ class ProjectSidebarNavigationTests(unittest.TestCase):
         self.assertNotIn('Project details and settings', APP)
         self.assertNotIn('setView("projects")', APP)
         self.assertNotIn('view === "projects"', APP)
-        self.assertIn('className="project-action-menu ', APP)
+        self.assertIn('className={`project-action-menu-trigger ', APP)
         self.assertIn('Connect local folder…', APP)
         self.assertIn('Connect GitHub repository…', APP)
         self.assertIn('Create GitHub repository…', APP)
