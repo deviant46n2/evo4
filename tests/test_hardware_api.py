@@ -173,6 +173,7 @@ class HardwareApiTests(unittest.TestCase):
         self.assertEqual(row["estimated_ram_mib"], 2048)
         decision = row["last_decision"]
         self.assertEqual(decision["runtime_profile"]["runtime_profile_id"], profile["id"])
+        self.assertTrue(decision["runtime_profile"]["profile_updated_at"])
         self.assertEqual(decision["runtime_profile"]["kv_cache_mib_estimate"], expected_kv)
         self.assertEqual(decision["decision"], "allow")
 
