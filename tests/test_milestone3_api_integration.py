@@ -65,12 +65,21 @@ def asgi_request(app, method, path, body=None):
     }
     payload = b"" if body is None else _json.dumps(body).encode()
     messages = []
+    request_body_sent = False
+    response_complete = asyncio.Event()
 
     async def receive():
-        return {"type": "http.request", "body": payload, "more_body": False}
+        nonlocal request_body_sent
+        if not request_body_sent:
+            request_body_sent = True
+            return {"type": "http.request", "body": payload, "more_body": False}
+        await response_complete.wait()
+        return {"type": "http.disconnect"}
 
     async def send(message):
         messages.append(message)
+        if message.get("type") == "http.response.body" and not message.get("more_body", False):
+            response_complete.set()
 
     asyncio.run(app(scope, receive, send))
     status = messages[0]["status"]
