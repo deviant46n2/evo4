@@ -367,7 +367,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
     def test_conversation_actions_remain_discoverable_without_hover(self):
         self.assertIn('role="menuitem" disabled={conversationActionBusy} onClick={() => { setConversationActionMenu(null); openConversationDialog("rename", conversation); }}>Rename…</button>', APP)
         self.assertIn('role="menu" aria-label={`Actions for ${conversation.title}`}', APP)
-        self.assertIn('aria-label={`Conversation actions for ${conversation.title}`}', APP)
+        self.assertIn('aria-label={`Actions for ${conversation.title}`}', APP)
         self.assertIn('aria-label={`Delete ${conversation.title}`} title="Delete"', APP)
         self.assertIn("@media(hover:none){.history-actions{opacity:1}", CSS)
         self.assertIn(".history-actions button:focus-visible{outline:2px solid", CSS)
