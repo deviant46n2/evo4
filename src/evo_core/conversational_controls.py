@@ -166,17 +166,10 @@ def execute_control_tool(store, assistant, name, arguments, *, conversation_id,
         if path:
             if not isinstance(path, str) or not path.strip():
                 raise ValueError("path must be a non-empty directory path")
-            project = project_checkouts.register_project(
-                store, name_value.strip(), description=description,
+            project, checkout = project_checkouts.register_project_and_checkout(
+                store, name_value.strip(), path=path.strip(), description=description,
                 git_remote=arguments.get("git_remote"),
                 default_ref=arguments.get("default_ref"))
-            try:
-                checkout = project_checkouts.register_checkout(store, project["project_id"], path)
-            except Exception:
-                # The registry record is durable and not silently deleted; surface
-                # the partial result so the user can resolve it safely.
-                return {"created": False, "project_registered": True,
-                        "project_id": project["project_id"], "error": "Folder registration failed; project record retained."}
             return {"created": True, "project": {"project_id": project["project_id"],
                     "name": project["name"], "path": checkout["canonical_path"]},
                     "client_action": {"type": "select_project", "project_id": project["project_id"]}}
