@@ -199,11 +199,12 @@ function isProvisionResult(value: unknown): value is ProjectProvisionResult {
   return projectValid && checkoutValid && workspaceValid;
 }
 
-export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConversation, onOpenRun }: {
+export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConversation, onOpenRun, onOpenWorkspaces }: {
   onStartConversation?: (projectId: string) => void;
   onStartTask?: (projectId: string) => void;
   onOpenConversation?: (projectId: string, projectName: string, conversation: ProjectConversation) => void;
   onOpenRun?: (projectId: string, runId: string) => void;
+  onOpenWorkspaces?: (projectId: string) => void;
 } = {}) {
   const [filter, setFilter] = useState<"active" | "archived">("active");
   const [projects, setProjects] = useState<Project[]>([]);
@@ -216,6 +217,7 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
   const [checkoutSearch, setCheckoutSearch] = useState("");
   const [recentConversations, setRecentConversations] = useState<ProjectConversation[]>([]);
   const [recentRuns, setRecentRuns] = useState<ProjectRun[]>([]);
+  const [projectWorkspaces, setProjectWorkspaces] = useState<ProjectWorkspace[]>([]);
   const [projectActivityLoading, setProjectActivityLoading] = useState(false);
   const [projectActivityError, setProjectActivityError] = useState("");
   const [projectActivityRefresh, setProjectActivityRefresh] = useState(0);
@@ -402,6 +404,7 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
     if (!selectedId) {
       setRecentConversations([]);
       setRecentRuns([]);
+      setProjectWorkspaces([]);
       setProjectActivityError("");
       setProjectActivityLoading(false);
       return;
@@ -409,6 +412,7 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
     let alive = true;
     setRecentConversations([]);
     setRecentRuns([]);
+    setProjectWorkspaces([]);
     setProjectActivityLoading(true);
     setProjectActivityError("");
     void (async () => {
@@ -425,6 +429,7 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
           throw new Error("Project workspace activity returned invalid or duplicate workspace identities.");
         }
         workspaces = result.items;
+        if (alive) setProjectWorkspaces(workspaces);
       } catch (e) {
         failures.push(`Workspace list: ${errorText(e)}`);
       }
@@ -1152,6 +1157,8 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
                 ) : (
                   <p>{checkoutAvailability.available} checkout{checkoutAvailability.available === 1 ? "" : "s"} confirmed available. Starting a coding task also requires an active workspace and configuration; the task launcher checks all prerequisites before launch.</p>
                 )}
+                <p>{projectWorkspaces.filter(workspace => workspace.status === "active").length} active execution workspace{projectWorkspaces.filter(workspace => workspace.status === "active").length === 1 ? "" : "s"} registered. The launcher also checks that the selected workspace is linked to an active configuration; these counts alone do not establish task readiness.</p>
+                {projectWorkspaces.every(workspace => workspace.status !== "active") && onOpenWorkspaces && <button className="quiet-button" disabled={saving} onClick={() => onOpenWorkspaces(selected.project_id)}>Manage workspaces</button>}
               </section>}
 
               <section className="project-overview-activity" aria-label="Project activity" aria-busy={projectActivityLoading}>
