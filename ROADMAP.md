@@ -107,18 +107,25 @@ The approved product vision and requirements are defined in `docs/PRODUCT-REDESI
 - This is acceptance of the current baseline, not a claim that every future capability or screen is complete. Continue focused accessibility, responsive, and workflow fixes when evidence warrants them.
 
 ### Phase 5 — Hardware and model-runtime management
-**Status: planned; depends on Phase 4 execution lifecycle.**
+**Status: implementation underway; persistent architecture-aware runtime profiles and advisory estimates are implemented, with local validation pending.**
 
 Make local compute use observable, predictable, and efficient without making the desktop unusable.
 
 **Scope**
 - Accurate CPU, RAM, GPU, VRAM, temperature, power, process, and runtime telemetry with explicit unknown/stale states.
-- Model/runtime inventory, compatibility metadata, context/KV-cache estimates, and measured load profiles.
+- Persistent editable model/runtime profiles with architecture metadata and reproducible context/KV-cache estimates; measured load profiles remain future work.
 - Resource admission and scheduling that account for interactive desktop reserves, competing workloads, provider limits, and uncertainty.
 - Managed lifecycle for runtimes Evo explicitly launches: start, readiness checks, health, bounded logs, stop, timeout, and recovery.
 - Runtime profiles and model selection based on measured quality, latency, memory, throughput, and workload needs.
 - Safe context/concurrency selection and graceful defer/reject behavior when capacity is insufficient.
 - User-visible recommendations and reversible controls before any setting is applied.
+
+**Current implementation slice (not Phase 5 acceptance)**
+- Runtime profiles can be created, listed, and updated through the API and Hardware workspace; existing profile rows are migrated in place without losing IDs or saved values.
+- Profiles retain context size, layer count, KV-head count, head dimension, and K/V element sizes. Saved profiles can request an architecture-derived KV-cache estimate against current telemetry.
+- Runtime discovery explicitly labels process-name matches as heuristic and ownership as unverified.
+- Estimates remain advisory. A profile fit is reported as unknown until the model's placement, runtime overhead, and actual allocation behavior can be established with sufficient evidence.
+- No runtime is launched, stopped, or reconfigured by this slice. Local focused/full validation is pending.
 
 **Exit benchmark**
 For representative local workloads, Evo can recommend and execute an authorized runtime configuration, explain expected and observed resource use, avoid oversubscription, and preserve an agreed desktop-responsiveness reserve. Results are measured against a documented baseline.
