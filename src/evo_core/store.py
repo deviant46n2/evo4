@@ -159,7 +159,7 @@ class EvoStore:
                 raise
         return cid
 
-    def list_conversations(self, limit=20, query=None, project_id=None, workspace_id=None, include_archived=False, archived_only=False, offset=0):
+    def list_conversations(self, limit=20, query=None, project_id=None, workspace_id=None, include_archived=False, archived_only=False, offset=0, before_updated_at=None, before_id=None):
         if project_id is not None and (not isinstance(project_id, str) or not project_id.strip()):
             raise ValueError("project_id must be None or a non-empty string")
         if workspace_id is not None and (not isinstance(workspace_id, str) or not workspace_id.strip()):
@@ -168,6 +168,12 @@ class EvoStore:
             raise ValueError("workspace_id requires project_id")
         request_project = project_id.strip() if isinstance(project_id, str) else project_id
         request_workspace = workspace_id.strip() if isinstance(workspace_id, str) else workspace_id
+        if (before_updated_at is None) != (before_id is None):
+            raise ValueError("before_updated_at and before_id must be supplied together")
+        if before_updated_at is not None and (not isinstance(before_updated_at, str) or not before_updated_at.strip()):
+            raise ValueError("before_updated_at must be a non-empty timestamp")
+        if before_id is not None and (not isinstance(before_id, str) or not before_id.strip()):
+            raise ValueError("before_id must be a non-empty conversation ID")
         if request_project is None:
             scope_sql = "(c.project_id IS NULL AND c.workspace_id IS NULL)"
             scope_params = []
@@ -178,6 +184,8 @@ class EvoStore:
             scope_sql = "(c.project_id = ? AND (c.workspace_id IS NULL OR c.workspace_id = ?))"
             scope_params = [request_project, request_workspace]
         archive_sql = " AND c.archived_at IS NOT NULL" if archived_only else ("" if include_archived else " AND c.archived_at IS NULL")
+        cursor_sql = " AND (c.updated_at < ? OR (c.updated_at = ? AND c.id < ?))" if before_updated_at is not None else ""
+        cursor_params = [before_updated_at, before_updated_at, before_id] if before_updated_at is not None else []
         with self.lock:
             if query and query.strip():
                 terms = query.split()
@@ -188,20 +196,24 @@ class EvoStore:
                     for _ in terms
                 )
                 sql = """SELECT c.*, (SELECT COUNT(*) FROM messages m WHERE m.conversation_id=c.id) AS message_count
-                         FROM conversations c WHERE """ + matches + " AND " + scope_sql + archive_sql + """
+                         FROM conversations c WHERE """ + matches + " AND " + scope_sql + archive_sql + cursor_sql + """
                          ORDER BY c.updated_at DESC, c.id DESC LIMIT ?"""
                 patterns = [_like_pattern(term) for term in terms]
-                params = [pattern for pattern in patterns for _ in range(2)] + scope_params + [
-                    max(1, min(int(limit), 500)), max(0, int(offset))
+                params = [pattern for pattern in patterns for _ in range(2)] + scope_params + cursor_params + [
+                    max(1, min(int(limit), 500))
                 ]
-                return self.db.execute(sql + " OFFSET ?", params).fetchall()
+                if before_updated_at is None:
+                    params.append(max(0, int(offset)))
+                    sql += " OFFSET ?"
+                return self.db.execute(sql, params).fetchall()
             sql = """SELECT c.*, (SELECT COUNT(*) FROM messages m WHERE m.conversation_id=c.id) AS message_count
-                     FROM conversations c WHERE """ + scope_sql + archive_sql + """
+                     FROM conversations c WHERE """ + scope_sql + archive_sql + cursor_sql + """
                      ORDER BY c.updated_at DESC, c.id DESC LIMIT ?"""
-            params = scope_params + [
-                max(1, min(int(limit), 500)), max(0, int(offset))
-            ]
-            return self.db.execute(sql + " OFFSET ?", params).fetchall()
+            params = scope_params + cursor_params + [max(1, min(int(limit), 500))]
+            if before_updated_at is None:
+                params.append(max(0, int(offset)))
+                sql += " OFFSET ?"
+            return self.db.execute(sql, params).fetchall()
 
     def get_conversation(self, conversation_id, project_id=None, workspace_id=None):
         if project_id is not None and (not isinstance(project_id, str) or not project_id.strip()):
