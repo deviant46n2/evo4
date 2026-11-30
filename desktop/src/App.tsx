@@ -58,7 +58,7 @@ function assertMessageList(value: unknown): asserts value is Message[] {
   if (!Array.isArray(value) || value.some(message =>
     !message || !Number.isInteger(message.id) || (message.id as number) < 1 ||
     (message.role !== "user" && message.role !== "assistant") || typeof message.content !== "string" ||
-    (message.created_at !== undefined && message.created_at !== null && !isTimestamp(message.created_at))
+    (typeof message.created_at !== "string" || !isTimestamp(message.created_at))
   )) {
     throw new Error("Conversation messages returned an invalid item list.");
   }
