@@ -144,7 +144,10 @@ function isTaskWorkspaceFileContent(value: unknown, operationId: string, path: s
 function isTaskWorkspaceFileChange(value: unknown, operationId: string, path: string, expectedSourceRevision?: string): value is TaskWorkspaceFileChange {
   if (!isTaskWorkspaceRecord(value)) return false;
   return typeof value.change_id === "string" && value.change_id.length > 0 &&
-    value.operation_id === operationId && typeof value.source_revision === "string" &&
+    value.operation_id === operationId &&
+    ((typeof value.source_revision === "string" && value.source_revision.length > 0) ||
+      (value.source_revision === undefined && expectedSourceRevision !== undefined)) &&
+    (expectedSourceRevision === undefined || value.source_revision === undefined || value.source_revision === expectedSourceRevision) &&
     value.path === path && (value.before_sha256 === null || (typeof value.before_sha256 === "string" && /^[a-f0-9]{64}$/.test(value.before_sha256))) &&
     typeof value.after_sha256 === "string" && /^[a-f0-9]{64}$/.test(value.after_sha256) &&
     Number.isSafeInteger(value.size_bytes) && (value.size_bytes as number) >= 0 &&
