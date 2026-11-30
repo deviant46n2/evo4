@@ -6,3 +6,11 @@ __pycache__/
 *.db
 results/
 config.toml
+
+# Build artifacts
+desktop/dist/
+desktop/node_modules/
+desktop/package-lock.json
+desktop/tsconfig.tsbuildinfo
+package-lock.json
+src/evo4.egg-info/
