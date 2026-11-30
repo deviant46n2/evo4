@@ -5,6 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 APP = (ROOT / "desktop" / "src" / "App.tsx").read_text(encoding="utf-8")
 CSS = (ROOT / "desktop" / "src" / "style.css").read_text(encoding="utf-8")
+API = (ROOT / "src" / "evo_core" / "api.py").read_text(encoding="utf-8")
 
 
 class ProjectSidebarNavigationTests(unittest.TestCase):
@@ -45,13 +46,14 @@ class ProjectSidebarNavigationTests(unittest.TestCase):
         self.assertNotIn('setView("projects")', APP)
         self.assertNotIn('view === "projects"', APP)
         self.assertIn('className={`project-action-menu-trigger ', APP)
-        self.assertIn('className={`project-action-menu-trigger ', APP)
         self.assertIn('conversationActionMenuPopoverRef', APP)
         self.assertIn('conversation-action-menu', APP)
         self.assertIn('Move to project', APP)
         self.assertIn('Global conversations', APP)
         self.assertIn('projects.map(project => <button', APP)
         self.assertIn('/move${suffix}', APP)
+        self.assertIn('@app.post("/api/v1/conversations/{conversation_id}/move")', API)
+        self.assertIn('class ConversationMove(BaseModel)', API)
         self.assertIn('Connect local folder…', APP)
         self.assertIn('Connect GitHub repository…', APP)
         self.assertIn('Create GitHub repository…', APP)
