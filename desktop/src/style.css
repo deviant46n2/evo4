@@ -281,3 +281,19 @@
 .chat-activity-detail p{margin:0;color:#aab9c9;font-size:10px;line-height:1.55}
 .chat-activity-detail small{font-size:8px;color:#71849a;overflow-wrap:anywhere}
 @media(max-width:620px){.chat-activity{margin-top:10px}.chat-activity-head{padding:9px 11px}.chat-activity-item summary{padding:9px 11px}.chat-activity-detail{padding-left:26px}}
+
+@media(max-width:680px){
+  .sidebar-expanded .sidebar{position:absolute;inset:0 auto 0 0;z-index:30;width:270px;height:100%;box-shadow:18px 0 48px #0008}
+  .sidebar-expanded .sidebar .brand{justify-content:flex-start;padding:2px 8px 17px}
+  .sidebar-expanded .sidebar .brand-copy,.sidebar-expanded .sidebar .new-chat span,.sidebar-expanded .sidebar .new-chat kbd,.sidebar-expanded .sidebar .nav-label,.sidebar-expanded .sidebar .history-head,.sidebar-expanded .sidebar .search-wrap,.sidebar-expanded .sidebar .history,.sidebar-expanded .sidebar-bottom>div{display:initial}
+  .sidebar-expanded .sidebar .brand-copy{display:block}
+  .sidebar-expanded .sidebar .new-chat{width:100%;height:39px;justify-content:flex-start;padding:0 11px;font-size:12px;margin-top:0}
+  .sidebar-expanded .sidebar .new-chat span{display:inline}
+  .sidebar-expanded .sidebar .new-chat kbd{display:inline}
+  .sidebar-expanded .sidebar .nav-item{width:100%;height:36px;justify-content:flex-start;padding:0 10px;font-size:12px;margin-top:0}
+  .sidebar-expanded .sidebar .nav-icon{font-size:15px}
+  .sidebar-expanded .sidebar .nav-current{display:inline}
+  .sidebar-expanded .sidebar .sidebar-toggle{right:12px;top:21px}
+  .sidebar-expanded .sidebar-bottom{justify-content:flex-start;padding:13px 6px 2px}
+  .sidebar-expanded .sidebar-bottom>div{display:block}
+}
