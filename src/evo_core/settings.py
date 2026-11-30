@@ -310,9 +310,12 @@ def restore_setting(store, assistant, change_id, *, expected_revision):
     )
 
 
+def _setting_tool_name(key):
+    return "set_setting_" + key.replace(".", "_")
+
+
 def setting_tools():
-    keys = list(_DEFINITION_BY_KEY)
-    return [
+    tools = [
         {
             "type": "function",
             "function": {
@@ -328,48 +331,45 @@ def setting_tools():
                 "description": "Read one Evo setting by its exact key.",
                 "parameters": {
                     "type": "object",
-                    "properties": {"key": {"type": "string", "enum": keys}},
+                    "properties": {"key": {"type": "string", "enum": list(_DEFINITION_BY_KEY)}},
                     "required": ["key"],
                     "additionalProperties": False,
                 },
             },
         },
-        {
+    ]
+    # Give each setting its own typed tool. This avoids asking smaller local
+    # models to infer a dependent value type from a separate key argument.
+    for definition in _DEFINITIONS:
+        key = definition["key"]
+        value_type = definition["type"]
+        json_type = "number" if value_type == "number" else value_type
+        example = (
+            "0.35" if value_type == "number"
+            else "4096" if value_type == "integer"
+            else '"Updated assistant instructions"'
+        )
+        tools.append({
             "type": "function",
             "function": {
-                "name": "set_setting",
+                "name": _setting_tool_name(key),
                 "description": (
-                    "Change one Evo setting only when the user explicitly asks for that change. "
-                    "Never change settings for hypothetical discussion or merely because a change was suggested. "
-                    "The value must use its native JSON type: assistant.temperature is a JSON number "
-                    "(for example 0.35, not the quoted string \"0.35\"), integer settings are JSON integers "
-                    "(for example 4096, not 4096.0 or a quoted string), and system.prompt is a JSON string. "
-                    "Do not quote numeric values. Validation is enforced by Evo."
+                    f"Change {key} only when the user explicitly requests this exact setting change. "
+                    f"The value must be a JSON {json_type}; example: {example}. "
+                    "Do not quote numeric values. Evo validates and records the change."
                 ),
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "key": {"type": "string", "enum": keys},
-                        "value": {
-                            "description": (
-                                "Native JSON value for the selected setting. Use an unquoted JSON number "
-                                "for numeric settings (assistant.temperature: 0.35), an unquoted JSON integer "
-                                "for integer settings (assistant.max_tokens: 4096), and a JSON string only "
-                                "for system.prompt."
-                            ),
-                            "anyOf": [
-                                {"type": "number"},
-                                {"type": "string"},
-                            ],
-                        },
+                        "value": {"type": json_type},
                         "change_summary": {"type": "string", "maxLength": 1000},
                     },
-                    "required": ["key", "value"],
+                    "required": ["value"],
                     "additionalProperties": False,
                 },
             },
-        },
-    ]
+        })
+    return tools
 
 
 def execute_setting_tool(store, assistant, name, arguments, conversation_id=None):
@@ -387,11 +387,19 @@ def execute_setting_tool(store, assistant, name, arguments, conversation_id=None
             if item["key"] == arguments["key"]:
                 return {"setting": item}
         raise SettingsValidationError(f"Unknown setting: {arguments['key']}")
-    if name == "set_setting":
-        if set(arguments) - {"key", "value", "change_summary"} or not {"key", "value"} <= set(arguments):
-            raise SettingsValidationError("set_setting requires key and value, with optional change_summary")
+    if name == "set_setting" or name.startswith("set_setting_"):
+        if name == "set_setting":
+            if set(arguments) - {"key", "value", "change_summary"} or not {"key", "value"} <= set(arguments):
+                raise SettingsValidationError("set_setting requires key and value, with optional change_summary")
+            key = arguments["key"]
+        else:
+            key = name[len("set_setting_"):].replace("_", ".")
+            if key not in _DEFINITION_BY_KEY:
+                raise SettingsValidationError(f"Unsupported settings tool: {name}")
+            if set(arguments) - {"value", "change_summary"} or "value" not in arguments:
+                raise SettingsValidationError(f"{name} requires value, with optional change_summary")
         result = update_setting(
-            store, assistant, arguments["key"], arguments["value"],
+            store, assistant, key, arguments["value"],
             source="conversation", conversation_id=conversation_id,
             change_summary=arguments.get("change_summary", "Changed through conversation"),
         )
