@@ -163,6 +163,7 @@ The capabilities endpoint is the source of truth for which future workspace area
 Additional desktop endpoints:
 
 The desktop API exposes:
+- `GET /api/v1/settings`, `PATCH /api/v1/settings/{setting_key}`, and settings-history/restore endpoints. The same validated registry backs the dedicated Settings workspace and chat tools, so supported assistant settings can be inspected or changed in ordinary conversation. Changes persist in the local SQLite database, apply to subsequent turns, use optimistic revision checks in the UI, and retain an auditable history. The initial registry covers response length/temperature, memory retrieval count, conversation-history limits, context budgeting, and trusted assistant instructions. Context budgeting does not resize or reconfigure the inference server.
 - `GET/POST/PATCH /api/v1/configurations...` and revision endpoints for AI configuration management.
 - `GET/POST/PATCH /api/v1/projects...` and `/api/v1/projects/{id}/checkouts` for project and checkout registration.
 - `GET/POST/PATCH /api/v1/workspaces...` for registered workspaces.
