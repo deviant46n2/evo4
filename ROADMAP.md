@@ -8,7 +8,7 @@ The near-term product is a reliable personal assistant and coding/development en
 
 The long-term ambition is broader: a user-controlled substrate for increasingly capable AI systems, potentially including superintelligence, developed through software engineering, memory, context, orchestration, tools, evaluation, and controlled research. That ambition is distant and is not a claim about current capability. Evo must earn each expansion through measured usefulness and reliability.
 
-**Priority order:** useful local execution → effective hardware/runtime management → a dependable GPT-6-to-Evo development loop → measured local intelligence → stronger memory and evaluation → advanced cooperation and controlled self-improvement.
+**Priority order:** establish dependable local execution → consolidate the chat-first product experience → effective hardware/runtime management → a dependable GPT-6-to-Evo development loop → measured local intelligence → stronger memory and evaluation → advanced cooperation and controlled self-improvement.
 
 ## Binding principles
 
