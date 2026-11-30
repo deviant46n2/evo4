@@ -1150,7 +1150,7 @@ export default function App() {
 
   async function submitConversationDialog() {
     const dialog = conversationDialog;
-    if (!dialog || conversationActionBusy) return;
+    if (!dialog || conversationActionBusy || (dialog.kind === "delete" && busy)) return;
     const title = dialog.title.trim();
     if (dialog.kind === "rename" && (!title || title === dialog.conversation.title)) {
       setConversationDialog(null);
@@ -1177,7 +1177,10 @@ export default function App() {
       } else {
         await request(path, { method: "DELETE" });
         if (activeRef.current === dialog.conversation.id) {
+          // Invalidate pending transcript/export work before clearing the deleted conversation.
           activeRef.current = null;
+          conversationOpenRequestRef.current += 1;
+          setLoadingMessages(false);
           delete draftsByKeyRef.current[`conversation:${dialog.conversation.id}`];
           persistDrafts(draftsByKeyRef.current);
           setDraft(draftsByKeyRef.current[`scope:${scopeKey}`] || "");
@@ -1185,8 +1188,9 @@ export default function App() {
           setActiveConversation(null);
           setActive(null);
           setMessages([]);
-      setHasMoreMessages(false);
-      setLoadingOlderMessages(false);
+          setHasMoreMessages(false);
+          setLoadingOlderMessages(false);
+          setCopied(null);
         }
       }
       setConversationDialog(null);
@@ -1404,7 +1408,7 @@ export default function App() {
         </>}
         <div className="conversation-dialog-actions">
           <button type="button" className="quiet-button" disabled={conversationActionBusy} onClick={() => setConversationDialog(null)}>Cancel</button>
-          <button type="submit" className={conversationDialog.kind === "delete" ? "danger-button" : ""} disabled={conversationActionBusy || (conversationDialog.kind === "rename" && !conversationDialog.title.trim())}>
+          <button type="submit" className={conversationDialog.kind === "delete" ? "danger-button" : ""} disabled={conversationActionBusy || (conversationDialog.kind === "delete" && busy) || (conversationDialog.kind === "rename" && !conversationDialog.title.trim())}>
             {conversationActionBusy ? "Saving…" : conversationDialog.kind === "rename" ? "Save name" : "Delete conversation"}
           </button>
         </div>
