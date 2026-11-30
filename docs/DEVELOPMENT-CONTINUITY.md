@@ -42,9 +42,11 @@ If documents conflict, follow this hierarchy and reconcile dependent documents i
 
 ## Current priority
 
-Follow `ROADMAP.md`. Use the adopt-before-build policy and maintain candidate evidence in `docs/OPEN-SOURCE-ADOPTION-REGISTER.md`. The immediate next implementation phase is **Phase 5 — Hardware and model-runtime management**. Phase 4 — Local execution bridge is accepted at `056b199bb3642730df0691982f0de903c38c980f`; preserve its workspace, approval, managed-process, recovery, and evidence contracts as foundations for runtime management.
+Follow `ROADMAP.md`. Use the adopt-before-build policy and maintain candidate evidence in `docs/OPEN-SOURCE-ADOPTION-REGISTER.md`.
 
-The next phases are hardware/model-runtime management, the GPT-6-to-Evo local development loop, measured local intelligence, stronger memory/context, evaluation, and only later advanced cooperative orchestration and controlled autonomy.
+Phase 4 — Local execution bridge is accepted at `056b199bb3642730df0691982f0de903c38c980f`. The immediate product priority is the **chat-first UX consolidation milestone** defined in `ROADMAP.md`: build on the existing chat/conversation foundation and integrate project context, task activity, approvals, execution evidence, and results into a coherent primary workspace. First consolidate and review the living UX brief and source-backed gap map; implementation should be incremental and must preserve existing backend and project-isolation contracts.
+
+After that product milestone, proceed with **Phase 5 — Hardware and model-runtime management**, reusing and validating existing telemetry, resource admission, scheduling, and managed-execution foundations before adding runtime-management components. Then continue with the GPT-6-to-Evo local development loop, measured local intelligence, stronger memory/context, evaluation, and only later advanced cooperative orchestration and controlled autonomy.
 
 Do not resume the live multi-participant cooperative benchmark merely because its design and accounting infrastructure exist. It is deferred to Phase 10 unless the user explicitly changes priority.
 
