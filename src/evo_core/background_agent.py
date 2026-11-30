@@ -219,6 +219,22 @@ def events(connection, run_id, after_id=0, limit=200):
              "payload": json.loads(r["payload_json"]), "created_at": r["created_at"]}
             for r in rows]
 
+def recent_events(connection, run_id, limit=200):
+    """Return the newest bounded event window in chronological display order."""
+    rows = connection.execute(
+        """SELECT id,event_type,payload_json,created_at FROM background_agent_events
+           WHERE run_id=? ORDER BY id DESC LIMIT ?""",
+        (run_id, max(1, min(int(limit), 500)))).fetchall()
+    return [{"id": r["id"], "type": r["event_type"],
+             "payload": json.loads(r["payload_json"]), "created_at": r["created_at"]}
+            for r in reversed(rows)]
+
+def event_count(connection, run_id):
+    row = connection.execute(
+        "SELECT COUNT(*) AS total FROM background_agent_events WHERE run_id=?",
+        (run_id,)).fetchone()
+    return int(row["total"] if row is not None else 0)
+
 def recover(connection):
     """A process restart cannot safely resume an in-flight provider/tool call."""
     rows = connection.execute(
