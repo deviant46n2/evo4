@@ -632,14 +632,14 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       if (
         !isProvisionResult(result) ||
         result.status !== "completed" || !result.canonical_path ||
-        !result.project?.project_id || result.project.name !== provisionName.trim() ||
+        !result.project?.project_id || result.project.name !== provisionName.trim() || result.project.version !== 1 ||
         result.project.status !== "active" ||
-        !result.checkout?.checkout_id || result.checkout.project_id !== result.project.project_id ||
+        !result.checkout?.checkout_id || result.checkout.project_id !== result.project.project_id || result.checkout.version !== 1 ||
         result.checkout.canonical_path !== result.canonical_path ||
         result.checkout.availability_status !== "available" ||
         result.workspace_bound !== Boolean(configurationId) ||
         (configurationId && (
-          !result.workspace?.workspace_id || result.workspace.status !== "active" ||
+          !result.workspace?.workspace_id || result.workspace.status !== "active" || result.workspace.version !== 1 ||
           result.workspace.project_id !== result.project.project_id ||
           result.workspace.configuration_id !== configurationId ||
           result.workspace.configuration_revision_id !== revisionId ||
@@ -694,7 +694,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
           default_ref: nullable(defaultRef),
           project_type: nullable(projectType),
         }));
-        if (!isProject(created) || created.name !== projectName.trim() || created.status !== "active") {
+        if (!isProject(created) || created.name !== projectName.trim() || created.status !== "active" || created.version !== 1) {
           throw new Error("Project creation returned mismatched project identity or fields.");
         }
         result = created;
@@ -823,7 +823,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             last_known_commit: nullable(checkoutCommit),
           }),
         );
-        if (!isCheckout(created) || created.project_id !== selected.project_id) {
+        if (!isCheckout(created) || created.project_id !== selected.project_id || created.version !== 1) {
           throw new Error("Checkout registration returned a different project or missing checkout identity.");
         }
         if (mutationGeneration === generation.current) {
