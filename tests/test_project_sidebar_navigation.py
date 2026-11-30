@@ -23,18 +23,24 @@ class ProjectSidebarNavigationTests(unittest.TestCase):
         self.assertIn('if (!expanded) switchScope(project.project_id, null)', APP)
         self.assertIn('startProjectConversation(project.project_id, false)', APP)
 
-    def test_global_conversation_list_excludes_project_conversations_even_when_project_history_is_loaded(self):
+    def test_one_sidebar_history_follows_selected_project_and_global_search(self):
         self.assertIn('const globalConversations = conversations.filter(conversation => !conversation.project_id && !conversation.workspace_id)', APP)
-        self.assertIn('{globalConversations.map(conversation =>', APP)
-        self.assertIn('{globalConversations.length + (showPinnedActiveConversation && !showArchived ? 1 : 0)}', APP)
-        self.assertIn('{!loadingConversations && globalConversations.length === 0', APP)
-        self.assertIn('const activeConversationIsGlobal = Boolean(activeConversation &&', APP)
-        self.assertIn('activeConversationIsGlobal &&', APP)
+        self.assertIn('const visibleConversations = search.trim()', APP)
+        self.assertIn('conversations.filter(conversation => conversation.project_id === scopeProjectId)', APP)
+        self.assertIn(': globalConversations;', APP)
+        self.assertIn('{visibleConversations.map(conversation =>', APP)
+        self.assertIn('{visibleConversations.length + (showPinnedActiveConversation && !showArchived ? 1 : 0)}', APP)
+        self.assertIn('{!loadingConversations && visibleConversations.length === 0', APP)
+        self.assertIn('aria-label="Search all conversations"', APP)
+        self.assertIn('placeholder="Search all conversations…"', APP)
+        self.assertIn('Search results across all conversations', APP)
         self.assertIn('assertConversationList(items, { projectId: scopeProjectId, workspaceId: scopeWorkspaceId }, true)', APP)
         self.assertNotIn('all-conversations-link', APP)
 
-    def test_project_conversation_rows_remain_scoped_to_their_project(self):
-        self.assertIn('conversation.project_id === project.project_id && (showArchived', APP)
+    def test_project_navigation_has_no_duplicate_conversation_search_or_list(self):
+        self.assertNotIn('Search project conversations', APP)
+        self.assertNotIn('project-conversation-row', APP)
+        self.assertEqual(APP.count('className="search-wrap"'), 1)
         self.assertIn('Project details and settings', APP)
         self.assertIn('>Workspaces</button>', APP)
 
