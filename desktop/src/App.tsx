@@ -2048,7 +2048,7 @@ export default function App() {
                 }}
               >···</button>
               {projectActionMenu?.projectId === project.project_id && createPortal(
-                <div ref={projectActionMenuPopoverRef} className="project-action-menu-popover project-action-menu-floating" role="menu" aria-label={"Actions for " + project.name}>
+                <div ref={projectActionMenuPopoverRef} style={{ top: projectActionMenu.top, left: projectActionMenu.left }} className="project-action-menu-popover project-action-menu-floating" role="menu" aria-label={"Actions for " + project.name}>
                   <button type="button" role="menuitem" onClick={() => { setProjectActionMenu(null); openProjectAction(project, "folder"); }}>Connect local folder…</button>
                   <button type="button" role="menuitem" onClick={() => { setProjectActionMenu(null); openProjectAction(project, "github"); }}>Connect GitHub repository…</button>
                   <button type="button" role="menuitem" onClick={() => { setProjectActionMenu(null); window.open("https://github.com/new", "_blank", "noopener,noreferrer"); openProjectAction(project, "github"); }}>Create GitHub repository…</button>
