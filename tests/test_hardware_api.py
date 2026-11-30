@@ -159,9 +159,10 @@ class HardwareApiTests(unittest.TestCase):
     def test_workload_api_models_reject_non_finite_resource_estimates(self):
         for model, base in ((WorkloadAssessment, {}), (SchedulerJobInput, {"name": "test"})):
             for field in ("estimated_vram_mib", "estimated_ram_mib"):
-                with self.subTest(model=model.__name__, field=field):
-                    with self.assertRaises(ValueError):
-                        model(**{**base, field: float("nan")})
+                for invalid in (float("nan"), float("inf"), float("-inf")):
+                    with self.subTest(model=model.__name__, field=field, value=invalid):
+                        with self.assertRaises(ValueError):
+                            model(**{**base, field: invalid})
 
     def test_experiments_endpoint_reports_empty_initialized_lab_database(self):
         payload = self.routes["/api/v1/experiments"](limit=30)
