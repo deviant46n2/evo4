@@ -64,9 +64,11 @@ class HardwareApiTests(unittest.TestCase):
 
     def test_runtime_profiles_can_be_created_updated_and_estimated_without_launching(self):
         create = self._route("/api/v1/hardware/profiles", "POST")
+        model_file = Path(self.temp.name) / "qwen-test.gguf"
+        model_file.write_bytes(b"x" * (2 * 1024 * 1024))
         payload = RuntimeProfileInput(
-            name="Qwen local baseline", model="Qwen 27B", runtime="llama.cpp",
-            context_size=65536, layers=64, kv_heads=8, head_dim=128,
+            name="Qwen local baseline", model="Qwen 27B", model_file=str(model_file),
+            runtime="llama.cpp", context_size=65536, layers=64, kv_heads=8, head_dim=128,
             key_bytes=1, value_bytes=1,
         )
         saved = create(payload)
@@ -99,6 +101,7 @@ class HardwareApiTests(unittest.TestCase):
         self.assertEqual(estimate["estimate"]["kv_cache_mib_estimate"],
                          round(98304 * 64 * 8 * 128 * 2 / 1048576 * 1.15, 1))
         self.assertEqual(estimate["estimate"]["vram_free_mib"], 10384)
+        self.assertEqual(estimate["estimate"]["model_file_mib"], 2.0)
         self.assertEqual(estimate["assessment"], "unknown")
         self.assertTrue(estimate["limitations"])
         self.assertEqual(len(self._route("/api/v1/hardware/profiles", "GET")()), 1)
