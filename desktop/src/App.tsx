@@ -1504,7 +1504,8 @@ export default function App() {
           {conversationRuns.map(run => <div className="conversation-activity-row" key={run.id}>
             <span className={`run-status ${run.background_task?.status || run.status}`}>{(run.background_task?.status || run.status).replaceAll("_", " ")}</span>
             <span>{String(run.metadata.request || run.summary || run.kind)}</span>
-            <small>{new Date(run.started_at).toLocaleString()}</small>
+            <small>Started {new Date(run.started_at).toLocaleString()}{run.finished_at ? ` · Finished ${new Date(run.finished_at).toLocaleString()}` : ""}</small>
+            {run.summary && <p className="conversation-run-summary">{run.summary}</p>}
             {typeof run.metadata.task_workspace_operation_id === "string" && <ConversationTaskReview operationId={run.metadata.task_workspace_operation_id}/>}
             <button className="quiet-button" onClick={() => { setFocusedAgentRun(run.id); setView("agents"); }}>Inspect</button>
             {run.background_task && ["queued", "running", "awaiting_approval", "cancel_requested"].includes(run.background_task.status) &&
