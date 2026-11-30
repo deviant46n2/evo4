@@ -1271,5 +1271,15 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("project-overview-row-summary", CSS)
 
 
+    def test_task_launcher_reports_specific_missing_prerequisites(self):
+        self.assertIn("activeProjectWorkspaces.length === 0", AGENT_WORKSPACES)
+        self.assertIn("configurations.length === 0", AGENT_WORKSPACES)
+        self.assertIn("configuredProjectWorkspaces.length === 0", AGENT_WORKSPACES)
+        self.assertIn("scopedWorkspaces.length === 0 && conversationWorkspaceId", AGENT_WORKSPACES)
+        self.assertIn("No registered checkout is attached", AGENT_WORKSPACES)
+        self.assertIn("not confirmed available", AGENT_WORKSPACES)
+        self.assertIn("{readinessMessage ||", AGENT_WORKSPACES)
+
+
 if __name__ == "__main__":
     unittest.main()
