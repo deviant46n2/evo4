@@ -6,6 +6,7 @@ from evo_core.conversational_controls import (
     apply_deferred_action,
     execute_control_tool,
 )
+from evo_core.platform_registry import initialize_platform_registry
 from evo_core.store import EvoStore
 
 
@@ -23,9 +24,10 @@ class ConversationalControlsTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.store = EvoStore(Path(self.temp.name) / "evo.sqlite3")
+        initialize_platform_registry(self.store)
         self.assistant = _Assistant(self.store)
         self.conversation_id = self.assistant.new_conversation("Current")
-        
+
     def tearDown(self):
         self.store.close()
         self.temp.cleanup()
