@@ -578,11 +578,13 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
   const [review, setReview] = useState<TaskWorkspaceReview | null>(null);
   const [operationStatus, setOperationStatus] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const generation = useRef(0);
   const hasChecked = useRef(false);
   const refresh = useCallback(async () => {
     const token = ++generation.current;
+    setRefreshing(true);
     if (!hasChecked.current) setLoading(true);
     setError("");
     try {
@@ -611,7 +613,7 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
     } catch (e) {
       if (token === generation.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      if (token === generation.current) { hasChecked.current = true; setLoading(false); }
+      if (token === generation.current) { hasChecked.current = true; setLoading(false); setRefreshing(false); }
     }
   }, [operationId]);
   useEffect(() => {
@@ -628,7 +630,7 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
     <div className="conversation-task-review-body">
       <div className="conversation-task-review-toolbar">
         {review && <small>Source {review.source_revision.slice(0, 12)} · Current HEAD {review.current_head.slice(0, 12)} · {review.patch_bytes.toLocaleString()} patch bytes</small>}
-        <button type="button" className="quiet-button" disabled={loading} onClick={() => void refresh()}>{loading ? "Refreshing…" : "Refresh review"}</button>
+        <button type="button" className="quiet-button" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh review"}</button>
       </div>
       {error && <p className="activity-error" role="status">{error}</p>}
       {!review && !error && operationStatus === "provisioning" && <p className="policy-note">The isolated workspace is still being prepared. This review will appear automatically when preparation finishes.</p>}
