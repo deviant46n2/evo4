@@ -338,7 +338,10 @@ class EvoAssistant:
             messages[0]["content"] += (
                 "\n\nEvo capability-control contract: You may use the registered Settings, conversation, "
                 "and project tools to inspect or change Evo state. Read-only tools may be used to answer "
-                "questions. Each setting has its own set_setting_* tool with a fixed setting key and a typed value: "
+                "questions. Use list_setting_history to inspect recorded changes and identify the exact change_id; "
+                "use restore_setting with that exact ID only when the user explicitly asks to restore/revert a recorded change. "
+                "Never claim a restore succeeded unless the tool result reports restored=true. "
+                "Each setting has its own set_setting_* tool with a fixed setting key and a typed value: "
                 "temperature tools require JSON numbers, integer-setting tools require JSON integers, "
                 "and the system.prompt tool requires a JSON string. Call the tool matching the exact setting; "
                 "never send numeric values as quoted strings. "
@@ -398,7 +401,7 @@ class EvoAssistant:
                     name = function.get("name", "")
                     try:
                         arguments = function.get("arguments", {})
-                        if name in {"list_settings", "get_setting", "set_setting"} or name.startswith("set_setting_"):
+                        if name in {"list_settings", "get_setting", "list_setting_history", "restore_setting", "set_setting"} or name.startswith("set_setting_"):
                             tool_result = execute_setting_tool(
                                 self.store, self, name, arguments, conversation_id=conversation_id,
                             )
