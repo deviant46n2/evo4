@@ -365,6 +365,7 @@ export function ConfigurationsWorkspace() {
           result.configuration.status !== selected.status ||
           result.configuration.name !== name.trim() ||
           result.configuration.version !== selected.version + 1 ||
+          result.configuration.updated_at === selected.updated_at ||
           result.revision.configuration_id !== selected.configuration_id ||
           result.configuration.current_revision_id !== result.revision.revision_id ||
           result.revision.parent_revision_id !== selected.current_revision_id ||
@@ -444,6 +445,7 @@ export function ConfigurationsWorkspace() {
         result.revision.configuration_id !== selected.configuration_id ||
         result.configuration.current_revision_id !== result.revision.revision_id ||
         result.configuration.version !== selected.version + 1 ||
+        result.configuration.updated_at === selected.updated_at ||
         result.revision.parent_revision_id !== selected.current_revision_id ||
         result.revision.revision_number !== previousRevision.revision_number + 1 ||
         !result.revision.revision_id ||
@@ -487,7 +489,7 @@ export function ConfigurationsWorkspace() {
           updated.status !== nextStatus || updated.version !== selected.version + 1 ||
           updated.current_revision_id !== selected.current_revision_id ||
           updated.name !== selected.name || updated.description !== selected.description ||
-          updated.created_at !== selected.created_at) {
+          updated.created_at !== selected.created_at || updated.updated_at === selected.updated_at) {
         throw new Error("Configuration status update returned an unexpected identity, version, or immutable configuration snapshot.");
       }
       setSelected(updated);
