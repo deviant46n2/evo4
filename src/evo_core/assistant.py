@@ -1,6 +1,21 @@
 import inspect
 import json
 import re
+
+_RESTORE_SETTING_CHANGE_ID = re.compile(
+    r"\\b(?:restore|revert|undo)\\b"
+    r"(?:(?!\\b(?:restore|revert|undo)\\b).){0,120}?"
+    r"\\b(?:change(?:_id)?|history\\s+entry|entry)\\s*#?\\s*(\\d+)\\b",
+    re.IGNORECASE,
+)
+
+
+def explicit_settings_restore_change_id(user_text):
+    """Return a numbered history ID only for an explicit restore/revert request."""
+    match = _RESTORE_SETTING_CHANGE_ID.search(user_text or "")
+    return int(match.group(1)) if match else None
+
+
 from .provider import OpenAICompatibleProvider
 from .store import EvoStore
 
@@ -368,7 +383,30 @@ class EvoAssistant:
                 temperature=self.config.temperature, on_token=token_callback, **kwargs,
             )
 
-        result = call_provider(messages, on_token, tools)
+        forced_restore_id = explicit_settings_restore_change_id(user_text) if tools else None
+        if forced_restore_id is not None:
+            # Explicit, numbered restore requests are deterministic user commands.
+            # Do not leave this critical mutation to probabilistic tool selection.
+            from .settings import execute_setting_tool
+            try:
+                restore_result = execute_setting_tool(
+                    self.store, self, "restore_setting",
+                    {"change_id": forced_restore_id}, conversation_id=conversation_id,
+                )
+            except Exception as exc:
+                restore_result = {"error": str(exc), "restored": False}
+            messages.append({
+                "role": "system",
+                "content": (
+                    "Evo deterministically processed the user's explicit numbered settings restore request. "
+                    "This is the authoritative operation result; do not attempt another mutation. "
+                    "Report success only if restored is true. Operation result: "
+                    + json.dumps(restore_result, ensure_ascii=False, default=str)
+                ),
+            })
+            result = call_provider(messages, on_token, None)
+        else:
+            result = call_provider(messages, on_token, tools)
         control_actions = []
         deferred_actions = []
         if tools:
