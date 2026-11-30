@@ -749,7 +749,12 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     if (!request.trim() || busy || !workspaceId) return;
     setBusy(true); setError("");
     try {
-      const result = await api<{run_id: string;task_workspace_operation_id?:string}>("/agents", json({ request: request.trim(), workspace_id: workspaceId, isolate_workspace: isolateWorkspace, ...(conversationId ? { conversation_id: conversationId } : {}) }));
+      const result = await api<unknown>("/agents", json({ request: request.trim(), workspace_id: workspaceId, isolate_workspace: isolateWorkspace, ...(conversationId ? { conversation_id: conversationId } : {}) }));
+      if (!isTaskWorkspaceRecord(result) || typeof result.run_id !== "string" || !result.run_id.trim() ||
+          (result.task_workspace_operation_id !== undefined &&
+            (typeof result.task_workspace_operation_id !== "string" || !result.task_workspace_operation_id.trim()))) {
+        throw new Error("Agent start returned invalid run or task workspace identity evidence.");
+      }
       setRequest(""); resetTaskWorkspaceInspection(); setSelected(result.run_id); await refresh(); await refreshDetail(result.run_id);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
@@ -759,7 +764,10 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     if (!request.trim() || planning || busy || !workspaceId) return;
     setPlanning(true); setError(""); setPlan(null);
     try {
-      const result = await api<AgentPlan>("/agents/plans", json({request:request.trim(),workspace_id:workspaceId,...(conversationId?{conversation_id:conversationId}:{})}));
+      const result = await api<unknown>("/agents/plans", json({request:request.trim(),workspace_id:workspaceId,...(conversationId?{conversation_id:conversationId}:{})}));
+      if (!isTaskWorkspaceRecord(result) || typeof result.id !== "string" || !isAgentPlanDetail(result, result.id)) {
+        throw new Error("Agent plan proposal returned invalid lifecycle or step evidence.");
+      }
       setPlan(result); await refreshPlans();
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setPlanning(false); }
@@ -772,7 +780,11 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
       if (plan.status === "proposed") await api("/agents/plans/" + encodeURIComponent(plan.id) + "/approve" + scopeSuffix(), json({}));
       const executeScope = scopeSuffix();
       const isolateQuery = isolateWorkspace ? (executeScope ? "&" : "?") + "isolate_workspace=true" : "";
-      const result = await api<{plan_id:string;run_id:string}>("/agents/plans/" + encodeURIComponent(plan.id) + "/execute" + executeScope + isolateQuery, json({}));
+      const result = await api<unknown>("/agents/plans/" + encodeURIComponent(plan.id) + "/execute" + executeScope + isolateQuery, json({}));
+      if (!isTaskWorkspaceRecord(result) || result.plan_id !== plan.id ||
+          typeof result.run_id !== "string" || !result.run_id.trim()) {
+        throw new Error("Agent plan execution returned invalid plan or run identity evidence.");
+      }
       resetTaskWorkspaceInspection();
       setSelected(result.run_id); await loadPlan(plan.id); await refresh(); await refreshPlans(); await refreshDetail(result.run_id);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); await loadPlan(plan.id); }
