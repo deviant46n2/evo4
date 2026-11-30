@@ -1047,6 +1047,21 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function createTaskFile"):])
         self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function saveTaskFile"):])
 
+    def test_task_workspace_lifecycle_records_are_validated_and_inspection_is_generation_safe(self):
+        self.assertIn("function isTaskWorkspaceOperation(value: unknown)", AGENT_WORKSPACES)
+        self.assertIn("function isTaskWorkspaceOperationList(value: unknown, projectId: string | null)", AGENT_WORKSPACES)
+        self.assertIn("function isTaskWorkspaceOperationDetail(value: unknown, operationId: string)", AGENT_WORKSPACES)
+        self.assertIn("Task workspace operation list returned invalid, duplicate, or cross-project records.", AGENT_WORKSPACES)
+        self.assertIn("Task workspace operation detail returned invalid or mismatched lifecycle evidence.", AGENT_WORKSPACES)
+        inspect_start = AGENT_WORKSPACES.index("async function inspectTaskOperation")
+        inspect_end = AGENT_WORKSPACES.index("async function loadTaskFiles", inspect_start)
+        inspect = AGENT_WORKSPACES[inspect_start:inspect_end]
+        self.assertIn("const token = ++taskOperationGeneration.current", inspect)
+        self.assertIn("token !== taskOperationGeneration.current", inspect)
+        self.assertIn("if (token === taskOperationGeneration.current) setTaskOperationBusy(false)", inspect)
+        scope_start = AGENT_WORKSPACES.index("useEffect(() => {\n    runsGeneration.current")
+        self.assertIn("taskOperationGeneration.current += 1", AGENT_WORKSPACES[scope_start:])
+
     def test_task_workspace_file_responses_are_validated_before_use(self):
         self.assertIn("function isTaskWorkspaceFileListing(value: unknown, operationId: string, path: string)", AGENT_WORKSPACES)
         self.assertIn("function isTaskWorkspaceFileContent(value: unknown, operationId: string, path: string)", AGENT_WORKSPACES)
