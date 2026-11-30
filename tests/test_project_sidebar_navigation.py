@@ -8,28 +8,48 @@ CSS = (ROOT / "desktop" / "src" / "style.css").read_text(encoding="utf-8")
 
 
 class ProjectSidebarNavigationTests(unittest.TestCase):
-    def test_sidebar_renders_projects_as_an_expanding_navigation_area(self):
+    def test_projects_and_conversations_are_independent_sidebar_sections(self):
         self.assertIn('aria-label="Projects"', APP)
+        self.assertIn('aria-label="Conversations"', APP)
+        self.assertIn('className="projects-navigation-heading"', APP)
+        self.assertIn('className="conversations-navigation-heading"', APP)
+        self.assertIn('aria-label="Create project"', APP)
+        self.assertIn('aria-label="New conversation"', APP)
+
+    def test_project_rows_expand_and_select_project_creation_scope(self):
         self.assertIn('className="project-navigation-trigger"', APP)
         self.assertIn('aria-expanded={expanded}', APP)
         self.assertIn('setExpandedProjectId(nextExpanded)', APP)
-
-    def test_expanding_a_project_sets_the_new_conversation_scope(self):
         self.assertIn('if (!expanded) switchScope(project.project_id, null)', APP)
         self.assertIn('startProjectConversation(project.project_id, false)', APP)
 
-    def test_project_navigation_exposes_conversations_and_project_details(self):
-        self.assertIn('className={active === conversation.id ? "project-conversation-row active" : "project-conversation-row"}', APP)
+    def test_global_conversation_list_includes_project_and_global_conversations(self):
+        self.assertIn('assertConversationList(items, { projectId: scopeProjectId, workspaceId: scopeWorkspaceId }, true)', APP)
+        self.assertIn('conversation.project_id ? (projectNames[conversation.project_id] || "Project conversation")', APP)
+        self.assertNotIn('all-conversations-link', APP)
+
+    def test_project_conversation_rows_remain_scoped_to_their_project(self):
+        self.assertIn('conversation.project_id === project.project_id && (showArchived', APP)
         self.assertIn('Project details and settings', APP)
         self.assertIn('>Workspaces</button>', APP)
 
-    def test_global_conversation_navigation_remains_available(self):
-        self.assertIn('all-conversations-link', APP)
-        self.assertIn('switchScope(null, null)', APP)
+    def test_global_new_conversation_explicitly_uses_global_scope(self):
+        self.assertIn('createConversation({ projectId: null, workspaceId: null })', APP)
+        self.assertIn('scopeBodyFor(targetScope)', APP)
 
-    def test_project_navigation_has_collapsed_sidebar_styles(self):
-        self.assertIn('.sidebar.collapsed .project-navigation-trigger', CSS)
-        self.assertIn('.project-navigation-details', CSS)
+    def test_project_creation_wizard_uses_existing_project_and_checkout_apis(self):
+        self.assertIn('project-wizard-backdrop', APP)
+        self.assertIn('Import Git repository', APP)
+        self.assertIn('Select local folder', APP)
+        self.assertIn('git_remote: projectWizardSource === "git" ? projectWizardGitRemote.trim() : null', APP)
+        self.assertIn('/checkouts', APP)
+        self.assertIn('The remote is saved to the project. This flow does not clone the repository.', APP)
+
+    def test_sidebar_sections_and_wizard_have_responsive_styles(self):
+        self.assertIn('.conversations-navigation', CSS)
+        self.assertIn('.sidebar.collapsed .conversations-navigation-heading', CSS)
+        self.assertIn('.project-wizard-backdrop', CSS)
+        self.assertIn('.project-wizard-sources', CSS)
 
 
 if __name__ == "__main__":
