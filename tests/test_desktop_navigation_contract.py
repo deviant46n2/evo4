@@ -1267,6 +1267,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('typeof value.configuration_revision_id === "string"', PROJECTS)
         self.assertIn("activeConfigurationWorkspaceCount", PROJECTS)
         self.assertIn("configuration.current_revision_id === workspace.configuration_revision_id", PROJECTS)
+        self.assertIn("activeConfigurationIdentityMatchCount", PROJECTS)
+        self.assertIn("not its current revision", PROJECTS)
         self.assertIn("No active project workspace is linked to an active configuration", PROJECTS)
         self.assertIn("onOpenConfigurations", PROJECTS)
         self.assertIn("onOpenConfigurations={() => setView(\"configurations\")}", APP)
