@@ -3,9 +3,10 @@ import json
 import re
 
 _RESTORE_SETTING_CHANGE_ID = re.compile(
-    r"\\b(?:restore|revert|undo)\\b"
-    r"(?:(?!\\b(?:restore|revert|undo)\\b).){0,120}?"
-    r"\\b(?:change(?:_id)?|history\\s+entry|entry)\\s*#?\\s*(\\d+)\\b",
+    r"^\s*(?:(?:please|can you|could you|would you)\s+)?"
+    r"(?:restore|revert|undo)\b"
+    r"(?:(?!\b(?:restore|revert|undo)\b).){0,120}?"
+    r"\b(?:change(?:_id)?|history\s+entry|entry)\s*#?\s*(\d+)\b",
     re.IGNORECASE,
 )
 
