@@ -316,6 +316,12 @@ function isTaskWorkspaceOperationList(value: unknown, projectId: string | null):
   return new Set(ids).size === ids.length &&
     (!projectId || value.items.every(item => (item as TaskWorkspaceOperation).project_id === projectId));
 }
+function taskWorkspaceDestinationObservation(detail: TaskWorkspaceOperationDetail): string {
+  const filesystem = detail.filesystem;
+  return filesystem.path_is_symlink ? "is a symbolic link" :
+    filesystem.path_is_directory ? "directory exists" :
+    filesystem.path_exists ? "path exists but is not a directory" : "path is not present";
+}
 function isTaskWorkspaceOperationStatusDetail(value: unknown, operationId: string): value is TaskWorkspaceOperationDetail {
   if (!isTaskWorkspaceOperation(value) || value.operation_id !== operationId) return false;
   const detail = value as TaskWorkspaceOperationDetail;
@@ -646,15 +652,20 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
       {operationDetail?.operation_id === operationId && operationDetail.status === "recovery_required" && <div className="conversation-task-review-warning conversation-task-review-recovery" role="status">
         <strong>Recovery inspection required</strong>
         <p>{operationDetail.recovery_guidance || "Inspect the recorded destination and Git worktree metadata before taking action."}</p>
-        <small>Recorded destination: {operationDetail.filesystem.path_is_symlink ? "is a symbolic link" : operationDetail.filesystem.path_is_directory ? "directory exists" : operationDetail.filesystem.path_exists ? "path exists but is not a directory" : "path is not present"} · {operationDetail.error_recorded ? "an error was recorded" : "no error detail was recorded"}</small>
+        <small>Recorded destination: {taskWorkspaceDestinationObservation(operationDetail)} · {operationDetail.error_recorded ? "an error was recorded" : "no error detail was recorded"}</small>
       </div>}
       {operationDetail?.operation_id === operationId && operationDetail.status === "provisioning" && <p className="policy-note" role="status">
         {operationDetail.filesystem.path_is_symlink ? "The recorded destination is a symbolic link; inspect it before taking action." : operationDetail.filesystem.path_is_directory ? "The destination directory exists while provisioning remains unresolved." : operationDetail.filesystem.path_exists ? "The destination path exists but is not a directory." : "The destination directory has not appeared yet."}
       </p>}
+      {operationDetail?.operation_id === operationId && operationDetail.status === "failed" && <div className="conversation-task-review-warning conversation-task-review-recovery" role="status">
+        <strong>Workspace creation failed; inspect destination before retrying</strong>
+        <p>The operation is recorded as failed. Check the destination observation and recorded error state before deciding whether another attempt is safe.</p>
+        <small>Recorded destination: {taskWorkspaceDestinationObservation(operationDetail)} · {operationDetail.error_recorded ? "an error was recorded" : "no error detail was recorded"}</small>
+      </div>}
       {operationDetail?.operation_id === operationId && operationDetail.status === "completed" && !review && <div className="conversation-task-review-warning conversation-task-review-recovery" role="status">
         <strong>Workspace created; review evidence unavailable</strong>
         <p>The operation is recorded as completed, but its review artifact could not be loaded. Refresh to retry retrieving the review.</p>
-        <small>Recorded destination: {operationDetail.filesystem.path_is_symlink ? "is a symbolic link" : operationDetail.filesystem.path_is_directory ? "directory exists" : operationDetail.filesystem.path_exists ? "path exists but is not a directory" : "path is not present"} · {operationDetail.error_recorded ? "an error was recorded" : "no error detail was recorded"}</small>
+        <small>Recorded destination: {taskWorkspaceDestinationObservation(operationDetail)} · {operationDetail.error_recorded ? "an error was recorded" : "no error detail was recorded"}</small>
       </div>}
       {review && <>
         {(!review.stable || review.unstable || review.status !== "ok") && <p className="conversation-task-review-warning" role="status">Review evidence needs attention · {review.status.replaceAll("_", " ")}{review.unstable ? " · workspace changed during review" : ""}</p>}
