@@ -1438,6 +1438,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('window.confirm("Discard unsaved edits to " + taskFileContent.path + " and continue?")', AGENT_WORKSPACES)
         self.assertIn("function navigateTaskFileDirectory(operationId: string, path = \"\")", AGENT_WORKSPACES)
         self.assertIn("function inspectTaskFile(operationId: string, path: string)", AGENT_WORKSPACES)
+        self.assertIn("if (!confirmTaskFileNavigation()) return;", AGENT_WORKSPACES)
         self.assertIn("if(!confirmTaskFileNavigation())return;void loadTaskFiles", AGENT_WORKSPACES)
         self.assertIn("navigateTaskFileDirectory(String(detail.metadata.task_workspace_operation_id),item.path)", AGENT_WORKSPACES)
         self.assertIn("inspectTaskFile(String(detail.metadata.task_workspace_operation_id),item.path)", AGENT_WORKSPACES)
