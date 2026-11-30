@@ -1047,6 +1047,17 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function createTaskFile"):])
         self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function saveTaskFile"):])
 
+    def test_agent_run_and_plan_detail_responses_validate_nested_evidence(self):
+        self.assertIn("function isRunDetail(value: unknown, runId: string)", AGENT_WORKSPACES)
+        self.assertIn("function isAgentPlanDetail(value: unknown, planId: string)", AGENT_WORKSPACES)
+        self.assertIn("Agent run detail returned invalid or mismatched event evidence.", AGENT_WORKSPACES)
+        self.assertIn("Agent plan detail returned invalid or mismatched lifecycle evidence.", AGENT_WORKSPACES)
+        self.assertIn("Number.isSafeInteger(event.id)", AGENT_WORKSPACES)
+        self.assertIn("const stepIds = new Set<string>()", AGENT_WORKSPACES)
+        self.assertIn("const eventIds = new Set<number>()", AGENT_WORKSPACES)
+        self.assertIn("api<unknown>(\"/agents/plans/\"", AGENT_WORKSPACES)
+        self.assertIn("api<unknown>(\"/agents/\"", AGENT_WORKSPACES)
+
     def test_agent_run_and_plan_lists_validate_records_and_reject_duplicate_ids(self):
         self.assertIn("function isRunRecord(value: unknown)", AGENT_WORKSPACES)
         self.assertIn("function isRunList(value: unknown)", AGENT_WORKSPACES)
