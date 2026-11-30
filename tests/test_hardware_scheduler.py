@@ -135,11 +135,20 @@ class WorkloadSchedulerTests(unittest.TestCase):
                 workload = {"kind": "benchmark", "gpu_heavy": True,
                             "estimated_vram_mib": 1024, "estimated_ram_mib": 256}
                 workload[key] = invalid
+                with self.subTest(field=key, value=invalid):
+                    result = assess_workload(self.sample, workload)
+                    self.assertEqual(result["decision"], "unknown")
+                    self.assertFalse(result["process_actions"])
+                    self.assertFalse(result["preemption"])
+
+    def test_non_finite_telemetry_is_treated_as_unknown(self):
+        for key in ("gpu_memory_total_mib", "gpu_memory_used_mib", "ram_available_bytes"):
+            sample = dict(self.sample)
+            sample[key] = float("nan")
             with self.subTest(field=key):
-                result = assess_workload(self.sample, workload)
+                result = assess_workload(sample, {"kind": "benchmark", "gpu_heavy": True,
+                    "estimated_vram_mib": 1024, "estimated_ram_mib": 256})
                 self.assertEqual(result["decision"], "unknown")
-                self.assertFalse(result["process_actions"])
-                self.assertFalse(result["preemption"])
 
     def test_non_finite_resource_reserves_are_rejected(self):
         for key in ("reserve_vram_mib", "reserve_ram_mib"):
