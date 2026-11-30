@@ -17,7 +17,7 @@ Current collaboration:
 
 ## Approved product direction
 
-The chat-first UI/UX vision has been reviewed and approved. `docs/PRODUCT-REDESIGN-PLAN.md` is the product design brief: one continuous assistant identity, chat as the primary interaction surface, project-centered conversations and knowledge, unobtrusive activity, automatic memory synthesis, replaceable models/workflows, and local execution under user control. Approval covers the product vision only; implementation and user-facing acceptance remain pending. Future capabilities such as voice, mobile control, extensive background autonomy, multi-user collaboration, and self-development must not be pulled into the initial redesign scope.
+The chat-first UI/UX vision has been reviewed and approved. `docs/PRODUCT-REDESIGN-PLAN.md` is the product design brief: one continuous assistant identity, chat as the primary interaction surface, project-centered conversations and knowledge, unobtrusive activity, automatic memory synthesis, replaceable models/workflows, and local execution under user control. The first visual/interaction consolidation pass is implemented on the accepted Phase 4 baseline in branch `feat/chat-first-ui-phase4-integration-v1`; local build, full regression, interaction checks, and independent Kilo review remain pending. Future capabilities such as voice, mobile control, extensive background autonomy, multi-user collaboration, and self-development must not be pulled into the initial redesign scope.
 
 ## Document authority
 
@@ -44,7 +44,7 @@ If documents conflict, follow this hierarchy and reconcile dependent documents i
 
 ## Current priority
 
-Follow `ROADMAP.md`. The immediate next implementation phase is **Phase 4 — Local execution bridge**. Its exit benchmark is the ability to take a GPT-6-authored bounded task and safely inspect, edit, execute, verify, and report work in an explicitly selected local workspace, returning a reviewable diff and reproducible evidence.
+Follow `ROADMAP.md`. Phase 4 — Local execution bridge is formally accepted at `056b199bb3642730df0691982f0de903c38c980f`. The immediate product priority is verification and acceptance of the **chat-first UX milestone** on `feat/chat-first-ui-phase4-integration-v1`. Its exit benchmark is the ability to take a GPT-6-authored bounded task and safely inspect, edit, execute, verify, and report work in an explicitly selected local workspace, returning a reviewable diff and reproducible evidence.
 
 The next phases are hardware/model-runtime management, the GPT-6-to-Evo local development loop, measured local intelligence, stronger memory/context, evaluation, and only later advanced cooperative orchestration and controlled autonomy.
 

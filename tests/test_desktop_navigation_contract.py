@@ -1580,5 +1580,30 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("animation-duration:.01ms!important", CSS)
         self.assertIn("transition-duration:.01ms!important", CSS)
 
+
+    def test_existing_conversation_navigation_remains_available_during_generation(self):
+        switch_start = APP.index("const switchScope = useCallback")
+        switch_end = APP.index("const refreshConversations", switch_start)
+        switch_scope = APP[switch_start:switch_end]
+        self.assertIn("if (busy && !activeRef.current) return;", switch_scope)
+        history_start = APP.index('<div className="history"')
+        history_end = APP.index('<div className="nav-label">CAPABILITIES</div>', history_start)
+        history = APP[history_start:history_end]
+        self.assertIn("onClick={() => openConversation(conversation)}", history)
+        self.assertNotIn("onClick={() => openConversation(conversation)} disabled={busy}", history)
+        self.assertIn('disabled={(busy && !active) || scopeLoading}', APP)
+        send_start = APP.index("async function send()")
+        send_end = APP.index("async function checkInterruptedTurn()", send_start)
+        send = APP[send_start:send_end]
+        self.assertIn("if (!text || busy || creatingConversation || exportingConversation) return;", send)
+        self.assertIn("const isCurrentTurn = () => activeRef.current === conversationId", send)
+
+    def test_sidebar_groups_capabilities_separately_from_system_views(self):
+        self.assertIn('<div className="nav-label">CAPABILITIES</div>', APP)
+        self.assertIn('<div className="nav-label">SYSTEM</div>', APP)
+        self.assertLess(APP.index('<div className="nav-label">CAPABILITIES</div>'), APP.index('title="Agents"'))
+        self.assertLess(APP.index('title="Memory"'), APP.index('<div className="nav-label">SYSTEM</div>'))
+        self.assertLess(APP.index('<div className="nav-label">SYSTEM</div>'), APP.index('title="Hardware"'))
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,7 @@
 # Evo — UI/UX Interaction Specification
 
-**Status:** Proposed interaction specification derived from the approved product vision  
-**Depends on:** \`docs/PRODUCT-REDESIGN-PLAN.md\`  
+**Status:** Approved interaction specification; implementation and verification are in progress
+**Depends on:** \`docs/PRODUCT-REDESIGN-PLAN.md\`
 **Authority:** \`ROADMAP.md\` controls implementation order and acceptance. This document makes the approved vision concrete; it does not authorize implementation or change phase gates.
 
 This specification defines the intended desktop experience at the level needed to begin frontend design and implementation planning. It deliberately avoids prescribing pixel values or a visual theme system before the interaction model is settled.
