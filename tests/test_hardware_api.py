@@ -82,8 +82,8 @@ class HardwareApiTests(unittest.TestCase):
 
         update = self._route("/api/v1/hardware/profiles/{profile_id}", "PUT")
         revised = update(saved["id"], RuntimeProfileInput(
-            name="Qwen local baseline", model="Qwen 27B", runtime="llama.cpp",
-            context_size=98304, layers=64, kv_heads=8, head_dim=128,
+            name="Qwen local baseline", model="Qwen 27B", model_file=str(model_file),
+            runtime="llama.cpp", context_size=98304, layers=64, kv_heads=8, head_dim=128,
             key_bytes=1, value_bytes=1,
         ))
         self.assertEqual(revised["id"], saved["id"])
