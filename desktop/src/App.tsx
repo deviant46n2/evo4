@@ -1,4 +1,5 @@
 import { Children, isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import "./style.css";
@@ -458,6 +459,34 @@ export default function App() {
   const [projectWizardBusy, setProjectWizardBusy] = useState(false);
   const [projectWizardError, setProjectWizardError] = useState("");
   const [projectActionDialog, setProjectActionDialog] = useState<{projectId:string;projectName:string;kind:"folder"|"github";path:string;remote:string;busy:boolean;error:string}|null>(null);
+  const [projectActionMenu, setProjectActionMenu] = useState<{projectId:string;top:number;left:number}|null>(null);
+  const projectActionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const projectActionMenuPopoverRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!projectActionMenu) return;
+    const dismiss = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (projectActionMenuTriggerRef.current?.contains(target) || projectActionMenuPopoverRef.current?.contains(target)) return;
+      setProjectActionMenu(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setProjectActionMenu(null);
+        projectActionMenuTriggerRef.current?.focus();
+      }
+    };
+    const dismissOnLayoutChange = () => setProjectActionMenu(null);
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", dismissOnLayoutChange);
+    window.addEventListener("scroll", dismissOnLayoutChange, true);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", dismissOnLayoutChange);
+      window.removeEventListener("scroll", dismissOnLayoutChange, true);
+    };
+  }, [projectActionMenu]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversation, setActiveConversation] = useState<Conversation | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -1997,14 +2026,35 @@ export default function App() {
                 <span className="project-navigation-name">{project.name}</span>
                 {selected && <span className="project-selected-dot" aria-label="Selected project"/>}
               </button>
-              <details className="project-action-menu project-action-menu-row">
-                <summary aria-label={"Project actions for " + project.name} title="Project actions">···</summary>
-                <div className="project-action-menu-popover" role="menu">
-                  <button type="button" role="menuitem" onClick={() => openProjectAction(project, "folder")}>Connect local folder…</button>
-                  <button type="button" role="menuitem" onClick={() => openProjectAction(project, "github")}>Connect GitHub repository…</button>
-                  <button type="button" role="menuitem" onClick={() => { window.open("https://github.com/new", "_blank", "noopener,noreferrer"); openProjectAction(project, "github"); }}>Create GitHub repository…</button>
-                </div>
-              </details>
+              <button
+                ref={projectActionMenu?.projectId === project.project_id ? projectActionMenuTriggerRef : undefined}
+                type="button"
+                className={`project-action-menu-trigger ${projectActionMenu?.projectId === project.project_id ? "open" : ""}`}
+                aria-label={"Project actions for " + project.name}
+                aria-haspopup="menu"
+                aria-expanded={projectActionMenu?.projectId === project.project_id}
+                title="Project actions"
+                onClick={event => {
+                  if (projectActionMenu?.projectId === project.project_id) {
+                    setProjectActionMenu(null);
+                    return;
+                  }
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  const menuWidth = 226;
+                  const left = rect.right + 9 + menuWidth <= window.innerWidth
+                    ? rect.right + 9
+                    : Math.max(8, rect.left - menuWidth - 9);
+                  setProjectActionMenu({ projectId: project.project_id, top: Math.max(8, Math.min(rect.top - 4, window.innerHeight - 142)), left });
+                }}
+              >···</button>
+              {projectActionMenu?.projectId === project.project_id && createPortal(
+                <div ref={projectActionMenuPopoverRef} className="project-action-menu-popover project-action-menu-floating" role="menu" aria-label={"Actions for " + project.name}>
+                  <button type="button" role="menuitem" onClick={() => { setProjectActionMenu(null); openProjectAction(project, "folder"); }}>Connect local folder…</button>
+                  <button type="button" role="menuitem" onClick={() => { setProjectActionMenu(null); openProjectAction(project, "github"); }}>Connect GitHub repository…</button>
+                  <button type="button" role="menuitem" onClick={() => { setProjectActionMenu(null); window.open("https://github.com/new", "_blank", "noopener,noreferrer"); openProjectAction(project, "github"); }}>Create GitHub repository…</button>
+                </div>,
+                document.body
+              )}
               {expanded && <div className="project-navigation-details" id={`project-navigation-details-${project.project_id}`}>
                 <div className="project-navigation-actions">
                   <button type="button" onClick={() => { switchScope(project.project_id, null); setView("workspaces"); setMobileNavOpen(false); }}>Workspaces</button>
