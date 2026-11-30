@@ -67,6 +67,30 @@ class ConversationalControlsTests(unittest.TestCase):
                 {"conversation_id": self.conversation_id, "title": " "},
             )
 
+    def test_conversation_can_move_between_global_and_project_scope_without_losing_messages(self):
+        folder = Path(self.temp.name) / "move-project"
+        folder.mkdir()
+        project = self.execute(
+            "create_project", {"name": "Move target", "path": str(folder)}
+        )["project"]
+        self.store.add_message(self.conversation_id, "user", "Preserve this transcript")
+
+        self.assertTrue(self.store.move_conversation(
+            self.conversation_id, project["project_id"]
+        ))
+        moved = self.store.get_conversation_record(self.conversation_id)
+        self.assertEqual(project["project_id"], moved["project_id"])
+        self.assertIsNone(moved["workspace_id"])
+        self.assertEqual("Preserve this transcript", self.store.get_messages(self.conversation_id)[0]["content"])
+
+        self.assertTrue(self.store.move_conversation(
+            self.conversation_id, None, project_id=project["project_id"]
+        ))
+        returned = self.store.get_conversation_record(self.conversation_id)
+        self.assertIsNone(returned["project_id"])
+        self.assertIsNone(returned["workspace_id"])
+        self.assertEqual("Preserve this transcript", self.store.get_messages(self.conversation_id)[0]["content"])
+
     def test_existing_folder_project_creation_registers_checkout(self):
         folder = Path(self.temp.name) / "existing"
         folder.mkdir()
