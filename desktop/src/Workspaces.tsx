@@ -72,7 +72,7 @@ type TaskWorkspaceOperationDetail = TaskWorkspaceOperation & {filesystem:{path_e
 type TaskWorkspaceFileItem = {name:string;path:string;kind:"directory"|"file"|"symlink"|"other";size_bytes:number|null;modified_at_ns:number};
 type TaskWorkspaceFileListing = {operation_id:string;source_revision:string;path:string;items:TaskWorkspaceFileItem[];total:number;total_exact:boolean;scan_truncated:boolean;scan_limit:number;omitted_unreadable:number;truncated:boolean;limit:number};
 type TaskWorkspaceFileContent = {operation_id:string;source_revision:string;path:string;size_bytes:number;sha256:string;content:string;truncated:boolean;max_bytes:number};
-type TaskWorkspaceFileChange = {change_id:string;operation_id:string;source_revision:string;path:string;before_sha256:string|null;after_sha256:string;size_bytes:number;created_at:string;status:"pending"|"applied"|"failed"|"indeterminate";error_code?:string|null;finalized_at?:string|null};
+type TaskWorkspaceFileChange = {change_id:string;operation_id:string;source_revision?:string;path:string;before_sha256:string|null;after_sha256:string;size_bytes:number;created_at:string;status:"pending"|"applied"|"failed"|"indeterminate";error_code?:string|null;finalized_at?:string|null};
 type TaskWorkspaceFileChanges = {operation_id:string;source_revision:string;items:TaskWorkspaceFileChange[];total:number;truncated:boolean;limit:number};
 function isTaskWorkspaceOperation(value: unknown): value is TaskWorkspaceOperation {
   if (!isTaskWorkspaceRecord(value)) return false;
@@ -141,7 +141,7 @@ function isTaskWorkspaceFileContent(value: unknown, operationId: string, path: s
     value.truncated === false && Number.isSafeInteger(value.max_bytes) &&
     (value.max_bytes as number) >= value.size_bytes;
 }
-function isTaskWorkspaceFileChange(value: unknown, operationId: string, path: string): value is TaskWorkspaceFileChange {
+function isTaskWorkspaceFileChange(value: unknown, operationId: string, path: string, expectedSourceRevision?: string): value is TaskWorkspaceFileChange {
   if (!isTaskWorkspaceRecord(value)) return false;
   return typeof value.change_id === "string" && value.change_id.length > 0 &&
     value.operation_id === operationId && typeof value.source_revision === "string" &&
@@ -157,10 +157,11 @@ function isTaskWorkspaceFileChanges(value: unknown, operationId: string): value 
   if (!isTaskWorkspaceRecord(value)) return false;
   return value.operation_id === operationId && typeof value.source_revision === "string" &&
     Array.isArray(value.items) && value.items.every(item =>
-      isTaskWorkspaceRecord(item) && isTaskWorkspaceFileChange(item, operationId, String(item.path))
-    ) && Number.isSafeInteger(value.total) && (value.total as number) >= value.items.length &&
-    typeof value.truncated === "boolean" && Number.isSafeInteger(value.limit) &&
-    (value.limit as number) >= value.items.length;
+      isTaskWorkspaceRecord(item) && isTaskWorkspaceFileChange(item, operationId, String(item.path), String(value.source_revision))
+    ) && new Set(value.items.map(item => (item as TaskWorkspaceFileChange).change_id)).size === value.items.length &&
+    Number.isSafeInteger(value.total) && (value.total as number) >= value.items.length &&
+    typeof value.truncated === "boolean" && value.truncated === ((value.total as number) > (value.limit as number)) &&
+    Number.isSafeInteger(value.limit) && (value.limit as number) >= value.items.length;
 }
 
 
