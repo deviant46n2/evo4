@@ -106,6 +106,19 @@ class SettingsRegistryTests(unittest.TestCase):
         self.assertEqual(self.assistant.config.memory_limit, 8)
         self.assertEqual(len(settings.list_setting_history(self.store)), 3)
 
+    def test_reinitialization_preserves_original_defaults(self):
+        settings.update_setting(
+            self.store, self.assistant, "assistant.temperature", 0.65,
+            expected_revision=0,
+        )
+        settings.initialize_settings(self.store, self.assistant)
+        temperature = next(
+            item for item in settings.list_settings(self.store, self.assistant)["items"]
+            if item["key"] == "assistant.temperature"
+        )
+        self.assertEqual(temperature["value"], 0.65)
+        self.assertEqual(temperature["default"], 0.2)
+
     def test_persisted_overrides_are_reapplied_after_restart(self):
         settings.update_setting(
             self.store, self.assistant, "assistant.history_messages", 24,
