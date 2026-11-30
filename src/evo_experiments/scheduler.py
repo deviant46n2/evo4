@@ -169,7 +169,8 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
                 if profile_row is not None:
                     profile = dict(profile_row)
                     profile_evidence = {"runtime_profile_id": profile["id"],
-                                        "profile_name": profile["name"]}
+                                        "profile_name": profile["name"],
+                                        "profile_updated_at": profile["updated_at"]}
                     if estimated_ram is None:
                         estimated_ram = profile.get("estimated_ram_mib")
                     if estimated_vram is None and gpu_heavy is not False:
