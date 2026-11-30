@@ -123,7 +123,8 @@ class ConversationArchiveTests(unittest.TestCase):
         self.assertEqual(["First", "Second"], [row["content"] for row in older_page])
 
     def test_conversation_history_cursor_is_stable_when_new_conversations_arrive(self):
-        ids = [self.store.create_conversation(f"Conversation {index}") for index in range(5)]
+        for index in range(5):
+            self.store.create_conversation(f"Conversation {index}")
         baseline = self.store.list_conversations(limit=5)
         first_page = self.store.list_conversations(limit=2)
         self.assertEqual([row["id"] for row in baseline[:2]], [row["id"] for row in first_page])
