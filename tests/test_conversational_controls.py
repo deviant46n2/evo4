@@ -105,5 +105,51 @@ class ConversationalControlsTests(unittest.TestCase):
             )
 
 
+    def test_existing_project_can_connect_an_additional_local_folder(self):
+        initial = Path(self.temp.name) / "initial"
+        additional = Path(self.temp.name) / "additional"
+        initial.mkdir()
+        additional.mkdir()
+        project = self.execute(
+            "create_project", {"name": "Folder project", "path": str(initial)}
+        )["project"]
+        result = execute_control_tool(
+            self.store, self.assistant, "register_project_checkout",
+            {"path": str(additional)},
+            conversation_id=self.conversation_id, project_id=project["project_id"],
+        )
+        self.assertTrue(result["connected"])
+        self.assertEqual(result["path"], str(additional.resolve()))
+        self.assertIn("No files were copied", result["message"])
+
+    def test_project_can_connect_github_remote_as_metadata(self):
+        folder = Path(self.temp.name) / "github-project"
+        folder.mkdir()
+        project = self.execute(
+            "create_project", {"name": "GitHub project", "path": str(folder)}
+        )["project"]
+        result = execute_control_tool(
+            self.store, self.assistant, "connect_project_github",
+            {"git_remote": "https://github.com/example/project.git"},
+            conversation_id=self.conversation_id, project_id=project["project_id"],
+        )
+        self.assertTrue(result["connected"])
+        self.assertEqual(result["git_remote"], "https://github.com/example/project.git")
+        self.assertIn("metadata", result["message"])
+        with self.assertRaises(ValueError):
+            execute_control_tool(
+                self.store, self.assistant, "connect_project_github",
+                {"git_remote": "https://example.com/not-github"},
+                conversation_id=self.conversation_id, project_id=project["project_id"],
+            )
+
+    def test_github_repository_creation_opens_external_creation_page(self):
+        result = self.execute("open_github_repository_creation", {})
+        self.assertTrue(result["opened"])
+        self.assertEqual(result["client_action"], {
+            "type": "open_url", "url": "https://github.com/new",
+        })
+
+
 if __name__ == "__main__":
     unittest.main()
