@@ -312,7 +312,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         submit = APP[start:end]
         delete_start = submit.index('await request(path, { method: "DELETE" })')
         cleanup = submit[delete_start:]
-        self.assertIn('dialog.kind === "delete" && busy', submit)
+        self.assertIn('dialog.kind === "delete" && (busy || exportingConversation)', submit)
         self.assertIn("conversationOpenRequestRef.current += 1", cleanup)
         self.assertIn("setLoadingMessages(false)", cleanup)
         self.assertIn("setHasMoreMessages(false)", cleanup)
@@ -320,7 +320,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("setCopied(null)", cleanup)
         self.assertIn('delete draftsByKeyRef.current[`conversation:${dialog.conversation.id}`]', cleanup)
         self.assertIn('setConversationScope(null)', cleanup)
-        self.assertIn('conversationDialog.kind === "delete" && busy', APP)
+        self.assertIn('conversationDialog.kind === "delete" && (busy || exportingConversation)', APP)
+        self.assertIn('active === conversation.id && (busy || exportingConversation)', APP)
 
     def test_conversation_dialog_traps_focus_and_restores_its_opener(self):
         self.assertIn('role="dialog" aria-modal="true"', APP)
