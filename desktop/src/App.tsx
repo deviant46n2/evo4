@@ -792,7 +792,7 @@ export default function App() {
       alive = false;
       window.clearInterval(interval);
     };
-  }, [view, active, activeConversationScope, scopeProjectId, scopeWorkspaceId, taskActivityRefresh]);
+  }, [view, active, activeConversationScope, scopeProjectId, scopeWorkspaceId]);
 
   // Announce only real task-state transitions. The five-second activity refresh
   // must not repeatedly speak unchanged status to assistive-technology users.
