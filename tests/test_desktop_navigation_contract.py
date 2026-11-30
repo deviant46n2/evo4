@@ -1609,6 +1609,15 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertLess(APP.index('title="Memory"'), APP.index('<div className="nav-label">SYSTEM</div>'))
         self.assertLess(APP.index('<div className="nav-label">SYSTEM</div>'), APP.index('title="Hardware"'))
 
+    def test_runtime_profiles_feed_scheduler_resource_admission(self):
+        self.assertIn("resident_vram_mib", API)
+        self.assertIn("estimated_ram_mib", API)
+        self.assertIn("runtime_profile_id", API)
+        self.assertIn("runtime_profile_id:runtimeProfileId||null", AGENT_WORKSPACES)
+        self.assertIn("explicit resident VRAM plus architecture-derived KV cache", AGENT_WORKSPACES)
+        self.assertIn("ready_for_gpu_admission", API)
+        self.assertIn("kv_cache_estimate_mib(*dims)", (ROOT / "src" / "evo_experiments" / "scheduler.py").read_text(encoding="utf-8"))
+
     def test_hardware_runtime_profiles_are_persistent_editable_and_advisory(self):
         self.assertIn("function RuntimeProfilesPanel()", AGENT_WORKSPACES)
         self.assertIn('api<RuntimeProfile[]>("/hardware/profiles")', AGENT_WORKSPACES)
