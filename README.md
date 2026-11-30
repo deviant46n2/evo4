@@ -263,7 +263,6 @@ The research and design rationale is maintained in the [research archive](https:
 
 Fresh installations can load reversible, clearly labeled sample memories, agent history, experiment results, and historical telemetry from the Memory, Agents, Hardware, and Experiments workspaces. Sample records are persisted in the configured SQLite database with explicit demo provenance; they are not real user activity or live hardware measurements. Use the workspace banner to load or remove them. See [the sample-data guide](docs/DEMO-DATA.md).
 
-
 ## Memory retrieval v2
 
 Memory retrieval now combines FTS5 and parameterized LIKE candidate generation instead of treating them as mutually exclusive. A deterministic ranker weighs query-term coverage, content matches, tags/categories, exact phrase evidence, and a small FTS rank contribution. Results carry an inspectable score, matched terms, coverage, and a human-readable reason. The desktop Memory workspace includes a recall preview so users can test what Evo would retrieve before relying on it. This remains lexical retrieval: it does not claim semantic understanding or embedding-based recall.
@@ -299,3 +298,26 @@ Evo4's agreed roadmap is recorded in [`ROADMAP.md`](ROADMAP.md). The proposed de
 Product redesign planning is recorded in [`docs/PRODUCT-REDESIGN-PLAN.md`](docs/PRODUCT-REDESIGN-PLAN.md). It is planning only; Project Provisioning v1 has been implemented under explicit user authorization; broader redesign implementation still requires authorization.
 
 The conceptual architecture is recorded in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). These documents record planning decisions and proposed architecture. They do not imply that the development control plane, lifecycle supervisor, or other proposed capabilities are implemented. Current implementation status remains described in `README.md` and `docs/AGENT-ORCHESTRATION.md`.
+## Build policy
+
+Every code-changing development pass must rebuild all affected runnable application artifacts before completion:
+
+```bash
+PYTHONPATH=src .venv/bin/python -m unittest discover -s tests
+.venv/bin/python -m compileall -q src tests
+cd desktop && npm run build
+```
+
+Expected artifacts include `desktop/dist/index.html`, `desktop/dist/assets/index-*.css`, and `desktop/dist/assets/index-*.js`. Documentation-only changes do not require binary rebuilds.
+
+## One-click launcher
+
+Evo includes `scripts/evo-launch.sh` for desktop use. It resolves its own project root, starts `.venv/bin/evo serve` if port 8765 is not already active, serves the production frontend build on `http://127.0.0.1:4173`, avoids duplicate backend/frontend instances, opens the browser, and logs to `~/.local/share/evo/launcher.log`.
+
+```bash
+scripts/evo-launch.sh
+scripts/evo-launch.sh --status
+scripts/evo-launch.sh --stop
+```
+
+A standard desktop entry is available at `desktop/evo.desktop`; install it to `~/.local/share/applications/evo.desktop` and use icon name `evo`. The launcher is pinned to the nwg-dock-hyprland dock through `~/.cache/nwg-dock-pinned`.
