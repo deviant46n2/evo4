@@ -1331,6 +1331,10 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("{readinessMessage ||", AGENT_WORKSPACES)
 
 
+    def test_conversation_activity_auto_opens_for_approval_without_forcing_closed_state(self):
+        self.assertIn('open={conversationRuns.some(run => Boolean(run.pending_approval)) || undefined}', APP)
+
+
     def test_collapsed_task_activity_summary_reports_active_state(self):
         self.assertIn("function conversationActivitySummary(runs: ConversationRun[])", APP)
         self.assertIn("Action needs approval", APP)
