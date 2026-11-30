@@ -955,6 +955,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
   const [taskFileChanges, setTaskFileChanges] = useState<TaskWorkspaceFileChanges | null>(null);
   const taskFileGeneration = useRef(0);
   const taskFileChangesGeneration = useRef(0);
+  const taskFileWriteGeneration = useRef(0);
   const [newTaskFilePath, setNewTaskFilePath] = useState("");
   const [taskFileSaving, setTaskFileSaving] = useState(false);
   const [taskFilePath, setTaskFilePath] = useState("");
@@ -967,6 +968,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     taskReviewGeneration.current += 1;
     taskFileGeneration.current += 1;
     taskFileChangesGeneration.current += 1;
+    taskFileWriteGeneration.current += 1;
     setTaskReview(null); setTaskReviewError(""); setReviewBusy(false);
     setTaskFiles(null); setTaskFileContent(null); setTaskFileDraft(""); setTaskFileChanges(null);
     setNewTaskFilePath(""); setTaskFilePath(""); setTaskFileError(""); setTaskFileBusy(false);
@@ -1102,6 +1104,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     if (!selected) runDetailGeneration.current += 1;
     taskFileGeneration.current += 1;
     taskFileChangesGeneration.current += 1;
+    taskFileWriteGeneration.current += 1;
     setTaskFiles(null);
     setTaskFileContent(null);
     setTaskFileDraft("");
@@ -1187,6 +1190,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
   async function createTaskFile(operationId: string) {
     const requestedRunId = selectedRunRef.current;
     const requestGeneration = taskFileGeneration.current;
+    const writeToken = ++taskFileWriteGeneration.current;
     const path = newTaskFilePath.trim();
     if (!path || taskFileSaving) return;
     if (!confirmTaskFileNavigation()) return;
@@ -1204,11 +1208,12 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
       await openTaskFile(operationId, result.path);
       await loadTaskChanges(operationId);
     } catch (e) { if (selectedRunRef.current === requestedRunId && taskFileGeneration.current === requestGeneration) setTaskFileError(e instanceof Error ? e.message : String(e)); }
-    finally { setTaskFileSaving(false); }
+    finally { if (taskFileWriteGeneration.current === writeToken) setTaskFileSaving(false); }
   }
   async function saveTaskFile(operationId: string) {
     const requestedRunId = selectedRunRef.current;
     const requestGeneration = taskFileGeneration.current;
+    const writeToken = ++taskFileWriteGeneration.current;
     if (!taskFileContent || taskFileContent.operation_id !== operationId || taskFileSaving) return;
     if (taskFileContent.truncated) {
       setTaskFileError("This file preview is truncated at " + taskFileContent.max_bytes.toLocaleString() + " bytes. Saving a partial preview could destroy content, so editing is disabled. Use a larger-file workflow before changing this file.");
@@ -1228,7 +1233,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
       await loadTaskChanges(operationId);
       await loadTaskReview(operationId);
     } catch (e) { if (selectedRunRef.current === requestedRunId && taskFileGeneration.current === requestGeneration) setTaskFileError(e instanceof Error ? e.message : String(e)); }
-    finally { setTaskFileSaving(false); }
+    finally { if (taskFileWriteGeneration.current === writeToken) setTaskFileSaving(false); }
   }
   async function loadTaskReview(operationId: string) {
     const token = ++taskReviewGeneration.current;
