@@ -1026,6 +1026,16 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("!isProvisionResult(result)", PROJECTS)
         self.assertIn("new Set(result.items.map(item => (item as ProvisionRevision).revision_number)).size !== result.items.length", PROJECTS)
 
+    def test_agent_detail_responses_must_match_the_selected_run_and_plan(self):
+        refresh_start = AGENT_WORKSPACES.index("const refreshDetail = useCallback")
+        refresh_end = AGENT_WORKSPACES.index("const refreshPlans =", refresh_start)
+        refresh_detail = AGENT_WORKSPACES[refresh_start:refresh_end]
+        self.assertIn("selectedRunRef.current !== id", refresh_detail)
+        self.assertIn("result.id !== id", refresh_detail)
+        self.assertIn("Agent run detail returned a different run identity.", refresh_detail)
+        self.assertIn("result.id !== id", AGENT_WORKSPACES[AGENT_WORKSPACES.index("const loadPlan = useCallback"):refresh_start])
+        self.assertIn("Agent plan detail returned a different plan identity.", AGENT_WORKSPACES)
+
     def test_task_workspace_inspection_invalidates_stale_run_requests(self):
         self.assertIn("function resetTaskWorkspaceInspection()", AGENT_WORKSPACES)
         reset = AGENT_WORKSPACES[AGENT_WORKSPACES.index("function resetTaskWorkspaceInspection()"):AGENT_WORKSPACES.index("const [registryWorkspaces", AGENT_WORKSPACES.index("function resetTaskWorkspaceInspection()"))]
