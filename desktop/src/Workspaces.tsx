@@ -715,7 +715,7 @@ type ConversationLaunchWorkspace = {
   configuration_revision_id: string;
 };
 type ConversationLaunchProject = { project_id: string; name: string; status: string };
-type ConversationLaunchConfiguration = { configuration_id: string; status: string; current_revision_id: string };
+type ConversationLaunchConfiguration = { configuration_id: string; name: string; status: string; current_revision_id: string };
 type ConversationLaunchCheckout = { checkout_id: string; canonical_path: string; availability_status: string };
 
 export function ConversationTaskLauncher({ projectId, workspaceId: conversationWorkspaceId, conversationId, onStarted, onClose, onOpenWorkspaces }: {
@@ -726,7 +726,7 @@ export function ConversationTaskLauncher({ projectId, workspaceId: conversationW
   onClose: () => void;
   onOpenWorkspaces: () => void;
 }) {
-  const [workspaces, setWorkspaces] = useState<Array<ConversationLaunchWorkspace & { checkout_path: string }>>([]);
+  const [workspaces, setWorkspaces] = useState<Array<ConversationLaunchWorkspace & { checkout_path: string; configuration_name: string }>>([]);
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(conversationWorkspaceId || "");
   const [request, setRequest] = useState("");
   const [isolateWorkspace, setIsolateWorkspace] = useState(false);
@@ -757,8 +757,9 @@ export function ConversationTaskLauncher({ projectId, workspaceId: conversationW
         const projects = items(projectResult, "Project").filter(item =>
           typeof item.project_id === "string" && item.status === "active") as unknown as ConversationLaunchProject[];
         const configurations = items(configurationResult, "Configuration").filter(item =>
-          typeof item.configuration_id === "string" && item.status === "active" &&
-          typeof item.current_revision_id === "string" && item.current_revision_id.trim().length > 0) as unknown as ConversationLaunchConfiguration[];
+          typeof item.configuration_id === "string" && typeof item.name === "string" &&
+          item.status === "active" && typeof item.current_revision_id === "string" &&
+          item.current_revision_id.trim().length > 0) as unknown as ConversationLaunchConfiguration[];
         const projectIds = new Set(projects.map(item => item.project_id));
         const configurationIds = new Set(configurations.map(item => item.configuration_id));
         const activeProjectWorkspaces = items(workspaceResult, "Workspace").filter(item =>
@@ -787,8 +788,13 @@ export function ConversationTaskLauncher({ projectId, workspaceId: conversationW
         }));
         if (!alive || token !== generation.current) return;
         const checkouts = new Map(checkoutEntries.filter((entry): entry is readonly [string, ConversationLaunchCheckout] => entry !== null));
+        const configurationNames = new Map(configurations.map(configuration =>
+          [configuration.configuration_id, configuration.name],
+        ));
         const executable = candidates.filter(item => checkouts.has(item.checkout_id)).map(item => ({
-          ...item, checkout_path: checkouts.get(item.checkout_id)!.canonical_path,
+          ...item,
+          checkout_path: checkouts.get(item.checkout_id)!.canonical_path,
+          configuration_name: configurationNames.get(item.configuration_id) || "Configuration unavailable",
         }));
         let readiness = "";
         if (!projectIds.has(projectId)) readiness = "This project is not active. Reactivate it before starting a coding task.";
@@ -852,7 +858,7 @@ export function ConversationTaskLauncher({ projectId, workspaceId: conversationW
       <div className="agent-launch-footer">
         <select aria-label="Execution workspace" value={selectedWorkspaceId} onChange={event => setSelectedWorkspaceId(event.target.value)} disabled={busy || workspaces.length === 0}>
           <option value="">Select an executable workspace…</option>
-          {workspaces.map(item => <option key={item.workspace_id} value={item.workspace_id}>{item.name} — {item.checkout_path}</option>)}
+          {workspaces.map(item => <option key={item.workspace_id} value={item.workspace_id}>{item.name} · {item.configuration_name} — {item.checkout_path}</option>)}
         </select>
         <button type="submit" disabled={busy || !request.trim() || !selectedWorkspaceId}>{busy ? "Starting…" : "Start task"}</button>
       </div>
