@@ -609,10 +609,8 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
       setOperationStatus(operation.status);
       if (operation.status !== "completed") {
         setReview(null);
-        if (operation.status === "failed" || operation.status === "recovery_required") {
-          setError(operation.status === "recovery_required"
-            ? "Task workspace recovery is required before review is available."
-            : "Task workspace creation failed; no review artifact is available.");
+        if (operation.status === "failed") {
+          setError("Task workspace creation failed; no review artifact is available.");
         }
         return;
       }
