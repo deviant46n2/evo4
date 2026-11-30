@@ -462,6 +462,9 @@ export default function App() {
   const [projectActionMenu, setProjectActionMenu] = useState<{projectId:string;top:number;left:number}|null>(null);
   const projectActionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const projectActionMenuPopoverRef = useRef<HTMLDivElement | null>(null);
+  const [conversationActionMenu, setConversationActionMenu] = useState<{conversationId:string;top:number;left:number;showProjects:boolean}|null>(null);
+  const conversationActionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const conversationActionMenuPopoverRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!projectActionMenu) return;
     const dismiss = (event: PointerEvent) => {
@@ -487,6 +490,31 @@ export default function App() {
       window.removeEventListener("scroll", dismissOnLayoutChange, true);
     };
   }, [projectActionMenu]);
+  useEffect(() => {
+    if (!conversationActionMenu) return;
+    const dismiss = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (conversationActionMenuTriggerRef.current?.contains(target) || conversationActionMenuPopoverRef.current?.contains(target)) return;
+      setConversationActionMenu(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setConversationActionMenu(null);
+        conversationActionMenuTriggerRef.current?.focus();
+      }
+    };
+    const dismissOnLayoutChange = () => setConversationActionMenu(null);
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", dismissOnLayoutChange);
+    window.addEventListener("scroll", dismissOnLayoutChange, true);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", dismissOnLayoutChange);
+      window.removeEventListener("scroll", dismissOnLayoutChange, true);
+    };
+  }, [conversationActionMenu]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversation, setActiveConversation] = useState<Conversation | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -1853,6 +1881,49 @@ export default function App() {
     }
   }
 
+  async function moveConversationToProject(conversation: Conversation, targetProjectId: string | null) {
+    if (conversationActionBusy || busy || exportingConversation) return;
+    const sourceScope = {
+      projectId: conversation.project_id ?? null,
+      workspaceId: conversation.workspace_id ?? null,
+    };
+    const params = scopeParamsFor(sourceScope);
+    const suffix = params.toString() ? `?${params.toString()}` : "";
+    setConversationActionBusy(true);
+    setConversationActionMenu(null);
+    try {
+      const result = await request<unknown>(`/conversations/${encodeURIComponent(conversation.id)}/move${suffix}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project_id: targetProjectId }),
+      });
+      if (!isRecord(result) || result.id !== conversation.id ||
+          (result.project_id ?? null) !== targetProjectId || result.workspace_id !== null) {
+        throw new Error("Conversation move returned an unexpected destination.");
+      }
+      if (activeRef.current === conversation.id) {
+        activeRef.current = null;
+        conversationOpenRequestRef.current += 1;
+        setLoadingMessages(false);
+        setActive(null);
+        setActiveConversation(null);
+        setConversationScope(null);
+        setMessages([]);
+        setHasMoreMessages(false);
+        setLoadingOlderMessages(false);
+        setCopied(null);
+      }
+      if (targetProjectId) setExpandedProjectId(targetProjectId);
+      switchScope(targetProjectId, null);
+      setView("chat");
+      await refreshConversations();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setConversationActionBusy(false);
+    }
+  }
+
   async function setConversationArchived(conversation: Conversation, archived: boolean) {
     if (conversationActionBusy || busy) return;
     const fallbackScope = activeRef.current === conversation.id && activeConversationScopeRef.current
@@ -2090,10 +2161,43 @@ export default function App() {
               <small>{conversation.project_id ? (projectNames[conversation.project_id] || "Project conversation") + " · " : "Global · "}{formatConversationTime(conversation.updated_at)}</small>
             </button>
             <div className="history-actions">
-              {!showArchived && <button aria-label={`Archive ${conversation.title}`} title="Archive" disabled={conversationActionBusy || active === conversation.id} onClick={() => void setConversationArchived(conversation, true)}>▣</button>}
-              {showArchived && <button aria-label={`Restore ${conversation.title}`} title="Restore" disabled={conversationActionBusy} onClick={() => void setConversationArchived(conversation, false)}>↶</button>}
-              <button aria-label={`Rename ${conversation.title}`} title="Rename" disabled={conversationActionBusy} onClick={() => openConversationDialog("rename", conversation)}>✎</button>
-              <button aria-label={`Delete ${conversation.title}`} title="Delete" disabled={conversationActionBusy || (active === conversation.id && (busy || exportingConversation))} onClick={() => openConversationDialog("delete", conversation)}>×</button>
+              <button
+                ref={conversationActionMenu?.conversationId === conversation.id ? conversationActionMenuTriggerRef : undefined}
+                type="button"
+                className={`project-action-menu-trigger ${conversationActionMenu?.conversationId === conversation.id ? "open" : ""}`}
+                aria-label={`Actions for ${conversation.title}`}
+                aria-haspopup="menu"
+                aria-expanded={conversationActionMenu?.conversationId === conversation.id}
+                title="Conversation actions"
+                disabled={conversationActionBusy}
+                onClick={event => {
+                  if (conversationActionMenu?.conversationId === conversation.id) {
+                    setConversationActionMenu(null);
+                    return;
+                  }
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  const menuWidth = 238;
+                  const left = rect.right + 9 + menuWidth <= window.innerWidth
+                    ? rect.right + 9
+                    : Math.max(8, rect.left - menuWidth - 9);
+                  setConversationActionMenu({ conversationId: conversation.id, top: Math.max(8, Math.min(rect.top - 4, window.innerHeight - 190)), left, showProjects: false });
+                }}
+              >···</button>
+              {conversationActionMenu?.conversationId === conversation.id && createPortal(
+                <div ref={conversationActionMenuPopoverRef} style={{ top: conversationActionMenu.top, left: conversationActionMenu.left }} className="project-action-menu-popover project-action-menu-floating conversation-action-menu" role="menu" aria-label={`Actions for ${conversation.title}`}>
+                  {!showArchived && <button type="button" role="menuitem" disabled={conversationActionBusy || active === conversation.id} onClick={() => void setConversationArchived(conversation, true)}>Archive</button>}
+                  {showArchived && <button type="button" role="menuitem" disabled={conversationActionBusy} onClick={() => void setConversationArchived(conversation, false)}>Restore</button>}
+                  <button type="button" role="menuitem" disabled={conversationActionBusy} onClick={() => { setConversationActionMenu(null); openConversationDialog("rename", conversation); }}>Rename…</button>
+                  {!showArchived && <button type="button" role="menuitem" disabled={conversationActionBusy || (active === conversation.id && (busy || exportingConversation))} onClick={() => setConversationActionMenu(current => current ? { ...current, showProjects: !current.showProjects } : null)}>Move to project <span aria-hidden="true">›</span></button>}
+                  {conversationActionMenu.showProjects && <div className="conversation-project-destinations" role="group" aria-label="Move conversation to project">
+                    <button type="button" role="menuitem" disabled={conversation.project_id === null || conversation.project_id === undefined} onClick={() => void moveConversationToProject(conversation, null)}>Global conversations</button>
+                    {projects.map(project => <button key={project.project_id} type="button" role="menuitem" disabled={conversation.project_id === project.project_id} onClick={() => void moveConversationToProject(conversation, project.project_id)}>{project.name}</button>)}
+                  </div>}
+                  <div className="conversation-menu-divider" />
+                  <button type="button" role="menuitem" className="conversation-delete-action" disabled={conversationActionBusy || (active === conversation.id && (busy || exportingConversation))} onClick={() => { setConversationActionMenu(null); openConversationDialog("delete", conversation); }}>Delete…</button>
+                </div>,
+                document.body
+              )}
             </div>
           </div>)}
           {loadingConversations && <div className="history-empty" role="status">Updating conversations…</div>}
