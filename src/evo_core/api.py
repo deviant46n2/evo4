@@ -970,7 +970,7 @@ def create_app(config_path="config.toml", provider_name=None):
             "admission_estimate": {
                 "estimated_vram_mib": admission_vram,
                 "estimated_ram_mib": admission_ram,
-                "ready_for_gpu_admission": admission_vram is not None and admission_ram is not None,
+                "resource_estimates_complete": admission_vram is not None and admission_ram is not None,
                 "basis": "user-supplied resident VRAM estimate plus architecture-derived KV cache; user-supplied RAM estimate",
             },
             "estimate": estimate,
