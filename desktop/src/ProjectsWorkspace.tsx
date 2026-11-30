@@ -1136,6 +1136,22 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
               <div className="configuration-meta" aria-label="Checkout directory availability">
                 <span>Checkout availability <strong>{checkoutAvailability.available} available · {checkoutAvailability.missing} missing · {checkoutAvailability.unavailable} unavailable{checkoutAvailability.unknown ? ` · ${checkoutAvailability.unknown} unknown` : ""}</strong></span>
               </div>
+              {selected.status === "active" && <section className="project-task-readiness" aria-label="Coding task prerequisites">
+                {checkouts.length === 0 ? (
+                  <>
+                    <strong>Connect a working directory to start coding tasks</strong>
+                    <p>This project has no registered checkout yet. Register an existing directory first; Evo will not create or modify it during registration.</p>
+                    <button className="quiet-button" disabled={saving} onClick={beginRegisterCheckout}>Register existing checkout</button>
+                  </>
+                ) : checkoutAvailability.available === 0 ? (
+                  <>
+                    <strong>No checkout is currently confirmed available</strong>
+                    <p>Refresh a registered checkout’s availability or register another existing directory. A coding task also requires an active workspace and configuration.</p>
+                  </>
+                ) : (
+                  <p>{checkoutAvailability.available} checkout{checkoutAvailability.available === 1 ? "" : "s"} confirmed available. Starting a coding task also requires an active workspace and configuration; the task launcher checks all prerequisites before launch.</p>
+                )}
+              </section>}
 
               <section className="project-overview-activity" aria-label="Project activity" aria-busy={projectActivityLoading}>
                 <div className="panel-toolbar">
