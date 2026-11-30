@@ -316,6 +316,17 @@ function isTaskWorkspaceOperationList(value: unknown, projectId: string | null):
   return new Set(ids).size === ids.length &&
     (!projectId || value.items.every(item => (item as TaskWorkspaceOperation).project_id === projectId));
 }
+function isTaskWorkspaceOperationStatusDetail(value: unknown, operationId: string): value is TaskWorkspaceOperationDetail {
+  if (!isTaskWorkspaceOperation(value) || value.operation_id !== operationId) return false;
+  const detail = value as TaskWorkspaceOperationDetail;
+  return isTaskWorkspaceRecord(detail.filesystem) &&
+    typeof detail.filesystem.path_exists === "boolean" &&
+    typeof detail.filesystem.path_is_directory === "boolean" &&
+    typeof detail.filesystem.path_is_symlink === "boolean" &&
+    (!detail.filesystem.path_is_directory || detail.filesystem.path_exists) &&
+    (!detail.filesystem.path_is_symlink || detail.filesystem.path_exists) &&
+    (detail.recovery_guidance === null || typeof detail.recovery_guidance === "string");
+}
 function isTaskWorkspaceOperationDetail(value: unknown, operationId: string, expected: TaskWorkspaceOperation): value is TaskWorkspaceOperationDetail {
   if (!isTaskWorkspaceOperation(value) || value.operation_id !== operationId ||
       value.task_id !== expected.task_id || value.parent_workspace_id !== expected.parent_workspace_id ||
@@ -577,6 +588,7 @@ function taskReviewVerificationLabel(review: TaskWorkspaceReview): string {
 export function ConversationTaskReview({ operationId }: { operationId: string }) {
   const [review, setReview] = useState<TaskWorkspaceReview | null>(null);
   const [operationStatus, setOperationStatus] = useState<string | null>(null);
+  const [operationDetail, setOperationDetail] = useState<TaskWorkspaceOperationDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
@@ -590,10 +602,10 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
     try {
       const operation = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId));
       if (token !== generation.current) return;
-      if (!isTaskWorkspaceRecord(operation) || operation.operation_id !== operationId ||
-          typeof operation.status !== "string" || !operation.status.trim()) {
-        throw new Error("Task workspace operation returned invalid identity or lifecycle status.");
+      if (!isTaskWorkspaceOperationStatusDetail(operation, operationId)) {
+        throw new Error("Task workspace operation returned invalid identity, lifecycle, or filesystem evidence.");
       }
+      setOperationDetail(operation);
       setOperationStatus(operation.status);
       if (operation.status !== "completed") {
         setReview(null);
@@ -633,6 +645,14 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
         <button type="button" className="quiet-button" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh review"}</button>
       </div>
       {error && <p className="activity-error" role="status">{error}</p>}
+      {operationDetail?.operation_id === operationId && operationDetail.status === "recovery_required" && <div className="conversation-task-review-warning" role="status">
+        <strong>Recovery inspection required</strong>
+        <p>{operationDetail.recovery_guidance || "Inspect the recorded destination and Git worktree metadata before taking action."}</p>
+        <small>Recorded destination: {operationDetail.filesystem.path_is_symlink ? "is a symbolic link" : operationDetail.filesystem.path_is_directory ? "directory exists" : operationDetail.filesystem.path_exists ? "path exists but is not a directory" : "path is not present"} · {operationDetail.error_recorded ? "an error was recorded" : "no error detail was recorded"}</small>
+      </div>}
+      {operationDetail?.operation_id === operationId && operationDetail.status === "provisioning" && <p className="policy-note" role="status">
+        {operationDetail.filesystem.path_is_symlink ? "The recorded destination is a symbolic link; inspect it before taking action." : operationDetail.filesystem.path_is_directory ? "The destination directory exists while provisioning remains unresolved." : operationDetail.filesystem.path_exists ? "The destination path exists but is not a directory." : "The destination directory has not appeared yet."}
+      </p>}
       {!review && !error && operationStatus === "provisioning" && <p className="policy-note">The isolated workspace is still being prepared. This review will appear automatically when preparation finishes.</p>}
       {review && <>
         {(!review.stable || review.unstable || review.status !== "ok") && <p className="conversation-task-review-warning" role="status">Review evidence needs attention · {review.status.replaceAll("_", " ")}{review.unstable ? " · workspace changed during review" : ""}</p>}
