@@ -484,7 +484,6 @@ export default function App() {
   const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
   const [cancellingRunId, setCancellingRunId] = useState<string | null>(null);
   const [focusedAgentRun, setFocusedAgentRun] = useState<string | null>(null);
-  const [taskActivityRefresh, setTaskActivityRefresh] = useState(0);
   const [taskStatusAnnouncement, setTaskStatusAnnouncement] = useState("");
   const taskStatusSnapshotRef = useRef<{ conversationId: string | null; statuses: Map<string, string> }>({
     conversationId: null,
