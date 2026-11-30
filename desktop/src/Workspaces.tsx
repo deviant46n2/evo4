@@ -86,20 +86,22 @@ function isRunRecord(value: unknown): value is Run {
     isTaskWorkspaceRecord(value.metadata);
 }
 function isRunDetail(value: unknown, runId: string): value is RunDetail {
-  if (!isRunRecord(value) || value.id !== runId || !Array.isArray(value.events) ||
-      !value.events.every(event => isTaskWorkspaceRecord(event) &&
+  if (!isRunRecord(value) || value.id !== runId) return false;
+  const detail = value as RunDetail;
+  if (!Array.isArray(detail.events) ||
+      !detail.events.every(event => isTaskWorkspaceRecord(event) &&
         Number.isSafeInteger(event.id) && (event.id as number) > 0 &&
         typeof event.tool_name === "string" && isTaskWorkspaceRecord(event.input) &&
         typeof event.output === "string" && typeof event.status === "string" &&
         typeof event.created_at === "string" && Number.isFinite(Date.parse(event.created_at))) ||
-      (value.pending_approval !== null && (!isTaskWorkspaceRecord(value.pending_approval) ||
-        typeof value.pending_approval.id !== "string" || typeof value.pending_approval.tool_name !== "string" ||
-        !isTaskWorkspaceRecord(value.pending_approval.arguments)))) return false;
-  if (value.background_task !== undefined &&
-      (!isTaskWorkspaceRecord(value.background_task) || typeof value.background_task.status !== "string" ||
-        typeof value.background_task.cancel_requested !== "boolean")) return false;
-  return value.background_events === undefined || (Array.isArray(value.background_events) &&
-    value.background_events.every(event => isTaskWorkspaceRecord(event) &&
+      (detail.pending_approval !== null && (!isTaskWorkspaceRecord(detail.pending_approval) ||
+        typeof detail.pending_approval.id !== "string" || typeof detail.pending_approval.tool_name !== "string" ||
+        !isTaskWorkspaceRecord(detail.pending_approval.arguments)))) return false;
+  if (detail.background_task !== undefined &&
+      (!isTaskWorkspaceRecord(detail.background_task) || typeof detail.background_task.status !== "string" ||
+        typeof detail.background_task.cancel_requested !== "boolean")) return false;
+  return detail.background_events === undefined || (Array.isArray(detail.background_events) &&
+    detail.background_events.every(event => isTaskWorkspaceRecord(event) &&
       Number.isSafeInteger(event.id) && typeof event.type === "string" &&
       isTaskWorkspaceRecord(event.payload) && typeof event.created_at === "string" &&
       Number.isFinite(Date.parse(event.created_at))));
