@@ -320,3 +320,5 @@
 @media(max-width:620px){.conversation-header-title{max-width:30vw;font-size:9px}}
 
 .conversation-run-events-note{margin:6px 0;color:#8295aa;font-size:9px;line-height:1.5}
+
+.project-task-readiness{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;margin:12px 0 18px;padding:12px 14px;border:1px solid #2d4051;border-radius:7px;background:#111b25;color:#aebed0;font-size:11px}.project-task-readiness>strong{flex-basis:100%;color:#d2dfec;font-size:12px}.project-task-readiness>p{flex:1 1 280px;margin:0;line-height:1.55}.project-task-readiness .quiet-button{align-self:center}
