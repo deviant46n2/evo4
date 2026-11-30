@@ -398,3 +398,28 @@
 .sidebar.collapsed .sidebar-bottom{width:100%;justify-content:center;padding:13px 0}
 .sidebar.collapsed .sidebar-bottom .status-dot{margin:0}
 @media(max-width:620px){.desktop-sidebar-toggle{display:none}.sidebar.collapsed{width:min(300px,calc(100vw - 56px));align-items:stretch;padding:18px 13px 12px}.sidebar.mobile-open.collapsed .brand{justify-content:flex-start;padding:0 8px 20px}.sidebar.mobile-open.collapsed .brand>div:last-child,.sidebar.mobile-open.collapsed .new-chat span,.sidebar.mobile-open.collapsed .new-chat kbd,.sidebar.mobile-open.collapsed .project-context,.sidebar.mobile-open.collapsed .history-head,.sidebar.mobile-open.collapsed .search-wrap,.sidebar.mobile-open.collapsed .history,.sidebar.mobile-open.collapsed .nav-label,.sidebar.mobile-open.collapsed .sidebar-bottom>div{display:block}.sidebar.mobile-open.collapsed .new-chat{width:100%;justify-content:flex-start;padding:0 11px;font-size:12px}.sidebar.mobile-open.collapsed .history-head{display:flex}.sidebar.mobile-open.collapsed .search-wrap{display:flex}.sidebar.mobile-open.collapsed .history{display:flex;flex:1;min-height:120px;max-height:34vh}.sidebar.mobile-open.collapsed .nav-item,.sidebar.mobile-open.collapsed .nav-item:not(.selected){display:flex;justify-content:flex-start;width:100%;height:38px;margin-top:0;padding:9px 10px;font-size:11px}.sidebar.mobile-open.collapsed .nav-icon{width:17px;font-size:15px}.sidebar.mobile-open.collapsed .nav-current{display:inline-flex}.sidebar.mobile-open.collapsed .sidebar-bottom{justify-content:flex-start}.sidebar.mobile-open.collapsed .sidebar-bottom>div{display:block}}
+
+/* Intermediate-width layout: retain project targeting while reducing sidebar footprint. */
+@media(min-width:621px) and (max-width:850px){
+  .desktop-sidebar-toggle{display:none}
+  .sidebar{width:68px;padding:20px 10px 12px;align-items:center}
+  .sidebar .brand{justify-content:center;padding:0 0 22px}
+  .sidebar .brand>div:last-child,.sidebar .new-chat span,.sidebar .new-chat kbd,.sidebar .project-context,.sidebar .history-head,.sidebar .search-wrap,.sidebar .history,.sidebar .nav-label,.sidebar .sidebar-bottom>div{display:none}
+  .sidebar .new-chat{width:44px;justify-content:center;padding:0;font-size:18px}
+  .sidebar .nav-item{justify-content:center;width:44px;height:42px;margin:2px 0;padding:0;font-size:0}
+  .sidebar .nav-icon{width:auto;font-size:17px}
+  .sidebar .nav-current{display:none}
+  .sidebar .sidebar-bottom{width:100%;justify-content:center;padding:13px 0}
+  .sidebar .sidebar-bottom .status-dot{margin:0}
+  .mobile-scope-controls{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex:1;min-width:0;max-width:290px;margin-left:auto}
+  .mobile-scope-controls select{height:30px;min-width:0;max-width:50%;flex:1;padding:0 5px;border:1px solid #354354;border-radius:6px;background:#121a23;color:#dce6f0;font-size:9px}
+  .breadcrumbs{min-width:0;flex:1;overflow:hidden;white-space:nowrap}
+  .topbar{gap:8px;padding:0 14px}
+  .topbar-right{gap:8px}
+  .model-pill{max-width:145px}
+}
+@media(min-width:621px) and (max-width:760px){
+  .topbar-right{display:none}
+  .mobile-scope-controls{max-width:340px}
+  .breadcrumbs>span:first-child,.breadcrumbs>b{display:none}
+}

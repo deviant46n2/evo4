@@ -1524,6 +1524,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('case "cancel_requested": return "Cancellation requested"', APP)
         self.assertIn("taskStatusLabel(run.background_task?.status || run.status)", APP)
 
+    def test_intermediate_width_shell_uses_compact_rail_and_keeps_scope_selectors(self):
+        self.assertIn("@media(min-width:621px) and (max-width:850px){", CSS)
+        self.assertIn(".sidebar{width:68px;padding:20px 10px 12px;align-items:center}", CSS)
+        self.assertIn(".mobile-scope-controls{display:flex;align-items:center;justify-content:flex-end", CSS)
+        self.assertIn(".mobile-scope-controls select{height:30px;min-width:0", CSS)
+        self.assertIn("@media(min-width:621px) and (max-width:760px){", CSS)
+
     def test_desktop_sidebar_can_collapse_and_persists_preference(self):
         self.assertIn('const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>', APP)
         self.assertIn('localStorage.getItem("evo.desktop.sidebar-collapsed.v1")', APP)
