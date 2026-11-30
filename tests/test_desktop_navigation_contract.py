@@ -1218,5 +1218,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
 
 
 
+    def test_chat_task_progress_history_is_bounded_chronological_and_transparent(self):
+        self.assertIn("function recentBackgroundEvents(events:", APP)
+        self.assertIn(".sort((left, right) =>", APP)
+        self.assertIn(".slice(-limit)", APP)
+        self.assertIn("Showing the latest 8 updates;", APP)
+        self.assertIn("summary.length > 240", APP)
+
+
 if __name__ == "__main__":
     unittest.main()
