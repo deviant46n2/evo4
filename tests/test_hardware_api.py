@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 try:
     from fastapi import FastAPI
-    from evo_core.api import RuntimeProfileInput, create_app
+    from evo_core.api import RuntimeProfileInput, SchedulerJobInput, WorkloadAssessment, create_app
     FASTAPI_AVAILABLE = True
 except ImportError:
     FASTAPI_AVAILABLE = False
@@ -155,6 +155,13 @@ class HardwareApiTests(unittest.TestCase):
             {item["code"] for item in payload["warnings"]},
             {"vram_pressure", "gpu_temperature", "ram_pressure", "cpu_saturation"},
         )
+
+    def test_workload_api_models_reject_non_finite_resource_estimates(self):
+        for model, base in ((WorkloadAssessment, {}), (SchedulerJobInput, {"name": "test"})):
+            for field in ("estimated_vram_mib", "estimated_ram_mib"):
+                with self.subTest(model=model.__name__, field=field):
+                    with self.assertRaises(ValueError):
+                        model(**{**base, field: float("nan")})
 
     def test_experiments_endpoint_reports_empty_initialized_lab_database(self):
         payload = self.routes["/api/v1/experiments"](limit=30)
