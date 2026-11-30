@@ -1,6 +1,6 @@
 # Evo4 Product Redesign Plan
 
-Status: **Planning only.** The redesign plan remains a planning/specification document. Project Provisioning v1 was a specifically authorized and accepted implementation milestone. The stabilization freeze was lifted for that milestone. Broader redesign implementation still requires explicit user authorization.
+Status: **Implementation in progress.** The user has authorized a concentrated first-pass chat-first UI/UX implementation on a dedicated feature branch. This document remains the product specification; `ROADMAP.md` governs sequence and acceptance. This implementation preserves the existing backend and platform contracts and does not claim that backend-dependent orchestration or the entire product redesign is complete.
 
 This document records the target product experience and UX requirements for Evo4. It is not a development roadmap; implementation order, dependencies, milestone scope, and acceptance gates are governed exclusively by `ROADMAP.md`.
 
@@ -23,10 +23,10 @@ Guiding principles:
 
 - Evo opens directly into a chat interface.
 - Chat follows a familiar multi-conversation model: multiple conversations, persistent history, new conversations, and reopening previous conversations.
-- The sidebar remains relatively minimal.
-- Coding and agent activity appear inline in chat as expandable activity items showing status and progress.
+- The sidebar remains relatively minimal, groups navigation by workspace/capability/system, and can collapse or expand for focused use and smaller screens.
+- Recent agent runs in the active project/workspace scope appear inline in chat as expandable activity items. The first pass exposes run kind, status, summary, and timestamps; it is not yet a full live event/file-diff/approval timeline.
 - Expansion must work reliably and show relevant agent activity, file changes, tool operations, test results, and task outcomes.
-- Users can continue chatting while longer-running agent work proceeds in the background.
+- Users should ultimately be able to continue chatting while longer-running agent work proceeds. The current chat endpoint still serializes one response per conversation; the first UI pass permits drafting the next message while a response streams but does not claim concurrent submission or interruption.
 - New instructions and interruptions are handled through orchestration design rather than unnecessarily forcing the user to wait.
 - Autonomy, interruption, queued decisions, and concurrency are configurable in AI/PAI configuration.
 - Ordinary chat should eventually be sufficient to initiate coding and other tasks without requiring a special mode, but only as reliability permits.
@@ -112,7 +112,7 @@ Application areas should remain windows into backend capabilities rather than se
 
 The phase sequence in Sections 10–12 is retained as a historical product-planning reference describing how UX requirements were originally grouped. It is not an active implementation sequence and must not override `ROADMAP.md`. The unified roadmap is the only authority for development priorities, sequencing, dependencies, implementation milestones, phase status, and acceptance gates. Where this document's phase labels or dependencies conflict with the unified roadmap, `ROADMAP.md` takes precedence. The inventory below is a capability/gap reference, not authorization to implement any listed item.
 
-Incremental usability improvements may accompany validated platform work when authorized and useful. A wholesale visual redesign is not a prerequisite to all further feature development.
+The authorized first implementation pass is underway on the existing desktop foundation. A wholesale frontend rewrite is not intended; subsequent acceptance depends on local build, interaction testing, accessibility review, and independent Kilo review.
 
 ## Existing Capability vs. Redesign Gap Inventory
 
@@ -130,8 +130,8 @@ This inventory is based on inspection of the current implementation, routes, com
 ### Phase 1 — Chat-first interface and navigation
 
 - Existing implementation: `desktop/src/App.tsx` already implements a chat-first layout with conversation list, search, create, open, rename, delete, streaming chat, and switching between workspaces. Conversation APIs exist at `/api/v1/conversations` and `/api/v1/conversations/{id}/messages` in `src/evo_core/api.py`.
-- Status: Implemented.
-- Redesign gap: Navigation and visual polish may need refinement, but the core chat/conversation capability exists.
+- Status: Core capability implemented; first redesign pass in progress.
+- Redesign gap: The first implementation pass adds a collapsible responsive sidebar, clearer workspace/capability/system navigation, active conversation and scope context in the header, improved composer hierarchy, and scoped expandable recent-agent activity. Remaining gaps include true concurrent chat/task orchestration, cancellation, richer task event/evidence timelines, and dedicated frontend interaction tests.
 - Backend gap: None identified beyond existing APIs.
 - Preservation and reuse: Reuse conversation persistence and streaming chat implementation.
 - Validation: Desktop build and existing API tests; no dedicated frontend tests exist.
@@ -151,7 +151,7 @@ This inventory is based on inspection of the current implementation, routes, com
 - Status: Partially implemented.
 - Existing execution infrastructure: run creation, claiming, cancellation, approval, background event history, and terminal finalization are implemented.
 - Target orchestration not yet demonstrated: continuing ordinary chat while agent work runs, submitting new instructions against active work, safe interruption/redirect, queued decisions, configurable concurrency, autonomy, and interruption policy. These are backend orchestration requirements, not only UI integration.
-- Redesign gap: Agent activity needs inline chat presentation with reliable expandable details. The current Agents workspace is a separate view rather than inline chat activity.
+- Redesign gap: Inline recent-run summaries are now surfaced in chat, but full run event details, file changes, tool operations, approval controls, verification evidence, and task outcomes still require a richer conversation-linked activity surface. The Agents workspace remains available for full run management.
 - Backend gap: New or extended backend functionality is required for conversation continuation during active work, instruction queuing/redirect, and configurable concurrency/autonomy. Existing execution and approval infrastructure should be reused.
 - Preservation and reuse: Reuse agent run, plan, approval, cancellation, background-task, and event-history infrastructure.
 - Validation: `tests/test_verification_approval.py`, `tests/test_coding_agent.py`, `tests/test_workspace_execution_boundary.py`. These tests establish execution and approval behavior, not the complete target orchestration experience.
@@ -204,4 +204,4 @@ The former product-only phase outline is retired to avoid a competing phase hier
 
 The redesign is complete when the chat-first experience, project lifecycle, agent activity, memory experience, configuration visualization, and reliability requirements are implemented, integrated, tested, and independently accepted, while preserving Evo's platform identity and existing safety boundaries.
 
-Project Provisioning v1 has been implemented on this branch under explicit user authorization. Broader redesign implementation still requires user authorization; the stabilization freeze for that authorized milestone is lifted.
+Project Provisioning v1 has been implemented on this branch under explicit user authorization. The broader chat-first implementation is now authorized and underway. Its completion remains gated on implementation review, build/test evidence, and user acceptance.
