@@ -164,6 +164,8 @@ class RuntimeProfileInput(BaseModel):
     head_dim: int | None = Field(default=None, ge=1, le=10000)
     key_bytes: int = Field(default=2, ge=1, le=16)
     value_bytes: int = Field(default=2, ge=1, le=16)
+    resident_vram_mib: float | None = Field(default=None, ge=0, le=1000000)
+    estimated_ram_mib: float | None = Field(default=None, ge=0, le=1000000)
     gpu_layers: str = Field(default="", max_length=40)
     kv_cache_k: str = Field(default="", max_length=40)
     kv_cache_v: str = Field(default="", max_length=40)
@@ -187,6 +189,7 @@ class SchedulerJobInput(BaseModel):
     gpu_heavy: bool | None = None
     estimated_vram_mib: float | None = Field(default=None, ge=0, le=1000000)
     estimated_ram_mib: float | None = Field(default=None, ge=0, le=1000000)
+    runtime_profile_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class SchedulerFinishInput(BaseModel):
