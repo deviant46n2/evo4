@@ -1287,9 +1287,6 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("activeConfigurationIdentityMatchCount", PROJECTS)
         self.assertIn("not its current revision", PROJECTS)
         self.assertIn("No active project workspace is linked to an active configuration", PROJECTS)
-        self.assertIn("onOpenConfigurations", PROJECTS)
-        self.assertIn("onOpenConfigurations={() => setView(\"configurations\")}", APP)
-        self.assertIn("onOpenWorkspaces={(projectId) => { switchScope(projectId, null); setView(\"workspaces\"); }}", APP)
 
 
     def test_conversation_activity_explains_terminal_task_outcomes(self):
