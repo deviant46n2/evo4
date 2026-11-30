@@ -2157,6 +2157,44 @@ export default function App() {
               <span className="history-title">{activeConversation.title}</span>
               <small>Currently open · {activeConversationScopeLabel || "Current conversation"}</small>
             </button>
+            <div className="history-actions">
+              <button
+                ref={conversationActionMenu?.conversationId === activeConversation.id ? conversationActionMenuTriggerRef : undefined}
+                type="button"
+                className={`project-action-menu-trigger ${conversationActionMenu?.conversationId === activeConversation.id ? "open" : ""}`}
+                aria-label={`Actions for ${activeConversation.title}`}
+                aria-haspopup="menu"
+                aria-expanded={conversationActionMenu?.conversationId === activeConversation.id}
+                title="Conversation actions"
+                disabled={conversationActionBusy}
+                onClick={event => {
+                  if (conversationActionMenu?.conversationId === activeConversation.id) {
+                    setConversationActionMenu(null);
+                    return;
+                  }
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  const menuWidth = 238;
+                  const left = rect.right + 9 + menuWidth <= window.innerWidth
+                    ? rect.right + 9
+                    : Math.max(8, rect.left - menuWidth - 9);
+                  setConversationActionMenu({ conversationId: activeConversation.id, top: Math.max(8, Math.min(rect.top - 4, window.innerHeight - 190)), left, showProjects: false });
+                }}
+              >···</button>
+              {conversationActionMenu?.conversationId === activeConversation.id && createPortal(
+                <div ref={conversationActionMenuPopoverRef} style={{ top: conversationActionMenu.top, left: conversationActionMenu.left }} className="project-action-menu-popover project-action-menu-floating conversation-action-menu" role="menu" aria-label={`Actions for ${activeConversation.title}`}>
+                  <button type="button" role="menuitem" disabled={conversationActionBusy || active === activeConversation.id} onClick={() => void setConversationArchived(activeConversation, true)}>Archive</button>
+                  <button type="button" role="menuitem" disabled={conversationActionBusy} onClick={() => { setConversationActionMenu(null); openConversationDialog("rename", activeConversation); }}>Rename…</button>
+                  <button type="button" role="menuitem" disabled={conversationActionBusy || busy || exportingConversation} onClick={() => setConversationActionMenu(current => current ? { ...current, showProjects: !current.showProjects } : null)}>Move to project <span aria-hidden="true">›</span></button>
+                  {conversationActionMenu.showProjects && <div className="conversation-project-destinations" role="group" aria-label="Move conversation to project">
+                    <button type="button" role="menuitem" disabled={activeConversation.project_id === null || activeConversation.project_id === undefined} onClick={() => void moveConversationToProject(activeConversation, null)}>Global conversations</button>
+                    {projects.map(project => <button key={project.project_id} type="button" role="menuitem" disabled={activeConversation.project_id === project.project_id} onClick={() => void moveConversationToProject(activeConversation, project.project_id)}>{project.name}</button>)}
+                  </div>}
+                  <div className="conversation-menu-divider" />
+                  <button type="button" role="menuitem" className="conversation-delete-action" disabled={conversationActionBusy || (active === activeConversation.id && (busy || exportingConversation))} onClick={() => { setConversationActionMenu(null); openConversationDialog("delete", activeConversation); }}>Delete…</button>
+                </div>,
+                document.body
+              )}
+            </div>
           </div>}
           {visibleConversations.map(conversation => <div key={conversation.id} className={active === conversation.id ? "history-row active" : "history-row"}>
             <button className="history-item" aria-current={active === conversation.id ? "page" : undefined} onClick={() => openConversation(conversation)}>
