@@ -321,7 +321,9 @@ function taskStatusLabel(status: string): string {
 
 function conversationActivitySummary(runs: ConversationRun[]): string {
   const statuses = runs.map(run => run.background_task?.status || run.status);
-  const approvals = statuses.filter(status => status === "awaiting_approval").length;
+  const approvals = runs.filter((run, index) =>
+    Boolean(run.pending_approval) || statuses[index] === "awaiting_approval",
+  ).length;
   const active = statuses.filter(status =>
     ["queued", "running", "awaiting_approval", "cancel_requested"].includes(status),
   ).length;
