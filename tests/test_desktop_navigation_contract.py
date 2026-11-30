@@ -1375,6 +1375,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("taskReviewVerificationLabel(review)", AGENT_WORKSPACES)
 
 
+    def test_task_review_summary_discloses_partial_verification_evidence(self):
+        self.assertIn("verification_evidence_summary?.passed_checks ?? run.verification_summary?.passed", AGENT_WORKSPACES)
+        self.assertIn("verification_evidence_summary?.failed_checks ?? run.verification_summary?.failed", AGENT_WORKSPACES)
+        self.assertIn("unavailableRuns = evidence.filter", AGENT_WORKSPACES)
+        self.assertIn("execution records without check summaries", AGENT_WORKSPACES)
+        self.assertIn("Verification check outcomes were not recorded for this execution.", AGENT_WORKSPACES)
+
+
     def test_task_review_refresh_disables_duplicate_manual_requests(self):
         self.assertIn("const [refreshing, setRefreshing] = useState(false)", AGENT_WORKSPACES)
         self.assertIn("setRefreshing(true)", AGENT_WORKSPACES)
