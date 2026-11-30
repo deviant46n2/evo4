@@ -35,13 +35,14 @@ If documents conflict, follow this hierarchy and reconcile dependent documents i
 - Preserve all existing worktrees and uncommitted changes. Never use destructive Git cleanup/reset operations.
 - Phase 2 isolation was accepted 2026-11-24.
 - Phase 3 participant contracts/runtime integration was accepted 2026-11-25.
-- The Phase 4 experiment-accounting correction at `591126548d08b40e1112690443a9b2688158eb05` passed Kilo validation: 58/58 focused tests, 978/978 full tests, compileall, desktop production build, and diff-check. This does not accept the entire former cooperative-experiment phase or demonstrate live multi-participant execution.
+- Phase 4 — Local execution bridge was formally accepted by the user on 2026-11-30 at validated implementation commit `056b199bb3642730df0691982f0de903c38c980f` on branch `agent-phase4-task-workspace-review-artifact-v1`. Independent audit: 1,259/1,259 backend tests, compileall, desktop production build, and the isolated coding-agent write/execution/review end-to-end test all passed. Evidence and accepted limitations are recorded in `ROADMAP.md`. No OS-level sandbox is claimed; unsupported resource limits fail clearly; task-worktree cleanup remains operator-controlled.
+- The earlier Phase 4 experiment-accounting correction at `591126548d08b40e1112690443a9b2688158eb05` passed Kilo validation: 58/58 focused tests, 978/978 full tests, compileall, desktop production build, and diff-check. This does not accept live multi-participant execution, which remains deferred.
 - Project Provisioning v1 was accepted and closed at `d0b56afee86b208aab738994cee8a13c63bff107`.
 - Existing hardware telemetry, advisory resource admission/scheduling, managed workload execution, background agent tasks, memory, experiments, and runtime integration are foundations with documented limits, not a complete local execution or hardware-management system.
 
 ## Current priority
 
-Follow `ROADMAP.md`. Use the adopt-before-build policy and maintain candidate evidence in `docs/OPEN-SOURCE-ADOPTION-REGISTER.md`. The immediate next implementation phase is **Phase 4 — Local execution bridge**. Its exit benchmark is the ability to take a GPT-6-authored bounded task and safely inspect, edit, execute, verify, and report work in an explicitly selected local workspace, returning a reviewable diff and reproducible evidence.
+Follow `ROADMAP.md`. Use the adopt-before-build policy and maintain candidate evidence in `docs/OPEN-SOURCE-ADOPTION-REGISTER.md`. The immediate next implementation phase is **Phase 5 — Hardware and model-runtime management**. Phase 4 — Local execution bridge is accepted at `056b199bb3642730df0691982f0de903c38c980f`; preserve its workspace, approval, managed-process, recovery, and evidence contracts as foundations for runtime management.
 
 The next phases are hardware/model-runtime management, the GPT-6-to-Evo local development loop, measured local intelligence, stronger memory/context, evaluation, and only later advanced cooperative orchestration and controlled autonomy.
 
