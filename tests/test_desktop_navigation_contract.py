@@ -1524,6 +1524,15 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('case "cancel_requested": return "Cancellation requested"', APP)
         self.assertIn("taskStatusLabel(run.background_task?.status || run.status)", APP)
 
+    def test_desktop_sidebar_can_collapse_and_persists_preference(self):
+        self.assertIn('const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>', APP)
+        self.assertIn('localStorage.getItem("evo.desktop.sidebar-collapsed.v1")', APP)
+        self.assertIn('localStorage.setItem("evo.desktop.sidebar-collapsed.v1", String(sidebarCollapsed))', APP)
+        self.assertIn('className={`sidebar ${sidebarCollapsed ? "collapsed" : ""} ${mobileNavOpen ? "mobile-open" : ""}`}', APP)
+        self.assertIn('aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}', APP)
+        self.assertIn(".sidebar.collapsed{width:68px", CSS)
+        self.assertIn("@media(max-width:620px){.desktop-sidebar-toggle{display:none}", CSS)
+
     def test_composer_announces_distinct_send_and_response_states(self):
         self.assertIn('const [turnPhase, setTurnPhase] = useState<"idle" | "sending" | "responding">("idle")', APP)
         self.assertIn('setTurnPhase("sending")', APP)

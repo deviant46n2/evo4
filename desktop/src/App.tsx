@@ -398,6 +398,14 @@ function Markdown({ content }: { content: string }) {
 export default function App() {
   const [view, setView] = useState<"chat" | "agents" | "memory" | "hardware" | "experiments" | "configurations" | "projects" | "workspaces">("chat");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try { return localStorage.getItem("evo.desktop.sidebar-collapsed.v1") === "true"; }
+    catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem("evo.desktop.sidebar-collapsed.v1", String(sidebarCollapsed)); }
+    catch { /* A blocked preference store must not prevent navigation. */ }
+  }, [sidebarCollapsed]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversation, setActiveConversation] = useState<Conversation | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -1568,9 +1576,9 @@ export default function App() {
     ? [activeConversationScope.projectId ? projectNames[activeConversationScope.projectId] || projects.find(project => project.project_id === activeConversationScope.projectId)?.name || "Project" : "Global", activeConversationScope.workspaceId ? workspaceNames[activeConversationScope.workspaceId] || workspaces.find(workspace => workspace.workspace_id === activeConversationScope.workspaceId)?.name || "Workspace" : activeConversationScope.projectId ? "Project-wide" : null].filter(Boolean).join(" · ")
     : "";
   return <div className="app-shell">
-    <aside ref={mobileNavRef} id="primary-navigation" role="navigation" aria-label="Primary navigation" className={`sidebar ${mobileNavOpen ? "mobile-open" : ""}`}>
+    <aside ref={mobileNavRef} id="primary-navigation" role="navigation" aria-label="Primary navigation" className={`sidebar ${sidebarCollapsed ? "collapsed" : ""} ${mobileNavOpen ? "mobile-open" : ""}`}>
       <div className="brand"><div className="brand-mark">E</div><div><strong>Evo</strong><small>PERSONAL AI WORKSPACE</small></div></div>
-      <button ref={newConversationButtonRef} className="new-chat" onClick={createConversation} disabled={busy || creatingConversation}>＋ <span>{creatingConversation ? "Creating…" : "New conversation"}</span><kbd>⌘ K</kbd></button>
+      <button ref={newConversationButtonRef} className="new-chat" title="New conversation" aria-label="New conversation" onClick={createConversation} disabled={busy || creatingConversation}>＋ <span>{creatingConversation ? "Creating…" : "New conversation"}</span><kbd>⌘ K</kbd></button>
       <section className="project-context" aria-label="New conversation destination">
         <div className="project-context-heading"><span>NEW CONVERSATIONS IN</span><button type="button" onClick={() => { setMobileNavOpen(false); setView("projects"); }}>Manage</button></div>
         <select aria-label="Select project scope" value={scopeProjectId || ""} disabled={busy || scopeLoading}
@@ -1614,12 +1622,12 @@ export default function App() {
         {conversations.length > 0 && hasMoreConversations && <button type="button" className="history-load-more" onClick={() => void loadMoreConversations()} disabled={loadingMoreConversations} aria-live="polite">{loadingMoreConversations ? "Loading…" : "Load older conversations"}</button>}
       </div>
       <div className="nav-label">TOOLS</div>
-      <button className={"nav-item " + (view === "agents" ? "selected" : "")} aria-current={view === "agents" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Agents {view === "agents" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "memory" ? "selected" : "")} aria-current={view === "memory" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("memory"); }}><span className="nav-icon">◈</span> Memory {view === "memory" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "hardware" ? "selected" : "")} aria-current={view === "hardware" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("hardware"); }}><span className="nav-icon">▥</span> Hardware {view === "hardware" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "experiments" ? "selected" : "")} aria-current={view === "experiments" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("experiments"); }}><span className="nav-icon">⌁</span> Experiments {view === "experiments" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "configurations" ? "selected" : "")} aria-current={view === "configurations" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("configurations"); }}><span className="nav-icon">⚙</span> Configurations {view === "configurations" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "workspaces" ? "selected" : "")} aria-current={view === "workspaces" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("workspaces"); }}><span className="nav-icon">▦</span> Workspaces {view === "workspaces" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "agents" ? "selected" : "")} title="Agents" aria-label="Agents" aria-current={view === "agents" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Agents {view === "agents" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "memory" ? "selected" : "")} title="Memory" aria-label="Memory" aria-current={view === "memory" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("memory"); }}><span className="nav-icon">◈</span> Memory {view === "memory" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "hardware" ? "selected" : "")} title="Hardware" aria-label="Hardware" aria-current={view === "hardware" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("hardware"); }}><span className="nav-icon">▥</span> Hardware {view === "hardware" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "experiments" ? "selected" : "")} title="Experiments" aria-label="Experiments" aria-current={view === "experiments" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("experiments"); }}><span className="nav-icon">⌁</span> Experiments {view === "experiments" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "configurations" ? "selected" : "")} title="Configurations" aria-label="Configurations" aria-current={view === "configurations" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("configurations"); }}><span className="nav-icon">⚙</span> Configurations {view === "configurations" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "workspaces" ? "selected" : "")} title="Workspaces" aria-label="Workspaces" aria-current={view === "workspaces" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("workspaces"); }}><span className="nav-icon">▦</span> Workspaces {view === "workspaces" && <span className="nav-current">CURRENT</span>}</button>
       <div className="sidebar-bottom" title={`${import.meta.env.DEV ? "FE DEV SERVER" : `FE ${formatBuildTime(FRONTEND_BUILD_TIME)} (${FRONTEND_BUILD_COMMIT || "unknown"})`} / ${status === "connected" ? (health?.backend_revision || health?.build?.backend_revision || "BE unknown") : "BE unavailable"}`}><span className={status === "connected" ? "status-dot" : "status-dot offline"}/><div><strong>{status === "connected" ? "Evo connected" : status === "offline" ? "API unavailable" : "Connecting…"}</strong><small>{health?.provider || "Local provider"}{health?.model ? ` · ${health.model}` : ""}</small></div></div>
     </aside>
     {mobileNavOpen && <button type="button" className="mobile-nav-backdrop" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} />}
@@ -1646,6 +1654,7 @@ export default function App() {
     </div>}
     <main className="main">
       <header className="topbar">
+        <button type="button" className="desktop-sidebar-toggle" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-controls="primary-navigation" aria-expanded={!sidebarCollapsed} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setSidebarCollapsed(value => !value)}>{sidebarCollapsed ? "☰" : "⇤"}</button>
         <button type="button" className="mobile-nav-toggle" ref={mobileNavToggleRef} aria-label={mobileNavOpen ? "Close navigation" : "Open navigation"} aria-controls="primary-navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(open => !open)}>{mobileNavOpen ? "×" : "☰"}</button>
         <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{view === "chat" && <span className="conversation-header-title" title={activeConversation?.title || "New conversation"}>{activeConversation?.title || "New conversation"}</span>}{headerProjectId && <><b>/</b><span className="breadcrumb-project">{projectNames[headerProjectId] || projects.find(project => project.project_id === headerProjectId)?.name || "Project"}</span></>}{headerWorkspaceId && <><b>/</b><span className="breadcrumb-project">{headerWorkspaceName}</span></>}{headerIsGlobal && <><b>/</b><span className="breadcrumb-project">Global</span></>}</div>
         <div className="mobile-scope-controls" aria-label="New conversation destination">
