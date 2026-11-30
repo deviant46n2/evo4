@@ -1241,6 +1241,12 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn(".project-task-readiness", CSS)
 
 
+    def test_project_task_activity_uses_readable_lifecycle_labels(self):
+        self.assertIn("function projectTaskStatusLabel(status: string)", PROJECTS)
+        self.assertIn('case "awaiting_approval": return "Waiting for approval"', PROJECTS)
+        self.assertIn("aria-label={`Task status: ${projectTaskStatusLabel(run.status)}`}", PROJECTS)
+
+
     def test_project_overview_reports_workspace_readiness_without_guessing(self):
         self.assertIn("projectWorkspacesLoaded", PROJECTS)
         self.assertIn("setProjectWorkspacesLoaded(true)", PROJECTS)
