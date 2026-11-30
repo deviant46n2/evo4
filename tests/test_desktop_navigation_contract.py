@@ -1389,6 +1389,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn(".conversation-task-review-recovery", CSS)
 
 
+    def test_task_review_exposes_failed_workspace_destination_evidence(self):
+        self.assertIn("function taskWorkspaceDestinationObservation", AGENT_WORKSPACES)
+        self.assertIn('operationDetail.status === "failed"', AGENT_WORKSPACES)
+        self.assertIn("Workspace creation failed; inspect destination before retrying", AGENT_WORKSPACES)
+        self.assertIn("taskWorkspaceDestinationObservation(operationDetail)", AGENT_WORKSPACES)
+        self.assertIn("operationDetail.error_recorded", AGENT_WORKSPACES)
+
+
     def test_task_review_summary_discloses_partial_verification_evidence(self):
         self.assertIn("verification_evidence_summary?.passed_checks ?? run.verification_summary?.passed", AGENT_WORKSPACES)
         self.assertIn("verification_evidence_summary?.failed_checks ?? run.verification_summary?.failed", AGENT_WORKSPACES)
