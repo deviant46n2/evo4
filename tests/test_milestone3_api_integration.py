@@ -131,6 +131,34 @@ class ConversationApiScopeTests(unittest.TestCase):
         status, msgs = asgi_request(self.app, "GET", f"/api/v1/conversations/{cid}/messages?project_id={self.project['project_id']}&workspace_id={self.workspace['workspace_id']}")
         self.assertEqual(status, 200)
 
+    def test_message_history_cursor_is_stable_and_returns_message_ids(self):
+        status, body = asgi_request(self.app, "POST", "/api/v1/conversations", {"title": "cursor"})
+        self.assertEqual(status, 201)
+        conversation_id = body["id"]
+        for content in ("First", "Second", "Third", "Fourth", "Fifth"):
+            self.store.add_message(conversation_id, "user", content)
+
+        status, latest = asgi_request(
+            self.app, "GET", f"/api/v1/conversations/{conversation_id}/messages?limit=2"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(["Fourth", "Fifth"], [row["content"] for row in latest])
+        self.assertTrue(all(isinstance(row["id"], int) and row["id"] > 0 for row in latest))
+        self.store.add_message(conversation_id, "user", "Sixth")
+
+        status, older = asgi_request(
+            self.app, "GET",
+            f"/api/v1/conversations/{conversation_id}/messages?limit=2&before_id={latest[0]['id']}",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(["Second", "Third"], [row["content"] for row in older])
+        self.assertFalse({row["id"] for row in latest} & {row["id"] for row in older})
+
+        status, error = asgi_request(
+            self.app, "GET", f"/api/v1/conversations/{conversation_id}/messages?before_id=0"
+        )
+        self.assertEqual(status, 422)
+
     def test_cross_project_chat_and_history_rejected(self):
         status, body = asgi_request(self.app, "POST", "/api/v1/conversations",
                                     {"title": "proj", "project_id": self.project["project_id"]})
