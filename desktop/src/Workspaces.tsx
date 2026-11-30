@@ -114,8 +114,8 @@ function isTaskWorkspaceFileChange(value: unknown, operationId: string, path: st
     Number.isSafeInteger(value.size_bytes) && (value.size_bytes as number) >= 0 &&
     typeof value.created_at === "string" && Number.isFinite(Date.parse(value.created_at)) &&
     ["pending", "applied", "failed", "indeterminate"].includes(String(value.status)) &&
-    (value.error_code === null || typeof value.error_code === "string") &&
-    (value.finalized_at === null || (typeof value.finalized_at === "string" && Number.isFinite(Date.parse(value.finalized_at))));
+    (value.error_code === undefined || value.error_code === null || typeof value.error_code === "string") &&
+    (value.finalized_at === undefined || value.finalized_at === null || (typeof value.finalized_at === "string" && Number.isFinite(Date.parse(value.finalized_at))));
 }
 function isTaskWorkspaceFileChanges(value: unknown, operationId: string): value is TaskWorkspaceFileChanges {
   if (!isTaskWorkspaceRecord(value)) return false;
