@@ -651,6 +651,11 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
       {operationDetail?.operation_id === operationId && operationDetail.status === "provisioning" && <p className="policy-note" role="status">
         {operationDetail.filesystem.path_is_symlink ? "The recorded destination is a symbolic link; inspect it before taking action." : operationDetail.filesystem.path_is_directory ? "The destination directory exists while provisioning remains unresolved." : operationDetail.filesystem.path_exists ? "The destination path exists but is not a directory." : "The destination directory has not appeared yet."}
       </p>}
+      {operationDetail?.operation_id === operationId && operationDetail.status === "completed" && !review && <div className="conversation-task-review-warning conversation-task-review-recovery" role="status">
+        <strong>Workspace created; review evidence unavailable</strong>
+        <p>The operation is recorded as completed, but its review artifact could not be loaded. Refresh to retry retrieving the review.</p>
+        <small>Recorded destination: {operationDetail.filesystem.path_is_symlink ? "is a symbolic link" : operationDetail.filesystem.path_is_directory ? "directory exists" : operationDetail.filesystem.path_exists ? "path exists but is not a directory" : "path is not present"} · {operationDetail.error_recorded ? "an error was recorded" : "no error detail was recorded"}</small>
+      </div>}
       {review && <>
         {(!review.stable || review.unstable || review.status !== "ok") && <p className="conversation-task-review-warning" role="status">Review evidence needs attention · {review.status.replaceAll("_", " ")}{review.unstable ? " · workspace changed during review" : ""}</p>}
         <div className="conversation-task-review-files">
