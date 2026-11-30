@@ -919,7 +919,7 @@ export default function App() {
         ...workspaceItems.map(item => (item as Record<string, string>).workspace_id),
       ];
       const conversationResults = await Promise.allSettled(workspaceIds.map(async workspaceId => {
-        const query = new URLSearchParams({ limit: "100", project_id: projectId });
+        const query = new URLSearchParams({ limit: "100", project_id: projectId, include_archived: "true" });
         if (workspaceId) query.set("workspace_id", workspaceId);
         const items = await request<Conversation[]>(`/conversations?${query.toString()}`);
         assertConversationList(items, { projectId, workspaceId });
