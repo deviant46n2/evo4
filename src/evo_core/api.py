@@ -2127,6 +2127,8 @@ def create_app(config_path="config.toml", provider_name=None):
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         if store.get_conversation(conversation_id, project_id=validated_project_id, workspace_id=validated_workspace_id) is None:
             raise HTTPException(status_code=404, detail="Conversation not found")
+        if before_id is not None and before_id < 1:
+            raise HTTPException(status_code=422, detail="before_id must be a positive message ID")
         return [
             {
                 "id": row["id"],
