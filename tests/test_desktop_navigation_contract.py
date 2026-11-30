@@ -608,7 +608,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("beforeId = page[0].id!", export)
         self.assertIn("const messages = pages.reverse().flat()", export)
         self.assertIn("pages.push(page)", export)
-        self.assertIn("messageCount >= 1_000_000", export)
+        self.assertIn("messageCount + page.length > 1_000_000", export)
         self.assertIn("page[page.length - 1].id! >= beforeId", export)
         self.assertNotIn('pageParams.set("offset"', export)
 
