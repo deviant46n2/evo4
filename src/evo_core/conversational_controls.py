@@ -7,6 +7,7 @@ provisioning is never inferred from a vague discussion.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 
 from . import project_checkouts, project_provisioning
 
@@ -51,6 +52,22 @@ def control_tools():
              "git_remote": {"type": "string", "maxLength": 2048},
              "default_ref": {"type": "string", "maxLength": 512}},
              "required": ["name"], "additionalProperties": False}}},
+        {"type": "function", "function": {"name": "register_project_checkout",
+         "description": "Register an existing local directory as a checkout of a project. Use the current project when one is selected, or provide project_id. Requires the exact user-supplied path. Registration validates the directory and does not copy, move, or modify its files.",
+         "parameters": {"type": "object", "properties": {
+             "project_id": {"type": "string", "maxLength": 128},
+             "path": {"type": "string", "minLength": 1, "maxLength": 4096}},
+             "required": ["path"], "additionalProperties": False}}},
+        {"type": "function", "function": {"name": "connect_project_github",
+         "description": "Link an existing GitHub repository to a project by saving its HTTPS or SSH remote URL. Use the current project when one is selected, or provide project_id. This stores metadata only; it does not clone, push, or change local files.",
+         "parameters": {"type": "object", "properties": {
+             "project_id": {"type": "string", "maxLength": 128},
+             "git_remote": {"type": "string", "minLength": 1, "maxLength": 2048},
+             "default_ref": {"type": "string", "maxLength": 512}},
+             "required": ["git_remote"], "additionalProperties": False}}},
+        {"type": "function", "function": {"name": "open_github_repository_creation",
+         "description": "Open the GitHub new repository page when the user asks to create a GitHub repository. GitHub will perform the actual creation after the user completes its form; this tool does not create the repository itself.",
+         "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
         {"type": "function", "function": {"name": "select_project",
          "description": "Select an existing project by exact ID or unique name. This changes the UI's selected project context for future conversations; it does not move the current conversation.",
          "parameters": {"type": "object", "properties": {
@@ -186,6 +203,51 @@ def execute_control_tool(store, assistant, name, arguments, *, conversation_id,
         return {"created": True, "project": {"project_id": result["project"]["project_id"],
                 "name": result["project"]["name"], "path": result["canonical_path"]},
                 "client_action": {"type": "select_project", "project_id": result["project"]["project_id"]}}
+    if name == "register_project_checkout":
+        if set(arguments) - {"project_id", "path"} or not isinstance(arguments.get("path"), str) or not arguments["path"].strip():
+            raise ValueError("Provide an exact existing directory path and optional project_id")
+        target_id = arguments.get("project_id", project_id)
+        if not isinstance(target_id, str) or not target_id.strip():
+            raise ValueError("Select a project or provide its exact project_id before connecting a folder")
+        project = project_checkouts.get_project(store, target_id)
+        if project["status"] != "active":
+            raise ValueError("The target project is not active")
+        checkout = project_checkouts.register_checkout(store, target_id, arguments["path"].strip())
+        return {"connected": True, "project_id": target_id, "project_name": project["name"],
+                "checkout_id": checkout["checkout_id"], "path": checkout["canonical_path"],
+                "message": "Existing folder registered. No files were copied, moved, or modified."}
+    if name == "connect_project_github":
+        if set(arguments) - {"project_id", "git_remote", "default_ref"}:
+            raise ValueError("Unsupported connect_project_github arguments")
+        target_id = arguments.get("project_id", project_id)
+        remote = arguments.get("git_remote")
+        if not isinstance(target_id, str) or not target_id.strip():
+            raise ValueError("Select a project or provide its exact project_id before connecting GitHub")
+        if not isinstance(remote, str) or not remote.strip() or len(remote.strip()) > 2048:
+            raise ValueError("git_remote must be a GitHub HTTPS or SSH repository URL")
+        remote = remote.strip()
+        valid_https = re.fullmatch(r"https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:[.]git)?/?", remote)
+        valid_ssh = re.fullmatch(r"git@github[.]com:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:[.]git)?", remote)
+        if not (valid_https or valid_ssh):
+            raise ValueError("Use a GitHub repository URL such as https://github.com/owner/repository.git or git@github.com:owner/repository.git")
+        project = project_checkouts.get_project(store, target_id)
+        if project["status"] != "active":
+            raise ValueError("The target project is not active")
+        updates = {"git_remote": remote}
+        if "default_ref" in arguments:
+            ref = arguments["default_ref"]
+            if not isinstance(ref, str) or len(ref) > 512:
+                raise ValueError("default_ref must be text of at most 512 characters")
+            updates["default_ref"] = ref.strip() or None
+        updated = project_checkouts.update_project(store, target_id, updates, expected_version=project["version"])
+        return {"connected": True, "project_id": target_id, "project_name": updated["name"],
+                "git_remote": updated["git_remote"],
+                "message": "GitHub remote saved as project metadata. No clone, push, or local file changes were performed."}
+    if name == "open_github_repository_creation":
+        if arguments:
+            raise ValueError("open_github_repository_creation takes no arguments")
+        return {"opened": True, "message": "Opening the GitHub repository creation page. Complete the form on GitHub, then connect the resulting repository URL to the project.",
+                "client_action": {"type": "open_url", "url": "https://github.com/new"}}
     if name == "select_project":
         if set(arguments) not in ({"project_id"}, {"name"}):
             raise ValueError("Provide exactly one of project_id or name")
