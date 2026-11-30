@@ -364,6 +364,8 @@ export function ConfigurationsWorkspace() {
           result.configuration.configuration_id !== selected.configuration_id ||
           result.configuration.status !== selected.status ||
           result.configuration.name !== name.trim() ||
+          result.configuration.description !== description ||
+          result.configuration.created_at !== selected.created_at ||
           result.configuration.version !== selected.version + 1 ||
           result.configuration.updated_at === selected.updated_at ||
           result.revision.configuration_id !== selected.configuration_id ||
@@ -442,6 +444,9 @@ export function ConfigurationsWorkspace() {
       if (!isRevisionResult(result) ||
         result.configuration.configuration_id !== selected.configuration_id ||
         result.configuration.status !== selected.status ||
+        result.configuration.name !== selected.name ||
+        result.configuration.description !== selected.description ||
+        result.configuration.created_at !== selected.created_at ||
         result.revision.configuration_id !== selected.configuration_id ||
         result.configuration.current_revision_id !== result.revision.revision_id ||
         result.configuration.version !== selected.version + 1 ||
