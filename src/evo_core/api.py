@@ -106,7 +106,7 @@ class ConversationUpdate(BaseModel):
     title: str = Field(min_length=1, max_length=120)
 
 class ConversationMove(BaseModel):
-    project_id: str | None = None
+    project_id: str | None = Field(...)
 
 
 class ConversationCreate(BaseModel):
