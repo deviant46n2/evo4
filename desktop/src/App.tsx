@@ -1561,7 +1561,20 @@ export default function App() {
             </div>}
             {(run.background_events ?? []).length > 0 && <details className="conversation-run-events">
               <summary>Task progress · {(run.background_events ?? []).length} events</summary>
-              {(run.background_events ?? []).length > 8 && <p className="conversation-run-events-note">Showing the latest 8 updates; {(run.background_events ?? []).length - 8} earlier updates are hidden.</p>}
+              {(run.background_events ?? []).length > 8 && <>
+                <p className="conversation-run-events-note">Showing the latest 8 updates; {(run.background_events ?? []).length - 8} earlier updates are available below.</p>
+                <details className="conversation-run-older-events">
+                  <summary>Show {(run.background_events ?? []).length - 8} earlier updates</summary>
+                  {recentBackgroundEvents(run.background_events ?? []).slice(0, -8).map(event => <div className="conversation-run-event" key={event.id}>
+                    <span><strong>{event.type.replaceAll("_", " ")}</strong><small><time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time></small></span>
+                    <p>{lifecycleEventSummary(event.payload)}</p>
+                    {Object.keys(event.payload || {}).length > 0 && <details>
+                      <summary>Event details</summary>
+                      <pre>{JSON.stringify(event.payload, null, 2)}</pre>
+                    </details>}
+                  </div>)}
+                </details>
+              </>}
               {recentBackgroundEvents(run.background_events ?? []).map(event => <div className="conversation-run-event" key={event.id}>
                 <span><strong>{event.type.replaceAll("_", " ")}</strong><small><time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time></small></span>
                 <p>{lifecycleEventSummary(event.payload)}</p>
@@ -1573,7 +1586,17 @@ export default function App() {
             </details>}
             {Boolean(run.events?.length) && <details className="conversation-run-events">
               <summary>Recorded actions · {run.events?.length}</summary>
-              {(run.events?.length ?? 0) > 8 && <p className="conversation-run-events-note">Showing the latest 8 recorded actions; {(run.events?.length ?? 0) - 8} earlier actions are hidden.</p>}
+              {(run.events?.length ?? 0) > 8 && <>
+                <p className="conversation-run-events-note">Showing the latest 8 recorded actions; {(run.events?.length ?? 0) - 8} earlier actions are available below.</p>
+                <details className="conversation-run-older-events">
+                  <summary>Show {(run.events?.length ?? 0) - 8} earlier recorded actions</summary>
+                  {recentToolEvents(run.events ?? []).slice(0, -8).map(event => <div className="conversation-run-event" key={event.id}>
+                    <span><strong>{event.tool_name}</strong><small><time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time></small></span>
+                    <span className={`run-status ${event.status}`}>{event.status.replaceAll("_", " ")}</span>
+                    {event.output && <p>{event.output}</p>}
+                  </div>)}
+                </details>
+              </>}
               {recentToolEvents(run.events ?? []).map(event => <div className="conversation-run-event" key={event.id}>
                 <span><strong>{event.tool_name}</strong><small><time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time></small></span>
                 <span className={`run-status ${event.status}`}>{event.status.replaceAll("_", " ")}</span>
