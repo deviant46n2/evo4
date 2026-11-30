@@ -516,7 +516,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             if (previous && (previous.workspace_id !== workspaceId ||
                 previous.kind !== run.kind || previous.status !== run.status ||
                 previous.started_at !== run.started_at || previous.summary !== run.summary ||
-                previous.metadata.request !== run.metadata.request)) {
+                JSON.stringify(previous.metadata) !== JSON.stringify(run.metadata))) {
               failures.push("Task activity: the same identity returned conflicting ownership or state across scopes.");
               continue;
             }
