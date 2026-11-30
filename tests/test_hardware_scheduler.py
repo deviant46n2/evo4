@@ -7,14 +7,16 @@ from datetime import datetime, timedelta, timezone
 
 from evo_experiments.scheduler import (
     LEASE_SECONDS, cancel_job, create_job, dispatch_jobs, finish_job,
-    initialize_scheduler, list_jobs, start_job,
+    initialize_scheduler, list_jobs, start_job, SCHEMA,
 )
+from evo_experiments.intelligence import initialize_profiles, save_profile, kv_cache_estimate_mib
 
 
 class WorkloadSchedulerTests(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
         self.db.row_factory = sqlite3.Row
+        initialize_profiles(self.db)
         initialize_scheduler(self.db)
         self.now = datetime(2026, 11, 21, 12, 0, tzinfo=timezone.utc)
         self.sample = {
@@ -41,6 +43,68 @@ class WorkloadSchedulerTests(unittest.TestCase):
         self.assertEqual(result["jobs"][0]["id"], high["id"])
         self.assertEqual(result["counts"]["queued"], 2)
         self.assertFalse(result["process_control"])
+
+    def profile(self, **overrides):
+        values = {"name": "scheduler-profile", "context_size": 32768, "layers": 32,
+                  "kv_heads": 8, "head_dim": 128, "key_bytes": 2, "value_bytes": 2,
+                  "resident_vram_mib": 4000, "estimated_ram_mib": 2048}
+        values.update(overrides)
+        return save_profile(self.db, values)
+
+    def test_profile_link_supplies_vram_plus_kv_and_host_ram_estimates(self):
+        profile = self.profile()
+        job = self.job("profile-linked", estimated_vram_mib=None, estimated_ram_mib=None,
+                       runtime_profile_id=profile["id"])
+        result = dispatch_jobs(self.db, {
+            "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 1000,
+            "ram_available_bytes": 12 * 1024**3, "ram_used_percent": 40,
+            "gpu_temperature_c": 55,
+        }, now=self.now)
+        saved = next(item for item in result["jobs"] if item["id"] == job["id"])
+        expected_kv = kv_cache_estimate_mib(32768,32,8,128,2,2)
+        self.assertEqual(saved["status"], "reserved")
+        self.assertEqual(saved["estimated_vram_mib"], 4000 + expected_kv)
+        self.assertEqual(saved["estimated_ram_mib"], 2048)
+        self.assertEqual(saved["last_decision"]["runtime_profile"]["runtime_profile_id"], profile["id"])
+        self.assertEqual(saved["last_decision"]["runtime_profile"]["kv_cache_mib_estimate"], expected_kv)
+
+    def test_incomplete_profile_never_becomes_zero_cost_admission(self):
+        profile = self.profile(resident_vram_mib=None, layers=None)
+        job = self.job("incomplete-profile", estimated_vram_mib=None,
+                       estimated_ram_mib=None, runtime_profile_id=profile["id"])
+        result = dispatch_jobs(self.db, self.sample, now=self.now)
+        saved = next(item for item in result["jobs"] if item["id"] == job["id"])
+        self.assertEqual(saved["status"], "queued")
+        self.assertEqual(saved["last_decision"]["decision"], "unknown")
+        self.assertIsNone(saved["estimated_vram_mib"])
+        self.assertEqual(saved["estimated_ram_mib"], 2048)
+
+    def test_job_estimates_override_saved_profile_estimates(self):
+        profile = self.profile()
+        job = self.job("explicit-estimate", estimated_vram_mib=2500,
+                       estimated_ram_mib=700, runtime_profile_id=profile["id"])
+        result = dispatch_jobs(self.db, {
+            "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 1000,
+            "ram_available_bytes": 12 * 1024**3, "ram_used_percent": 40,
+        }, now=self.now)
+        saved = next(item for item in result["jobs"] if item["id"] == job["id"])
+        self.assertEqual(saved["status"], "reserved")
+        self.assertEqual(saved["estimated_vram_mib"], 2500)
+        self.assertEqual(saved["estimated_ram_mib"], 700)
+
+    def test_profile_id_must_reference_an_existing_profile(self):
+        with self.assertRaisesRegex(ValueError, "Runtime profile not found"):
+            self.job("bad-profile", runtime_profile_id="missing")
+
+    def test_existing_scheduler_schema_migrates_profile_reference_column(self):
+        legacy_schema = SCHEMA.replace(" runtime_profile_id TEXT,\n", "")
+        legacy = sqlite3.connect(":memory:")
+        legacy.row_factory = sqlite3.Row
+        legacy.executescript(legacy_schema)
+        initialize_scheduler(legacy)
+        columns = {row[1] for row in legacy.execute("PRAGMA table_info(workload_jobs)")}
+        self.assertIn("runtime_profile_id", columns)
+        legacy.close()
 
     def test_dispatch_reserves_only_with_headroom(self):
         job = self.job()
