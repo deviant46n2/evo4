@@ -28,7 +28,7 @@ type Checkout = {
 };
 
 type ProjectConversation = { id: string; title: string; created_at: string; updated_at: string; message_count: number; project_id: string; workspace_id?: string | null; workspace_name?: string | null };
-type ProjectRun = { id: string; kind: string; status: string; started_at: string; summary?: string | null; metadata: Record<string, unknown>; workspace_id?: string | null; workspace_name?: string | null };
+type ProjectRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string | null; summary?: string | null; metadata: Record<string, unknown>; workspace_id?: string | null; workspace_name?: string | null };
 type ProjectWorkspace = { workspace_id: string; name: string; status: "active" | "archived"; project_id: string; created_at: string; updated_at: string; version: number };
 type ProvisionWorkspace = ProjectWorkspace & { configuration_id: string; configuration_revision_id: string; checkout_id: string | null };
 type ProvisionConfiguration = { configuration_id: string; name: string; status: "active" | "archived"; current_revision_id: string };
@@ -145,6 +145,7 @@ function isProjectRun(value: unknown): value is ProjectRun {
     typeof value.kind === "string" && value.kind.trim().length > 0 &&
     typeof value.status === "string" && value.status.trim().length > 0 &&
     isTimestamp(value.started_at) &&
+    (value.finished_at === undefined || value.finished_at === null || isTimestamp(value.finished_at)) &&
     (value.summary === undefined || value.summary === null || typeof value.summary === "string") &&
     isRecord(value.metadata) && typeof value.metadata.project_id === "string" && value.metadata.project_id.trim().length > 0 &&
     (value.metadata.workspace_id === null || value.metadata.workspace_id === undefined ||
@@ -1182,15 +1183,25 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
                     <span className="workspace-count">{recentRuns.length}</span>
                   </div>
                   {projectActivityLoading && <div className="empty-state">Loading project activity…</div>}
-                  {!projectActivityLoading && recentRuns.map(run => (
-                    <div className="project-overview-row" key={run.id}>
+                  {!projectActivityLoading && recentRuns.map(run => {
+                    const title = String(run.metadata?.request || run.summary || run.kind);
+                    const linkedConversation = typeof run.metadata.conversation_id === "string"
+                      ? recentConversations.find(conversation => conversation.id === run.metadata.conversation_id)
+                      : undefined;
+                    return <div className="project-overview-row" key={run.id}>
                       <div className="project-overview-row-copy">
-                        <strong>{String(run.metadata?.request || run.summary || run.kind)}</strong>
-                        <small>Parent scope: {run.workspace_name || (run.workspace_id ? "Execution workspace" : "Project-wide")} · {run.started_at ? date(run.started_at) : "Start time unavailable"}</small>
+                        <strong>{title}</strong>
+                        <small>Parent scope: {run.workspace_name || (run.workspace_id ? "Execution workspace" : "Project-wide")} · Started {date(run.started_at)}{run.finished_at ? ` · Finished ${date(run.finished_at)}` : ""}</small>
+                        {run.summary && <p className="project-overview-row-summary">{run.summary}</p>}
                       </div>
-                      <div className="inline-actions"><span className={`run-status ${run.status}`}>{run.status.replaceAll("_", " ")}</span><button className="quiet-button" aria-label={`Inspect task: ${String(run.metadata?.request || run.summary || run.kind)}`} disabled={!onOpenRun} onClick={() => onOpenRun?.(selected.project_id, run.id)}>Inspect</button></div>
-                    </div>
-                  ))}
+                      <div className="inline-actions">
+                        <span className={`run-status ${run.status}`}>{run.status.replaceAll("_", " ")}</span>
+                        {linkedConversation && onOpenConversation
+                          ? <button className="quiet-button" aria-label={`Open conversation for task: ${title}`} onClick={() => onOpenConversation(selected.project_id, selected.name, linkedConversation)}>Open conversation</button>
+                          : <button className="quiet-button" aria-label={`Inspect task: ${title}`} disabled={!onOpenRun} onClick={() => onOpenRun?.(selected.project_id, run.id)}>Inspect</button>}
+                      </div>
+                    </div>;
+                  })}
                   {!projectActivityLoading && recentRuns.length === 0 && <div className="empty-state">No task activity recorded yet.</div>}
                 </div>
                 {projectActivityError && <p className="project-overview-error" role="status">{projectActivityError}</p>}
