@@ -1047,6 +1047,16 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function createTaskFile"):])
         self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function saveTaskFile"):])
 
+    def test_agent_run_and_plan_lists_validate_records_and_reject_duplicate_ids(self):
+        self.assertIn("function isRunRecord(value: unknown)", AGENT_WORKSPACES)
+        self.assertIn("function isRunList(value: unknown)", AGENT_WORKSPACES)
+        self.assertIn("function isAgentPlanSummary(value: unknown)", AGENT_WORKSPACES)
+        self.assertIn("function isAgentPlanSummaryList(value: unknown)", AGENT_WORKSPACES)
+        self.assertIn("Agent run list returned invalid or duplicate records.", AGENT_WORKSPACES)
+        self.assertIn("Agent plan list returned invalid or duplicate records.", AGENT_WORKSPACES)
+        self.assertIn("new Set(value.map(item => (item as Run).id)).size === value.length", AGENT_WORKSPACES)
+        self.assertIn("new Set(value.map(item => (item as AgentPlanSummary).id)).size === value.length", AGENT_WORKSPACES)
+
     def test_task_workspace_lifecycle_records_are_validated_and_inspection_is_generation_safe(self):
         self.assertIn("function isTaskWorkspaceOperation(value: unknown)", AGENT_WORKSPACES)
         self.assertIn("function isTaskWorkspaceOperationList(value: unknown, projectId: string | null)", AGENT_WORKSPACES)
