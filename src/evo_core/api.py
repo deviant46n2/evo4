@@ -2124,6 +2124,7 @@ def create_app(config_path="config.toml", provider_name=None):
     @app.post("/api/v1/conversations/{conversation_id}/move")
     def move_conversation(conversation_id: str, payload: ConversationMove,
                           project_id: str | None = None, workspace_id: str | None = None):
+        from . import project_checkouts
         try:
             source_project_id, source_workspace_id = store.validate_scope(project_id, workspace_id)
             target_project_id, _ = store.validate_scope(payload.project_id, None)
