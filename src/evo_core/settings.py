@@ -343,7 +343,7 @@ def setting_tools():
     for definition in _DEFINITIONS:
         key = definition["key"]
         value_type = definition["type"]
-        json_type = "number" if value_type == "number" else value_type
+        json_type = {"number": "number", "integer": "integer", "text": "string"}[value_type]
         example = (
             "0.35" if value_type == "number"
             else "4096" if value_type == "integer"
