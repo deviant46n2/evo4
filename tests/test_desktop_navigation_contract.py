@@ -1278,6 +1278,9 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("async function openOriginatingConversation(projectId: string, conversationId: string)", APP)
         self.assertIn("/workspaces?project_id=", APP)
         self.assertIn("assertConversationList(items, { projectId, workspaceId })", APP)
+        self.assertIn("Promise.allSettled(workspaceIds.map", APP)
+        self.assertIn("matches.length > 1", APP)
+        self.assertIn("refusing to guess its owner", APP)
         self.assertIn("onOpenConversation={openOriginatingConversation}", APP)
 
 
