@@ -216,12 +216,13 @@ function isProvisionResult(value: unknown): value is ProjectProvisionResult {
   return projectValid && checkoutValid && workspaceValid;
 }
 
-export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConversation, onOpenRun, onOpenWorkspaces }: {
+export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConversation, onOpenRun, onOpenWorkspaces, onOpenConfigurations }: {
   onStartConversation?: (projectId: string) => void;
   onStartTask?: (projectId: string) => void;
   onOpenConversation?: (projectId: string, projectName: string, conversation: ProjectConversation) => void;
   onOpenRun?: (projectId: string, runId: string) => void;
   onOpenWorkspaces?: (projectId: string) => void;
+  onOpenConfigurations?: () => void;
 } = {}) {
   const [filter, setFilter] = useState<"active" | "archived">("active");
   const [projects, setProjects] = useState<Project[]>([]);
@@ -238,6 +239,7 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
   const [projectWorkspacesLoaded, setProjectWorkspacesLoaded] = useState(false);
   const [activeConfigurations, setActiveConfigurations] = useState<ProvisionConfiguration[]>([]);
   const [activeConfigurationsLoaded, setActiveConfigurationsLoaded] = useState(false);
+  const [activeConfigurationsError, setActiveConfigurationsError] = useState("");
   const [projectActivityLoading, setProjectActivityLoading] = useState(false);
   const [projectActivityError, setProjectActivityError] = useState("");
   const [projectActivityRefresh, setProjectActivityRefresh] = useState(0);
@@ -583,11 +585,13 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
     if (!selectedId) {
       setActiveConfigurations([]);
       setActiveConfigurationsLoaded(false);
+      setActiveConfigurationsError("");
       return;
     }
     let alive = true;
     setActiveConfigurations([]);
     setActiveConfigurationsLoaded(false);
+    setActiveConfigurationsError("");
     api<unknown>("/configurations?status=active")
       .then(result => {
         if (!alive) return;
@@ -599,7 +603,7 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
         setActiveConfigurations(result.items);
         setActiveConfigurationsLoaded(true);
       })
-      .catch(() => { if (alive) setActiveConfigurationsLoaded(false); });
+      .catch(e => { if (alive) { setActiveConfigurationsLoaded(false); setActiveConfigurationsError(errorText(e)); } });
     return () => { alive = false; };
   }, [selectedId, projectActivityRefresh]);
 
@@ -1031,6 +1035,11 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
     }
   }
 
+  const activeProjectWorkspaces = projectWorkspaces.filter(workspace => workspace.status === "active");
+  const activeConfigurationWorkspaceCount = activeProjectWorkspaces.filter(workspace =>
+    activeConfigurations.some(configuration => configuration.configuration_id === workspace.configuration_id),
+  ).length;
+
   const checkoutAvailability = checkouts.reduce(
     (counts, checkout) => {
       const status = checkout.availability_status;
@@ -1206,10 +1215,12 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
                 ) : (
                   <p>{checkoutAvailability.available} checkout{checkoutAvailability.available === 1 ? "" : "s"} confirmed available. Starting a coding task also requires an active workspace and configuration; the task launcher checks all prerequisites before launch.</p>
                 )}
-                {projectWorkspacesLoaded ? <>
-                  <p>{projectWorkspaces.filter(workspace => workspace.status === "active").length} active execution workspace{projectWorkspaces.filter(workspace => workspace.status === "active").length === 1 ? "" : "s"} registered. The launcher also checks that the selected workspace is linked to an active configuration; these counts alone do not establish task readiness.</p>
-                  {projectWorkspaces.every(workspace => workspace.status !== "active") && onOpenWorkspaces && <button className="quiet-button" disabled={saving} onClick={() => onOpenWorkspaces(selected.project_id)}>Manage workspaces</button>}
-                </> : <p>{projectActivityLoading ? "Checking registered execution workspaces…" : "Workspace readiness could not be confirmed. Refresh project activity to retry."}</p>}
+                {projectWorkspacesLoaded && activeConfigurationsLoaded ? <>
+                  <p>{activeProjectWorkspaces.length} active execution workspace{activeProjectWorkspaces.length === 1 ? "" : "s"} · {activeConfigurations.length} active configuration{activeConfigurations.length === 1 ? "" : "s"} · {activeConfigurationWorkspaceCount} workspace/configuration link{activeConfigurationWorkspaceCount === 1 ? "" : "s"} confirmed. The launcher still checks checkout availability and the selected scope before execution.</p>
+                  {activeProjectWorkspaces.length === 0 && onOpenWorkspaces && <button className="quiet-button" disabled={saving} onClick={() => onOpenWorkspaces(selected.project_id)}>Manage workspaces</button>}
+                  {activeConfigurations.length === 0 && onOpenConfigurations && <button className="quiet-button" disabled={saving} onClick={onOpenConfigurations}>Manage configurations</button>}
+                  {activeProjectWorkspaces.length > 0 && activeConfigurations.length > 0 && activeConfigurationWorkspaceCount === 0 && <p>No active project workspace is linked to an active configuration. Review the workspace’s configuration association before launching a task.</p>}
+                </> : <p>{!projectWorkspacesLoaded && !projectActivityLoading ? "Workspace readiness could not be confirmed. Refresh project activity to retry." : activeConfigurationsError ? `Active configuration inventory unavailable: ${activeConfigurationsError}` : "Checking workspace and configuration readiness…"}</p>}
               </section>}
 
               <section className="project-overview-activity" aria-label="Project activity" aria-busy={projectActivityLoading}>
