@@ -74,6 +74,59 @@ type TaskWorkspaceFileListing = {operation_id:string;source_revision:string;path
 type TaskWorkspaceFileContent = {operation_id:string;source_revision:string;path:string;size_bytes:number;sha256:string;content:string;truncated:boolean;max_bytes:number};
 type TaskWorkspaceFileChange = {change_id:string;operation_id:string;source_revision:string;path:string;before_sha256:string|null;after_sha256:string;size_bytes:number;created_at:string;status:"pending"|"applied"|"failed"|"indeterminate";error_code:string|null;finalized_at:string|null};
 type TaskWorkspaceFileChanges = {operation_id:string;source_revision:string;items:TaskWorkspaceFileChange[];total:number;truncated:boolean;limit:number};
+function isTaskWorkspaceRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+function isTaskWorkspaceFileItem(value: unknown): value is TaskWorkspaceFileItem {
+  if (!isTaskWorkspaceRecord(value)) return false;
+  return typeof value.name === "string" && value.name.length > 0 &&
+    typeof value.path === "string" && value.path.length > 0 &&
+    ["directory", "file", "symlink", "other"].includes(String(value.kind)) &&
+    (value.size_bytes === null || (Number.isSafeInteger(value.size_bytes) && (value.size_bytes as number) >= 0)) &&
+    Number.isSafeInteger(value.modified_at_ns);
+}
+function isTaskWorkspaceFileListing(value: unknown, operationId: string, path: string): value is TaskWorkspaceFileListing {
+  if (!isTaskWorkspaceRecord(value)) return false;
+  return value.operation_id === operationId && typeof value.source_revision === "string" &&
+    value.path === path && Array.isArray(value.items) && value.items.every(isTaskWorkspaceFileItem) &&
+    Number.isSafeInteger(value.total) && (value.total as number) >= value.items.length &&
+    typeof value.total_exact === "boolean" && typeof value.scan_truncated === "boolean" &&
+    Number.isSafeInteger(value.scan_limit) && (value.scan_limit as number) >= 1 &&
+    Number.isSafeInteger(value.omitted_unreadable) && (value.omitted_unreadable as number) >= 0 &&
+    typeof value.truncated === "boolean" && Number.isSafeInteger(value.limit) &&
+    (value.limit as number) >= value.items.length && value.scan_truncated === !value.total_exact;
+}
+function isTaskWorkspaceFileContent(value: unknown, operationId: string, path: string): value is TaskWorkspaceFileContent {
+  return isTaskWorkspaceRecord(value) && value.operation_id === operationId &&
+    typeof value.source_revision === "string" && value.path === path &&
+    Number.isSafeInteger(value.size_bytes) && (value.size_bytes as number) >= 0 &&
+    typeof value.sha256 === "string" && /^[a-f0-9]{64}$/.test(value.sha256) &&
+    typeof value.content === "string" && new TextEncoder().encode(value.content).length === value.size_bytes &&
+    value.truncated === false && Number.isSafeInteger(value.max_bytes) &&
+    (value.max_bytes as number) >= value.size_bytes;
+}
+function isTaskWorkspaceFileChange(value: unknown, operationId: string, path: string): value is TaskWorkspaceFileChange {
+  if (!isTaskWorkspaceRecord(value)) return false;
+  return typeof value.change_id === "string" && value.change_id.length > 0 &&
+    value.operation_id === operationId && typeof value.source_revision === "string" &&
+    value.path === path && (value.before_sha256 === null || (typeof value.before_sha256 === "string" && /^[a-f0-9]{64}$/.test(value.before_sha256))) &&
+    typeof value.after_sha256 === "string" && /^[a-f0-9]{64}$/.test(value.after_sha256) &&
+    Number.isSafeInteger(value.size_bytes) && (value.size_bytes as number) >= 0 &&
+    typeof value.created_at === "string" && Number.isFinite(Date.parse(value.created_at)) &&
+    ["pending", "applied", "failed", "indeterminate"].includes(String(value.status)) &&
+    (value.error_code === null || typeof value.error_code === "string") &&
+    (value.finalized_at === null || (typeof value.finalized_at === "string" && Number.isFinite(Date.parse(value.finalized_at))));
+}
+function isTaskWorkspaceFileChanges(value: unknown, operationId: string): value is TaskWorkspaceFileChanges {
+  if (!isTaskWorkspaceRecord(value)) return false;
+  return value.operation_id === operationId && typeof value.source_revision === "string" &&
+    Array.isArray(value.items) && value.items.every(item =>
+      isTaskWorkspaceRecord(item) && isTaskWorkspaceFileChange(item, operationId, String(item.path))
+    ) && Number.isSafeInteger(value.total) && (value.total as number) >= value.items.length &&
+    typeof value.truncated === "boolean" && Number.isSafeInteger(value.limit) &&
+    (value.limit as number) >= value.items.length;
+}
+
 
 export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string | null; workspaceId: string | null }) {
   const [items, setItems] = useState<Memory[]>([]);
@@ -433,8 +486,9 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     setTaskFileBusy(true); setTaskFileError(""); setTaskFileContent(null); setTaskFileDraft("");
     try {
       const params = new URLSearchParams({path, limit:"200"});
-      const result = await api<TaskWorkspaceFileListing>("/task-workspaces/" + encodeURIComponent(operationId) + "/files?" + params.toString());
+      const result = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId) + "/files?" + params.toString());
       if (token !== taskFileGeneration.current || selectedRunRef.current !== requestedRunId) return;
+      if (!isTaskWorkspaceFileListing(result, operationId, path)) throw new Error("Task workspace file listing returned invalid or mismatched data.");
       setTaskFiles(result); setTaskFilePath(path); setTaskFileDraft("");
     } catch (e) {
       if (token === taskFileGeneration.current && selectedRunRef.current === requestedRunId) setTaskFileError(e instanceof Error ? e.message : String(e));
@@ -446,8 +500,9 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     setTaskFileBusy(true); setTaskFileError(""); setTaskFileContent(null);
     try {
       const params = new URLSearchParams({path, max_bytes:"262144"});
-      const result = await api<TaskWorkspaceFileContent>("/task-workspaces/" + encodeURIComponent(operationId) + "/file?" + params.toString());
+      const result = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId) + "/file?" + params.toString());
       if (token !== taskFileGeneration.current || selectedRunRef.current !== requestedRunId) return;
+      if (!isTaskWorkspaceFileContent(result, operationId, path)) throw new Error("Task workspace file content returned invalid or mismatched data.");
       setTaskFileContent(result); setTaskFileDraft(result.content);
     } catch (e) {
       if (token === taskFileGeneration.current && selectedRunRef.current === requestedRunId) setTaskFileError(e instanceof Error ? e.message : String(e));
@@ -457,7 +512,8 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     const token = ++taskFileChangesGeneration.current;
     const requestedRunId = selectedRunRef.current;
     try {
-      const result = await api<TaskWorkspaceFileChanges>("/task-workspaces/" + encodeURIComponent(operationId) + "/changes?limit=100");
+      const result = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId) + "/changes?limit=100");
+      if (!isTaskWorkspaceFileChanges(result, operationId)) throw new Error("Task workspace file change history returned invalid or mismatched data.");
       if (token === taskFileChangesGeneration.current && selectedRunRef.current === requestedRunId) setTaskFileChanges(result);
     } catch (e) {
       if (token === taskFileChangesGeneration.current && selectedRunRef.current === requestedRunId) setTaskFileError(e instanceof Error ? e.message : String(e));
@@ -471,10 +527,11 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     if (!window.confirm("Create " + path + " inside this isolated task workspace?")) return;
     setTaskFileSaving(true); setTaskFileError("");
     try {
-      const result = await api<TaskWorkspaceFileChange>(
+      const result = await api<unknown>(
         "/task-workspaces/" + encodeURIComponent(operationId) + "/file",
         json({path,content:"",expected_sha256:null,approved:true}),
       );
+      if (!isTaskWorkspaceFileChange(result, operationId, path)) throw new Error("Task workspace file creation returned invalid or mismatched change evidence; verify the workspace before retrying.");
       if (selectedRunRef.current !== requestedRunId || taskFileGeneration.current !== requestGeneration) return;
       setNewTaskFilePath("");
       await loadTaskFiles(operationId, taskFilePath);
@@ -490,10 +547,11 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     if (!window.confirm("Apply the edited contents of " + taskFileContent.path + " to this isolated task workspace? This changes only the task worktree.")) return;
     setTaskFileSaving(true); setTaskFileError("");
     try {
-      const result = await api<TaskWorkspaceFileChange>(
+      const result = await api<unknown>(
         "/task-workspaces/" + encodeURIComponent(operationId) + "/file",
         json({path:taskFileContent.path,content:taskFileDraft,expected_sha256:taskFileContent.sha256,approved:true}),
       );
+      if (!isTaskWorkspaceFileChange(result, operationId, taskFileContent.path)) throw new Error("Task workspace file save returned invalid or mismatched change evidence; verify the workspace before retrying.");
       if (selectedRunRef.current !== requestedRunId || taskFileGeneration.current !== requestGeneration) return;
       await loadTaskFiles(operationId, taskFilePath);
       await openTaskFile(operationId, result.path);
