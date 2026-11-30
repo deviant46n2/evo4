@@ -762,12 +762,14 @@ export default function App() {
     setSearch("");
     setView("chat");
     try {
-      const params = new URLSearchParams({ project_id: projectId });
+      const params = new URLSearchParams({ limit: "100", project_id: projectId });
       if (workspaceId) params.set("workspace_id", workspaceId);
       const rows = await request<Message[]>(`/conversations/${encodeURIComponent(conversation.id)}/messages?${params.toString()}`);
       assertMessageList(rows);
       if (requestId !== conversationOpenRequestRef.current || activeScopeKeyRef.current !== requestedScope) return;
       setMessages(rows);
+      setHasMoreMessages(rows.length === 100);
+      setLoadingOlderMessages(false);
       setDraft(draftsByKeyRef.current[`conversation:${conversation.id}`] || "");
       const listParams = new URLSearchParams({ limit: "100", project_id: projectId });
       if (workspaceId) listParams.set("workspace_id", workspaceId);
