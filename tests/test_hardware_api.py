@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 try:
     from fastapi import FastAPI
-    from evo_core.api import RuntimeProfileInput, create_app
+    from evo_core.api import RuntimeProfileInput, SchedulerJobInput, create_app
     FASTAPI_AVAILABLE = True
 except ImportError:
     FASTAPI_AVAILABLE = False
@@ -137,6 +137,79 @@ class HardwareApiTests(unittest.TestCase):
                 "/api/v1/hardware/profiles/{profile_id}/estimate", "GET")(saved["id"])
         self.assertIsNone(result["estimate"]["model_file_mib"])
         self.assertEqual(result["assessment"], "unknown")
+
+    def _create_admission_profile(self, **overrides):
+        values = {
+            "name": "Admission profile", "model": "Qwen 27B", "runtime": "llama.cpp",
+            "context_size": 32768, "layers": 32, "kv_heads": 8, "head_dim": 128,
+            "key_bytes": 2, "value_bytes": 2, "resident_vram_mib": 4000,
+            "estimated_ram_mib": 2048,
+        }
+        values.update(overrides)
+        return self._route("/api/v1/hardware/profiles", "POST")(RuntimeProfileInput(**values))
+
+    def test_scheduler_uses_saved_profile_for_resource_admission_and_reserves_snapshot(self):
+        profile = self._create_admission_profile()
+        create = self._route("/api/v1/hardware/scheduler/jobs", "POST")
+        job = create(SchedulerJobInput(name="Profile-linked benchmark",
+                                       runtime_profile_id=profile["id"]))
+        self.assertEqual(job["runtime_profile_id"], profile["id"])
+        sample = {
+            "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 2000,
+            "ram_available_bytes": 8 * 1024**3, "ram_used_percent": 50,
+            "gpu_temperature_c": 55,
+        }
+        with patch("evo_core.api.sample_nvidia_smi", return_value=sample):
+            result = self._route("/api/v1/hardware/scheduler/dispatch", "POST")()
+        row = next(item for item in result["jobs"] if item["id"] == job["id"])
+        expected_kv = round(32768 * 32 * 8 * 128 * 4 / 1048576 * 1.15, 1)
+        self.assertEqual(row["status"], "reserved")
+        self.assertEqual(row["estimated_vram_mib"], 4000 + expected_kv)
+        self.assertEqual(row["estimated_ram_mib"], 2048)
+        decision = row["last_decision"]
+        self.assertEqual(decision["runtime_profile"]["runtime_profile_id"], profile["id"])
+        self.assertEqual(decision["runtime_profile"]["kv_cache_mib_estimate"], expected_kv)
+        self.assertEqual(decision["decision"], "allow")
+
+    def test_scheduler_keeps_profile_linked_job_unknown_without_complete_memory_estimates(self):
+        profile = self._create_admission_profile(resident_vram_mib=None, layers=None)
+        job = self._route("/api/v1/hardware/scheduler/jobs", "POST")(
+            SchedulerJobInput(name="Incomplete profile workload", runtime_profile_id=profile["id"]))
+        sample = {
+            "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 1000,
+            "ram_available_bytes": 8 * 1024**3, "ram_used_percent": 40,
+        }
+        with patch("evo_core.api.sample_nvidia_smi", return_value=sample):
+            result = self._route("/api/v1/hardware/scheduler/dispatch", "POST")()
+        row = next(item for item in result["jobs"] if item["id"] == job["id"])
+        self.assertEqual(row["status"], "queued")
+        self.assertEqual(row["last_decision"]["decision"], "unknown")
+        self.assertIsNone(row["estimated_vram_mib"])
+        self.assertIn("GPU headroom or workload VRAM estimate is unknown",
+                      row["last_decision"]["reasons"])
+
+    def test_scheduler_job_level_estimate_overrides_profile_vram_estimate(self):
+        profile = self._create_admission_profile()
+        job = self._route("/api/v1/hardware/scheduler/jobs", "POST")(
+            SchedulerJobInput(name="Explicit budget workload", runtime_profile_id=profile["id"],
+                              estimated_vram_mib=3000, estimated_ram_mib=1024))
+        sample = {
+            "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 1000,
+            "ram_available_bytes": 8 * 1024**3, "ram_used_percent": 40,
+        }
+        with patch("evo_core.api.sample_nvidia_smi", return_value=sample):
+            result = self._route("/api/v1/hardware/scheduler/dispatch", "POST")()
+        row = next(item for item in result["jobs"] if item["id"] == job["id"])
+        self.assertEqual(row["status"], "reserved")
+        self.assertEqual(row["estimated_vram_mib"], 3000)
+        self.assertEqual(row["estimated_ram_mib"], 1024)
+
+    def test_scheduler_rejects_unknown_runtime_profile_id(self):
+        from fastapi import HTTPException
+        create = self._route("/api/v1/hardware/scheduler/jobs", "POST")
+        with self.assertRaises(ValueError):
+            create(SchedulerJobInput(name="Invalid profile workload",
+                                     runtime_profile_id="does-not-exist"))
 
     def test_hardware_endpoint_is_observe_only_and_surfaces_pressure(self):
         sample = {
