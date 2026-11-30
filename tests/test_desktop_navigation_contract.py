@@ -1145,6 +1145,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("background_task?: { status: string; cancel_requested: boolean }", APP)
         self.assertIn('"background_task" | "events" | "background_events"', APP)
         self.assertIn('typeof value.background_task.cancel_requested !== "boolean"', APP)
+        self.assertIn("value.background_task !== null", APP)
+        self.assertIn("background_task: detail.background_task", APP)
         self.assertIn("async function cancelConversationRun(runId: string)", APP)
         self.assertIn('"/agents/${encodeURIComponent(runId)}/cancel${suffix}"', APP)
         self.assertIn("cancellationScope", APP)
