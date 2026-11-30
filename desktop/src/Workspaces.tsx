@@ -734,6 +734,8 @@ export function ConversationTaskLauncher({ projectId, workspaceId: conversationW
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [readinessMessage, setReadinessMessage] = useState("");
+  const [readinessCheckFailed, setReadinessCheckFailed] = useState(false);
+  const [readinessRefresh, setReadinessRefresh] = useState(0);
   const generation = useRef(0);
 
   useEffect(() => {
@@ -741,6 +743,8 @@ export function ConversationTaskLauncher({ projectId, workspaceId: conversationW
     const token = ++generation.current;
     setLoading(true);
     setError("");
+    setReadinessMessage("");
+    setReadinessCheckFailed(false);
     (async () => {
       try {
         const [workspaceResult, projectResult, configurationResult] = await Promise.all([
@@ -812,13 +816,17 @@ export function ConversationTaskLauncher({ projectId, workspaceId: conversationW
           return executable[0]?.workspace_id || "";
         });
       } catch (e) {
-        if (alive && token === generation.current) setError(e instanceof Error ? e.message : String(e));
+        if (alive && token === generation.current) {
+          setError(e instanceof Error ? e.message : String(e));
+          setReadinessMessage("Workspace readiness could not be confirmed because registry data could not be loaded.");
+          setReadinessCheckFailed(true);
+        }
       } finally {
         if (alive && token === generation.current) setLoading(false);
       }
     })();
     return () => { alive = false; };
-  }, [projectId, conversationWorkspaceId]);
+  }, [projectId, conversationWorkspaceId, readinessRefresh]);
 
   async function start(event: FormEvent) {
     event.preventDefault();
@@ -863,7 +871,7 @@ export function ConversationTaskLauncher({ projectId, workspaceId: conversationW
         <button type="submit" disabled={busy || !request.trim() || !selectedWorkspaceId}>{busy ? "Starting…" : "Start task"}</button>
       </div>
       <label className="policy-note conversation-task-isolation"><input type="checkbox" checked={isolateWorkspace} onChange={event => setIsolateWorkspace(event.target.checked)} disabled={busy}/> Create a separate, revision-pinned task worktree (requires a clean source checkout)</label>
-      {workspaces.length === 0 && <div className="conversation-task-prerequisite"><p className="policy-note">{readinessMessage || "No executable workspace is available in this conversation’s project scope. An active project, configuration, registered checkout, and workspace are required."}</p><button type="button" className="quiet-button" onClick={onOpenWorkspaces}>Manage workspaces</button></div>}
+      {workspaces.length === 0 && <div className="conversation-task-prerequisite"><p className="policy-note">{readinessMessage || "No executable workspace is available in this conversation’s project scope. An active project, configuration, registered checkout, and workspace are required."}</p>{readinessCheckFailed && <button type="button" className="quiet-button" disabled={loading || busy} onClick={() => setReadinessRefresh(value => value + 1)}>Retry readiness check</button>}<button type="button" className="quiet-button" onClick={onOpenWorkspaces}>Manage workspaces</button></div>}
     </form>}
     <p className="policy-note">Inspection is read-only. File writes and allowlisted commands retain their existing approval requirements. Cancellation and recovery remain available in task activity.</p>
   </section>;
