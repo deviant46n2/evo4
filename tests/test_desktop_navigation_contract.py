@@ -173,6 +173,15 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('if (requestId === conversationListRequestRef.current) setLoadingMoreConversations(false)', APP)
         self.assertNotIn('refreshConversations("")', APP)
 
+    def test_older_message_cursor_callback_tracks_conversation_identity(self):
+        start = APP.index("const oldestMessageId = messages[0]?.id;")
+        end = APP.index("useEffect(() => {", start)
+        loader = APP[start:end]
+        self.assertIn("const loadOlderMessages = useCallback(async () =>", loader)
+        self.assertIn("if (!Number.isInteger(oldestMessageId)", loader)
+        self.assertIn("[hasMoreMessages, oldestMessageId, scopeParamsFor]", loader)
+        self.assertNotIn("[hasMoreMessages, messages.length, scopeParamsFor]", loader)
+
     def test_stale_conversation_and_transcript_page_errors_are_ignored(self):
         self.assertIn("if (requestId === conversationListRequestRef.current && activeScopeKeyRef.current === requestedScope)", APP)
         self.assertIn("if (activeRef.current === conversationId && openRequestId === conversationOpenRequestRef.current)", APP)
