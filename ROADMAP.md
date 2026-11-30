@@ -92,24 +92,27 @@ Given a GPT-6-authored, bounded repository task and an explicitly selected works
 - Known limitations accepted as explicit boundaries: no OS-level sandbox claim; resource limits are enforced only where supported and otherwise fail clearly; task-worktree cleanup remains manual/operator-controlled. This acceptance does not imply sandboxing, autonomous cleanup, or permission to manage unrelated processes.
 
 ### Immediate product milestone — Chat-first UX consolidation
-**Status: next product priority; design direction established, implementation scope to be finalized and reviewed before UI changes.**
+**Status: first implementation pass in progress; awaiting local build, interaction verification, and independent review.**
 
 This milestone follows Phase 4 acceptance and precedes the main Phase 5 implementation push. It does not replace or renumber the technical phases. The existing desktop already has a chat-first foundation; this is an integration and product-coherence redesign, not a ground-up rewrite.
 
 **Scope**
 - Consolidate the living UX brief around chat as the default and primary workspace.
 - Make conversations the natural place to initiate and follow work, with persistent project context and clear scope.
-- Bring coding/agent activity, progress, approvals, interruptions, file changes, verification, and results into expandable conversation activity.
+- Deliver a focused, responsive chat shell with collapsible navigation grouped around workspace, capabilities, and system areas.
+- Keep active conversation and explicit global/project/workspace scope visible; retain the existing scope-isolation and conversation persistence contracts.
+- Surface recent agent runs in the current project/workspace scope as expandable in-chat activity summaries, while retaining the Agents workspace for full run management.
+- Improve the composer so users can prepare a follow-up message while a response streams; do not imply concurrent submission or cancellation until backend support exists.
 - Keep Projects, Memory, AI Configuration/Cyberdeck, hardware/runtime, and experiments as coherent supporting views into Evo's real backend capabilities.
 - Reuse existing conversation, project, task, approval, execution, and evidence foundations; identify actual backend gaps rather than inventing duplicate systems.
-- Preserve project isolation, explicit scope, authorization, and truthful capability status.
-- Review the consolidated design and implementation boundaries before authorizing UI implementation.
+- Preserve project isolation, explicit scope, authorization, accessibility, and truthful capability status.
 
 **Exit gate**
-- The UX brief accurately reflects the agreed chat-centric product direction and existing implementation.
-- A source-backed gap map distinguishes reusable capabilities, frontend integration work, and genuine backend requirements.
-- The user has reviewed the proposed implementation scope.
-- A bounded implementation sequence and regression strategy are ready; no wholesale rewrite is assumed.
+- The UX brief and source-backed gap map accurately distinguish delivered UI, reusable backend capabilities, and remaining backend-dependent work.
+- Desktop TypeScript/Vite production build succeeds; frontend and relevant backend regression tests pass.
+- Independent Kilo review finds no unresolved high-severity correctness, security, accessibility, or project-scope defects.
+- Manual interaction checks cover global/project/workspace switching, conversation history, streaming, recent agent activity, and responsive navigation.
+- Any backend-dependent capabilities not yet supported (true concurrent conversation/task orchestration, safe interruption, complete event/evidence timelines, and a live Cyberdeck graph) are explicitly deferred rather than simulated.
 
 **Implementation principle**
 Deliver the redesign incrementally on the existing desktop foundation. Do not block all further platform work on visual polish, but do not allow Phase 5 implementation to silently displace this immediate product priority.
