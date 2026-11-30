@@ -327,9 +327,18 @@ function conversationActivitySummary(runs: ConversationRun[]): string {
   const active = statuses.filter(status =>
     ["queued", "running", "awaiting_approval", "cancel_requested"].includes(status),
   ).length;
-  if (approvals > 0) return `Action needs approval · ${approvals}`;
-  if (active > 0) return `Tasks in progress · ${active}`;
-  return `Recent task activity · ${runs.length}`;
+  const label = approvals > 0
+    ? `Action needs approval · ${approvals}`
+    : active > 0
+      ? `Tasks in progress · ${active}`
+      : `Recent task activity · ${runs.length}`;
+  const events = runs.flatMap(run => run.background_events ?? []);
+  const latestEvent = events.reduce((latest, event) =>
+    !latest || Date.parse(event.created_at) > Date.parse(latest.created_at) ||
+      (event.created_at === latest.created_at && event.id > latest.id) ? event : latest,
+  null as (typeof events)[number] | null);
+  const progress = latestEvent ? lifecycleEventSummary(latestEvent.payload) : "";
+  return progress ? `${label} · ${progress}` : label;
 }
 
 function formatConversationTime(value?: string): string {
