@@ -348,3 +348,18 @@
 }
 .conversation-task-review-unavailable{color:#d0b58b;font-size:10px;line-height:1.5}
 .conversation-task-review-recovery{display:flex;flex-direction:column;gap:5px}.conversation-task-review-recovery p{margin:0;line-height:1.5}.conversation-task-review-recovery small{color:#d0b58b;line-height:1.5;overflow-wrap:anywhere}
+
+
+/* Baseline keyboard accessibility and motion sensitivity across every workspace. */
+:where(button,a,input,select,textarea,summary,[tabindex]):focus-visible{
+  outline:2px solid #83a9d2;
+  outline-offset:3px;
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{
+    scroll-behavior:auto!important;
+    animation-duration:.01ms!important;
+    animation-iteration-count:1!important;
+    transition-duration:.01ms!important;
+  }
+}

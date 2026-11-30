@@ -1525,5 +1525,17 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("taskStatusLabel(run.background_task?.status || run.status)", APP)
 
 
+
+    def test_keyboard_focus_indicator_is_available_across_interactive_controls(self):
+        self.assertIn(":where(button,a,input,select,textarea,summary,[tabindex]):focus-visible", CSS)
+        self.assertIn("outline:2px solid #83a9d2", CSS)
+        self.assertIn("outline-offset:3px", CSS)
+
+    def test_reduced_motion_preference_disables_global_animation_and_smooth_scrolling(self):
+        self.assertIn("@media(prefers-reduced-motion:reduce)", CSS)
+        self.assertIn("scroll-behavior:auto!important", CSS)
+        self.assertIn("animation-duration:.01ms!important", CSS)
+        self.assertIn("transition-duration:.01ms!important", CSS)
+
 if __name__ == "__main__":
     unittest.main()
