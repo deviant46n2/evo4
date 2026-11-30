@@ -898,6 +898,10 @@ export default function App() {
   }
 
   async function openOriginatingConversation(projectId: string, conversationId: string) {
+    if (busy) {
+      setError("Wait for the current chat response to finish before returning to its originating conversation.");
+      return;
+    }
     try {
       const workspaceResult = await request<unknown>(`/workspaces?project_id=${encodeURIComponent(projectId)}`);
       const workspaceItems = workspaceResult && typeof workspaceResult === "object" && !Array.isArray(workspaceResult)
@@ -906,8 +910,9 @@ export default function App() {
       if (!Array.isArray(workspaceItems) || workspaceItems.some(item =>
         !item || typeof item !== "object" || Array.isArray(item) ||
         typeof (item as Record<string, unknown>).workspace_id !== "string" ||
-        (item as Record<string, unknown>).project_id !== projectId)) {
-        throw new Error("Project workspace lookup returned invalid or out-of-scope records.");
+        (item as Record<string, unknown>).project_id !== projectId) ||
+        new Set(workspaceItems.map(item => (item as Record<string, unknown>).workspace_id)).size !== workspaceItems.length) {
+        throw new Error("Project workspace lookup returned invalid, duplicate, or out-of-scope records.");
       }
       const workspaceIds: Array<string | null> = [
         null,
