@@ -1047,6 +1047,17 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function createTaskFile"):])
         self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function saveTaskFile"):])
 
+    def test_task_workspace_review_evidence_is_validated_before_display(self):
+        self.assertIn("function isTaskWorkspaceReview(value: unknown, operationId: string)", AGENT_WORKSPACES)
+        self.assertIn("Task workspace review returned invalid or mismatched change evidence.", AGENT_WORKSPACES)
+        self.assertIn("(value.patch_bytes as number) !== new TextEncoder().encode(value.patch).length", AGENT_WORKSPACES)
+        self.assertIn("item.operation_id === operationId", AGENT_WORKSPACES)
+        review_start = AGENT_WORKSPACES.index("async function loadTaskReview")
+        review_end = AGENT_WORKSPACES.index("async function start(", review_start)
+        review = AGENT_WORKSPACES[review_start:review_end]
+        self.assertIn("api<unknown>", review)
+        self.assertIn("isTaskWorkspaceReview(result, operationId)", review)
+
     def test_agent_run_and_plan_detail_responses_validate_nested_evidence(self):
         self.assertIn("function isRunDetail(value: unknown, runId: string)", AGENT_WORKSPACES)
         self.assertIn("function isAgentPlanDetail(value: unknown, planId: string)", AGENT_WORKSPACES)
