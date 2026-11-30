@@ -1131,6 +1131,17 @@ export default function App() {
         switchScope(action.project_id, null);
         setExpandedProjectId(action.project_id);
         setView("chat");
+        try {
+          const registry = await request<unknown>("/projects?status=active");
+          assertProjectRegistry(registry);
+          setProjects(registry.items);
+          setProjectNames(previous => ({
+            ...previous,
+            ...Object.fromEntries(registry.items.map(project => [project.project_id, project.name])),
+          }));
+        } catch (e) {
+          setError(e instanceof Error ? e.message : String(e));
+        }
         continue;
       }
       if (action.type !== "open_conversation" ||
