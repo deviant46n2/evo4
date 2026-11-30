@@ -583,6 +583,19 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .project-navigation-actions .project-action-menu>summary::-webkit-details-marker{display:none}
 .project-navigation-actions .project-action-menu>summary:hover,.project-action-menu[open]>summary{border-color:#35495d;background:#1b2937;color:#fff}
 .project-action-menu-popover{position:absolute;left:0;top:27px;z-index:40;display:flex;flex-direction:column;gap:2px;min-width:210px;padding:5px;border:1px solid #3a4d61;border-radius:8px;background:#172331;box-shadow:0 12px 30px #0008}
+.project-action-menu-trigger{position:absolute;right:4px;top:5px;z-index:20;display:flex;align-items:center;justify-content:center;width:28px;height:25px;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:#aebfd0;font-size:17px;line-height:1}
+.project-action-menu-trigger:hover,.project-action-menu-trigger:focus-visible,.project-action-menu-trigger.open{border-color:#35495d;background:#1b2937;color:#fff;outline:none}
+.project-action-menu-trigger:focus-visible{box-shadow:0 0 0 2px #83a9d255}
+.project-action-menu-floating{position:fixed;z-index:1200;left:var(--project-menu-left,8px);top:var(--project-menu-top,8px);min-width:216px;max-width:min(260px,calc(100vw - 16px));transform-origin:top left;animation:project-menu-emerge 240ms cubic-bezier(.16,1,.3,1) both}
+.project-action-menu-floating button{width:100%;padding:9px 10px;border:0;border-radius:5px;background:transparent;color:#c7d5e4;text-align:left;font:inherit;font-size:11px;white-space:nowrap;cursor:pointer}
+.project-action-menu-floating button:hover,.project-action-menu-floating button:focus-visible{background:#26394d;color:#fff;outline:none}
+.project-action-menu-floating button:focus-visible{box-shadow:inset 0 0 0 1px #668db7}
+@keyframes project-menu-emerge{
+  from{opacity:0;transform:translateX(-11px) scale(.94);filter:blur(2px)}
+  65%{opacity:1;filter:blur(0)}
+  to{opacity:1;transform:translateX(0) scale(1);filter:blur(0)}
+}
+@media(prefers-reduced-motion:reduce){.project-action-menu-floating{animation:none}}
 .project-navigation-actions .project-action-menu .project-action-menu-popover button{padding:8px 9px;font-size:10px;white-space:nowrap}
 .project-folder-picker-actions{justify-content:flex-start;padding:0 0 12px}
 .project-wizard-help{margin:-7px 0 17px;color:#91a4b8;font-size:10px;line-height:1.55}
