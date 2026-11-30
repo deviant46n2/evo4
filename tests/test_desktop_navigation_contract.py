@@ -1262,5 +1262,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("background_events_omitted", API)
 
 
+    def test_project_task_activity_can_return_to_its_conversation(self):
+        self.assertIn("finished_at?: string | null", PROJECTS)
+        self.assertIn("run.finished_at", PROJECTS)
+        self.assertIn("run.metadata.conversation_id", PROJECTS)
+        self.assertIn("recentConversations.find(conversation => conversation.id === run.metadata.conversation_id)", PROJECTS)
+        self.assertIn("Open conversation", PROJECTS)
+        self.assertIn("project-overview-row-summary", CSS)
+
+
 if __name__ == "__main__":
     unittest.main()
