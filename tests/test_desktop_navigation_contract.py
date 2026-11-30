@@ -1375,6 +1375,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("taskReviewVerificationLabel(review)", AGENT_WORKSPACES)
 
 
+    def test_task_review_refresh_disables_duplicate_manual_requests(self):
+        self.assertIn("const [refreshing, setRefreshing] = useState(false)", AGENT_WORKSPACES)
+        self.assertIn("setRefreshing(true)", AGENT_WORKSPACES)
+        self.assertIn("disabled={refreshing}", AGENT_WORKSPACES)
+        self.assertIn('{refreshing ? "Refreshing…" : "Refresh review"}', AGENT_WORKSPACES)
+
+
     def test_task_review_details_remain_readable_and_responsive(self):
         self.assertIn(".conversation-task-review>summary", CSS)
         self.assertIn("font-size:11px;line-height:1.5", CSS)
