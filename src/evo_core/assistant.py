@@ -325,7 +325,7 @@ class EvoAssistant:
             from .settings import setting_tools
             tools = setting_tools()
             messages[0]["content"] += (
-                "\\n\\nSettings-control contract: You may use list_settings and get_setting to inspect "
+                "\n\nSettings-control contract: You may use list_settings and get_setting to inspect "
                 "the user's adjustable Evo settings. Use set_setting only when the user explicitly asks "
                 "you to change a setting. Do not change settings for hypothetical discussion, suggestions, "
                 "or ambiguous intent. Never claim a setting changed unless the set_setting tool succeeded. "
