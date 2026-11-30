@@ -483,8 +483,12 @@ export function ConfigurationsWorkspace() {
           body: JSON.stringify({ status: nextStatus, expected_version: selected.version }),
         },
       );
-      if (!isConfiguration(updated) || updated.configuration_id !== selected.configuration_id || updated.status !== nextStatus) {
-        throw new Error("Configuration status update returned a different configuration or status.");
+      if (!isConfiguration(updated) || updated.configuration_id !== selected.configuration_id ||
+          updated.status !== nextStatus || updated.version !== selected.version + 1 ||
+          updated.current_revision_id !== selected.current_revision_id ||
+          updated.name !== selected.name || updated.description !== selected.description ||
+          updated.created_at !== selected.created_at) {
+        throw new Error("Configuration status update returned an unexpected identity, version, or immutable configuration snapshot.");
       }
       setSelected(updated);
       setNotice(`Configuration ${nextStatus}.`);
