@@ -697,6 +697,7 @@ export function ConversationTaskLauncher({ projectId, workspaceId: conversationW
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [readinessMessage, setReadinessMessage] = useState("");
   const generation = useRef(0);
 
   useEffect(() => {
@@ -723,13 +724,15 @@ export function ConversationTaskLauncher({ projectId, workspaceId: conversationW
           typeof item.configuration_id === "string" && item.status === "string" && item.status === "active") as unknown as ConversationLaunchConfiguration[];
         const projectIds = new Set(projects.map(item => item.project_id));
         const configurationIds = new Set(configurations.map(item => item.configuration_id));
-        const candidates = items(workspaceResult, "Workspace").filter(item =>
+        const activeProjectWorkspaces = items(workspaceResult, "Workspace").filter(item =>
           typeof item.workspace_id === "string" && typeof item.name === "string" &&
-          typeof item.project_id === "string" && item.project_id === projectId &&
-          item.status === "active" && typeof item.checkout_id === "string" &&
-          typeof item.configuration_id === "string" && projectIds.has(item.project_id) &&
-          configurationIds.has(item.configuration_id) &&
-          (!conversationWorkspaceId || item.workspace_id === conversationWorkspaceId)) as unknown as ConversationLaunchWorkspace[];
+          item.project_id === projectId && item.status === "active");
+        const configuredProjectWorkspaces = activeProjectWorkspaces.filter(item =>
+          typeof item.configuration_id === "string" && configurationIds.has(item.configuration_id));
+        const scopedWorkspaces = configuredProjectWorkspaces.filter(item =>
+          !conversationWorkspaceId || item.workspace_id === conversationWorkspaceId);
+        const candidates = scopedWorkspaces.filter(item =>
+          typeof item.checkout_id === "string") as unknown as ConversationLaunchWorkspace[];
         const checkoutIds = [...new Set(candidates.map(item => item.checkout_id))];
         const checkoutEntries = await Promise.all(checkoutIds.map(async id => {
           try {
@@ -744,6 +747,15 @@ export function ConversationTaskLauncher({ projectId, workspaceId: conversationW
         const executable = candidates.filter(item => checkouts.has(item.checkout_id)).map(item => ({
           ...item, checkout_path: checkouts.get(item.checkout_id)!.canonical_path,
         }));
+        let readiness = "";
+        if (!projectIds.has(projectId)) readiness = "This project is not active. Reactivate it before starting a coding task.";
+        else if (activeProjectWorkspaces.length === 0) readiness = "No active execution workspace is registered for this project. Create or activate a workspace first.";
+        else if (configurations.length === 0) readiness = "No active configuration is available. Create or activate a configuration, then assign it to a workspace.";
+        else if (configuredProjectWorkspaces.length === 0) readiness = "Active workspaces exist, but none is linked to an active configuration.";
+        else if (scopedWorkspaces.length === 0 && conversationWorkspaceId) readiness = "This conversation is scoped to a workspace that is not currently eligible. Switch to a project-wide conversation or update the workspace.";
+        else if (scopedWorkspaces.length > 0 && candidates.length === 0) readiness = "No registered checkout is attached to the eligible workspace. Attach an existing checkout before starting a task.";
+        else if (executable.length === 0) readiness = "The registered checkout is not confirmed available. Refresh its availability or attach another existing checkout.";
+        if (alive && token === generation.current) setReadinessMessage(readiness);
         setWorkspaces(executable);
         setSelectedWorkspaceId(current => {
           if (current && executable.some(item => item.workspace_id === current)) return current;
@@ -801,7 +813,7 @@ export function ConversationTaskLauncher({ projectId, workspaceId: conversationW
         <button type="submit" disabled={busy || !request.trim() || !selectedWorkspaceId}>{busy ? "Starting…" : "Start task"}</button>
       </div>
       <label className="policy-note conversation-task-isolation"><input type="checkbox" checked={isolateWorkspace} onChange={event => setIsolateWorkspace(event.target.checked)} disabled={busy}/> Create a separate, revision-pinned task worktree (requires a clean source checkout)</label>
-      {workspaces.length === 0 && <div className="conversation-task-prerequisite"><p className="policy-note">No executable workspace is available in this conversation’s project scope. An active project, configuration, registered checkout, and workspace are required.</p><button type="button" className="quiet-button" onClick={onOpenWorkspaces}>Manage workspaces</button></div>}
+      {workspaces.length === 0 && <div className="conversation-task-prerequisite"><p className="policy-note">{readinessMessage || "No executable workspace is available in this conversation’s project scope. An active project, configuration, registered checkout, and workspace are required."}</p><button type="button" className="quiet-button" onClick={onOpenWorkspaces}>Manage workspaces</button></div>}
     </form>}
     <p className="policy-note">Inspection is read-only. File writes and allowlisted commands retain their existing approval requirements. Cancellation and recovery remain available in task activity.</p>
   </section>;
