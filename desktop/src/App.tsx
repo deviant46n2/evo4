@@ -1003,6 +1003,7 @@ export default function App() {
   async function send() {
     const text = draft.trim();
     if (!text || busy || creatingConversation || exportingConversation) return;
+    shouldAutoScrollRef.current = true;
     let draftStorageKey = active ? `conversation:${active}` : `scope:${scopeKey}`;
     setError("");
     const turnScope = activeConversationScopeRef.current || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
