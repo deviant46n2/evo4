@@ -1,6 +1,6 @@
 # Evo — UI/UX Design Brief
 
-**Status:** Approved product vision; implementation not yet started  
+**Status:** Approved product vision; first visual/interaction consolidation pass implemented on the accepted Phase 4 baseline; verification pending  
 **Purpose:** Define Evo's intended user experience, interaction model, and product behavior.  
 **Detailed interaction design:** See `docs/UI-UX-INTERACTION-SPEC.md` for screen-by-screen behavior and the recommended UX implementation slice.
 
