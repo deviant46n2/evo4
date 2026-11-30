@@ -492,7 +492,7 @@ Conversation activity distinguishes the four terminal background-task outcomes: 
 
 ## Returning from project task activity to conversation
 
-When a recent project task is linked to a conversation that is also present in the project activity list, its primary navigation action returns directly to that conversation instead of diverting the user into the Agents workspace. Tasks without a currently available matching conversation retain the Inspect action as a fallback. Project task rows show the recorded start and finish timestamps when available and expose the recorded run summary without inferring a result from timestamps or status alone.
+When a recent project task is linked to a conversation that is also present in the project activity list, its primary navigation action returns directly to that conversation instead of diverting the user into the Agents workspace. Tasks without a currently available matching conversation retain the Inspect action as a fallback. Project task rows show the recorded start and finish timestamps when available and expose the recorded run summary without inferring a result from timestamps or status alone. The Agents execution-detail view also provides an explicit Open originating conversation action when the selected run carries a project-scoped conversation association. The client resolves the conversation across the project's registered workspace scopes and opens it using its actual project/workspace identity; it must not guess a scope or open a similarly named conversation. If the associated conversation cannot be found, the user remains in task inspection and receives an actionable error rather than being redirected to an unrelated chat.
 
 
 ## Specific task-launch prerequisite guidance
