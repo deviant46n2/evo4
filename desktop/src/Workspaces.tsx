@@ -172,18 +172,27 @@ function isTaskWorkspaceReview(value: unknown, operationId: string): value is Ta
       !Number.isSafeInteger(value.max_bytes) || (value.max_bytes as number) < 1 ||
       !Array.isArray(value.steps) ||\n      (value.execution_evidence !== undefined && (!Array.isArray(value.execution_evidence) ||\n        value.execution_evidence.length > 20 || !value.execution_evidence.every(isTaskWorkspaceExecutionEvidence)))) return false;
   const summary = value.file_change_summary;
+  const history = value.file_change_history;
   if (![summary.total, summary.applied, summary.pending, summary.failed, summary.indeterminate, summary.limit]
       .every(item => Number.isSafeInteger(item) && (item as number) >= 0) ||
+      (summary.total as number) < history.length || (summary.limit as number) < history.length ||
+      summary.truncated !== ((summary.total as number) > (summary.limit as number)) ||
+      summary.applied + summary.pending + summary.failed + summary.indeterminate !== history.length ||
       typeof summary.truncated !== "boolean" ||
-      !value.file_change_history.every(item => isTaskWorkspaceRecord(item) &&
-        typeof item.change_id === "string" && item.operation_id === operationId &&
+      !history.every(item => isTaskWorkspaceRecord(item) &&
+        typeof item.change_id === "string" && item.change_id.trim().length > 0 && item.operation_id === operationId &&
         typeof item.path === "string" && typeof item.after_sha256 === "string" &&
         /^[a-f0-9]{64}$/.test(item.after_sha256) &&
         (item.before_sha256 === null || (typeof item.before_sha256 === "string" && /^[a-f0-9]{64}$/.test(item.before_sha256))) &&
         Number.isSafeInteger(item.size_bytes) && (item.size_bytes as number) >= 0 &&
         typeof item.created_at === "string" && Number.isFinite(Date.parse(item.created_at)) &&
-        typeof item.status === "string")) return false;
-  return true;
+        ["pending", "applied", "failed", "indeterminate"].includes(String(item.status))) ||
+      new Set(history.map(item => (item as Record<string, unknown>).change_id)).size !== history.length ||
+      (value.patch_bytes as number) > (value.max_bytes as number)) return false;
+  const observedCounts = {applied:0,pending:0,failed:0,indeterminate:0};
+  for (const item of history) observedCounts[String((item as Record<string, unknown>).status) as keyof typeof observedCounts] += 1;
+  return observedCounts.applied === summary.applied && observedCounts.pending === summary.pending &&
+    observedCounts.failed === summary.failed && observedCounts.indeterminate === summary.indeterminate;
 }
 function isTaskWorkspaceExecutionEvidence(value: unknown): value is NonNullable<TaskWorkspaceReview["execution_evidence"]>[number] {
   const isNullableTimestamp = (item: unknown) => item === null || (typeof item === "string" && Number.isFinite(Date.parse(item)));
