@@ -715,7 +715,8 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             updated.status !== selected.status || updated.version !== selected.version + 1 ||
             updated.name !== projectName.trim() || updated.description !== projectDescription ||
             updated.git_remote !== nullable(gitRemote) || updated.default_ref !== nullable(defaultRef) ||
-            updated.project_type !== nullable(projectType) || updated.created_at !== selected.created_at) {
+            updated.project_type !== nullable(projectType) || updated.created_at !== selected.created_at ||
+            updated.updated_at === selected.updated_at) {
           throw new Error("Project update returned an unexpected identity, version, or metadata snapshot.");
         }
         result = updated;
@@ -759,7 +760,8 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
           updated.status !== next || updated.version !== selected.version + 1 ||
           updated.name !== selected.name || updated.description !== selected.description ||
           updated.git_remote !== selected.git_remote || updated.default_ref !== selected.default_ref ||
-          updated.project_type !== selected.project_type || updated.created_at !== selected.created_at) {
+          updated.project_type !== selected.project_type || updated.created_at !== selected.created_at ||
+          updated.updated_at === selected.updated_at) {
         throw new Error("Project status update returned an unexpected identity, version, or immutable project snapshot.");
       }
       if (token === generation.current) {
@@ -844,7 +846,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             updated.version !== selectedCheckout.version + 1 ||
             updated.branch_or_ref !== nullable(checkoutBranch) ||
             updated.last_known_commit !== nullable(checkoutCommit) ||
-            updated.created_at !== selectedCheckout.created_at) {
+            updated.created_at !== selectedCheckout.created_at || updated.updated_at === selectedCheckout.updated_at) {
           throw new Error("Checkout update returned an unexpected identity, version, or metadata snapshot.");
         }
         if (mutationGeneration === generation.current) {
