@@ -1291,6 +1291,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("Promise.allSettled(workspaceIds.map", APP)
         self.assertIn("matches.length > 1", APP)
         self.assertIn("refusing to guess its owner", APP)
+        self.assertIn("new Set(workspaceItems.map", APP)
+        self.assertIn("Wait for the current chat response to finish", APP)
         self.assertIn("onOpenConversation={openOriginatingConversation}", APP)
 
 
