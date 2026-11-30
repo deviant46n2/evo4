@@ -1028,7 +1028,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
 
     def test_agent_detail_responses_must_match_the_selected_run_and_plan(self):
         refresh_start = AGENT_WORKSPACES.index("const refreshDetail = useCallback")
-        refresh_end = AGENT_WORKSPACES.index("const refreshPlans =", refresh_start)
+        refresh_end = AGENT_WORKSPACES.index("useEffect(() => {", refresh_start)
         refresh_detail = AGENT_WORKSPACES[refresh_start:refresh_end]
         self.assertIn("selectedRunRef.current !== id", refresh_detail)
         self.assertIn("result.id !== id", refresh_detail)
