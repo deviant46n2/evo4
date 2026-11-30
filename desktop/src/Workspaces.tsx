@@ -1564,6 +1564,7 @@ function WorkloadSchedulerPanel() {
       <div className="record-top"><span className={"run-status "+job.status}>{job.status}</span><span>{job.kind}</span><span>Priority {job.priority}</span></div>
       <strong>{job.name}</strong>
       <small>VRAM {job.estimated_vram_mib==null?"unknown":mib(job.estimated_vram_mib)} · RAM {job.estimated_ram_mib==null?"unknown":mib(job.estimated_ram_mib)} · GPU {job.gpu_heavy===false?"CPU-only":job.gpu_heavy===true?"yes":"assumed"}</small>
+      {job.runtime_profile_id&&<small>Runtime profile: {profiles.find(profile=>profile.id===job.runtime_profile_id)?.name||"saved profile"} · resource estimates are a dispatch-time snapshot</small>}
       {job.last_decision?.reasons?.map((reason,index)=><small key={index}>{reason}</small>)}
       {job.status==="reserved"&&<small>Reservation expires: {job.lease_expires_at?new Date(job.lease_expires_at).toLocaleTimeString():"—"}</small>}
       {job.status==="running"&&<small>{executions.some(item=>item.job_id===job.id)?"Evo-managed command is supervised; completion is recorded automatically.":"External workload is user-confirmed; Evo does not monitor or control it."}</small>}
