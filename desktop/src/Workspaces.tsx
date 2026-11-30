@@ -574,7 +574,7 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
       </div>
       {error && <p className="activity-error" role="status">{error}</p>}
       {review && <>
-        {(!review.stable || review.unstable || review.status !== "completed") && <p className="conversation-task-review-warning" role="status">Review evidence needs attention · {review.status.replaceAll("_", " ")}{review.unstable ? " · workspace changed during review" : ""}</p>}
+        {(!review.stable || review.unstable || review.status !== "ok") && <p className="conversation-task-review-warning" role="status">Review evidence needs attention · {review.status.replaceAll("_", " ")}{review.unstable ? " · workspace changed during review" : ""}</p>}
         <div className="conversation-task-review-files">
           {review.changed_files.slice(0, 12).map(file => <div key={file.path}><span>{file.status}</span><code>{file.path}</code></div>)}
           {review.changed_files_omitted > 0 && <small>{review.changed_files_omitted} additional changed files omitted by the review limit.</small>}
