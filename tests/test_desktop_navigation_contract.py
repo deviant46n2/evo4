@@ -514,7 +514,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         health_effect = APP[health_start:health_end]
         self.assertIn('}, [refreshHealth]);', health_effect)
         self.assertNotIn('refreshConversations', health_effect)
-        self.assertIn('search.trim() ? 180 : 0', APP)
+        self.assertIn('void refreshConversations().catch(error => {', APP)
         self.assertIn('window.clearTimeout(debounce)', APP)
         self.assertIn('debounce = undefined;', APP)
         self.assertIn('window.addEventListener("focus", onFocus)', APP)

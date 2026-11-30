@@ -605,6 +605,11 @@ export default function App() {
     const params = new URLSearchParams({ limit: "100" });
     if (query.trim()) params.set("q", query.trim());
     if (showArchived) params.set("archived_only", "true");
+    // Fetch the scope that the sidebar is actually displaying. A project scope
+    // must request that project's conversations; an empty search must not pull
+    // every conversation into a project-filtered view. Searching stays unscoped
+    // so matches can come from any project or global history.
+    if (!query.trim() && scopeProjectId) params.set("project_id", scopeProjectId);
     setLoadingConversations(true);
     try {
       const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
@@ -640,6 +645,7 @@ export default function App() {
     });
     if (search.trim()) params.set("q", search.trim());
     if (showArchived) params.set("archived_only", "true");
+    if (!search.trim() && scopeProjectId) params.set("project_id", scopeProjectId);
     setLoadingMoreConversations(true);
     try {
       const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
@@ -1214,15 +1220,25 @@ export default function App() {
       });
     };
     window.addEventListener("focus", onFocus);
-    debounce = window.setTimeout(() => {
-      if (!alive) return;
-      debounce = undefined;
-      refreshConversations().catch(error => {
+    if (search.trim()) {
+      debounce = window.setTimeout(() => {
+        if (!alive) return;
+        debounce = undefined;
+        refreshConversations().catch(error => {
+          if (alive && activeScopeKeyRef.current === requestedScope) {
+            setError(error instanceof Error ? error.message : String(error));
+          }
+        });
+      }, 180);
+    } else {
+      // Scope changes must refresh immediately; a zero-delay timeout can be
+      // dropped when React re-runs this effect during the same update batch.
+      void refreshConversations().catch(error => {
         if (alive && activeScopeKeyRef.current === requestedScope) {
           setError(error instanceof Error ? error.message : String(error));
         }
       });
-    }, search.trim() ? 180 : 0);
+    }
     return () => {
       alive = false;
       if (debounce !== undefined) window.clearTimeout(debounce);
