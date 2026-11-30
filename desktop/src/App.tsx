@@ -151,6 +151,27 @@ const API = "http://127.0.0.1:8765/api/v1";
 const FRONTEND_BUILD_TIME = __BUILD_TIME__;
 const FRONTEND_BUILD_COMMIT = __BUILD_COMMIT__;
 
+const TURN_RECOVERY_STORAGE_KEY = "evo.desktop.interrupted-turn.v1";
+const TURN_RECOVERY_RETENTION_MS = 24 * 60 * 60 * 1000;
+
+function loadInterruptedTurn(): string | null {
+  try {
+    const raw = localStorage.getItem(TURN_RECOVERY_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { version?: unknown; conversation_id?: unknown; updated_at?: unknown };
+    const now = Date.now();
+    if (parsed.version !== 1 || typeof parsed.conversation_id !== "string" || !parsed.conversation_id.trim() ||
+      typeof parsed.updated_at !== "number" || !Number.isFinite(parsed.updated_at) ||
+      parsed.updated_at > now + 60_000 || now - parsed.updated_at > TURN_RECOVERY_RETENTION_MS) {
+      localStorage.removeItem(TURN_RECOVERY_STORAGE_KEY);
+      return null;
+    }
+    return parsed.conversation_id;
+  } catch {
+    return null;
+  }
+}
+
 const DRAFT_STORAGE_KEY = "evo.desktop.drafts.v1";
 const DRAFT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const DRAFT_MAX_ENTRIES = 100;
@@ -445,7 +466,22 @@ export default function App() {
   const [initialDraftCache] = useState(() => loadPersistedDrafts());
   const draftsByKeyRef = useRef<Record<string, string>>(initialDraftCache);
   const [busy, setBusy] = useState(false);
-  const [turnPhase, setTurnPhase] = useState<"idle" | "sending" | "responding">("idle");
+  const [turnPhase, setTurnPhase] = useState<"idle" | "sending" | "waiting" | "streaming">("idle");
+  const [turnRecoveryConversationId, setTurnRecoveryConversationId] = useState<string | null>(() => loadInterruptedTurn());
+  const [turnRecoveryBusy, setTurnRecoveryBusy] = useState(false);
+  useEffect(() => {
+    try {
+      if (turnRecoveryConversationId) {
+        localStorage.setItem(TURN_RECOVERY_STORAGE_KEY, JSON.stringify({
+          version: 1, conversation_id: turnRecoveryConversationId, updated_at: Date.now(),
+        }));
+      } else {
+        localStorage.removeItem(TURN_RECOVERY_STORAGE_KEY);
+      }
+    } catch {
+      // Recovery remains available in memory when local storage is unavailable.
+    }
+  }, [turnRecoveryConversationId]);
   const [creatingConversation, setCreatingConversation] = useState(false);
   const [status, setStatus] = useState<"connecting" | "connected" | "offline">("connecting");
   const [health, setHealth] = useState<Health | null>(null);
@@ -1269,6 +1305,8 @@ export default function App() {
   async function send() {
     const text = draft.trim();
     if (!text || busy || creatingConversation || exportingConversation) return;
+    if (turnRecoveryConversationId === activeRef.current && !window.confirm("The previous request was accepted, but its response stream was interrupted. Evo may still be finishing it. Check the conversation before resending to avoid duplicate work. Send another message anyway?")) return;
+    if (turnRecoveryConversationId === activeRef.current) setTurnRecoveryConversationId(null);
     shouldAutoScrollRef.current = true;
     setShowJumpToLatest(false);
     let draftStorageKey = active ? `conversation:${active}` : `scope:${scopeKey}`;
@@ -1277,6 +1315,9 @@ export default function App() {
     const requestedScope = scopeKeyFor(turnScope);
     let conversationId = activeRef.current;
     let shouldRefreshConversations = false;
+    let streamAccepted = false;
+    let streamCompleted = false;
+    let serverReportedTurnError = false;
     const isCurrentTurn = () => activeRef.current === conversationId &&
       scopeKeyFor(activeConversationScopeRef.current || turnScope) === requestedScope;
     setBusy(true);
@@ -1315,7 +1356,8 @@ export default function App() {
       }
       // Keep the persisted composer draft until the API accepts the turn. A
       // connection or request failure before this point must not lose user text.
-      setTurnPhase("responding");
+      streamAccepted = true;
+      setTurnPhase("waiting");
       shouldRefreshConversations = true;
       setDraft("");
       draftsByKeyRef.current[draftStorageKey] = "";
@@ -1331,7 +1373,11 @@ export default function App() {
       const handleFrame = (frame: string) => {
         const event = parseSseFrame(frame);
         if (!event) return;
-        if (event.event === "token") {
+        if (event.event === "start") {
+          if (!isRecord(event.data) || event.data.conversation_id !== conversationId) throw new Error("Chat stream started with a mismatched conversation identity.");
+          setTurnPhase("waiting");
+        } else if (event.event === "token") {
+          setTurnPhase("streaming");
           const token = typeof event.data === "string" ? event.data : String(event.data ?? "");
           setMessages(previous => {
             if (!isCurrentTurn()) return previous;
@@ -1348,6 +1394,7 @@ export default function App() {
             (data.finish_reason !== null && typeof data.finish_reason !== "string") || typeof data.truncated !== "boolean") {
             throw new Error("Chat completion returned invalid or mismatched turn metadata.");
           }
+          streamCompleted = true;
           const completion: TurnCompletion = {
             elapsed_seconds: data.elapsed_seconds as number | null,
             ttft_seconds: data.ttft_seconds as number | null,
@@ -1365,6 +1412,7 @@ export default function App() {
             return next;
           });
         } else if (event.event === "error") {
+          serverReportedTurnError = true;
           const data = event.data as { message?: string };
           throw new Error(data?.message || "Evo encountered an error");
         }
@@ -1378,6 +1426,8 @@ export default function App() {
         if (done) break;
       }
       if (buffer.trim()) handleFrame(buffer);
+      if (streamAccepted && !streamCompleted) setTurnRecoveryConversationId(conversationId);
+      else setTurnRecoveryConversationId(null);
       // Reconcile with the durable transcript after the stream closes. The
       // database is authoritative if a provider emits unusual chunk framing.
       if (conversationId && activeRef.current === conversationId) {
@@ -1385,9 +1435,13 @@ export default function App() {
         const suffix = params.toString() ? `?${params.toString()}` : "";
         const persisted = await request<unknown>(`/conversations/${encodeURIComponent(conversationId)}/messages${suffix}`);
         assertMessageList(persisted);
+        const persistedMessages = persisted as Message[];
+        const latestUserIndex = persistedMessages.map(message => message.role).lastIndexOf("user");
+        const hasSavedResponse = latestUserIndex >= 0 && persistedMessages.slice(latestUserIndex + 1).some(message => message.role === "assistant");
+        if (hasSavedResponse) setTurnRecoveryConversationId(null);
         if (isCurrentTurn()) setMessages(current => {
           const completion = [...current].reverse().find(message => message.role === "assistant")?.completion;
-          const next = persisted as Message[];
+          const next = persistedMessages;
           const lastAssistant = [...next].reverse().find(message => message.role === "assistant");
           if (completion && lastAssistant) lastAssistant.completion = completion;
           return next;
@@ -1396,6 +1450,7 @@ export default function App() {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (isCurrentTurn()) setError(message);
+      if (streamAccepted && !streamCompleted && !serverReportedTurnError && conversationId) setTurnRecoveryConversationId(conversationId);
       setMessages(previous => {
         if (!isCurrentTurn()) return previous;
         const next = [...previous];
@@ -1408,6 +1463,34 @@ export default function App() {
       if (shouldRefreshConversations && isCurrentTurn()) refreshConversations().catch(error => {
         if (isCurrentTurn()) setError(error instanceof Error ? error.message : String(error));
       });
+    }
+  }
+
+  async function checkInterruptedTurn() {
+    const conversationId = turnRecoveryConversationId;
+    if (!conversationId || activeRef.current !== conversationId || turnRecoveryBusy) return;
+    setTurnRecoveryBusy(true);
+    try {
+      const conversationScope = activeConversationScopeRef.current || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
+      const params = scopeParamsFor(conversationScope);
+      params.set("limit", "100");
+      params.set("offset", "0");
+      const rows = await request<unknown>(`/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`);
+      assertMessageList(rows);
+      if (activeRef.current !== conversationId) return;
+      setMessages(rows);
+      const latestUserIndex = rows.map(message => message.role).lastIndexOf("user");
+      const hasSavedResponse = latestUserIndex >= 0 && rows.slice(latestUserIndex + 1).some(message => message.role === "assistant");
+      if (hasSavedResponse) {
+        setTurnRecoveryConversationId(null);
+        setError("");
+      } else {
+        setError("No completed response is saved yet. Evo may still be processing the accepted request. Check again before resending.");
+      }
+    } catch (e) {
+      if (activeRef.current === conversationId) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setTurnRecoveryBusy(false);
     }
   }
 
@@ -1707,6 +1790,10 @@ export default function App() {
       </header>
       {view === "chat" ? <section className="chat-area">
         {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error">×</button></div>}
+        {turnRecoveryConversationId === active && <div className="turn-recovery" role="region" aria-labelledby="turn-recovery-title">
+          <div><strong id="turn-recovery-title">Response stream interrupted</strong><p role="status">The request was accepted by Evo. The backend may still finish and save the response even though this window stopped receiving it. Check the transcript before resending.</p></div>
+          <button type="button" className="quiet-button" onClick={() => void checkInterruptedTurn()} disabled={turnRecoveryBusy}>{turnRecoveryBusy ? "Checking…" : "Check for response"}</button>
+        </div>}
         {loadingMessages ? <div className="loading-state">Loading conversation…</div> : messages.length === 0 ? <div className="welcome">
           <div className="welcome-icon">E</div><div className="eyebrow">YOUR PRIVATE WORKSPACE</div><h1>What are we working on?</h1>
           <p>Ask a question, explore an idea, or continue building Evo.</p>
@@ -1828,7 +1915,7 @@ export default function App() {
           <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => { const value = e.target.value; const key = active ? `conversation:${active}` : `scope:${scopeKey}`; setDraft(value); draftsByKeyRef.current[key] = value; persistDrafts(draftsByKeyRef.current, key); }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy || creatingConversation || exportingConversation}/>
             <button className="send-button" onClick={() => void send()} disabled={busy || creatingConversation || exportingConversation || !draft.trim() || status !== "connected"} aria-label="Send message">↑</button>
           </div>
-          <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span className="composer-turn-status" role="status" aria-live="polite" aria-atomic="true">{turnPhase === "sending" ? "Sending message…" : turnPhase === "responding" ? "Evo is responding…" : ""}</span><span>Generation cannot yet be stopped from the desktop client</span>{active && activeConversationScope?.projectId && <button className="quiet-button" onClick={() => setTaskLauncherOpen(value => !value)} aria-expanded={taskLauncherOpen}>{taskLauncherOpen ? "Close task launcher" : "Start coding task"}</button>}</div>
+          <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span className="composer-turn-status" role="status" aria-live="polite" aria-atomic="true">{turnPhase === "sending" ? "Sending message…" : turnPhase === "waiting" ? "Waiting for model response…" : turnPhase === "streaming" ? "Generating response…" : ""}</span><span>Generation cannot yet be stopped from the desktop client</span>{active && activeConversationScope?.projectId && <button className="quiet-button" onClick={() => setTaskLauncherOpen(value => !value)} aria-expanded={taskLauncherOpen}>{taskLauncherOpen ? "Close task launcher" : "Start coding task"}</button>}</div>
         </div>
       </section> : view === "agents" ? <AgentsWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope} onOpenConversation={openOriginatingConversation}/> : view === "memory" ? <MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }} onStartTask={(projectId) => { void startProjectConversation(projectId, true); }} onOpenConversation={(projectId, projectName, conversation) => { void openProjectConversation(projectId, projectName, conversation); }} onOpenRun={openProjectRun} onOpenWorkspaces={(projectId) => { switchScope(projectId, null); setView("workspaces"); }} onOpenConfigurations={() => setView("configurations")}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
     </main>
