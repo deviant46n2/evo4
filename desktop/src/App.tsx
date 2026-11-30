@@ -1259,25 +1259,34 @@ export default function App() {
     setError("");
     try {
       const params = scopeParamsFor(conversationScope);
-      const messages: Message[] = [];
-      let offset = 0;
+      const pages: Message[][] = [];
+      let beforeId: number | null = null;
+      let messageCount = 0;
       while (true) {
         // Stop paging as soon as navigation makes this export stale.
         if (!isCurrentExport()) return;
-        if (offset >= 1_000_000) throw new Error("This conversation exceeds the export safety limit.");
+        if (messageCount >= 1_000_000) throw new Error("This conversation exceeds the export safety limit.");
         const pageParams = new URLSearchParams(params);
         pageParams.set("limit", "500");
-        pageParams.set("offset", String(offset));
+        if (beforeId !== null) pageParams.set("before_id", String(beforeId));
         const page = await request<unknown>(
           `/conversations/${encodeURIComponent(conversationId)}/messages?${pageParams.toString()}`,
         );
         assertMessageList(page);
         if (!isCurrentExport()) return;
-        messages.push(...page);
-        offset += page.length;
+        if (page.length && beforeId !== null && page[page.length - 1].id! >= beforeId) {
+          throw new Error("Conversation export pagination returned overlapping message IDs.");
+        }
+        if (page.length) {
+          pages.push(page);
+          messageCount += page.length;
+          beforeId = page[0].id!;
+        }
         if (page.length < 500) break;
       }
       if (!isCurrentExport()) return;
+      // Each API page is chronological; pages themselves arrive newest first.
+      const messages = pages.reverse().flat();
       const heading = [
         `# ${conversation.title}`,
         "",
