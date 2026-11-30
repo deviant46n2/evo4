@@ -1206,7 +1206,7 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
               <div className="configuration-meta" aria-label="Checkout directory availability">
                 <span>Checkout availability <strong>{checkoutAvailability.available} available · {checkoutAvailability.missing} missing · {checkoutAvailability.unavailable} unavailable{checkoutAvailability.unknown ? ` · ${checkoutAvailability.unknown} unknown` : ""}</strong></span>
               </div>
-              {selected.status === "active" && <section className="project-task-readiness" aria-label="Coding task prerequisites">
+              {selected.status === "active" && <section className="project-task-readiness" aria-label="Coding task prerequisites" aria-live="polite" aria-atomic="false">
                 {checkouts.length === 0 ? (
                   <>
                     <strong>Connect a working directory to start coding tasks</strong>
