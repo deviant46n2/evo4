@@ -116,6 +116,11 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('before_id: int | None = None', API)
         self.assertIn('id < ?', STORE)
         self.assertIn('include_id=True', API)
+        project_open_start = APP.index("async function openProjectConversation")
+        project_open_end = APP.index("const healthInFlight", project_open_start)
+        project_open = APP[project_open_start:project_open_end]
+        self.assertIn('new URLSearchParams({ limit: "100", project_id: projectId })', project_open)
+        self.assertIn("setHasMoreMessages(rows.length === 100)", project_open)
         self.assertIn('Load earlier messages', APP)
         self.assertIn('setMessages(current => [...rows, ...current])', APP)
         self.assertIn('preserveTranscriptPositionRef.current = true', APP)
