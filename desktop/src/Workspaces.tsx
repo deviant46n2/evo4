@@ -721,7 +721,7 @@ export function ConversationTaskLauncher({ projectId, workspaceId: conversationW
         const projects = items(projectResult, "Project").filter(item =>
           typeof item.project_id === "string" && item.status === "active") as unknown as ConversationLaunchProject[];
         const configurations = items(configurationResult, "Configuration").filter(item =>
-          typeof item.configuration_id === "string" && item.status === "string" && item.status === "active") as unknown as ConversationLaunchConfiguration[];
+          typeof item.configuration_id === "string" && item.status === "active") as unknown as ConversationLaunchConfiguration[];
         const projectIds = new Set(projects.map(item => item.project_id));
         const configurationIds = new Set(configurations.map(item => item.configuration_id));
         const activeProjectWorkspaces = items(workspaceResult, "Workspace").filter(item =>
