@@ -889,17 +889,18 @@ export default function App() {
   async function openOriginatingConversation(projectId: string, conversationId: string) {
     try {
       const workspaceResult = await request<unknown>(`/workspaces?project_id=${encodeURIComponent(projectId)}`);
-      if (!workspaceResult || typeof workspaceResult !== "object" || Array.isArray(workspaceResult) ||
-          !Array.isArray((workspaceResult as Record<string, unknown>).items) ||
-          (workspaceResult as Record<string, unknown>).items!.some(item =>
-            !item || typeof item !== "object" || Array.isArray(item) ||
-            typeof (item as Record<string, unknown>).workspace_id !== "string" ||
-            (item as Record<string, unknown>).project_id !== projectId)) {
+      const workspaceItems = workspaceResult && typeof workspaceResult === "object" && !Array.isArray(workspaceResult)
+        ? (workspaceResult as Record<string, unknown>).items
+        : null;
+      if (!Array.isArray(workspaceItems) || workspaceItems.some(item =>
+        !item || typeof item !== "object" || Array.isArray(item) ||
+        typeof (item as Record<string, unknown>).workspace_id !== "string" ||
+        (item as Record<string, unknown>).project_id !== projectId)) {
         throw new Error("Project workspace lookup returned invalid or out-of-scope records.");
       }
-      const workspaceIds = [
+      const workspaceIds: Array<string | null> = [
         null,
-        ...((workspaceResult as { items: Array<{ workspace_id: string }> }).items).map(item => item.workspace_id),
+        ...workspaceItems.map(item => (item as Record<string, string>).workspace_id),
       ];
       const conversationLists = await Promise.all(workspaceIds.map(async workspaceId => {
         const query = new URLSearchParams({ limit: "100", project_id: projectId });
