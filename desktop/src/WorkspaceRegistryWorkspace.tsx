@@ -573,8 +573,13 @@ export function WorkspaceRegistryWorkspace() {
         `/workspaces/${encodeURIComponent(selected.workspace_id)}/${next === "archived" ? "archive" : "reactivate"}`,
         json("POST", { expected_version: selected.version }),
       );
-      if (!isWorkspace(updated) || updated.workspace_id !== selected.workspace_id || updated.status !== next || updated.project_id !== selected.project_id || updated.configuration_id !== selected.configuration_id || updated.configuration_revision_id !== selected.configuration_revision_id || updated.checkout_id !== selected.checkout_id) {
-        throw new Error("Workspace status update returned an unexpected workspace or status.");
+      if (!isWorkspace(updated) || updated.workspace_id !== selected.workspace_id ||
+          updated.status !== next || updated.version !== selected.version + 1 ||
+          updated.name !== selected.name || updated.description !== selected.description ||
+          updated.project_id !== selected.project_id || updated.configuration_id !== selected.configuration_id ||
+          updated.configuration_revision_id !== selected.configuration_revision_id ||
+          updated.checkout_id !== selected.checkout_id || updated.created_at !== selected.created_at) {
+        throw new Error("Workspace status update returned an unexpected identity, version, or immutable workspace snapshot.");
       }
       if (token === viewGeneration.current) {
         setNotice(`Workspace ${next}.`);
