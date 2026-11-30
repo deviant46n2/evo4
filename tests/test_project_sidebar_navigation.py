@@ -23,9 +23,14 @@ class ProjectSidebarNavigationTests(unittest.TestCase):
         self.assertIn('if (!expanded) switchScope(project.project_id, null)', APP)
         self.assertIn('startProjectConversation(project.project_id, false)', APP)
 
-    def test_global_conversation_list_includes_project_and_global_conversations(self):
+    def test_global_conversation_list_excludes_project_conversations_even_when_project_history_is_loaded(self):
+        self.assertIn('const globalConversations = conversations.filter(conversation => !conversation.project_id && !conversation.workspace_id)', APP)
+        self.assertIn('{globalConversations.map(conversation =>', APP)
+        self.assertIn('{globalConversations.length + (showPinnedActiveConversation && !showArchived ? 1 : 0)}', APP)
+        self.assertIn('{!loadingConversations && globalConversations.length === 0', APP)
+        self.assertIn('const activeConversationIsGlobal = Boolean(activeConversation &&', APP)
+        self.assertIn('activeConversationIsGlobal &&', APP)
         self.assertIn('assertConversationList(items, { projectId: scopeProjectId, workspaceId: scopeWorkspaceId }, true)', APP)
-        self.assertIn('conversation.project_id ? (projectNames[conversation.project_id] || "Project conversation")', APP)
         self.assertNotIn('all-conversations-link', APP)
 
     def test_project_conversation_rows_remain_scoped_to_their_project(self):
