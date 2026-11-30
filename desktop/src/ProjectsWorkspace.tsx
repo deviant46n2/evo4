@@ -1198,7 +1198,7 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
                         <span className={`run-status ${run.status}`}>{run.status.replaceAll("_", " ")}</span>
                         {linkedConversation && onOpenConversation
                           ? <button className="quiet-button" aria-label={`Open conversation for task: ${title}`} onClick={() => onOpenConversation(selected.project_id, selected.name, linkedConversation)}>Open conversation</button>
-                          : <button className="quiet-button" aria-label={`Inspect task: ${title}`} disabled={!onOpenRun} onClick={() => onOpenRun?.(selected.project_id, run.id)}>Inspect</button>}
+                          : <button className="quiet-button" aria-label={`Inspect task: ${String(run.metadata?.request || run.summary || run.kind)}`} disabled={!onOpenRun} onClick={() => onOpenRun?.(selected.project_id, run.id)}>Inspect</button>}
                       </div>
                     </div>;
                   })}
