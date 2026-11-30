@@ -5,7 +5,6 @@ import "./style.css";
 import { AgentsWorkspace, ConversationTaskReview, MemoryWorkspace, HardwareWorkspace, ExperimentsWorkspace } from "./Workspaces";
 import { SettingsWorkspace } from "./SettingsWorkspace";
 import { ConfigurationsWorkspace } from "./ConfigurationsWorkspace";
-import { ProjectsWorkspace } from "./ProjectsWorkspace";
 import { WorkspaceRegistryWorkspace } from "./WorkspaceRegistryWorkspace";
 
 type Conversation = { id: string; title: string; updated_at?: string; message_count?: number; project_id?: string | null; workspace_id?: string | null; archived_at?: string | null };
@@ -431,7 +430,7 @@ function Markdown({ content }: { content: string }) {
 }
 
 export default function App() {
-  const [view, setView] = useState<"chat" | "agents" | "memory" | "hardware" | "experiments" | "configurations" | "projects" | "workspaces" | "settings">("chat");
+  const [view, setView] = useState<"chat" | "agents" | "memory" | "hardware" | "experiments" | "configurations" | "workspaces" | "settings">("chat");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try { return localStorage.getItem("evo.desktop.sidebar-collapsed.v1") === "true"; }
@@ -458,6 +457,7 @@ export default function App() {
   const [projectWizardFolderPath, setProjectWizardFolderPath] = useState("");
   const [projectWizardBusy, setProjectWizardBusy] = useState(false);
   const [projectWizardError, setProjectWizardError] = useState("");
+  const [projectActionDialog, setProjectActionDialog] = useState<{projectId:string;projectName:string;kind:"folder"|"github";path:string;remote:string;busy:boolean;error:string}|null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversation, setActiveConversation] = useState<Conversation | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -884,6 +884,61 @@ export default function App() {
     }
   }
 
+  function openProjectAction(project: Project, kind: "folder" | "github") {
+    setProjectActionDialog({ projectId: project.project_id, projectName: project.name, kind, path: "", remote: "", busy: false, error: "" });
+  }
+
+  async function browseProjectFolder() {
+    if (!projectActionDialog || projectActionDialog.busy) return;
+    try {
+      const result = await request<{ path?: string | null; cancelled?: boolean }>("/system/select-directory", { method: "POST" });
+      if (result.path) setProjectActionDialog(current => current ? { ...current, path: result.path as string, error: "" } : null);
+    } catch (e) {
+      setProjectActionDialog(current => current ? { ...current, error: e instanceof Error ? e.message : String(e) } : null);
+    }
+  }
+
+  async function submitProjectAction() {
+    const dialog = projectActionDialog;
+    if (!dialog || dialog.busy) return;
+    if (dialog.kind === "folder" && !dialog.path.trim()) {
+      setProjectActionDialog(current => current ? { ...current, error: "Choose an existing local folder first." } : null);
+      return;
+    }
+    const remote = dialog.remote.trim();
+    if (dialog.kind === "github") {
+      const validSsh = remote.startsWith("git@github.com:") && remote.split("/").length === 2;
+      let validHttps = false;
+      try { const parsed = new URL(remote); validHttps = parsed.protocol === "https:" && parsed.hostname === "github.com" && parsed.pathname.split("/").filter(Boolean).length === 2; } catch { /* invalid URL */ }
+      if (!validSsh && !validHttps) {
+        setProjectActionDialog(current => current ? { ...current, error: "Enter a GitHub repository URL." } : null);
+        return;
+      }
+    }
+    setProjectActionDialog(current => current ? { ...current, busy: true, error: "" } : null);
+    try {
+      if (dialog.kind === "folder") {
+        const checkout = await request<unknown>("/projects/" + encodeURIComponent(dialog.projectId) + "/checkouts", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: dialog.path.trim(), branch_or_ref: null, last_known_commit: null }),
+        });
+        if (!isRecord(checkout) || checkout.project_id !== dialog.projectId || typeof checkout.checkout_id !== "string") throw new Error("Folder registration returned an unexpected project or checkout.");
+        setError("Connected local folder to " + dialog.projectName + ". Evo registered it without changing its files.");
+      } else {
+        const project = await request<unknown>("/projects/" + encodeURIComponent(dialog.projectId));
+        if (!isRecord(project) || !Number.isInteger(project.version)) throw new Error("Could not verify the current project version.");
+        const updated = await request<unknown>("/projects/" + encodeURIComponent(dialog.projectId), {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ git_remote: remote, expected_version: project.version }),
+        });
+        if (!isRecord(updated) || updated.project_id !== dialog.projectId || updated.git_remote !== remote) throw new Error("GitHub connection returned an unexpected project record.");
+        setError("Linked " + dialog.projectName + " to " + remote + ". This records the repository reference; it does not clone, push, or change local files.");
+      }
+      setProjectActionDialog(null);
+    } catch (e) {
+      setProjectActionDialog(current => current ? { ...current, busy: false, error: e instanceof Error ? e.message : String(e) } : null);
+    }
+  }
   async function submitProjectWizard() {
     if (projectWizardBusy || !projectWizardName.trim()) return;
     if (projectWizardSource === "git" && !projectWizardGitRemote.trim()) {
@@ -1126,6 +1181,10 @@ export default function App() {
 
   async function applyConversationalActions(actions: Array<Record<string, unknown>>) {
     for (const action of actions) {
+      if (action.type === "open_url" && action.url === "https://github.com/new") {
+        window.open("https://github.com/new", "_blank", "noopener,noreferrer");
+        continue;
+      }
       if (action.type === "select_project") {
         if (typeof action.project_id !== "string" || !action.project_id.trim()) continue;
         switchScope(action.project_id, null);
@@ -1940,10 +1999,16 @@ export default function App() {
               </button>
               {expanded && <div className="project-navigation-details" id={`project-navigation-details-${project.project_id}`}>
                 <div className="project-navigation-actions">
-                  <button type="button" onClick={() => { switchScope(project.project_id, null); setView("projects"); setMobileNavOpen(false); }}>Overview</button>
                   <button type="button" onClick={() => { switchScope(project.project_id, null); setView("workspaces"); setMobileNavOpen(false); }}>Workspaces</button>
                   <button type="button" onClick={() => void startProjectConversation(project.project_id)} disabled={busy || creatingConversation}>＋ New chat</button>
-                  <button type="button" onClick={() => { setView("projects"); setMobileNavOpen(false); }}>Project details and settings →</button>
+                  <details className="project-action-menu">
+                    <summary aria-label={"Project actions for " + project.name} title="Project actions">···</summary>
+                    <div className="project-action-menu-popover" role="menu">
+                      <button type="button" role="menuitem" onClick={() => openProjectAction(project, "folder")}>Connect local folder…</button>
+                      <button type="button" role="menuitem" onClick={() => openProjectAction(project, "github")}>Connect GitHub repository…</button>
+                      <button type="button" role="menuitem" onClick={() => { window.open("https://github.com/new", "_blank", "noopener,noreferrer"); openProjectAction(project, "github"); }}>Create GitHub repository…</button>
+                    </div>
+                  </details>
                 </div>
 
               </div>}
@@ -2024,7 +2089,7 @@ export default function App() {
       <header className="topbar">
         <button type="button" className="desktop-sidebar-toggle" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-controls="primary-navigation" aria-expanded={!sidebarCollapsed} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setSidebarCollapsed(value => !value)}>{sidebarCollapsed ? "☰" : "⇤"}</button>
         <button type="button" className="mobile-nav-toggle" ref={mobileNavToggleRef} aria-label={mobileNavOpen ? "Close navigation" : "Open navigation"} aria-controls="primary-navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(open => !open)}>{mobileNavOpen ? "×" : "☰"}</button>
-        <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "AI Configurations" : view === "settings" ? "Settings" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{view === "chat" && <span className="conversation-header-title" title={activeConversation?.title || "New conversation"}>{activeConversation?.title || "New conversation"}</span>}{headerProjectId && <><b>/</b><span className="breadcrumb-project">{projectNames[headerProjectId] || projects.find(project => project.project_id === headerProjectId)?.name || "Project"}</span></>}{headerWorkspaceId && <><b>/</b><span className="breadcrumb-project">{headerWorkspaceName}</span></>}{headerIsGlobal && <><b>/</b><span className="breadcrumb-project">Global</span></>}</div>
+        <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "configurations" ? "AI Configurations" : view === "settings" ? "Settings" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{view === "chat" && <span className="conversation-header-title" title={activeConversation?.title || "New conversation"}>{activeConversation?.title || "New conversation"}</span>}{headerProjectId && <><b>/</b><span className="breadcrumb-project">{projectNames[headerProjectId] || projects.find(project => project.project_id === headerProjectId)?.name || "Project"}</span></>}{headerWorkspaceId && <><b>/</b><span className="breadcrumb-project">{headerWorkspaceName}</span></>}{headerIsGlobal && <><b>/</b><span className="breadcrumb-project">Global</span></>}</div>
       <div className="topbar-right">
           {view === "chat" && active && activeConversation && <button type="button" className="quiet-button" onClick={() => void setConversationArchived(activeConversation, !activeConversation.archived_at)} disabled={conversationActionBusy || busy || exportingConversation} aria-label={activeConversation.archived_at ? "Restore active conversation" : "Archive active conversation"}>{activeConversation.archived_at ? "Restore chat" : "Archive chat"}</button>}
           {view === "chat" && active && <button type="button" className="quiet-button" onClick={() => void exportActiveConversation()} disabled={exportingConversation || busy} aria-busy={exportingConversation}>{exportingConversation ? "Exporting…" : "Export chat"}</button>}
@@ -2158,8 +2223,37 @@ export default function App() {
           </div>
           <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span className="composer-turn-status" role="status" aria-live="polite" aria-atomic="true">{turnPhase === "sending" ? "Sending message…" : turnPhase === "waiting" ? "Waiting for model response…" : turnPhase === "streaming" ? "Generating response…" : ""}</span>{busy && <span className="composer-limit-note">This response cannot be stopped yet</span>}</div>
         </div>
-      </section> : view === "agents" ? <AgentsWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope} onOpenConversation={openOriginatingConversation}/> : view === "memory" ? <MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }} onOpenConversation={(projectId, projectName, conversation) => { void openProjectConversation(projectId, projectName, conversation); }} onOpenRun={openProjectRun} onOpenWorkspaces={(projectId) => { switchScope(projectId, null); setView("workspaces"); }} onOpenConfigurations={() => setView("configurations")}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "settings" ? <SettingsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
+      </section> : view === "agents" ? <AgentsWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope} onOpenConversation={openOriginatingConversation}/> : view === "memory" ? <MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "settings" ? <SettingsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
     </main>
+      {projectActionDialog && <div className="project-wizard-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !projectActionDialog.busy) setProjectActionDialog(null); }}>
+        <section className="project-wizard" role="dialog" aria-modal="true" aria-labelledby="project-action-title">
+          <div className="project-wizard-header">
+            <div><span className="project-wizard-eyebrow">PROJECT CONNECTION</span><h2 id="project-action-title">{projectActionDialog.kind === "folder" ? "Connect a local folder" : "Connect GitHub repository"}</h2><p>{projectActionDialog.projectName}</p></div>
+            <button type="button" aria-label="Close project connection dialog" disabled={projectActionDialog.busy} onClick={() => setProjectActionDialog(null)}>×</button>
+          </div>
+          <form onSubmit={event => { event.preventDefault(); void submitProjectAction(); }}>
+            {projectActionDialog.kind === "folder" ? <>
+              <label className="project-wizard-field">Existing local folder
+                <input autoFocus value={projectActionDialog.path} onChange={event => setProjectActionDialog(current => current ? { ...current, path: event.target.value, error: "" } : null)} maxLength={4096} placeholder="/home/you/projects/my-project" required />
+              </label>
+              <div className="project-wizard-actions project-folder-picker-actions">
+                <button type="button" className="quiet-button" disabled={projectActionDialog.busy} onClick={() => void browseProjectFolder()}>Browse folders…</button>
+              </div>
+              <p className="project-wizard-help">The folder is registered as a checkout. Evo validates the directory and does not move, copy, or modify its files.</p>
+            </> : <>
+              <label className="project-wizard-field">GitHub repository URL
+                <input autoFocus value={projectActionDialog.remote} onChange={event => setProjectActionDialog(current => current ? { ...current, remote: event.target.value, error: "" } : null)} maxLength={2048} placeholder="https://github.com/owner/repository.git" required />
+              </label>
+              <p className="project-wizard-help">This saves the repository reference to the project. It does not clone, push, or change local files. To create a repository, use the Create GitHub repository action; GitHub will open in your browser.</p>
+            </>}
+            {projectActionDialog.error && <div className="project-wizard-error" role="alert">{projectActionDialog.error}</div>}
+            <div className="project-wizard-actions">
+              <button type="button" className="quiet-button" disabled={projectActionDialog.busy} onClick={() => setProjectActionDialog(null)}>Cancel</button>
+              <button type="submit" className="project-wizard-submit" disabled={projectActionDialog.busy || (projectActionDialog.kind === "folder" ? !projectActionDialog.path.trim() : !projectActionDialog.remote.trim())}>{projectActionDialog.busy ? "Connecting…" : "Connect"}</button>
+            </div>
+          </form>
+        </section>
+      </div>}
       {projectWizardOpen && <div className="project-wizard-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !projectWizardBusy) setProjectWizardOpen(false); }}>
         <section className="project-wizard" role="dialog" aria-modal="true" aria-labelledby="project-wizard-title">
           <div className="project-wizard-header">
@@ -2172,16 +2266,26 @@ export default function App() {
             </label>
             <div className="project-wizard-label">Start with</div>
             <div className="project-wizard-sources" role="group" aria-label="Project source">
-              <button type="button" className={projectWizardSource === "git" ? "selected" : ""} aria-pressed={projectWizardSource === "git"} onClick={() => setProjectWizardSource("git")}><strong>Import Git repository</strong><small>Connect a repository URL</small></button>
-              <button type="button" className={projectWizardSource === "folder" ? "selected" : ""} aria-pressed={projectWizardSource === "folder"} onClick={() => setProjectWizardSource("folder")}><strong>Select local folder</strong><small>Register an existing directory</small></button>
+              <button type="button" className={projectWizardSource === "git" ? "selected" : ""} aria-pressed={projectWizardSource === "git"} onClick={() => setProjectWizardSource("git")}><strong>Connect GitHub repository</strong><small>Link an existing repository</small></button>
+              <button type="button" className={projectWizardSource === "folder" ? "selected" : ""} aria-pressed={projectWizardSource === "folder"} onClick={() => setProjectWizardSource("folder")}><strong>Connect local folder</strong><small>Register an existing directory</small></button>
             </div>
-            {projectWizardSource === "git" ? <label className="project-wizard-field">Git repository URL
+            {projectWizardSource === "git" ? <label className="project-wizard-field">GitHub repository URL
               <input value={projectWizardGitRemote} onChange={event => setProjectWizardGitRemote(event.target.value)} maxLength={2048} placeholder="https://github.com/owner/repository.git" required />
-              <small>The remote is saved to the project. This flow does not clone the repository.</small>
-            </label> : <label className="project-wizard-field">Local folder path
-              <input value={projectWizardFolderPath} onChange={event => setProjectWizardFolderPath(event.target.value)} maxLength={4096} placeholder="/home/you/projects/my-project" required />
-              <small>Enter the full path to an existing folder. Evo validates it and registers it without changing its files.</small>
-            </label>}
+              <small>The repository URL is saved as project metadata. This does not clone or push.</small>
+            </label> : <>
+              <label className="project-wizard-field">Existing local folder
+                <input value={projectWizardFolderPath} onChange={event => setProjectWizardFolderPath(event.target.value)} maxLength={4096} placeholder="/home/you/projects/my-project" required />
+                <small>Evo validates and registers this directory without changing its files.</small>
+              </label>
+              <div className="project-wizard-actions project-folder-picker-actions">
+                <button type="button" className="quiet-button" disabled={projectWizardBusy} onClick={async () => {
+                  try {
+                    const result = await request<{ path?: string | null }>("/system/select-directory", { method: "POST" });
+                    if (result.path) setProjectWizardFolderPath(result.path);
+                  } catch (e) { setProjectWizardError(e instanceof Error ? e.message : String(e)); }
+                }}>Browse folders…</button>
+              </div>
+            </>}
             {projectWizardError && <div className="project-wizard-error" role="alert">{projectWizardError}</div>}
             <div className="project-wizard-actions">
               <button type="button" className="quiet-button" disabled={projectWizardBusy} onClick={() => setProjectWizardOpen(false)}>Cancel</button>
