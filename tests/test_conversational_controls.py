@@ -81,7 +81,7 @@ class ConversationalControlsTests(unittest.TestCase):
         moved = self.store.get_conversation_record(self.conversation_id)
         self.assertEqual(project["project_id"], moved["project_id"])
         self.assertIsNone(moved["workspace_id"])
-        self.assertEqual("Preserve this transcript", self.store.get_messages(self.conversation_id)[0]["content"])
+        self.assertEqual("Preserve this transcript", self.store.get_messages(self.conversation_id, project_id=project["project_id"])[0]["content"])
 
         self.assertTrue(self.store.move_conversation(
             self.conversation_id, None, project_id=project["project_id"]
@@ -89,7 +89,7 @@ class ConversationalControlsTests(unittest.TestCase):
         returned = self.store.get_conversation_record(self.conversation_id)
         self.assertIsNone(returned["project_id"])
         self.assertIsNone(returned["workspace_id"])
-        self.assertEqual("Preserve this transcript", self.store.get_messages(self.conversation_id)[0]["content"])
+        self.assertEqual("Preserve this transcript", self.store.get_messages(self.conversation_id, project_id=project["project_id"])[0]["content"])
 
     def test_existing_folder_project_creation_registers_checkout(self):
         folder = Path(self.temp.name) / "existing"
