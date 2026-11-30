@@ -1067,6 +1067,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("api<unknown>", review)
         self.assertIn("isTaskWorkspaceReview(result, operationId)", review)
 
+    def test_task_workspace_review_validates_nested_execution_evidence(self):
+        self.assertIn("function isTaskWorkspaceExecutionEvidence(value: unknown)", AGENT_WORKSPACES)
+        self.assertIn("value.execution_evidence.length > 20", AGENT_WORKSPACES)
+        self.assertIn("value.execution_evidence.every(isTaskWorkspaceExecutionEvidence)", AGENT_WORKSPACES)
+        self.assertIn("isVerificationEvidenceSummary", AGENT_WORKSPACES)
+        self.assertIn("isManagedExecution(check.managed_execution, false)", AGENT_WORKSPACES)
+        self.assertIn("check.workspace_snapshot_stable === null || typeof check.workspace_snapshot_stable === \"boolean\"", AGENT_WORKSPACES)
+
     def test_agent_run_and_plan_detail_responses_validate_nested_evidence(self):
         self.assertIn("function isRunDetail(value: unknown, runId: string)", AGENT_WORKSPACES)
         self.assertIn("function isAgentPlanDetail(value: unknown, planId: string)", AGENT_WORKSPACES)
