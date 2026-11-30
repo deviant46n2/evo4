@@ -138,14 +138,15 @@ class ConversationApiScopeTests(unittest.TestCase):
         def send_turn():
             try:
                 asgi_request(self.app, "POST", "/api/v1/chat",
-                             {"message": "wait for status check", "conversation_id": cid})
+                             {"message": "wait for status check", "conversation_id": cid,
+                              "project_id": self.project["project_id"]})
             except Exception as exc:
                 errors.append(exc)
         worker = threading.Thread(target=send_turn, daemon=True)
         worker.start()
         try:
             self.assertTrue(started.wait(2), "chat provider did not start")
-            result_status, result = asgi_request(self.app, "GET", f"/api/v1/conversations/{cid}/turn-status")
+            result_status, result = asgi_request(self.app, "GET", f"/api/v1/conversations/{cid}/turn-status?project_id={self.project['project_id']}")
             self.assertEqual(result_status, 200)
             self.assertEqual(result, {"conversation_id": cid, "active": True})
         finally:
