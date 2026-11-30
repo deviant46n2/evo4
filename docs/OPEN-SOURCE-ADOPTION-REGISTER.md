@@ -105,7 +105,7 @@ No candidate becomes an adopted dependency merely by appearing in this register.
 
 The initial technical sequence is:
 
-1. Begin Phase 5 by mapping and validating Evo's existing telemetry, resource admission, scheduler, and managed-execution capabilities before adding another runtime-management layer.
+1. In parallel with the chat-first UX milestone, continue non-blocking Phase 5 source mapping: validate Evo's existing telemetry, resource admission, scheduler, and managed-execution capabilities before proposing another runtime-management layer. Do not let this research displace the immediate UX priority or begin Phase 5 implementation ahead of the roadmap sequence.
 2. Keep MCP as the interoperability standard; defer implementation until a real external tool/server integration is selected.
 3. Prototype native llama.cpp router mode in a disposable environment first; evaluate llama-swap only if a cross-runtime manager is justified. Never attach either to unmanaged runtimes.
 4. Map Evo's existing memory implementation before comparing Mem0 on a shared, locally runnable evaluation set.
