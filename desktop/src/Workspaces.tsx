@@ -1658,32 +1658,32 @@ function RuntimeProfilesPanel() {
     catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   }
-  const numeric=(key:keyof typeof form,label:string,step="1")=><label>{label}<input type="number" min="1" step={step} value={form[key]} onChange={event=>update(key,event.target.value)}/></label>;
+  const numeric=(key:keyof typeof form,label:string,step="1")=><label>{label}<input type="number" min="1" step={step} value={form[key]} disabled={busy} onChange={event=>update(key,event.target.value)}/></label>;
   return <section className="workspace-panel">
     <div className="panel-toolbar"><div><h2>Runtime profiles</h2><p>Save model architecture and runtime settings so estimates can be repeated and compared.</p></div><span className="run-status">ADVISORY ONLY</span></div>
     {error&&<div className="workspace-error" role="alert">{error}</div>}
     <div className="inline-actions">
-      <label>Saved profile<select value={selectedId} onChange={event=>selectProfile(event.target.value)}><option value="">New profile…</option>{profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.name} · {profile.model||"model unspecified"}</option>)}</select></label>
+      <label>Saved profile<select value={selectedId} disabled={busy} onChange={event=>selectProfile(event.target.value)}><option value="">New profile…</option>{profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.name} · {profile.model||"model unspecified"}</option>)}</select></label>
       {selectedId&&<button className="quiet-button" type="button" disabled={busy} onClick={runEstimate}>Estimate current fit</button>}
       <button className="quiet-button" type="button" disabled={busy} onClick={()=>selectProfile("")}>New profile</button>
     </div>
     <form className="scheduler-form" onSubmit={save}>
-      <label>Profile name<input value={form.name} onChange={event=>update("name",event.target.value)} maxLength={100} required/></label>
-      <label>Model<input value={form.model} onChange={event=>update("model",event.target.value)} maxLength={200} placeholder="e.g. Qwen 27B"/></label>
-      <label>Runtime<input value={form.runtime} onChange={event=>update("runtime",event.target.value)} maxLength={100} placeholder="e.g. llama.cpp"/></label>
-      <label>Model file path<input value={form.model_file} onChange={event=>update("model_file",event.target.value)} maxLength={1000} placeholder="Optional local model path"/></label>
+      <label>Profile name<input value={form.name} disabled={busy} onChange={event=>update("name",event.target.value)} maxLength={100} required/></label>
+      <label>Model<input value={form.model} disabled={busy} onChange={event=>update("model",event.target.value)} maxLength={200} placeholder="e.g. Qwen 27B"/></label>
+      <label>Runtime<input value={form.runtime} disabled={busy} onChange={event=>update("runtime",event.target.value)} maxLength={100} placeholder="e.g. llama.cpp"/></label>
+      <label>Model file path<input value={form.model_file} disabled={busy} onChange={event=>update("model_file",event.target.value)} maxLength={1000} placeholder="Optional local model path"/></label>
       {numeric("context_size","Context tokens")}
       {numeric("layers","Model layers")}
       {numeric("kv_heads","KV heads")}
       {numeric("head_dim","Head dimension")}
       {numeric("key_bytes","KV key bytes per element")}
       {numeric("value_bytes","KV value bytes per element")}
-      <label>GPU layers<input value={form.gpu_layers} onChange={event=>update("gpu_layers",event.target.value)} maxLength={40} placeholder="e.g. all or 40"/></label>
-      <label>KV cache K type<input value={form.kv_cache_k} onChange={event=>update("kv_cache_k",event.target.value)} maxLength={40}/></label>
-      <label>KV cache V type<input value={form.kv_cache_v} onChange={event=>update("kv_cache_v",event.target.value)} maxLength={40}/></label>
+      <label>GPU layers<input value={form.gpu_layers} disabled={busy} onChange={event=>update("gpu_layers",event.target.value)} maxLength={40} placeholder="e.g. all or 40"/></label>
+      <label>KV cache K type<input value={form.kv_cache_k} disabled={busy} onChange={event=>update("kv_cache_k",event.target.value)} maxLength={40}/></label>
+      <label>KV cache V type<input value={form.kv_cache_v} disabled={busy} onChange={event=>update("kv_cache_v",event.target.value)} maxLength={40}/></label>
       {numeric("batch_size","Batch size")}
       {numeric("ubatch_size","Micro-batch size")}
-      <label className="scheduler-command">Notes<textarea value={form.notes} onChange={event=>update("notes",event.target.value)} rows={2} maxLength={4000}/></label>
+      <label className="scheduler-command">Notes<textarea value={form.notes} disabled={busy} onChange={event=>update("notes",event.target.value)} rows={2} maxLength={4000}/></label>
       <div className="inline-actions"><button type="submit" disabled={busy||!form.name.trim()}>{busy?"Saving…":selectedId?"Save profile":"Save new profile"}</button></div>
     </form>
     {estimate&&<div className="budget-recommendation">
