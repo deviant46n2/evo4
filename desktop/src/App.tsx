@@ -1997,18 +1997,19 @@ export default function App() {
                 <span className="project-navigation-name">{project.name}</span>
                 {selected && <span className="project-selected-dot" aria-label="Selected project"/>}
               </button>
+              <details className="project-action-menu project-action-menu-row">
+                <summary aria-label={"Project actions for " + project.name} title="Project actions">···</summary>
+                <div className="project-action-menu-popover" role="menu">
+                  <button type="button" role="menuitem" onClick={() => openProjectAction(project, "folder")}>Connect local folder…</button>
+                  <button type="button" role="menuitem" onClick={() => openProjectAction(project, "github")}>Connect GitHub repository…</button>
+                  <button type="button" role="menuitem" onClick={() => { window.open("https://github.com/new", "_blank", "noopener,noreferrer"); openProjectAction(project, "github"); }}>Create GitHub repository…</button>
+                </div>
+              </details>
               {expanded && <div className="project-navigation-details" id={`project-navigation-details-${project.project_id}`}>
                 <div className="project-navigation-actions">
                   <button type="button" onClick={() => { switchScope(project.project_id, null); setView("workspaces"); setMobileNavOpen(false); }}>Workspaces</button>
                   <button type="button" onClick={() => void startProjectConversation(project.project_id)} disabled={busy || creatingConversation}>＋ New chat</button>
-                  <details className="project-action-menu">
-                    <summary aria-label={"Project actions for " + project.name} title="Project actions">···</summary>
-                    <div className="project-action-menu-popover" role="menu">
-                      <button type="button" role="menuitem" onClick={() => openProjectAction(project, "folder")}>Connect local folder…</button>
-                      <button type="button" role="menuitem" onClick={() => openProjectAction(project, "github")}>Connect GitHub repository…</button>
-                      <button type="button" role="menuitem" onClick={() => { window.open("https://github.com/new", "_blank", "noopener,noreferrer"); openProjectAction(project, "github"); }}>Create GitHub repository…</button>
-                    </div>
-                  </details>
+                  
                 </div>
 
               </div>}
