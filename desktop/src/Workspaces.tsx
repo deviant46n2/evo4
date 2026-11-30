@@ -1581,6 +1581,124 @@ function WorkloadSchedulerPanel() {
   </section>;
 }
 
+type RuntimeProfile = {
+  id: string; name: string; model: string; model_file: string; runtime: string;
+  context_size: number | null; layers: number | null; kv_heads: number | null; head_dim: number | null;
+  key_bytes: number; value_bytes: number; gpu_layers: string; kv_cache_k: string; kv_cache_v: string;
+  batch_size: number | null; ubatch_size: number | null; notes: string;
+};
+type RuntimeProfileEstimate = {
+  profile: {id:string;name:string;model:string;runtime:string};
+  estimate: {model_weights_mib:number|null;kv_cache_mib_estimate:number|null;kv_cache_method:string;vram_free_mib:number|null;ram_free_mib:number|null;fit_assessment:string;warnings:string[]};
+  telemetry_error: string|null; assessment: string; limitations: string[];
+};
+const optionalNumber = (value: string): number | null => value.trim() ? Number(value) : null;
+
+function RuntimeProfilesPanel() {
+  const [profiles,setProfiles]=useState<RuntimeProfile[]>([]);
+  const [selectedId,setSelectedId]=useState("");
+  const [form,setForm]=useState({
+    name:"",model:"",model_file:"",runtime:"llama.cpp",context_size:"",layers:"",
+    kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",gpu_layers:"",
+    kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",notes:"",
+  });
+  const [estimate,setEstimate]=useState<RuntimeProfileEstimate|null>(null);
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const refresh=useCallback(async()=>{
+    try {
+      const items=await api<RuntimeProfile[]>("/hardware/profiles");
+      setProfiles(items);
+      if(selectedId&&!items.some(item=>item.id===selectedId))setSelectedId("");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+  },[selectedId]);
+  useEffect(()=>{void refresh();},[refresh]);
+  function selectProfile(id:string) {
+    setSelectedId(id);setEstimate(null);setError("");
+    const profile=profiles.find(item=>item.id===id);
+    if(!profile){setForm({name:"",model:"",model_file:"",runtime:"llama.cpp",context_size:"",layers:"",kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",gpu_layers:"",kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",notes:""});return;}
+    setForm({
+      name:profile.name,model:profile.model,model_file:profile.model_file,runtime:profile.runtime,
+      context_size:profile.context_size==null?"":String(profile.context_size),
+      layers:profile.layers==null?"":String(profile.layers),kv_heads:profile.kv_heads==null?"":String(profile.kv_heads),
+      head_dim:profile.head_dim==null?"":String(profile.head_dim),key_bytes:String(profile.key_bytes),
+      value_bytes:String(profile.value_bytes),gpu_layers:profile.gpu_layers,kv_cache_k:profile.kv_cache_k,
+      kv_cache_v:profile.kv_cache_v,batch_size:profile.batch_size==null?"":String(profile.batch_size),
+      ubatch_size:profile.ubatch_size==null?"":String(profile.ubatch_size),notes:profile.notes,
+    });
+  }
+  function update<K extends keyof typeof form>(key:K,value:string) {
+    setForm(current=>({...current,[key]:value}));setEstimate(null);
+  }
+  async function save(event:FormEvent) {
+    event.preventDefault();if(busy||!form.name.trim())return;
+    const payload={
+      name:form.name.trim(),model:form.model,model_file:form.model_file,runtime:form.runtime,
+      context_size:optionalNumber(form.context_size),layers:optionalNumber(form.layers),
+      kv_heads:optionalNumber(form.kv_heads),head_dim:optionalNumber(form.head_dim),
+      key_bytes:Number(form.key_bytes),value_bytes:Number(form.value_bytes),gpu_layers:form.gpu_layers,
+      kv_cache_k:form.kv_cache_k,kv_cache_v:form.kv_cache_v,batch_size:optionalNumber(form.batch_size),
+      ubatch_size:optionalNumber(form.ubatch_size),notes:form.notes,
+    };
+    if(Object.values(payload).some(value=>typeof value==="number"&&!Number.isFinite(value))) {
+      setError("Numeric profile fields must contain valid numbers.");return;
+    }
+    setBusy(true);setError("");
+    try {
+      const saved=await api<RuntimeProfile>(selectedId?"/hardware/profiles/"+encodeURIComponent(selectedId):"/hardware/profiles",
+        {...json(payload),method:selectedId?"PUT":"POST"});
+      await refresh();setSelectedId(saved.id);setEstimate(null);
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  async function runEstimate() {
+    if(!selectedId||busy)return;
+    setBusy(true);setError("");
+    try {setEstimate(await api<RuntimeProfileEstimate>("/hardware/profiles/"+encodeURIComponent(selectedId)+"/estimate"));}
+    catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  const numeric=(key:keyof typeof form,label:string,step="1")=><label>{label}<input type="number" min="1" step={step} value={form[key]} onChange={event=>update(key,event.target.value)}/></label>;
+  return <section className="workspace-panel">
+    <div className="panel-toolbar"><div><h2>Runtime profiles</h2><p>Save model architecture and runtime settings so estimates can be repeated and compared.</p></div><span className="run-status">ADVISORY ONLY</span></div>
+    {error&&<div className="workspace-error" role="alert">{error}</div>}
+    <div className="inline-actions">
+      <label>Saved profile<select value={selectedId} onChange={event=>selectProfile(event.target.value)}><option value="">New profile…</option>{profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.name} · {profile.model||"model unspecified"}</option>)}</select></label>
+      {selectedId&&<button className="quiet-button" type="button" disabled={busy} onClick={runEstimate}>Estimate current fit</button>}
+      <button className="quiet-button" type="button" disabled={busy} onClick={()=>selectProfile("")}>New profile</button>
+    </div>
+    <form className="scheduler-form" onSubmit={save}>
+      <label>Profile name<input value={form.name} onChange={event=>update("name",event.target.value)} maxLength={100} required/></label>
+      <label>Model<input value={form.model} onChange={event=>update("model",event.target.value)} maxLength={200} placeholder="e.g. Qwen 27B"/></label>
+      <label>Runtime<input value={form.runtime} onChange={event=>update("runtime",event.target.value)} maxLength={100} placeholder="e.g. llama.cpp"/></label>
+      <label>Model file path<input value={form.model_file} onChange={event=>update("model_file",event.target.value)} maxLength={1000} placeholder="Optional local model path"/></label>
+      {numeric("context_size","Context tokens")}
+      {numeric("layers","Model layers")}
+      {numeric("kv_heads","KV heads")}
+      {numeric("head_dim","Head dimension")}
+      {numeric("key_bytes","KV key bytes per element")}
+      {numeric("value_bytes","KV value bytes per element")}
+      <label>GPU layers<input value={form.gpu_layers} onChange={event=>update("gpu_layers",event.target.value)} maxLength={40} placeholder="e.g. all or 40"/></label>
+      <label>KV cache K type<input value={form.kv_cache_k} onChange={event=>update("kv_cache_k",event.target.value)} maxLength={40}/></label>
+      <label>KV cache V type<input value={form.kv_cache_v} onChange={event=>update("kv_cache_v",event.target.value)} maxLength={40}/></label>
+      {numeric("batch_size","Batch size")}
+      {numeric("ubatch_size","Micro-batch size")}
+      <label className="scheduler-command">Notes<textarea value={form.notes} onChange={event=>update("notes",event.target.value)} rows={2} maxLength={4000}/></label>
+      <div className="inline-actions"><button type="submit" disabled={busy||!form.name.trim()}>{busy?"Saving…":selectedId?"Save profile":"Save new profile"}</button></div>
+    </form>
+    {estimate&&<div className="budget-recommendation">
+      <strong>Fit assessment: {estimate.assessment}</strong>
+      <span>KV cache estimate: {mib(estimate.estimate.kv_cache_mib_estimate)} · Model file: {mib(estimate.estimate.model_weights_mib)}</span>
+      <small>Observed free VRAM: {mib(estimate.estimate.vram_free_mib)} · Available RAM: {mib(estimate.estimate.ram_free_mib)}</small>
+      <small>{estimate.estimate.kv_cache_method}</small>
+      {estimate.telemetry_error&&<small>Telemetry warning: {estimate.telemetry_error}</small>}
+      {[...estimate.estimate.warnings,...estimate.limitations].map((warning,index)=><small key={index}>{warning}</small>)}
+      <small>Unknown means Evo lacks enough validated information to claim that the profile fits. No runtime is started or changed.</small>
+    </div>}
+    {!profiles.length&&<div className="empty-state">No saved runtime profiles. Add architecture details to enable KV-cache estimates.</div>}
+  </section>;
+}
+
 export function HardwareWorkspace() {
   const [data,setData]=useState<HardwareResponse|null>(null);
   const [history,setHistory]=useState<HardwareHistory[]>([]);
@@ -1619,6 +1737,7 @@ export function HardwareWorkspace() {
       <Metric label="Load average" value={fmt(s?.load_average_1m,2)} detail={"5m "+fmt(s?.load_average_5m,2)+" · 15m "+fmt(s?.load_average_15m,2)}/>
     </div>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Active inference runtime</h2><p>Provider identity from Evo configuration; endpoint shown without credentials.</p></div><span className="workspace-count">{data?.runtime.provider||"—"}</span></div><div className="runtime-details"><div><small>MODEL</small><strong>{data?.runtime.model||"—"}</strong></div><div><small>ENDPOINT</small><strong>{data?.runtime.endpoint||"—"}</strong></div></div></section>
+    <RuntimeProfilesPanel/>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Resource policy</h2><p>Observe-first guardrails. No process control is enabled in this milestone.</p></div><span className="run-status">ADVISORY ONLY</span></div><p className="policy-copy">{data?.policy.description||"Waiting for telemetry…"}</p><div className="budget-recommendation"><strong>{data?.budget.background_work==="defer"?"Defer background work":"Limited background work"}</strong><span>{data?.budget.reason||"Waiting for telemetry…"}</span><small>Free VRAM: {mib(data?.budget.vram_free_mib)} · Available RAM: {mib(data?.budget.ram_free_mib)}</small></div>{data?.warnings.length?<div className="warning-list">{data.warnings.map(w=><div className={"resource-warning "+w.level} key={w.code}><strong>{w.level.toUpperCase()}</strong><span>{w.message}</span></div>)}</div>:<div className="healthy-state">No resource pressure thresholds currently triggered.</div>}</section>
     <WorkloadSchedulerPanel/>\n    <div className="history-grid"><HistoryLine samples={history} field="gpu_utilization_percent" label="GPU utilization"/><HistoryLine samples={history} field="gpu_memory_used_mib" label="VRAM allocation"/><HistoryLine samples={history} field="ram_used_mib" label="System RAM"/><HistoryLine samples={history} field="cpu_utilization_percent" label="CPU utilization"/><HistoryLine samples={history} field="gpu_temperature_c" label="GPU temperature"/></div>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>GPU compute processes</h2><p>Process identity, PID, and VRAM reported by NVIDIA's driver. Command-line arguments are intentionally hidden.</p></div><span className="workspace-count">{s?.gpu_processes.length??0} processes</span></div><div className="process-table"><div className="process-row process-header"><span>Process</span><span>PID</span><span>VRAM</span></div>{s?.gpu_processes.map(p=><div className="process-row" key={p.pid}><strong>{p.process_name}</strong><span>{p.pid}</span><span>{mib(p.memory_used_mib)}</span></div>)}{s?.gpu_processes.length===0&&<div className="empty-state">{s?.gpu_available?"No compute processes reported.":"NVIDIA telemetry unavailable; install/use nvidia-smi to expose GPU processes."}</div>}</div></section>
