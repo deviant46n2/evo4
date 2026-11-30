@@ -1609,5 +1609,21 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertLess(APP.index('title="Memory"'), APP.index('<div className="nav-label">SYSTEM</div>'))
         self.assertLess(APP.index('<div className="nav-label">SYSTEM</div>'), APP.index('title="Hardware"'))
 
+    def test_hardware_runtime_profiles_are_persistent_editable_and_advisory(self):
+        self.assertIn("function RuntimeProfilesPanel()", AGENT_WORKSPACES)
+        self.assertIn('api<RuntimeProfile[]>("/hardware/profiles")', AGENT_WORKSPACES)
+        self.assertIn('method:selectedId?"PUT":"POST"', AGENT_WORKSPACES)
+        self.assertIn('"/estimate"', AGENT_WORKSPACES)
+        self.assertIn("context_size", AGENT_WORKSPACES)
+        self.assertIn("kv_heads", AGENT_WORKSPACES)
+        self.assertIn("head_dim", AGENT_WORKSPACES)
+        self.assertIn("Unknown means Evo lacks enough validated information to claim that the profile fits.", AGENT_WORKSPACES)
+        self.assertIn('@app.put("/api/v1/hardware/profiles/{profile_id}")', API)
+        self.assertIn('@app.get("/api/v1/hardware/profiles/{profile_id}/estimate")', API)
+        self.assertIn('if exists is None:', API)
+        self.assertIn('"fit_assessment":"unknown"', (ROOT / "src" / "evo_experiments" / "intelligence.py").read_text(encoding="utf-8"))
+        self.assertIn("No runtime is started or changed.", AGENT_WORKSPACES)
+
+
 if __name__ == "__main__":
     unittest.main()
