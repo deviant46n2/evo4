@@ -1434,6 +1434,10 @@ class DesktopNavigationContractTests(unittest.TestCase):
 
 
     def test_task_file_editor_refuses_to_save_truncated_previews(self):
+        self.assertIn("typeof value.truncated !== \"boolean\"", AGENT_WORKSPACES)
+        self.assertIn("const contentBytes = new TextEncoder().encode(value.content).length", AGENT_WORKSPACES)
+        self.assertIn("contentBytes < (value.size_bytes as number)", AGENT_WORKSPACES)
+        self.assertIn("contentBytes === value.size_bytes", AGENT_WORKSPACES)
         self.assertIn("if (taskFileContent.truncated)", AGENT_WORKSPACES)
         self.assertIn("Saving a partial preview could destroy content", AGENT_WORKSPACES)
         self.assertIn("taskFileContent.truncated&&<p className=\"failed-note\" role=\"alert\">", AGENT_WORKSPACES)
