@@ -1497,12 +1497,12 @@ export default function App() {
           <summary>{conversationRuns.some(run => Boolean(run.pending_approval)) ? "Action needs approval" : "Task activity"} {conversationRuns.length > 0 ? `· ${conversationRuns.length}` : ""}</summary>
           {activityError && <p className="activity-error" role="status">{activityError}</p>}
           {conversationRuns.map(run => <div className="conversation-activity-row" key={run.id}>
-            <span className={`run-status ${run.status}`}>{run.status.replaceAll("_", " ")}</span>
+            <span className={`run-status ${run.background_task?.status || run.status}`}>{(run.background_task?.status || run.status).replaceAll("_", " ")}</span>
             <span>{String(run.metadata.request || run.summary || run.kind)}</span>
             <small>{new Date(run.started_at).toLocaleString()}</small>
             <button className="quiet-button" onClick={() => { setFocusedAgentRun(run.id); setView("agents"); }}>Inspect</button>
             {run.background_task && ["queued", "running", "awaiting_approval", "cancel_requested"].includes(run.background_task.status) &&
-              <button className="quiet-button danger" disabled={cancellingRunId !== null} onClick={() => void cancelConversationRun(run.id)}>
+              <button className="quiet-button danger" disabled={cancellingRunId !== null || run.background_task.cancel_requested || run.background_task.status === "cancel_requested"} onClick={() => void cancelConversationRun(run.id)}>
                 {cancellingRunId === run.id ? "Requesting…" : run.background_task.cancel_requested || run.background_task.status === "cancel_requested" ? "Cancellation requested" : "Cancel task"}
               </button>}
             {run.pending_approval && <div className="approval-card conversation-approval-card">
