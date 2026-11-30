@@ -501,3 +501,8 @@ When no executable workspace is available, the conversation task launcher identi
 
 
 Conversation activity uses concise human-readable labels for queued, running, approval-waiting, cancellation-requested, and terminal states. Unknown backend statuses remain visible as their raw underscore-separated value rather than being mapped to an invented state. The Agents run list and execution-detail view use the same human-readable lifecycle language and expose the effective task status with an accessible label. A collapsed task-workspace review summary includes recorded passed and failed counts, additional denied/invalid/error/timeout evidence flags, and not-run/unrecorded outcomes when available; these are presented as separate evidence signals rather than a deduplicated total. If execution or check outcomes are absent, it says so explicitly rather than implying that verification passed.
+
+
+## Safe editing of bounded task-file previews
+
+Task-workspace file inspection is bounded by the API response limit. When a file response is marked truncated, the displayed text is an incomplete preview, not the complete file. The editor must present an explicit warning, remain read-only, and disable the apply action. The save handler independently rejects truncated content even if invoked outside the visible control. This prevents a partial preview from replacing the full file. Compare-and-swap content hashes continue to protect writes against concurrent changes for complete previews. Supporting larger-file editing requires a separate chunked or streaming design; it must not be approximated by silently increasing the current response limit.
