@@ -11,7 +11,7 @@ type Conversation = { id: string; title: string; updated_at?: string; message_co
 type ConversationScope = { projectId: string | null; workspaceId: string | null };
 type Project = { project_id: string; name: string; status: string };
 type Workspace = { workspace_id: string; name: string; project_id: string; status: string };
-type Message = { role: "user" | "assistant"; content: string; created_at?: string | null };
+type Message = { id?: number; role: "user" | "assistant"; content: string; created_at?: string | null };
 type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string | null; summary?: string | null; metadata: Record<string, unknown>; pending_approval?: { id: string; tool_name: string; arguments: Record<string, unknown> } | null; events?: Array<{ id: number; tool_name: string; output: string | null; status: string; created_at: string }>; background_events?: Array<{ id: number; type: string; payload: Record<string, unknown>; created_at: string }> };
 type Health = { status: string; provider: string; model: string; endpoint: string; backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null; build?: { backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null } };
 type StreamEvent = { event: string; data: unknown };
@@ -52,7 +52,8 @@ function isTimestamp(value: unknown): value is string {
 
 function assertMessageList(value: unknown): asserts value is Message[] {
   if (!Array.isArray(value) || value.some(message =>
-    !message || (message.role !== "user" && message.role !== "assistant") || typeof message.content !== "string" ||
+    !message || !Number.isInteger(message.id) || (message.id as number) < 1 ||
+    (message.role !== "user" && message.role !== "assistant") || typeof message.content !== "string" ||
     (message.created_at !== undefined && message.created_at !== null && !isTimestamp(message.created_at))
   )) {
     throw new Error("Conversation messages returned an invalid item list.");
@@ -497,10 +498,15 @@ export default function App() {
     if (!conversationId || !conversationScope || !hasMoreMessages) return;
     const openRequestId = conversationOpenRequestRef.current;
     if (loadingOlderRequestRef.current === openRequestId) return;
+    const oldestMessageId = messages[0]?.id;
+    if (!Number.isInteger(oldestMessageId) || (oldestMessageId as number) < 1) {
+      setError("Cannot load earlier messages because the transcript has no stable message cursor.");
+      return;
+    }
     loadingOlderRequestRef.current = openRequestId;
     const params = scopeParamsFor(conversationScope);
     params.set("limit", "100");
-    params.set("offset", String(messages.length));
+    params.set("before_id", String(oldestMessageId));
     setLoadingOlderMessages(true);
     try {
       const rows = await request<Message[]>(`/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`);
