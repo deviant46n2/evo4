@@ -682,6 +682,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         clear_index = provision.index('setProvisionMode(false);')
         self.assertLess(validation_index, clear_index)
         self.assertIn('result.status !== "completed"', provision)
+        self.assertIn("result.error !== null", provision)
         self.assertIn('result.project.version !== 1', provision)
         self.assertIn('result.checkout.version !== 1', provision)
         self.assertIn('result.workspace.version !== 1', provision)
