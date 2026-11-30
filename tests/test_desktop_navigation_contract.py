@@ -1425,6 +1425,15 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('{refreshing ? "Refreshing…" : "Refresh review"}', AGENT_WORKSPACES)
 
 
+    def test_task_review_evidence_groups_have_accessible_list_semantics(self):
+        self.assertIn('role="list" aria-label="Changed files"', AGENT_WORKSPACES)
+        self.assertIn('role="listitem"><span>{file.status}', AGENT_WORKSPACES)
+        self.assertIn('role="list" aria-label="Recorded file writes"', AGENT_WORKSPACES)
+        self.assertIn('aria-label={"Verification evidence for " + run.kind}', AGENT_WORKSPACES)
+        self.assertIn('role="list" aria-label="Command executions"', AGENT_WORKSPACES)
+        self.assertIn('role="list" aria-label="Execution artifacts"', AGENT_WORKSPACES)
+
+
     def test_execution_evidence_preserves_exact_argv_boundaries(self):
         self.assertIn("JSON.stringify(execution.argv)", AGENT_WORKSPACES)
         self.assertNotIn('execution.argv.join(" ")', AGENT_WORKSPACES)
