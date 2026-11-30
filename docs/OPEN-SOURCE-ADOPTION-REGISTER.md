@@ -83,6 +83,8 @@ The operational boundary is consequential: a configured `cmd`/`cmdStop` is proce
 
 **Decision:** defer llama-swap as the first manager. Test native llama.cpp router mode first against a disposable local model-server fixture and measure startup/switch latency, VRAM margin behavior, process recovery, telemetry accuracy, and compatibility with Evo's resource policy. Only prototype llama-swap if cross-runtime support is a demonstrated near-term requirement. Do not connect either prototype to or alter the user's current llama-server without explicit permission.
 
+**Installed-binary compatibility audit (2026-11-30):** A read-only local audit found `/usr/lib/ollama/llama-server`, reported as `0.9.0-dev` (build 1, commit `6c01da627`), supplied by Arch package `ollama 0.40.16-1.1`. Its `--help` explicitly lists `--models-dir`, `--models-preset`, `--models-max`, `--models-memory-margin`, and `--models-autoload` / `--no-models-autoload`. No local llama.cpp source checkout was found in the searched standard locations. This establishes CLI-surface compatibility only; it does not establish functional behavior or prove that the Ollama-packaged binary is equivalent to a standalone upstream llama.cpp release. Do not conflate the package version with the embedded llama.cpp build version. No server was started, no request was sent, and no model file was inspected. Functional testing remains outstanding and must use a separately launched disposable fixture, never the user's current inference server.
+
 Primary evidence: [llama.cpp server router documentation](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md), [llama.cpp server architecture notes](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README-dev.md), [llama-swap repository and README](https://github.com/mostlygeek/llama-swap), [llama-swap configuration reference](https://llama-swap.ai/docs/reference/config), [llama-swap API-key/security guidance](https://github.com/mostlygeek/llama-swap/blob/main/docs/kb/guides/api-integration/api-keys-and-auth.md).
 
 ## Adoption workflow and decision states
@@ -103,7 +105,7 @@ No candidate becomes an adopted dependency merely by appearing in this register.
 
 The initial technical sequence is:
 
-1. Continue Phase 4 using Evo's existing coding-agent, task-workspace, and managed-execution foundations; do not add OpenHands SDK absent a specific measured gap.
+1. Begin Phase 5 by mapping and validating Evo's existing telemetry, resource admission, scheduler, and managed-execution capabilities before adding another runtime-management layer.
 2. Keep MCP as the interoperability standard; defer implementation until a real external tool/server integration is selected.
 3. Prototype native llama.cpp router mode in a disposable environment first; evaluate llama-swap only if a cross-runtime manager is justified. Never attach either to unmanaged runtimes.
 4. Map Evo's existing memory implementation before comparing Mem0 on a shared, locally runnable evaluation set.
