@@ -1499,6 +1499,7 @@ export default function App() {
     let streamAccepted = false;
     let streamCompleted = false;
     let serverReportedTurnError = false;
+    let controlActions: Array<Record<string, unknown>> = [];
     const isCurrentTurn = () => activeRef.current === conversationId &&
       scopeKeyFor(activeConversationScopeRef.current || turnScope) === requestedScope;
     setBusy(true);
@@ -1573,9 +1574,12 @@ export default function App() {
           if (!isRecord(data) || data.conversation_id !== conversationId ||
             !["elapsed_seconds", "ttft_seconds", "prompt_tokens", "completion_tokens", "tokens_per_second"].every(key =>
               data[key] === null || (typeof data[key] === "number" && Number.isFinite(data[key]) && (data[key] as number) >= 0)) ||
-            (data.finish_reason !== null && typeof data.finish_reason !== "string") || typeof data.truncated !== "boolean") {
+            (data.finish_reason !== null && typeof data.finish_reason !== "string") || typeof data.truncated !== "boolean" ||
+            (data.control_actions !== undefined && (!Array.isArray(data.control_actions) ||
+              data.control_actions.some(action => !isRecord(action) || typeof action.type !== "string")))) {
             throw new Error("Chat completion returned invalid or mismatched turn metadata.");
           }
+          controlActions = Array.isArray(data.control_actions) ? data.control_actions as Array<Record<string, unknown>> : [];
           streamCompleted = true;
           const completion: TurnCompletion = {
             elapsed_seconds: data.elapsed_seconds as number | null,
@@ -1612,7 +1616,13 @@ export default function App() {
       // Reconcile with the durable transcript after the stream closes. The
       // database is authoritative if a provider emits unusual chunk framing.
       if (conversationId && activeRef.current === conversationId) {
-        const params = scopeParamsFor(turnScope);
+        const reassigned = controlActions.find(action =>
+          action.type === "open_conversation" && action.conversation_id === conversationId);
+        const reconciliationScope = reassigned ? {
+          projectId: typeof reassigned.project_id === "string" ? reassigned.project_id : null,
+          workspaceId: typeof reassigned.workspace_id === "string" ? reassigned.workspace_id : null,
+        } : turnScope;
+        const params = scopeParamsFor(reconciliationScope);
         const suffix = params.toString() ? `?${params.toString()}` : "";
         const persisted = await request<unknown>(`/conversations/${encodeURIComponent(conversationId)}/messages${suffix}`);
         assertMessageList(persisted);
@@ -1628,6 +1638,7 @@ export default function App() {
           return next;
         });
       }
+      if (controlActions.length) await applyConversationalActions(controlActions);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (isCurrentTurn()) setError(message);
