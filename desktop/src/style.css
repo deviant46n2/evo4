@@ -346,3 +346,4 @@
   .conversation-task-review-files>div span{min-width:0}
   .conversation-task-review-execution{padding:8px}
 }
+.conversation-task-review-unavailable{color:#d0b58b;font-size:10px;line-height:1.5}
