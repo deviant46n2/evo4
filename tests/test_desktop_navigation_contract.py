@@ -146,6 +146,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('client_id: crypto.randomUUID()', APP)
         self.assertIn('const [copied, setCopied] = useState<string | null>(null)', APP)
         self.assertIn('copyMessage(messageKey(message, index), message.content)', APP)
+        self.assertIn('new Set(ids).size !== ids.length', APP)
+        self.assertIn('id <= ids[index - 1]', APP)
 
     def test_conversation_history_supports_incremental_pagination(self):
         self.assertIn('offset: int = 0', API)
