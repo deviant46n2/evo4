@@ -1036,6 +1036,9 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
   }
 
   const activeProjectWorkspaces = projectWorkspaces.filter(workspace => workspace.status === "active");
+  const activeConfigurationIdentityMatchCount = activeProjectWorkspaces.filter(workspace =>
+    activeConfigurations.some(configuration => configuration.configuration_id === workspace.configuration_id),
+  ).length;
   const activeConfigurationWorkspaceCount = activeProjectWorkspaces.filter(workspace =>
     activeConfigurations.some(configuration =>
       configuration.configuration_id === workspace.configuration_id &&
@@ -1223,7 +1226,9 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
                   {activeProjectWorkspaces.length === 0 && onOpenWorkspaces && <button className="quiet-button" disabled={saving} onClick={() => onOpenWorkspaces(selected.project_id)}>Manage workspaces</button>}
                   {activeConfigurations.length === 0 && onOpenConfigurations && <button className="quiet-button" disabled={saving} onClick={onOpenConfigurations}>Manage configurations</button>}
                   {activeProjectWorkspaces.length > 0 && activeConfigurations.length > 0 && activeConfigurationWorkspaceCount === 0 && <>
-                    <p>No active project workspace is linked to an active configuration. Review the workspace’s configuration association before launching a task.</p>
+                    <p>{activeConfigurationIdentityMatchCount > 0
+                      ? "A workspace is associated with an active configuration, but not its current revision. Review the workspace association before launching a task."
+                      : "No active project workspace is linked to an active configuration. Review the workspace’s configuration association before launching a task."}</p>
                     {onOpenWorkspaces && <button className="quiet-button" disabled={saving} onClick={() => onOpenWorkspaces(selected.project_id)}>Manage workspace links</button>}
                     {onOpenConfigurations && <button className="quiet-button" disabled={saving} onClick={onOpenConfigurations}>Manage configurations</button>}
                   </>}
