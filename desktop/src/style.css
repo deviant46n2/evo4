@@ -561,7 +561,7 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .projects-navigation-heading button{width:25px;height:25px;border:1px solid #34485d;border-radius:7px;background:#1a2938;color:#dce8f4;font-size:17px;line-height:1;cursor:pointer}
 .projects-navigation-heading button:hover{background:#29415a}
 .project-navigation-list{display:flex;flex-direction:column;gap:3px;min-height:0;overflow-y:auto}
-.project-navigation-item{display:flex;flex-direction:column;border-radius:8px}
+.project-navigation-item{position:relative;display:flex;flex-direction:column;border-radius:8px}
 .project-navigation-item.selected>.project-navigation-trigger{color:#f0f5fb;background:#1b2b3b}
 .project-navigation-trigger{display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:7px 9px;border:0;border-radius:8px;background:transparent;color:#c3d0de;text-align:left;font:inherit;font-size:11px;cursor:pointer}
 .project-navigation-trigger:hover{background:#1b2937;color:#fff}
@@ -575,6 +575,10 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .project-navigation-actions button:hover,.project-navigation-manage:hover{background:#1c2b39;color:#f1f6fb}
 .project-navigation-actions button:disabled{opacity:.45;cursor:not-allowed}
 .project-action-menu{position:relative;align-self:flex-start}
+.project-action-menu-row{position:absolute;right:4px;top:5px;z-index:20}
+.project-action-menu-row .project-action-menu-popover{right:0;left:auto}
+.project-navigation-trigger{padding-right:40px}
+
 .project-navigation-actions .project-action-menu>summary{display:flex;align-items:center;justify-content:center;width:28px;height:25px;border:1px solid transparent;border-radius:6px;color:#aebfd0;font-size:17px;line-height:1;list-style:none;cursor:pointer}
 .project-navigation-actions .project-action-menu>summary::-webkit-details-marker{display:none}
 .project-navigation-actions .project-action-menu>summary:hover,.project-action-menu[open]>summary{border-color:#35495d;background:#1b2937;color:#fff}
