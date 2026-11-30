@@ -332,7 +332,9 @@ class EvoStore:
                 self.db.rollback()
                 raise
 
-    def get_messages(self, conversation_id, limit=16, project_id=None, workspace_id=None, offset=0, visible_only=False):
+    def get_messages(self, conversation_id, limit=16, project_id=None, workspace_id=None, offset=0, visible_only=False, before_id=None, include_id=False):
+        if before_id is not None and (not isinstance(before_id, int) or isinstance(before_id, bool) or before_id < 1):
+            raise ValueError("before_id must be a positive message ID")
         if project_id is not None and (not isinstance(project_id, str) or not project_id.strip()):
             raise ValueError("project_id must be None or a non-empty string")
         if workspace_id is not None and (not isinstance(workspace_id, str) or not workspace_id.strip()):
@@ -350,10 +352,17 @@ class EvoStore:
                                      request_project, request_workspace):
                 return []
             role_filter = " AND role IN ('user','assistant')" if visible_only else ""
-            rows = self.db.execute(
-                "SELECT role,content,created_at FROM messages WHERE conversation_id=?" + role_filter + " ORDER BY id DESC LIMIT ? OFFSET ?",
-                (conversation_id, max(1, int(limit)), max(0, int(offset))),
-            ).fetchall()
+            cursor_filter = " AND id < ?" if before_id is not None else ""
+            selected_columns = "id,role,content,created_at" if include_id or before_id is not None else "role,content,created_at"
+            query = (
+                f"SELECT {selected_columns} FROM messages WHERE conversation_id=?"
+                + role_filter + cursor_filter + " ORDER BY id DESC LIMIT ? OFFSET ?"
+            )
+            params = [conversation_id]
+            if before_id is not None:
+                params.append(before_id)
+            params.extend((max(1, int(limit)), max(0, int(offset))))
+            rows = self.db.execute(query, params).fetchall()
         return list(reversed(rows))
 
     def add_memory(self, content, category="general", tags=None, source="user", confidence=1.0, metadata=None,
