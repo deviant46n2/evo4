@@ -1589,7 +1589,7 @@ type RuntimeProfile = {
 };
 type RuntimeProfileEstimate = {
   profile: {id:string;name:string;model:string;runtime:string};
-  estimate: {model_weights_mib:number|null;kv_cache_mib_estimate:number|null;kv_cache_method:string;vram_free_mib:number|null;ram_free_mib:number|null;fit_assessment:string;warnings:string[]};
+  estimate: {model_file_mib:number|null;model_weights_mib:number|null;kv_cache_mib_estimate:number|null;kv_cache_method:string;vram_free_mib:number|null;ram_free_mib:number|null;fit_assessment:string;warnings:string[]};
   telemetry_error: string|null; assessment: string; limitations: string[];
 };
 const optionalNumber = (value: string): number | null => value.trim() ? Number(value) : null;
@@ -1688,7 +1688,7 @@ function RuntimeProfilesPanel() {
     </form>
     {estimate&&<div className="budget-recommendation">
       <strong>Fit assessment: {estimate.assessment}</strong>
-      <span>KV cache estimate: {mib(estimate.estimate.kv_cache_mib_estimate)} · Model file: {mib(estimate.estimate.model_weights_mib)}</span>
+      <span>KV cache estimate: {mib(estimate.estimate.kv_cache_mib_estimate)} · Model file: {mib(estimate.estimate.model_file_mib)}</span>
       <small>Observed free VRAM: {mib(estimate.estimate.vram_free_mib)} · Available RAM: {mib(estimate.estimate.ram_free_mib)}</small>
       <small>{estimate.estimate.kv_cache_method}</small>
       {estimate.telemetry_error&&<small>Telemetry warning: {estimate.telemetry_error}</small>}
