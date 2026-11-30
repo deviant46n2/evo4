@@ -436,6 +436,7 @@ export default function App() {
   const [initialDraftCache] = useState(() => loadPersistedDrafts());
   const draftsByKeyRef = useRef<Record<string, string>>(initialDraftCache);
   const [busy, setBusy] = useState(false);
+  const [turnPhase, setTurnPhase] = useState<"idle" | "sending" | "responding">("idle");
   const [creatingConversation, setCreatingConversation] = useState(false);
   const [status, setStatus] = useState<"connecting" | "connected" | "offline">("connecting");
   const [health, setHealth] = useState<Health | null>(null);
@@ -1270,6 +1271,7 @@ export default function App() {
     const isCurrentTurn = () => activeRef.current === conversationId &&
       scopeKeyFor(activeConversationScopeRef.current || turnScope) === requestedScope;
     setBusy(true);
+    setTurnPhase("sending");
     try {
       if (!conversationId) {
         const created = validateCreatedConversation(await request<Conversation>("/conversations", {
@@ -1304,6 +1306,7 @@ export default function App() {
       }
       // Keep the persisted composer draft until the API accepts the turn. A
       // connection or request failure before this point must not lose user text.
+      setTurnPhase("responding");
       shouldRefreshConversations = true;
       setDraft("");
       draftsByKeyRef.current[draftStorageKey] = "";
@@ -1362,6 +1365,7 @@ export default function App() {
       });
     } finally {
       setBusy(false);
+      setTurnPhase("idle");
       if (shouldRefreshConversations && isCurrentTurn()) refreshConversations().catch(error => {
         if (isCurrentTurn()) setError(error instanceof Error ? error.message : String(error));
       });
@@ -1770,7 +1774,7 @@ export default function App() {
           <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => { const value = e.target.value; const key = active ? `conversation:${active}` : `scope:${scopeKey}`; setDraft(value); draftsByKeyRef.current[key] = value; persistDrafts(draftsByKeyRef.current, key); }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy || creatingConversation || exportingConversation}/>
             <button className="send-button" onClick={() => void send()} disabled={busy || creatingConversation || exportingConversation || !draft.trim() || status !== "connected"} aria-label="Send message">↑</button>
           </div>
-          <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span>{active && activeConversationScope?.projectId && <button className="quiet-button" onClick={() => setTaskLauncherOpen(value => !value)} aria-expanded={taskLauncherOpen}>{taskLauncherOpen ? "Close task launcher" : "Start coding task"}</button>}</div>
+          <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span className="composer-turn-status" role="status" aria-live="polite" aria-atomic="true">{turnPhase === "sending" ? "Sending message…" : turnPhase === "responding" ? "Evo is responding…" : ""}</span><span>Generation cannot yet be stopped from the desktop client</span>{active && activeConversationScope?.projectId && <button className="quiet-button" onClick={() => setTaskLauncherOpen(value => !value)} aria-expanded={taskLauncherOpen}>{taskLauncherOpen ? "Close task launcher" : "Start coding task"}</button>}</div>
         </div>
       </section> : view === "agents" ? <AgentsWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope} onOpenConversation={openOriginatingConversation}/> : view === "memory" ? <MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }} onStartTask={(projectId) => { void startProjectConversation(projectId, true); }} onOpenConversation={(projectId, projectName, conversation) => { void openProjectConversation(projectId, projectName, conversation); }} onOpenRun={openProjectRun} onOpenWorkspaces={(projectId) => { switchScope(projectId, null); setView("workspaces"); }} onOpenConfigurations={() => setView("configurations")}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
     </main>
