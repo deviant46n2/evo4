@@ -553,6 +553,22 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
   </div>;
 }
 
+function taskReviewVerificationLabel(review: TaskWorkspaceReview): string {
+  const evidence = review.execution_evidence ?? [];
+  if (evidence.length === 0) return "verification not recorded";
+  const hasSummary = evidence.some(run => run.verification_summary || run.verification_evidence_summary);
+  if (!hasSummary) return `${evidence.length} execution record${evidence.length === 1 ? "" : "s"} · check outcomes unavailable`;
+  const passed = evidence.reduce((total, run) =>
+    total + (run.verification_summary?.passed ?? run.verification_evidence_summary?.passed_checks ?? 0), 0);
+  const failed = evidence.reduce((total, run) =>
+    total + (run.verification_summary?.failed ?? run.verification_evidence_summary?.failed_checks ?? 0), 0);
+  const notRun = evidence.reduce((total, run) =>
+    total + (run.verification_summary?.not_run ?? 0) +
+      (run.verification_summary?.not_configured ?? 0) +
+      (run.verification_evidence_summary?.unrecorded_commands ?? 0), 0);
+  return `Verification: ${passed} passed · ${failed} failed · ${notRun} not run/unrecorded`;
+}
+
 export function ConversationTaskReview({ operationId }: { operationId: string }) {
   const [review, setReview] = useState<TaskWorkspaceReview | null>(null);
   const [operationStatus, setOperationStatus] = useState<string | null>(null);
@@ -603,7 +619,7 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
     return () => window.clearInterval(interval);
   }, [refresh, review, operationStatus]);
   return <details className="conversation-task-review">
-    <summary>{loading ? "Checking task workspace…" : review ? "Review changes · " + review.changed_file_count + " files · " + (review.stable ? "stable snapshot" : "snapshot needs attention") : operationStatus === "provisioning" ? "Preparing isolated workspace…" : operationStatus === "completed" ? "Review artifact unavailable" : operationStatus === "recovery_required" ? "Task workspace needs recovery" : operationStatus === "failed" ? "Task workspace creation failed" : "Task review unavailable"}</summary>
+    <summary>{loading ? "Checking task workspace…" : review ? "Review changes · " + review.changed_file_count + " files · " + (review.stable ? "stable snapshot" : "snapshot needs attention") + " · " + taskReviewVerificationLabel(review) : operationStatus === "provisioning" ? "Preparing isolated workspace…" : operationStatus === "completed" ? "Review artifact unavailable" : operationStatus === "recovery_required" ? "Task workspace needs recovery" : operationStatus === "failed" ? "Task workspace creation failed" : "Task review unavailable"}</summary>
     <div className="conversation-task-review-body">
       <div className="conversation-task-review-toolbar">
         {review && <small>Source {review.source_revision.slice(0, 12)} · Current HEAD {review.current_head.slice(0, 12)} · {review.patch_bytes.toLocaleString()} patch bytes</small>}
