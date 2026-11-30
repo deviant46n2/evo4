@@ -124,6 +124,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('↓ Jump to latest', APP)
         self.assertIn('setShowJumpToLatest(!following)', APP)
         self.assertIn('.jump-to-latest{', CSS)
+        self.assertIn('overflow-anchor:none', CSS)
+
     def test_conversation_history_supports_incremental_pagination(self):
         self.assertIn('offset: int = 0', API)
         self.assertIn('offset=min(max(offset, 0), 1000000)', API)
