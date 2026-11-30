@@ -100,8 +100,10 @@ function isTaskWorkspaceOperationList(value: unknown, projectId: string | null):
 function isTaskWorkspaceOperationDetail(value: unknown, operationId: string, expected: TaskWorkspaceOperation): value is TaskWorkspaceOperationDetail {
   if (!isTaskWorkspaceOperation(value) || value.operation_id !== operationId ||
       value.task_id !== expected.task_id || value.parent_workspace_id !== expected.parent_workspace_id ||
-      value.task_workspace_id !== expected.task_workspace_id || value.project_id !== expected.project_id ||
-      value.checkout_id !== expected.checkout_id || value.source_revision !== expected.source_revision ||
+      (expected.task_workspace_id !== null && value.task_workspace_id !== expected.task_workspace_id) ||
+      value.project_id !== expected.project_id ||
+      (expected.checkout_id !== null && value.checkout_id !== expected.checkout_id) ||
+      value.source_revision !== expected.source_revision ||
       value.destination_path !== expected.destination_path || !isTaskWorkspaceRecord(value.filesystem)) return false;
   return typeof value.filesystem.path_exists === "boolean" &&
     typeof value.filesystem.path_is_directory === "boolean" &&
