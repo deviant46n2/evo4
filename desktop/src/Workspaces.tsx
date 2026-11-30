@@ -170,7 +170,7 @@ function isTaskWorkspaceReview(value: unknown, operationId: string): value is Ta
       !(value.truncation_reason === null || typeof value.truncation_reason === "string") ||
       !Number.isSafeInteger(value.max_files) || (value.max_files as number) < 1 ||
       !Number.isSafeInteger(value.max_bytes) || (value.max_bytes as number) < 1 ||
-      !Array.isArray(value.steps)) return false;
+      !Array.isArray(value.steps) ||\n      (value.execution_evidence !== undefined && (!Array.isArray(value.execution_evidence) ||\n        value.execution_evidence.length > 20 || !value.execution_evidence.every(isTaskWorkspaceExecutionEvidence)))) return false;
   const summary = value.file_change_summary;
   if (![summary.total, summary.applied, summary.pending, summary.failed, summary.indeterminate, summary.limit]
       .every(item => Number.isSafeInteger(item) && (item as number) >= 0) ||
@@ -183,6 +183,86 @@ function isTaskWorkspaceReview(value: unknown, operationId: string): value is Ta
         Number.isSafeInteger(item.size_bytes) && (item.size_bytes as number) >= 0 &&
         typeof item.created_at === "string" && Number.isFinite(Date.parse(item.created_at)) &&
         typeof item.status === "string")) return false;
+  return true;
+}
+function isTaskWorkspaceExecutionEvidence(value: unknown): value is NonNullable<TaskWorkspaceReview["execution_evidence"]>[number] {
+  const isNullableTimestamp = (item: unknown) => item === null || (typeof item === "string" && Number.isFinite(Date.parse(item)));
+  const isNullableString = (item: unknown) => item === null || typeof item === "string";
+  const isNonNegativeInteger = (item: unknown) => Number.isSafeInteger(item) && (item as number) >= 0;
+  const isNullableInteger = (item: unknown) => item === null || Number.isSafeInteger(item);
+  const isNullableHash = (item: unknown) => item === null || (typeof item === "string" && /^[a-f0-9]{64}$/.test(item));
+  const isStringArray = (item: unknown) => Array.isArray(item) && item.every(part => typeof part === "string");
+  const isCommandPolicy = (item: unknown) => Array.isArray(item) && item.every(isStringArray);
+  const isSummary = (item: unknown) => isTaskWorkspaceRecord(item) &&
+    ["passed", "failed", "not_run", "not_configured", "not_required"].every(key => isNonNegativeInteger(item[key]));
+  const isVerificationEvidenceSummary = (item: unknown) => isTaskWorkspaceRecord(item) &&
+    typeof item.command_coverage_state === "string" && typeof item.workspace_snapshot_state === "string" &&
+    ["configured_commands", "recorded_checks", "unrecorded_commands", "unmatched_checks", "passed_checks",
+      "invalid_checks", "failed_checks", "denied_checks", "error_checks", "timed_out_checks",
+      "stable_snapshots", "changed_or_incomplete_snapshots", "unavailable_snapshots"].every(key => isNonNegativeInteger(item[key]));
+  const isManagedExecution = (item: unknown, detailed: boolean) => {
+    if (!isTaskWorkspaceRecord(item) ||
+        typeof item.id !== "string" || !item.id.trim() ||
+        typeof item.status !== "string" ||
+        !isStringArray(item.argv) || !isCommandPolicy(item.effective_command_policy) ||
+        typeof item.working_directory !== "string" || !item.working_directory ||
+        typeof item.source_revision !== "string" || !item.source_revision ||
+        !Number.isFinite(item.timeout_seconds) || (item.timeout_seconds as number) <= 0 ||
+        !isNullableTimestamp(item.requested_at) || !isNullableTimestamp(item.started_at) ||
+        !isNullableTimestamp(item.finished_at) || !isNullableInteger(item.returncode) ||
+        !(item.elapsed_seconds === null || (typeof item.elapsed_seconds === "number" && Number.isFinite(item.elapsed_seconds) && item.elapsed_seconds >= 0)) ||
+        !isNullableString(item.approval_source) || !isNullableTimestamp(item.approved_at) ||
+        !isNullableHash(item.argv_sha256)) return false;
+    if (!detailed) return true;
+    return typeof item.stdout === "string" && typeof item.stdout_truncated === "boolean" &&
+      typeof item.stderr === "string" && typeof item.stderr_truncated === "boolean" &&
+      typeof item.error === "string" &&
+      (item.execution_specification_sha256 === undefined || isNullableHash(item.execution_specification_sha256)) &&
+      (item.artifacts === undefined || (Array.isArray(item.artifacts) && item.artifacts.every(artifact =>
+        isTaskWorkspaceRecord(artifact) && typeof artifact.path === "string" && typeof artifact.status === "string" &&
+        (artifact.size_bytes === undefined || isNonNegativeInteger(artifact.size_bytes)) &&
+        (artifact.sha256 === undefined || isNullableHash(artifact.sha256)) &&
+        (artifact.reason === undefined || typeof artifact.reason === "string"))));
+  };
+  if (!isTaskWorkspaceRecord(value) ||
+      typeof value.run_id !== "string" || !value.run_id.trim() ||
+      typeof value.kind !== "string" || !value.kind.trim() ||
+      typeof value.status !== "string" || !value.status.trim() ||
+      typeof value.started_at !== "string" || !Number.isFinite(Date.parse(value.started_at)) ||
+      !isNullableTimestamp(value.finished_at) || !isNullableString(value.summary) ||
+      typeof value.verification_state !== "string" ||
+      !(value.successful_file_writes === null || isNonNegativeInteger(value.successful_file_writes)) ||
+      !Array.isArray(value.managed_executions) || !value.managed_executions.every(item => isManagedExecution(item, true)) ||
+      !isNonNegativeInteger(value.managed_executions_omitted) ||
+      !isNullableString(value.plan_id) || !isNullableString(value.plan_status) ||
+      !(value.verification_summary === null || isSummary(value.verification_summary)) ||
+      !(value.verification_evidence_summary === undefined || value.verification_evidence_summary === null ||
+        isVerificationEvidenceSummary(value.verification_evidence_summary)) ||
+      !Array.isArray(value.steps)) return false;
+  const executionIds = value.managed_executions.map(item => (item as Record<string, unknown>).id);
+  if (new Set(executionIds).size !== executionIds.length) return false;
+  const stepIds = new Set<string>();
+  for (const step of value.steps) {
+    if (!isTaskWorkspaceRecord(step) || typeof step.step_id !== "string" || !step.step_id.trim() ||
+        stepIds.has(step.step_id) || !Number.isSafeInteger(step.position) || (step.position as number) < 0 ||
+        typeof step.title !== "string" || typeof step.status !== "string" ||
+        typeof step.verification_status !== "string" || !Array.isArray(step.verification_checks)) return false;
+    stepIds.add(step.step_id);
+    const checkIds = new Set<number>();
+    for (const check of step.verification_checks) {
+      if (!isTaskWorkspaceRecord(check) || !Number.isSafeInteger(check.id) || (check.id as number) <= 0 ||
+          checkIds.has(check.id as number) || !isStringArray(check.command) ||
+          typeof check.status !== "string" || !isNullableInteger(check.exit_code) ||
+          typeof check.created_at !== "string" || !Number.isFinite(Date.parse(check.created_at)) ||
+          !isNullableString(check.execution_id) ||
+          !(check.managed_execution === null || isManagedExecution(check.managed_execution, false)) ||
+          !isNullableHash(check.workspace_fingerprint_before) || !isNullableHash(check.workspace_fingerprint_after) ||
+          !(check.workspace_snapshot_stable === null || typeof check.workspace_snapshot_stable === "boolean") ||
+          typeof check.stdout !== "string" || typeof check.stdout_truncated !== "boolean" ||
+          typeof check.stderr !== "string" || typeof check.stderr_truncated !== "boolean") return false;
+      checkIds.add(check.id as number);
+    }
+  }
   return true;
 }
 function isTaskWorkspaceOperation(value: unknown): value is TaskWorkspaceOperation {
