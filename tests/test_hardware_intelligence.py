@@ -56,6 +56,9 @@ class HardwareIntelligenceTests(unittest.TestCase):
             result=discover_runtimes([{"pid":4242,"memory_used_mib":700}],{"model":"qwen"},tmp)
             self.assertEqual(result["processes"][0]["runtime"],"llama.cpp")
             self.assertEqual(result["processes"][0]["gpu_memory_used_mib"],700)
+            self.assertFalse(result["processes"][0]["identity_verified"])
+            self.assertEqual(result["processes"][0]["identity_confidence"],"heuristic")
+            self.assertEqual(result["processes"][0]["ownership"],"unverified")
             self.assertNotIn("argv",result["processes"][0])
 
     def test_profiles_persist_architecture_metadata_for_kv_estimates(self):
