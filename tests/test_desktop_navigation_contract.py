@@ -306,6 +306,22 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('last.focus()', APP)
         self.assertIn('first.focus()', APP)
 
+    def test_deleting_active_conversation_invalidates_pending_transcript_work(self):
+        start = APP.index("async function submitConversationDialog()")
+        end = APP.index("async function setConversationArchived", start)
+        submit = APP[start:end]
+        delete_start = submit.index('await request(path, { method: "DELETE" })')
+        cleanup = submit[delete_start:]
+        self.assertIn('dialog.kind === "delete" && busy', submit)
+        self.assertIn("conversationOpenRequestRef.current += 1", cleanup)
+        self.assertIn("setLoadingMessages(false)", cleanup)
+        self.assertIn("setHasMoreMessages(false)", cleanup)
+        self.assertIn("setLoadingOlderMessages(false)", cleanup)
+        self.assertIn("setCopied(null)", cleanup)
+        self.assertIn('delete draftsByKeyRef.current[`conversation:${dialog.conversation.id}`]', cleanup)
+        self.assertIn('setConversationScope(null)', cleanup)
+        self.assertIn('conversationDialog.kind === "delete" && busy', APP)
+
     def test_conversation_dialog_traps_focus_and_restores_its_opener(self):
         self.assertIn('role="dialog" aria-modal="true"', APP)
         self.assertIn('conversationDialogRef.current', APP)
