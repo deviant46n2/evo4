@@ -6,6 +6,8 @@ provisioning is never inferred from a vague discussion.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from . import project_checkouts, project_provisioning
 
 
@@ -159,13 +161,15 @@ def execute_control_tool(store, assistant, name, arguments, *, conversation_id,
         parent_path = arguments.get("parent_path")
         if not isinstance(name_value, str) or not name_value.strip():
             raise ValueError("name is required")
-        if not isinstance(description, str):
-            raise ValueError("description must be text")
+        if not isinstance(description, str) or len(description) > 4000:
+            raise ValueError("description must be text of at most 4000 characters")
+        if len(name_value.strip()) > 200:
+            raise ValueError("name must be at most 200 characters")
         if bool(path) == bool(parent_path):
             raise ValueError("Provide exactly one of path (existing folder) or parent_path (create a new local project)")
         if path:
-            if not isinstance(path, str) or not path.strip():
-                raise ValueError("path must be a non-empty directory path")
+            if not isinstance(path, str) or not path.strip() or len(path) > 4096:
+                raise ValueError("path must be a directory path of at most 4096 characters")
             project, checkout = project_checkouts.register_project_and_checkout(
                 store, name_value.strip(), path=path.strip(), description=description,
                 git_remote=arguments.get("git_remote"),
@@ -173,8 +177,10 @@ def execute_control_tool(store, assistant, name, arguments, *, conversation_id,
             return {"created": True, "project": {"project_id": project["project_id"],
                     "name": project["name"], "path": checkout["canonical_path"]},
                     "client_action": {"type": "select_project", "project_id": project["project_id"]}}
-        if not isinstance(parent_path, str) or not parent_path.strip():
-            raise ValueError("parent_path must be a non-empty directory path")
+        if not isinstance(parent_path, str) or not parent_path.strip() or len(parent_path) > 4096:
+            raise ValueError("parent_path must be a directory path of at most 4096 characters")
+        if arguments.get("git_remote") or arguments.get("default_ref"):
+            raise ValueError("Git remote metadata is not accepted for new local project provisioning; use an existing checkout or a supported import workflow")
         result = project_provisioning.provision_project(store, name_value.strip(), parent_path.strip(),
                                                         description=description)
         return {"created": True, "project": {"project_id": result["project"]["project_id"],
