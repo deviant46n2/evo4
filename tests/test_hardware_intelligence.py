@@ -76,7 +76,7 @@ class HardwareIntelligenceTests(unittest.TestCase):
         self.assertEqual(updated["id"],saved["id"])
         self.assertEqual(list_profiles(db)[0]["context_size"],32768)
         with self.assertRaises(ValueError): save_profile(db,{"name":"bad","context_size":-1})
-        with self.assertRaises(ValueError): save_profile(db,{"name":"bad dimensions","layers":0}) 
+        with self.assertRaises(ValueError): save_profile(db,{"name":"bad dimensions","layers":0})
 
     def test_profile_schema_migrates_existing_rows_without_data_loss(self):
         db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row
