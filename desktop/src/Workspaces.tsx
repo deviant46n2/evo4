@@ -85,6 +85,52 @@ function isRunRecord(value: unknown): value is Run {
     (value.summary === null || value.summary === undefined || typeof value.summary === "string") &&
     isTaskWorkspaceRecord(value.metadata);
 }
+function isRunDetail(value: unknown, runId: string): value is RunDetail {
+  if (!isRunRecord(value) || value.id !== runId || !Array.isArray(value.events) ||
+      !value.events.every(event => isTaskWorkspaceRecord(event) &&
+        Number.isSafeInteger(event.id) && (event.id as number) > 0 &&
+        typeof event.tool_name === "string" && isTaskWorkspaceRecord(event.input) &&
+        typeof event.output === "string" && typeof event.status === "string" &&
+        typeof event.created_at === "string" && Number.isFinite(Date.parse(event.created_at))) ||
+      (value.pending_approval !== null && (!isTaskWorkspaceRecord(value.pending_approval) ||
+        typeof value.pending_approval.id !== "string" || typeof value.pending_approval.tool_name !== "string" ||
+        !isTaskWorkspaceRecord(value.pending_approval.arguments)))) return false;
+  if (value.background_task !== undefined &&
+      (!isTaskWorkspaceRecord(value.background_task) || typeof value.background_task.status !== "string" ||
+        typeof value.background_task.cancel_requested !== "boolean")) return false;
+  return value.background_events === undefined || (Array.isArray(value.background_events) &&
+    value.background_events.every(event => isTaskWorkspaceRecord(event) &&
+      Number.isSafeInteger(event.id) && typeof event.type === "string" &&
+      isTaskWorkspaceRecord(event.payload) && typeof event.created_at === "string" &&
+      Number.isFinite(Date.parse(event.created_at))));
+}
+function isAgentPlanDetail(value: unknown, planId: string): value is AgentPlan {
+  if (!isAgentPlanSummary(value) || value.id !== planId ||
+      typeof value.request !== "string" || typeof value.workspace !== "string" ||
+      !Array.isArray(value.steps) || !Array.isArray(value.events)) return false;
+  const stepIds = new Set<string>();
+  for (const step of value.steps) {
+    if (!isTaskWorkspaceRecord(step) || typeof step.id !== "string" || !step.id.trim() ||
+        stepIds.has(step.id) || !Number.isSafeInteger(step.position) || (step.position as number) < 1 ||
+        typeof step.title !== "string" || typeof step.description !== "string" ||
+        typeof step.expected_outcome !== "string" || typeof step.verification !== "string" ||
+        typeof step.status !== "string" || typeof step.result !== "string") return false;
+    stepIds.add(step.id);
+    if (step.verification_commands !== undefined &&
+        (!Array.isArray(step.verification_commands) ||
+          !step.verification_commands.every(command => Array.isArray(command) &&
+            command.every(part => typeof part === "string")))) return false;
+  }
+  const eventIds = new Set<number>();
+  for (const event of value.events) {
+    if (!isTaskWorkspaceRecord(event) || !Number.isSafeInteger(event.id) ||
+        eventIds.has(event.id as number) || !(event.step_id === null || typeof event.step_id === "string") ||
+        typeof event.type !== "string" || !isTaskWorkspaceRecord(event.payload) ||
+        typeof event.created_at !== "string" || !Number.isFinite(Date.parse(event.created_at))) return false;
+    eventIds.add(event.id as number);
+  }
+  return true;
+}
 function isRunList(value: unknown): value is Run[] {
   return Array.isArray(value) && value.every(isRunRecord) &&
     new Set(value.map(item => (item as Run).id)).size === value.length;
@@ -480,9 +526,9 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
   const loadPlan = useCallback(async (id: string) => {
     const token = ++planDetailGeneration.current;
     try {
-      const result = await api<AgentPlan>("/agents/plans/" + encodeURIComponent(id) + scopeSuffix());
+      const result = await api<unknown>("/agents/plans/" + encodeURIComponent(id) + scopeSuffix());
       if (token !== planDetailGeneration.current) return;
-      if (result.id !== id) throw new Error("Agent plan detail returned a different plan identity.");
+      if (!isAgentPlanDetail(result, id)) throw new Error("Agent plan detail returned invalid or mismatched lifecycle evidence.");
       setPlan(result);
     } catch (e) {
       if (token !== planDetailGeneration.current) return;
@@ -496,9 +542,9 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
       if (projectId) params.set("project_id", projectId);
       if (!projectWide && scopeWorkspaceId) params.set("workspace_id", scopeWorkspaceId);
       const suffix = params.toString() ? "?" + params.toString() : "";
-      const result = await api<RunDetail>("/agents/" + encodeURIComponent(id) + suffix);
+      const result = await api<unknown>("/agents/" + encodeURIComponent(id) + suffix);
       if (token !== runDetailGeneration.current || selectedRunRef.current !== id) return;
-      if (result.id !== id) throw new Error("Agent run detail returned a different run identity.");
+      if (!isRunDetail(result, id)) throw new Error("Agent run detail returned invalid or mismatched event evidence.");
       setDetail(result);
     } catch (e) {
       if (token !== runDetailGeneration.current || selectedRunRef.current !== id) return;
