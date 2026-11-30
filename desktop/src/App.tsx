@@ -82,10 +82,12 @@ export default function App() {
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState<number | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const activeRef = useRef<string | null>(null);
   const scopeKey = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
+  const activeConversation = conversations.find(item => item.id === active);
   const activeScopeKeyRef = useRef(scopeKey);
   const conversationListRequestRef = useRef(0);
   const conversationOpenRequestRef = useRef(0);
@@ -403,9 +405,10 @@ export default function App() {
     } catch { setError("Clipboard access was denied by the browser."); }
   }
 
-  return <div className="app-shell">
-    <aside className="sidebar">
-      <div className="brand"><div className="brand-mark">E</div><div><strong>Evo</strong><small>PERSONAL AI WORKSPACE</small></div></div>
+  return <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
+    <aside className="sidebar" aria-label="Main navigation">
+      <div className="brand"><div className="brand-mark">E</div><div className="brand-copy"><strong>Evo</strong><small>PERSONAL AI WORKSPACE</small></div></div>
+      <button className="sidebar-toggle" type="button" onClick={() => setSidebarCollapsed(value => !value)} aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}>{sidebarCollapsed ? "»" : "«"}</button>
       <button className="new-chat" onClick={createConversation} disabled={busy}>＋ <span>New conversation</span><kbd>⌘ K</kbd></button>
       <div className="nav-label">WORKSPACE</div>
       <button className={"nav-item " + (view === "chat" ? "selected" : "")} onClick={() => setView("chat")}><span className="nav-icon">◫</span> Chat {view === "chat" && <span className="nav-current">CURRENT</span>}</button>
@@ -435,7 +438,7 @@ export default function App() {
     </aside>
     <main className="main">
       <header className="topbar">
-        <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong></div>
+        <div className="breadcrumbs"><strong>{view === "chat" ? (activeConversation?.title || "New conversation") : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{view === "chat" && <span className="scope-indicator">{scopeProjectId ? projects.find(item => item.project_id === scopeProjectId)?.name || "Project" : "Global"}{scopeWorkspaceId ? " · Workspace" : ""}</span>}</div>
         <div className="topbar-right">
           <div className="scope-controls" aria-label="Active project and workspace scope">
             <label style={{ display: "flex", alignItems: "center", gap: 6, color: "#91a2b5", fontSize: 10 }}>
@@ -477,10 +480,10 @@ export default function App() {
           </article>)}<div ref={endRef}/>
         </div>}
         <div className="composer-wrap">
-          <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy}/>
+          <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy) void send(); } }} placeholder={busy ? "Prepare your next message…" : "Message Evo…"} rows={2} disabled={status !== "connected"}/>
             <button className="send-button" onClick={() => void send()} disabled={busy || !draft.trim() || status !== "connected"} aria-label="Send message">↑</button>
           </div>
-          <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span></div>
+          <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>{busy ? "Evo is responding · You can prepare your next message" : "Local-first · Project scope stays explicit"}</span></div>
         </div>
       </section> : view === "agents" ? <AgentsWorkspace projectId={scopeProjectId} workspaceId={scopeWorkspaceId} onScopeChange={switchScope}/> : view === "memory" ? <MemoryWorkspace projectId={scopeProjectId} workspaceId={scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
     </main>
