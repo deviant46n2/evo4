@@ -637,10 +637,10 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
     return () => { generation.current += 1; };
   }, [refresh]);
   useEffect(() => {
-    if (review || operationStatus === "completed" || operationStatus === "failed" || operationStatus === "recovery_required") return;
+    if (refreshing || review || operationStatus === "completed" || operationStatus === "failed" || operationStatus === "recovery_required") return;
     const interval = window.setInterval(() => void refresh(), 5000);
     return () => window.clearInterval(interval);
-  }, [refresh, review, operationStatus]);
+  }, [refresh, review, operationStatus, refreshing]);
   return <details className="conversation-task-review">
     <summary>{loading ? "Checking task workspace…" : review ? "Review changes · " + review.changed_file_count + " files · " + (review.stable ? "stable snapshot" : "snapshot needs attention") + " · " + taskReviewVerificationLabel(review) : operationStatus === "provisioning" ? "Preparing isolated workspace…" : operationStatus === "completed" ? "Review artifact unavailable" : operationStatus === "recovery_required" ? "Task workspace needs recovery" : operationStatus === "failed" ? "Task workspace creation failed" : "Task review unavailable"}</summary>
     <div className="conversation-task-review-body">
