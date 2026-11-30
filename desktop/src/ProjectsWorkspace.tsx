@@ -1219,7 +1219,11 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
                   <p>{activeProjectWorkspaces.length} active execution workspace{activeProjectWorkspaces.length === 1 ? "" : "s"} · {activeConfigurations.length} active configuration{activeConfigurations.length === 1 ? "" : "s"} · {activeConfigurationWorkspaceCount} workspace/configuration link{activeConfigurationWorkspaceCount === 1 ? "" : "s"} confirmed. The launcher still checks checkout availability and the selected scope before execution.</p>
                   {activeProjectWorkspaces.length === 0 && onOpenWorkspaces && <button className="quiet-button" disabled={saving} onClick={() => onOpenWorkspaces(selected.project_id)}>Manage workspaces</button>}
                   {activeConfigurations.length === 0 && onOpenConfigurations && <button className="quiet-button" disabled={saving} onClick={onOpenConfigurations}>Manage configurations</button>}
-                  {activeProjectWorkspaces.length > 0 && activeConfigurations.length > 0 && activeConfigurationWorkspaceCount === 0 && <p>No active project workspace is linked to an active configuration. Review the workspace’s configuration association before launching a task.</p>}
+                  {activeProjectWorkspaces.length > 0 && activeConfigurations.length > 0 && activeConfigurationWorkspaceCount === 0 && <>
+                    <p>No active project workspace is linked to an active configuration. Review the workspace’s configuration association before launching a task.</p>
+                    {onOpenWorkspaces && <button className="quiet-button" disabled={saving} onClick={() => onOpenWorkspaces(selected.project_id)}>Manage workspace links</button>}
+                    {onOpenConfigurations && <button className="quiet-button" disabled={saving} onClick={onOpenConfigurations}>Manage configurations</button>}
+                  </>}
                 </> : <p>{!projectWorkspacesLoaded && !projectActivityLoading ? "Workspace readiness could not be confirmed. Refresh project activity to retry." : activeConfigurationsError ? `Active configuration inventory unavailable: ${activeConfigurationsError}` : "Checking workspace and configuration readiness…"}</p>}
               </section>}
 
