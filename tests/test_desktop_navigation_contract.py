@@ -1541,11 +1541,11 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("@media(max-width:620px){.desktop-sidebar-toggle{display:none}", CSS)
 
     def test_composer_announces_distinct_send_and_response_states(self):
-        self.assertIn('const [turnPhase, setTurnPhase] = useState<"idle" | "sending" | "responding">("idle")', APP)
+        self.assertIn('const [turnPhase, setTurnPhase] = useState<"idle" | "sending" | "waiting" | "streaming">("idle")', APP)
         self.assertIn('setTurnPhase("sending")', APP)
         self.assertIn('setTurnPhase("responding")', APP)
         self.assertIn('setTurnPhase("idle")', APP)
-        self.assertIn('role="status" aria-live="polite" aria-atomic="true">{turnPhase === "sending" ? "Sending message…" : turnPhase === "responding" ? "Evo is responding…" : ""}', APP)
+        self.assertIn('role="status" aria-live="polite" aria-atomic="true">{turnPhase === "sending" ? "Sending message…" : turnPhase === "waiting" ? "Waiting for model response…" : turnPhase === "streaming" ? "Generating response…" : ""}', APP)
         self.assertIn(".composer-turn-status{color:#a8bfd8;font-weight:600;min-width:0}", CSS)
 
     def test_fenced_code_blocks_have_individual_accessible_copy_controls(self):

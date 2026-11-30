@@ -1855,7 +1855,7 @@ export default function App() {
                     {message.completion.finish_reason && <span>Finish: {message.completion.finish_reason}</span>}
                   </div>
                 </details>
-              </div> 
+              </div>}
             </div>
           </article>)}
           {active && (conversationRuns.length > 0 || activityError) && <details className="conversation-activity" open={conversationRuns.some(run => Boolean(run.pending_approval)) || undefined}>

@@ -18,7 +18,7 @@ class DesktopChatStreamRecoveryContractTests(unittest.TestCase):
         self.assertIn("Waiting for model response…", APP)
         self.assertIn("Generating response…", APP)
         self.assertIn("let streamCompleted = false", APP)
-        self.assertIn("if (streamAccepted && !streamCompleted)", APP)
+        self.assertIn("if (streamAccepted && !streamCompleted && !serverReportedTurnError && conversationId)", APP)
         self.assertIn("streamCompleted = true", APP)
 
     def test_interrupted_turn_recovery_is_per_conversation_bounded_and_migrates_v1(self):
@@ -37,7 +37,7 @@ class DesktopChatStreamRecoveryContractTests(unittest.TestCase):
         self.assertIn('role="region" aria-labelledby="turn-recovery-title"', APP)
         self.assertIn('<p role="status">The request was accepted by Evo.', APP)
         self.assertIn("Response stream interrupted", APP)
-        self.assertIn("backend may still finish and save the response", APP)
+        self.assertIn("backend may still be processing it even though this window stopped receiving the response", APP)
         self.assertIn("Check for response", APP)
         self.assertIn(".turn-recovery", CSS)
 
@@ -50,7 +50,7 @@ class DesktopChatStreamRecoveryContractTests(unittest.TestCase):
     def test_previous_recovery_record_is_cleared_only_after_new_turn_is_accepted(self):
         send_start = APP.index("async function send()")
         accepted = APP.index("streamAccepted = true;", send_start)
-        recovery_clear = APP.index("setTurnRecoveryConversationId(null)", send_start)
+        recovery_clear = APP.index("markTurnRecovery(conversationId, false)", send_start)
         self.assertGreater(recovery_clear, accepted)
         self.assertIn("request is no longer active", APP)
 
@@ -59,7 +59,7 @@ class DesktopChatStreamRecoveryContractTests(unittest.TestCase):
         self.assertIn("setMessages(rows)", APP)
         self.assertIn("const hasSavedResponse = latestUserIndex >= 0", APP)
         self.assertIn("if (hasSavedResponse) markTurnRecovery(conversationId, false)", APP)
-        self.assertIn("No completed response is saved yet", APP)
+        self.assertIn("No completed assistant response is saved", APP)
         self.assertIn("Check the conversation before resending", APP)
 
 
