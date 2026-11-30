@@ -134,7 +134,7 @@ export default function App() {
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState<number | null>(null);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.matchMedia("(max-width: 680px)").matches);
   const endRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const activeRef = useRef<string | null>(null);
@@ -457,7 +457,7 @@ export default function App() {
     } catch { setError("Clipboard access was denied by the browser."); }
   }
 
-  return <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
+  return <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : "sidebar-expanded"}`}>
     <aside className="sidebar" aria-label="Main navigation">
       <div className="brand"><div className="brand-mark">E</div><div className="brand-copy"><strong>Evo</strong><small>PERSONAL AI WORKSPACE</small></div></div>
       <button className="sidebar-toggle" type="button" onClick={() => setSidebarCollapsed(value => !value)} aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}>{sidebarCollapsed ? "»" : "«"}</button>
