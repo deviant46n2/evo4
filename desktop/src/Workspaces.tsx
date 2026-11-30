@@ -683,6 +683,10 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
         {(!review.stable || review.unstable || review.status !== "ok") && <p className="conversation-task-review-warning" role="status">Review evidence needs attention · {review.status.replaceAll("_", " ")}{review.unstable ? " · workspace changed during review" : ""}</p>}
         <div className="conversation-task-review-files" role="list" aria-label="Changed files">
           {review.changed_files.slice(0, 12).map(file => <div key={file.path} role="listitem"><span>{file.status}</span><code>{file.path}</code></div>)}
+          {review.changed_files.length > 12 && <details className="conversation-task-review-more-files" role="listitem">
+            <summary>Show {review.changed_files.length - 12} more changed files</summary>
+            <div role="list" aria-label="Additional changed files">{review.changed_files.slice(12).map(file => <div key={file.path} role="listitem"><span>{file.status}</span><code>{file.path}</code></div>)}</div>
+          </details>}
           {review.changed_files_omitted > 0 && <small role="listitem">{review.changed_files_omitted} additional changed files omitted by the review limit.</small>}
           {review.changed_files.length === 0 && <small role="listitem">No reviewable file changes were found.</small>}
         </div>
