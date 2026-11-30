@@ -1252,5 +1252,15 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn(".conversation-run-outcome", CSS)
 
 
+    def test_conversation_task_detail_uses_latest_bounded_lifecycle_events(self):
+        self.assertIn("background_events_omitted?: number", APP)
+        self.assertIn("value.background_events_omitted", APP)
+        self.assertIn("detail.background_events_omitted ?? 0", APP)
+        self.assertIn("outside the detail response limit", APP)
+        self.assertIn("background_agent.recent_events", API)
+        self.assertIn("background_agent.event_count", API)
+        self.assertIn("background_events_omitted", API)
+
+
 if __name__ == "__main__":
     unittest.main()
