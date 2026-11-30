@@ -743,6 +743,8 @@ export function ConversationTaskLauncher({ projectId, workspaceId: conversationW
     const token = ++generation.current;
     setLoading(true);
     setError("");
+    setWorkspaces([]);
+    setSelectedWorkspaceId("");
     setReadinessMessage("");
     setReadinessCheckFailed(false);
     (async () => {
