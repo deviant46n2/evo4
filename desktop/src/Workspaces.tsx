@@ -216,12 +216,13 @@ function isTaskWorkspaceOperationDetail(value: unknown, operationId: string, exp
       (expected.checkout_id !== null && value.checkout_id !== expected.checkout_id) ||
       value.source_revision !== expected.source_revision ||
       value.destination_path !== expected.destination_path || !isTaskWorkspaceRecord(value.filesystem)) return false;
-  return typeof value.filesystem.path_exists === "boolean" &&
-    typeof value.filesystem.path_is_directory === "boolean" &&
-    typeof value.filesystem.path_is_symlink === "boolean" &&
-    (!value.filesystem.path_is_directory || value.filesystem.path_exists) &&
-    (!value.filesystem.path_is_symlink || value.filesystem.path_exists) &&
-    (value.recovery_guidance === null || typeof value.recovery_guidance === "string");
+  const detail = value as TaskWorkspaceOperationDetail;
+  return typeof detail.filesystem.path_exists === "boolean" &&
+    typeof detail.filesystem.path_is_directory === "boolean" &&
+    typeof detail.filesystem.path_is_symlink === "boolean" &&
+    (!detail.filesystem.path_is_directory || detail.filesystem.path_exists) &&
+    (!detail.filesystem.path_is_symlink || detail.filesystem.path_exists) &&
+    (detail.recovery_guidance === null || typeof detail.recovery_guidance === "string");
 }
 function isTaskWorkspaceRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
