@@ -64,6 +64,58 @@ function Markdown({ content }: { content: string }) {
   }}>{content}</ReactMarkdown>;
 }
 
+type AgentRunSummary = { id: string; kind: string; status: string; started_at: string; finished_at?: string; summary?: string; metadata: Record<string, unknown> };
+
+function ChatAgentActivity({ projectId, workspaceId, onInspect }: {
+  projectId: string | null;
+  workspaceId: string | null;
+  onInspect: () => void;
+}) {
+  const [runs, setRuns] = useState<AgentRunSummary[]>([]);
+  const [loadError, setLoadError] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    let inFlight = false;
+    const refresh = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const params = new URLSearchParams({ limit: "20" });
+        if (projectId) params.set("project_id", projectId);
+        if (workspaceId) params.set("workspace_id", workspaceId);
+        const rows = await request<AgentRunSummary[]>(`/agents?${params.toString()}`);
+        if (alive) { setRuns(rows); setLoadError(false); }
+      } catch {
+        if (alive) setLoadError(true);
+      } finally {
+        inFlight = false;
+      }
+    };
+    void refresh();
+    const interval = window.setInterval(() => { void refresh(); }, 10000);
+    return () => { alive = false; window.clearInterval(interval); };
+  }, [projectId, workspaceId]);
+  const recent = runs.slice(0, 4);
+  if (loadError && recent.length === 0) return null;
+  if (recent.length === 0) return null;
+  return <section className="chat-activity" aria-label="Recent agent activity">
+    <div className="chat-activity-head">
+      <div><span className="activity-kicker">WORK IN THIS SCOPE</span><strong>Agent activity</strong></div>
+      <button type="button" onClick={onInspect}>Inspect all <span aria-hidden="true">↗</span></button>
+    </div>
+    <div className="chat-activity-list">
+      {recent.map(run => <details className="chat-activity-item" key={run.id}>
+        <summary><span className={`activity-dot ${run.status.toLowerCase().replace(/[^a-z0-9_-]/g, "")}`}/><span className="activity-kind">{run.kind.replace(/_/g, " ")}</span><span className={`run-status ${run.status}`}>{run.status.replace(/_/g, " ")}</span><span className="activity-chevron">⌄</span></summary>
+        <div className="chat-activity-detail">
+          <p>{run.summary || "No summary has been recorded."}</p>
+          <small>Started {run.started_at ? new Date(run.started_at).toLocaleString() : "time unavailable"}{run.finished_at ? ` · Finished ${new Date(run.finished_at).toLocaleString()}` : ""}</small>
+          <small>Run ID: {run.id}</small>
+        </div>
+      </details>)}
+    </div>
+  </section>;
+}
+
 export default function App() {
   const [view, setView] = useState<"chat" | "agents" | "memory" | "hardware" | "experiments" | "configurations" | "projects" | "workspaces">("chat");
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -464,6 +516,7 @@ export default function App() {
       </header>
       {view === "chat" ? <section className="chat-area">
         {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error">×</button></div>}
+        <ChatAgentActivity projectId={scopeProjectId} workspaceId={scopeWorkspaceId} onInspect={() => setView("agents")}/>
         {loadingMessages ? <div className="loading-state">Loading conversation…</div> : messages.length === 0 ? <div className="welcome">
           <div className="welcome-icon">E</div><div className="eyebrow">YOUR PRIVATE WORKSPACE</div><h1>What are we working on?</h1>
           <p>Ask a question, explore an idea, or continue building Evo.</p>
