@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 
+from evo_experiments.intelligence import assess_workload
 from evo_experiments.scheduler import (
     LEASE_SECONDS, cancel_job, create_job, dispatch_jobs, finish_job,
     initialize_scheduler, list_jobs, start_job,
@@ -120,6 +121,32 @@ class WorkloadSchedulerTests(unittest.TestCase):
         dispatch_jobs(self.db, self.sample, now=self.now)
         with self.assertRaisesRegex(ValueError, "not currently reserved"):
             start_job(self.db, job["id"], now=self.now + timedelta(seconds=LEASE_SECONDS + 1))
+
+    def test_non_finite_resource_estimates_are_rejected(self):
+        for key in ("estimated_vram_mib", "estimated_ram_mib"):
+            for value in (float("nan"), float("inf"), float("-inf")):
+                with self.subTest(field=key, value=value):
+                    with self.assertRaisesRegex(ValueError, key):
+                        self.job("invalid-" + key, **{key: value})
+
+    def test_non_finite_direct_admission_inputs_are_unknown(self):
+        for key in ("estimated_vram_mib", "estimated_ram_mib"):
+            workload = {"kind": "benchmark", "gpu_heavy": True,
+                        "estimated_vram_mib": 1024, "estimated_ram_mib": 256}
+            workload[key] = float("nan")
+            with self.subTest(field=key):
+                result = assess_workload(self.sample, workload)
+                self.assertEqual(result["decision"], "unknown")
+                self.assertFalse(result["process_actions"])
+                self.assertFalse(result["preemption"])
+
+    def test_non_finite_resource_reserves_are_rejected(self):
+        for key in ("reserve_vram_mib", "reserve_ram_mib"):
+            with self.subTest(field=key):
+                with self.assertRaisesRegex(ValueError, key):
+                    assess_workload(self.sample, {"kind": "benchmark",
+                        "gpu_heavy": True, "estimated_vram_mib": 1024,
+                        "estimated_ram_mib": 256}, **{key: float("nan")})
 
     def test_invalid_job_fields_rejected(self):
         with self.assertRaises(ValueError):
