@@ -16,7 +16,7 @@ type Message = { id?: number; client_id?: string; role: "user" | "assistant"; co
 function messageKey(message: Message, index: number): string {
   return message.id !== undefined ? `message:${message.id}` : message.client_id ? `client:${message.client_id}` : `fallback:${message.created_at || "unknown"}:${index}`;
 }
-type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string | null; summary?: string | null; metadata: Record<string, unknown>; pending_approval?: { id: string; tool_name: string; arguments: Record<string, unknown> } | null; background_task?: { status: string; cancel_requested: boolean }; events?: Array<{ id: number; tool_name: string; output: string | null; status: string; created_at: string }>; background_events?: Array<{ id: number; type: string; payload: Record<string, unknown>; created_at: string }> };
+type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string | null; summary?: string | null; metadata: Record<string, unknown>; pending_approval?: { id: string; tool_name: string; arguments: Record<string, unknown> } | null; background_task?: { status: string; cancel_requested: boolean } | null; events?: Array<{ id: number; tool_name: string; output: string | null; status: string; created_at: string }>; background_events?: Array<{ id: number; type: string; payload: Record<string, unknown>; created_at: string }> };
 type Health = { status: string; provider: string; model: string; endpoint: string; backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null; build?: { backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null } };
 type StreamEvent = { event: string; data: unknown };
 
@@ -119,7 +119,7 @@ function assertConversationRunDetail(value: unknown, runId: string, conversation
     (value.pending_approval !== undefined && value.pending_approval !== null &&
       (!isRecord(value.pending_approval) || typeof value.pending_approval.id !== "string" || !value.pending_approval.id.trim() ||
         typeof value.pending_approval.tool_name !== "string" || !value.pending_approval.tool_name.trim() || !isRecord(value.pending_approval.arguments))) ||
-    (value.background_task !== undefined && (!isRecord(value.background_task) ||
+    (value.background_task !== undefined && value.background_task !== null && (!isRecord(value.background_task) ||
       typeof value.background_task.status !== "string" || !value.background_task.status.trim() ||
       typeof value.background_task.cancel_requested !== "boolean"))
   ) {
