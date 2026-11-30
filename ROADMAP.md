@@ -91,8 +91,31 @@ Given a GPT-6-authored, bounded repository task and an explicitly selected works
 - The original local checkout at `a8ab59324caceab5b6fb2e5c674276c5ba96d072` and its pre-existing changes/untracked files were preserved.
 - Known limitations accepted as explicit boundaries: no OS-level sandbox claim; resource limits are enforced only where supported and otherwise fail clearly; task-worktree cleanup remains manual/operator-controlled. This acceptance does not imply sandboxing, autonomous cleanup, or permission to manage unrelated processes.
 
+### Immediate product milestone — Chat-first UX consolidation
+**Status: next product priority; design direction established, implementation scope to be finalized and reviewed before UI changes.**
+
+This milestone follows Phase 4 acceptance and precedes the main Phase 5 implementation push. It does not replace or renumber the technical phases. The existing desktop already has a chat-first foundation; this is an integration and product-coherence redesign, not a ground-up rewrite.
+
+**Scope**
+- Consolidate the living UX brief around chat as the default and primary workspace.
+- Make conversations the natural place to initiate and follow work, with persistent project context and clear scope.
+- Bring coding/agent activity, progress, approvals, interruptions, file changes, verification, and results into expandable conversation activity.
+- Keep Projects, Memory, AI Configuration/Cyberdeck, hardware/runtime, and experiments as coherent supporting views into Evo's real backend capabilities.
+- Reuse existing conversation, project, task, approval, execution, and evidence foundations; identify actual backend gaps rather than inventing duplicate systems.
+- Preserve project isolation, explicit scope, authorization, and truthful capability status.
+- Review the consolidated design and implementation boundaries before authorizing UI implementation.
+
+**Exit gate**
+- The UX brief accurately reflects the agreed chat-centric product direction and existing implementation.
+- A source-backed gap map distinguishes reusable capabilities, frontend integration work, and genuine backend requirements.
+- The user has reviewed the proposed implementation scope.
+- A bounded implementation sequence and regression strategy are ready; no wholesale rewrite is assumed.
+
+**Implementation principle**
+Deliver the redesign incrementally on the existing desktop foundation. Do not block all further platform work on visual polish, but do not allow Phase 5 implementation to silently displace this immediate product priority.
+
 ### Phase 5 — Hardware and model-runtime management
-**Status: planned; depends on Phase 4 execution lifecycle.**
+**Status: planned; next major technical phase after the chat-first UX milestone; depends on Phase 4 execution lifecycle.**
 
 Make local compute use observable, predictable, and efficient without making the desktop unusable.
 
@@ -198,7 +221,7 @@ Only after execution, recovery, evaluation, memory, and authorization are demons
 
 ## Cross-cutting product and UX work
 
-The desktop remains chat-first. Projects, memory, runtime state, tasks, approvals, execution evidence, and experiments should appear as coherent views into real backend capabilities. UX improvements may accompany a validated phase when they materially improve its operation; a wholesale visual redesign is not a prerequisite. Frontend and end-to-end test coverage should grow with workflow complexity.
+The desktop remains chat-first. The immediate product milestone above consolidates that experience before the main Phase 5 implementation push. Projects, memory, runtime state, tasks, approvals, execution evidence, and experiments should appear as coherent views into real backend capabilities. Build on the existing conversation interface and backend foundations; prefer incremental integration over a wholesale rewrite. Frontend and end-to-end test coverage should grow with workflow complexity.
 
 ## Dependency rules
 
