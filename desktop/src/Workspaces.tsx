@@ -1190,11 +1190,11 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
   async function createTaskFile(operationId: string) {
     const requestedRunId = selectedRunRef.current;
     const requestGeneration = taskFileGeneration.current;
-    const writeToken = ++taskFileWriteGeneration.current;
     const path = newTaskFilePath.trim();
     if (!path || taskFileSaving) return;
     if (!confirmTaskFileNavigation()) return;
     if (!window.confirm("Create " + path + " inside this isolated task workspace?")) return;
+    const writeToken = ++taskFileWriteGeneration.current;
     setTaskFileSaving(true); setTaskFileError("");
     try {
       const result = await api<unknown>(
@@ -1213,13 +1213,13 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
   async function saveTaskFile(operationId: string) {
     const requestedRunId = selectedRunRef.current;
     const requestGeneration = taskFileGeneration.current;
-    const writeToken = ++taskFileWriteGeneration.current;
     if (!taskFileContent || taskFileContent.operation_id !== operationId || taskFileSaving) return;
     if (taskFileContent.truncated) {
       setTaskFileError("This file preview is truncated at " + taskFileContent.max_bytes.toLocaleString() + " bytes. Saving a partial preview could destroy content, so editing is disabled. Use a larger-file workflow before changing this file.");
       return;
     }
     if (!window.confirm("Apply the edited contents of " + taskFileContent.path + " to this isolated task workspace? This changes only the task worktree.")) return;
+    const writeToken = ++taskFileWriteGeneration.current;
     setTaskFileSaving(true); setTaskFileError("");
     try {
       const result = await api<unknown>(
