@@ -1839,8 +1839,8 @@ export default function App() {
                   <button type="button" onClick={() => { switchScope(project.project_id, null); setView("projects"); setMobileNavOpen(false); }}>Overview</button>
                   <button type="button" onClick={() => { switchScope(project.project_id, null); setView("workspaces"); setMobileNavOpen(false); }}>Workspaces</button>
                   <button type="button" onClick={() => void startProjectConversation(project.project_id, false)} disabled={busy || creatingConversation}>＋ New chat</button>
+                  <button type="button" onClick={() => { setView("projects"); setMobileNavOpen(false); }}>Project details and settings →</button>
                 </div>
-
               </div>}
             </div>;
           })}
