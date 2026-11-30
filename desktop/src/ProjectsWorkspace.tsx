@@ -1037,7 +1037,10 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
 
   const activeProjectWorkspaces = projectWorkspaces.filter(workspace => workspace.status === "active");
   const activeConfigurationWorkspaceCount = activeProjectWorkspaces.filter(workspace =>
-    activeConfigurations.some(configuration => configuration.configuration_id === workspace.configuration_id),
+    activeConfigurations.some(configuration =>
+      configuration.configuration_id === workspace.configuration_id &&
+      configuration.current_revision_id === workspace.configuration_revision_id,
+    ),
   ).length;
 
   const checkoutAvailability = checkouts.reduce(
