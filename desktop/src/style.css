@@ -594,3 +594,52 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 }
 
 .project-conversations-toolbar{display:flex;align-items:center;justify-content:space-between;margin-top:8px}.project-conversations-toolbar .project-conversations-heading{margin:7px 8px 3px}.project-archive-toggle{padding:3px 6px;border:1px solid #34495d;border-radius:5px;background:#182634;color:#aebfd0;font:inherit;font-size:9px;cursor:pointer}.project-search-wrap{padding:3px 6px}.project-search-wrap input{width:100%;height:28px;padding:0 8px;border:1px solid #34495d;border-radius:6px;background:#111b25;color:#dce6f0;font:inherit;font-size:10px}.project-conversation-row{display:flex;align-items:center;gap:2px;min-width:0}.project-conversation-row>button:first-child{flex:1;min-width:0}.project-conversation-actions{display:flex;gap:1px;opacity:.45}.project-conversation-row:hover .project-conversation-actions,.project-conversation-row.active .project-conversation-actions{opacity:1}.project-conversation-actions button{width:22px;height:23px;border:0;border-radius:4px;background:transparent;color:#9fb2c5;font-size:11px;cursor:pointer}.project-conversation-actions button:hover{background:#2a3e52;color:#fff}.project-conversation-actions button:disabled{opacity:.35;cursor:not-allowed}
+
+
+/* Independent Projects and Conversations navigation sections. */
+.projects-navigation{flex:0 0 auto;max-height:42%;overflow:hidden}
+.project-navigation-list{overflow-y:auto;overscroll-behavior:contain}
+.conversations-navigation{display:flex;flex:1 1 0;flex-direction:column;min-height:150px;margin:14px 0 8px;overflow:hidden}
+.projects-navigation-heading,.conversations-navigation-heading{display:flex;align-items:center;justify-content:space-between;padding:0 9px;color:#91a4b8;font-size:9px;font-weight:750;letter-spacing:1.35px}
+.projects-navigation-heading button,.conversations-navigation-heading>button:last-child{display:inline-flex;align-items:center;justify-content:center;width:27px;height:27px;border:1px solid #34485d;border-radius:7px;background:#1a2938;color:#dce8f4;font-size:17px;line-height:1;cursor:pointer}
+.projects-navigation-heading button:hover,.conversations-navigation-heading>button:last-child:hover{background:#29415a}
+.conversations-navigation-heading>button:first-child{padding:6px 0;border:0;background:transparent;color:#91a4b8;font:inherit;font-size:9px;font-weight:750;letter-spacing:1.35px;text-align:left;cursor:pointer}
+.conversations-navigation-heading>button:first-child:hover,.conversations-navigation-heading>button:first-child.selected{color:#e2edf8}
+.conversations-navigation-heading>button:disabled{opacity:.45;cursor:not-allowed}
+.conversation-history-toolbar{display:flex;flex-direction:column;flex:1;min-height:0;margin-top:5px}
+.conversation-history-toolbar .history-head{margin:8px 8px 7px}
+.conversation-history-toolbar .search-wrap{flex:0 0 34px}
+.conversation-history-toolbar .history{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.conversation-history-toolbar .history-empty{padding:12px 9px;color:#8294a7;font-size:10px;line-height:1.5}
+.sidebar.collapsed .projects-navigation,.sidebar.collapsed .conversations-navigation{width:100%;max-height:none;min-height:0;align-items:center}
+.sidebar.collapsed .projects-navigation-heading,.sidebar.collapsed .conversations-navigation-heading,.sidebar.collapsed .conversation-history-toolbar{display:none}
+@media(min-width:621px) and (max-width:850px){
+ .sidebar .projects-navigation,.sidebar .conversations-navigation{width:100%;max-height:none;min-height:0;align-items:center}
+ .sidebar .projects-navigation-heading,.sidebar .conversations-navigation-heading,.sidebar .conversation-history-toolbar{display:none}
+}
+
+/* Compact project creation wizard. */
+.project-wizard-backdrop{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px;background:#05090fbb;backdrop-filter:blur(5px)}
+.project-wizard{width:min(480px,100%);max-height:min(90vh,720px);overflow:auto;padding:23px;border:1px solid #3a4d61;border-radius:14px;background:#151f2b;box-shadow:0 24px 80px #0009;color:#e7edf5}
+.project-wizard-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:22px}
+.project-wizard-eyebrow{color:#8da9c7;font-size:9px;font-weight:750;letter-spacing:1.5px}
+.project-wizard-header h2{margin:6px 0 0;color:#f0f5fb;font-size:20px;letter-spacing:-.3px}
+.project-wizard-header>button{width:30px;height:30px;border:1px solid #35485b;border-radius:7px;background:#1b2937;color:#b8c7d6;font-size:19px;cursor:pointer}
+.project-wizard-field{display:flex;flex-direction:column;gap:7px;margin:0 0 18px;color:#cbd7e3;font-size:11px;font-weight:650}
+.project-wizard-field input{width:100%;height:39px;padding:0 11px;border:1px solid #35495d;border-radius:7px;outline:none;background:#0f1822;color:#e7edf5;font:inherit;font-size:12px}
+.project-wizard-field input:focus{border-color:#759ac1;box-shadow:0 0 0 2px #759ac122}
+.project-wizard-field>small{color:#899caf;font-size:10px;font-weight:400;line-height:1.5}
+.project-wizard-label{margin:0 0 8px;color:#cbd7e3;font-size:11px;font-weight:650}
+.project-wizard-sources{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:19px}
+.project-wizard-sources button{display:flex;flex-direction:column;gap:5px;min-height:72px;padding:12px;border:1px solid #34485b;border-radius:8px;background:#111b26;color:#dce6f0;text-align:left;cursor:pointer}
+.project-wizard-sources button:hover{border-color:#58718e;background:#192736}
+.project-wizard-sources button.selected{border-color:#7198c0;background:#203247;box-shadow:inset 0 0 0 1px #7198c044}
+.project-wizard-sources strong{font-size:11px}
+.project-wizard-sources small{color:#91a4b8;font-size:9px;line-height:1.4}
+.project-wizard-error{margin:0 0 14px;padding:9px 10px;border:1px solid #754d49;border-radius:7px;background:#2a211f;color:#e5b9b1;font-size:10px;line-height:1.5}
+.project-wizard-actions{display:flex;justify-content:flex-end;gap:8px;padding-top:4px}
+.project-wizard-actions button{min-height:35px;padding:7px 13px;border-radius:7px;font:inherit;font-size:11px;cursor:pointer}
+.project-wizard-submit{border:1px solid #5d82a8;background:#355a7e;color:#f2f7fc;font-weight:650}
+.project-wizard-submit:hover:not(:disabled){background:#426c94}
+.project-wizard-actions button:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:520px){.project-wizard{padding:18px}.project-wizard-sources{grid-template-columns:1fr}}
