@@ -688,7 +688,7 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
             <div role="list" aria-label="Additional changed files">{review.changed_files.slice(12).map(file => <div key={file.path} role="listitem"><span>{file.status}</span><code>{file.path}</code></div>)}</div>
           </details>}
           {review.changed_files_omitted > 0 && <small role="listitem">{review.changed_files_omitted} additional changed files omitted by the review limit.</small>}
-          {review.changed_files.length === 0 && <small role="listitem">No reviewable file changes were found.</small>}
+          {review.changed_files.length === 0 && review.changed_files_omitted === 0 && <small role="listitem">No reviewable file changes were found.</small>}
         </div>
         <div className="conversation-task-review-summary">
           <span>{review.file_change_summary.applied} applied</span>
