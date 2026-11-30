@@ -633,6 +633,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Project workspace activity returned invalid or duplicate workspace identities.', PROJECTS)
         self.assertIn('Project creation returned mismatched project identity or fields.', PROJECTS)
         self.assertIn('created.version !== 1', PROJECTS)
+        self.assertIn('Number.isInteger(workspace.version)', PROJECTS)
         self.assertIn('result.workspace.version !== 1', PROJECTS)
         self.assertIn('updated.version !== selected.version + 1', PROJECTS)
         self.assertIn('updated.description !== projectDescription', PROJECTS)
