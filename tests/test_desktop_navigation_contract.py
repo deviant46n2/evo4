@@ -599,6 +599,19 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('draftStorageKey = `conversation:${conversationId}`', send)
         self.assertIn('delete draftsByKeyRef.current[`scope:${scopeKey}`]', send)
 
+    def test_conversation_export_uses_stable_message_cursors_and_chronological_pages(self):
+        start = APP.index("async function exportActiveConversation()")
+        end = APP.index("const headerProjectId", start)
+        export = APP[start:end]
+        self.assertIn('pageParams.set("limit", "500")', export)
+        self.assertIn('pageParams.set("before_id", String(beforeId))', export)
+        self.assertIn("beforeId = page[0].id!", export)
+        self.assertIn("const messages = pages.reverse().flat()", export)
+        self.assertIn("pages.push(page)", export)
+        self.assertIn("messageCount >= 1_000_000", export)
+        self.assertIn("page[page.length - 1].id! >= beforeId", export)
+        self.assertNotIn('pageParams.set("offset"', export)
+
     def test_unsent_drafts_persist_locally_with_bounded_retention(self):
         self.assertIn('const DRAFT_STORAGE_KEY = "evo.desktop.drafts.v1"', APP)
         self.assertIn('const DRAFT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000', APP)
