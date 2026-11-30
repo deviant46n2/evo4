@@ -207,9 +207,10 @@ class HardwareApiTests(unittest.TestCase):
     def test_scheduler_rejects_unknown_runtime_profile_id(self):
         from fastapi import HTTPException
         create = self._route("/api/v1/hardware/scheduler/jobs", "POST")
-        with self.assertRaises(ValueError):
+        with self.assertRaises(HTTPException) as missing:
             create(SchedulerJobInput(name="Invalid profile workload",
                                      runtime_profile_id="does-not-exist"))
+        self.assertEqual(missing.exception.status_code, 422)
 
     def test_hardware_endpoint_is_observe_only_and_surfaces_pressure(self):
         sample = {
