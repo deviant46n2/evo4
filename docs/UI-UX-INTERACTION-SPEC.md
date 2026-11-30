@@ -483,3 +483,8 @@ The conversation activity panel presents the latest eight background lifecycle e
 ## Project coding-task readiness
 
 The active project overview explains the known prerequisites before a user launches a coding task. A project with no registered checkout offers a direct Register existing checkout action and clarifies that registration does not create or modify the directory. If registered checkouts exist but none is confirmed available, the overview recommends refreshing availability or registering another directory. When at least one checkout is confirmed available, it still states that an active workspace and configuration are also required and that the task launcher validates the complete prerequisite set. Archived projects do not show active task-readiness guidance. These messages report only facts known to the project overview; checkout availability alone is not presented as proof that task launch is ready.
+
+
+## Terminal task outcomes in conversation activity
+
+Conversation activity distinguishes the four terminal background-task outcomes: completed, failed, cancelled, and interrupted. The status label remains the authoritative recorded state. A concise outcome explanation accompanies recognized terminal states; failed outcomes direct the user to execution evidence, while interrupted outcomes advise reviewing lifecycle and execution evidence before retrying. The UI does not infer a cause for failure or interruption and does not promise automatic resumption. Unknown or non-terminal statuses retain their raw status presentation without a fabricated outcome explanation. The status label is also exposed with an explicit accessible name.
