@@ -15,6 +15,9 @@ The long-term ambition is broader: a user-controlled substrate for increasingly 
 - Local usefulness must not depend on a paid cloud subscription, paid model API, or a particular provider. Optional cloud providers and free tiers may extend capability but cannot be required for core operation.
 - Optimize for the user's actual machine and workload first. Preserve desktop responsiveness and reserve enough CPU, RAM, VRAM, and I/O for the operating system and interactive use.
 - Reuse existing implementations and data. Extend the current Registry, workspaces, managed worker, hardware telemetry, scheduler, agent, memory, and experiment foundations rather than replacing them without evidence.
+- **Adopt before building:** before implementing a substantial capability, investigate mature open-source software and existing libraries/services. Prefer adoption when it materially reduces total engineering effort or improves capability, reliability, security, or maintainability. Open source is necessary but not sufficient: assess license compatibility, maturity, maintenance, security, local operation, dependency/operational cost, platform fit, and replaceability.
+- Keep Evo authoritative. External software supplies bounded capabilities behind Evo-owned contracts; it must not take ownership of Evo's projects, configurations, permissions, task history, memory, provenance, or resource policy. Prefer optional components and adapters over wholesale application forks.
+- Record candidate assessments, evidence, and adoption decisions in `docs/OPEN-SOURCE-ADOPTION-REGISTER.md`. A candidate is not approved merely because it is listed or prototyped; production adoption requires an isolated integration, security/license review, measurable comparison, explicit ownership/failure boundaries, and a removal path.
 - Deterministic software and tools should do deterministic work. Use models where reasoning, language understanding, code synthesis, diagnosis, or other measured capabilities add value.
 - Select the least expensive reliable capability for each task. A larger or more numerous model/agent configuration is not automatically better.
 - Keep local and external model/provider integrations interchangeable. No single model family, agent framework, or runtime is a permanent architectural foundation.
@@ -25,7 +28,7 @@ The long-term ambition is broader: a user-controlled substrate for increasingly 
 
 ## Document authority and phase status
 
-This file is the sole authority for development sequence, priorities, dependencies, phase status, and acceptance gates. `docs/ARCHITECTURE.md` defines durable architecture and boundaries. `docs/PRODUCT-REDESIGN-PLAN.md` defines UX requirements. `docs/DEVELOPMENT-CONTROL-PLANE.md` defines proposed cooperative-development semantics. None of those documents may create a competing implementation sequence.
+This file is the sole authority for development sequence, priorities, dependencies, phase status, and acceptance gates. `docs/ARCHITECTURE.md` defines durable architecture and boundaries. `docs/OPEN-SOURCE-ADOPTION-REGISTER.md` records external software candidates, evaluation evidence, and component-level adoption decisions; it does not establish a competing roadmap. `docs/PRODUCT-REDESIGN-PLAN.md` defines UX requirements. `docs/DEVELOPMENT-CONTROL-PLANE.md` defines proposed cooperative-development semantics. None of those documents may create a competing implementation sequence.
 
 Phase status is evidence-based. Designed is not implemented; implemented is not tested; tested is not independently reviewed; and none of these alone means accepted.
 
