@@ -129,6 +129,15 @@ class HardwareApiTests(unittest.TestCase):
         self.assertIn("RuntimeError", result["telemetry_error"])
         self.assertIsNone(result["estimate"]["kv_cache_mib_estimate"])
 
+    def test_runtime_profile_estimate_does_not_treat_a_directory_as_a_model_file(self):
+        saved = self._route("/api/v1/hardware/profiles", "POST")(
+            RuntimeProfileInput(name="Directory is not a model", model_file=self.temp.name))
+        with patch("evo_core.api.sample_nvidia_smi", return_value={}):
+            result = self._route(
+                "/api/v1/hardware/profiles/{profile_id}/estimate", "GET")(saved["id"])
+        self.assertIsNone(result["estimate"]["model_file_mib"])
+        self.assertEqual(result["assessment"], "unknown")
+
     def test_hardware_endpoint_is_observe_only_and_surfaces_pressure(self):
         sample = {
             "sampled_at": "2026-11-21T12:00:00+00:00",
