@@ -330,3 +330,19 @@
 .project-overview-row-summary{margin:2px 0 0;color:#9aabbd;font-size:9px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
 
 .conversation-task-prerequisite .policy-note{flex:1 1 300px;line-height:1.55;color:#aabbd0}.conversation-task-prerequisite .quiet-button{flex:0 0 auto}
+
+/* Task review is evidence-dense; keep its controls and details readable at normal zoom. */
+.conversation-task-review>summary,.conversation-task-review-write-history>summary,.conversation-task-review-commands>summary,.conversation-task-review-command>summary,.conversation-task-review-patch>summary{font-size:11px;line-height:1.5;overflow-wrap:anywhere;padding:4px 0}
+.conversation-task-review-toolbar{align-items:flex-start;flex-wrap:wrap}
+.conversation-task-review-toolbar small,.conversation-task-review-files small,.conversation-task-review-execution small,.conversation-task-review-write small{font-size:10px;line-height:1.5}
+.conversation-task-review-files>div,.conversation-task-review-summary,.conversation-task-review-execution,.conversation-task-review-evidence-summary,.conversation-task-review-write,.conversation-task-review-command-meta,.conversation-task-review-artifacts{font-size:11px;line-height:1.5}
+.conversation-task-review-command pre,.conversation-task-review-patch pre{font-size:10px;line-height:1.5}
+.conversation-task-review .quiet-button{min-height:34px}
+.conversation-task-review summary:focus-visible,.conversation-activity>summary:focus-visible,.conversation-run-events summary:focus-visible{outline:2px solid #83a9d2;outline-offset:3px;border-radius:3px}
+@media(max-width:620px){
+  .conversation-task-review-toolbar{align-items:stretch;flex-direction:column}
+  .conversation-task-review-toolbar .quiet-button{width:100%;min-height:38px}
+  .conversation-task-review-files>div{align-items:flex-start;flex-direction:column;gap:2px}
+  .conversation-task-review-files>div span{min-width:0}
+  .conversation-task-review-execution{padding:8px}
+}
