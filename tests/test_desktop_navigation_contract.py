@@ -848,7 +848,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
     def test_project_activity_validates_records_and_detects_duplicate_or_conflicting_identities(self):
         self.assertIn("function isRecord(value: unknown): value is Record<string, unknown>", PROJECTS)
         self.assertIn("type ProjectConversation = { id: string; title: string; created_at: string; updated_at: string; message_count: number; project_id: string;", PROJECTS)
-        self.assertIn('type ProjectWorkspace = { workspace_id: string; name: string; status: "active" | "archived"; project_id: string; created_at: string; updated_at: string; version: number }', PROJECTS)
+        self.assertIn('type ProjectWorkspace = { workspace_id: string; name: string; status: "active" | "archived"; project_id: string; checkout_id: string | null; configuration_id: string; configuration_revision_id: string; created_at: string; updated_at: string; version: number }', PROJECTS)
         self.assertIn("function isProjectConversation(value: unknown): value is ProjectConversation", PROJECTS)
         conversation_guard_start = PROJECTS.index("function isProjectConversation")
         conversation_guard_end = PROJECTS.index("function isProjectRun", conversation_guard_start)
@@ -1251,7 +1251,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("projectWorkspacesLoaded", PROJECTS)
         self.assertIn("setProjectWorkspacesLoaded(true)", PROJECTS)
         self.assertIn("active execution workspace", PROJECTS)
-        self.assertIn("these counts alone do not establish task readiness", PROJECTS)
+        self.assertIn("workspace/configuration link", PROJECTS)
+        self.assertIn("The launcher still checks checkout availability and the selected scope before execution.", PROJECTS)
         self.assertIn("Workspace readiness could not be confirmed", PROJECTS)
         self.assertIn("onOpenWorkspaces(selected.project_id)", PROJECTS)
         self.assertIn("activeConfigurationsLoaded", PROJECTS)
