@@ -74,6 +74,39 @@ type TaskWorkspaceFileListing = {operation_id:string;source_revision:string;path
 type TaskWorkspaceFileContent = {operation_id:string;source_revision:string;path:string;size_bytes:number;sha256:string;content:string;truncated:boolean;max_bytes:number};
 type TaskWorkspaceFileChange = {change_id:string;operation_id:string;source_revision:string;path:string;before_sha256:string|null;after_sha256:string;size_bytes:number;created_at:string;status:"pending"|"applied"|"failed"|"indeterminate";error_code?:string|null;finalized_at?:string|null};
 type TaskWorkspaceFileChanges = {operation_id:string;source_revision:string;items:TaskWorkspaceFileChange[];total:number;truncated:boolean;limit:number};
+function isTaskWorkspaceOperation(value: unknown): value is TaskWorkspaceOperation {
+  if (!isTaskWorkspaceRecord(value)) return false;
+  return typeof value.operation_id === "string" && value.operation_id.trim().length > 0 &&
+    typeof value.task_id === "string" && value.task_id.trim().length > 0 &&
+    typeof value.parent_workspace_id === "string" && value.parent_workspace_id.trim().length > 0 &&
+    (value.task_workspace_id === null || (typeof value.task_workspace_id === "string" && value.task_workspace_id.trim().length > 0)) &&
+    typeof value.project_id === "string" && value.project_id.trim().length > 0 &&
+    (value.checkout_id === null || (typeof value.checkout_id === "string" && value.checkout_id.trim().length > 0)) &&
+    typeof value.source_revision === "string" && value.source_revision.trim().length > 0 &&
+    typeof value.destination_path === "string" && value.destination_path.trim().length > 0 &&
+    ["provisioning", "completed", "recovery_required", "failed"].includes(String(value.status)) &&
+    typeof value.created_at === "string" && Number.isFinite(Date.parse(value.created_at)) &&
+    typeof value.updated_at === "string" && Number.isFinite(Date.parse(value.updated_at)) &&
+    typeof value.error_recorded === "boolean";
+}
+function isTaskWorkspaceOperationList(value: unknown, projectId: string | null): value is {items:TaskWorkspaceOperation[];total:number} {
+  if (!isTaskWorkspaceRecord(value) || !Array.isArray(value.items) ||
+      !Number.isSafeInteger(value.total) || value.total !== value.items.length ||
+      !value.items.every(isTaskWorkspaceOperation)) return false;
+  const ids = value.items.map(item => (item as TaskWorkspaceOperation).operation_id);
+  return new Set(ids).size === ids.length &&
+    (!projectId || value.items.every(item => (item as TaskWorkspaceOperation).project_id === projectId));
+}
+function isTaskWorkspaceOperationDetail(value: unknown, operationId: string): value is TaskWorkspaceOperationDetail {
+  if (!isTaskWorkspaceOperation(value) || value.operation_id !== operationId ||
+      !isTaskWorkspaceRecord(value.filesystem)) return false;
+  return typeof value.filesystem.path_exists === "boolean" &&
+    typeof value.filesystem.path_is_directory === "boolean" &&
+    typeof value.filesystem.path_is_symlink === "boolean" &&
+    (!value.filesystem.path_is_directory || value.filesystem.path_exists) &&
+    (!value.filesystem.path_is_symlink || value.filesystem.path_exists) &&
+    (value.recovery_guidance === null || typeof value.recovery_guidance === "string");
+}
 function isTaskWorkspaceRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
@@ -310,6 +343,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
   const [taskOperationDetail, setTaskOperationDetail] = useState<TaskWorkspaceOperationDetail | null>(null);
   const [taskOperationBusy, setTaskOperationBusy] = useState(false);
   const [taskOperationError, setTaskOperationError] = useState("");
+  const taskOperationGeneration = useRef(0);
   const [taskFiles, setTaskFiles] = useState<TaskWorkspaceFileListing | null>(null);
   const [taskFileContent, setTaskFileContent] = useState<TaskWorkspaceFileContent | null>(null);
   const [taskFileDraft, setTaskFileDraft] = useState("");
@@ -370,8 +404,9 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
       const taskParams = new URLSearchParams({limit:"100"});
       if (projectId) taskParams.set("project_id", projectId);
       try {
-        const taskRows = await api<{items:TaskWorkspaceOperation[]}>("/task-workspaces?" + taskParams.toString());
+        const taskRows = await api<unknown>("/task-workspaces?" + taskParams.toString());
         if (requestId === runsGeneration.current && scopeKeyRef.current === requestedScope) {
+          if (!isTaskWorkspaceOperationList(taskRows, projectId)) throw new Error("Task workspace operation list returned invalid, duplicate, or cross-project records.");
           setTaskOperations(taskRows.items);
           setTaskOperationError("");
         }
@@ -474,13 +509,16 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     return () => {window.clearInterval(handle);window.removeEventListener("evo-demo-data-changed",changed);};
   }, [refresh, refreshDetail, refreshPlans, loadPlan, selected, plan?.id]);
   async function inspectTaskOperation(operationId: string) {
+    const token = ++taskOperationGeneration.current;
     setTaskOperationBusy(true); setTaskOperationError(""); setTaskOperationDetail(null);
     try {
-      const result = await api<TaskWorkspaceOperationDetail>("/task-workspaces/" + encodeURIComponent(operationId));
+      const result = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId));
+      if (token !== taskOperationGeneration.current) return;
+      if (!isTaskWorkspaceOperationDetail(result, operationId)) throw new Error("Task workspace operation detail returned invalid or mismatched lifecycle evidence.");
       setTaskOperationDetail(result);
     } catch (e) {
-      setTaskOperationError(e instanceof Error ? e.message : String(e));
-    } finally { setTaskOperationBusy(false); }
+      if (token === taskOperationGeneration.current) setTaskOperationError(e instanceof Error ? e.message : String(e));
+    } finally { if (token === taskOperationGeneration.current) setTaskOperationBusy(false); }
   }
   async function loadTaskFiles(operationId: string, path = "") {
     const token = ++taskFileGeneration.current;
@@ -629,6 +667,8 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
   useEffect(() => {
     runsGeneration.current += 1;
     plansGeneration.current += 1;
+    taskOperationGeneration.current += 1;
+    setTaskOperationBusy(false);
     runDetailGeneration.current += 1;
     planDetailGeneration.current += 1;
     setRuns([]);
