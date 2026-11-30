@@ -1379,6 +1379,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("function isTaskWorkspaceOperationStatusDetail", AGENT_WORKSPACES)
         self.assertIn("setOperationDetail(operation)", AGENT_WORKSPACES)
         self.assertIn('operationDetail.status === "recovery_required"', AGENT_WORKSPACES)
+        self.assertIn('operationDetail.status === "completed" && !review', AGENT_WORKSPACES)
+        self.assertIn("Workspace created; review evidence unavailable", AGENT_WORKSPACES)
         self.assertIn("operationDetail.recovery_guidance", AGENT_WORKSPACES)
         self.assertIn("operationDetail.filesystem.path_is_symlink", AGENT_WORKSPACES)
         self.assertIn("operationDetail.filesystem.path_is_directory", AGENT_WORKSPACES)
