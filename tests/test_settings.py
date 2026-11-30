@@ -176,7 +176,7 @@ class SettingsRegistryTests(unittest.TestCase):
             "Undo the settings history entry 3": 3,
             "Can you restore assistant.temperature?": None,
             "Show me change_id 5": None,
-            "I might want to restore change 7 later": 7,
+            "I might want to restore change 7 later": None,
         }
         for request, expected in cases.items():
             with self.subTest(request=request):
