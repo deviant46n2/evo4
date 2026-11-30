@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Children, isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import "./style.css";
@@ -353,10 +353,38 @@ function formatConversationTime(value?: string): string {
   return new Date(timestamp).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+function markdownNodeText(node: ReactNode): string {
+  return Children.toArray(node).map(child => {
+    if (typeof child === "string" || typeof child === "number") return String(child);
+    if (isValidElement<{ children?: ReactNode }>(child)) return markdownNodeText(child.props.children);
+    return "";
+  }).join("");
+}
+
+function CodeBlock({ children }: { children: ReactNode }) {
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const code = markdownNodeText(children);
+  async function copyCode() {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard access is unavailable");
+      await navigator.clipboard.writeText(code);
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
+  }
+  const label = copyState === "copied" ? "Copied" : copyState === "failed" ? "Copy unavailable" : "Copy code";
+  return <div className="code-block-wrap">
+    <button type="button" className="code-copy-button" onClick={() => void copyCode()} disabled={!code.trim()}
+      aria-label={label} title={label}>{label}</button>
+    <pre className="code-block">{children}</pre>
+  </div>;
+}
+
 function Markdown({ content }: { content: string }) {
   return <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
     a: ({ href, children, ...props }) => <a href={href} target="_blank" rel="noreferrer" {...props}>{children}</a>,
-    pre: ({ children }) => <pre className="code-block">{children}</pre>,
+    pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
     code: ({ className, children, ...props }) => {
       const block = Boolean(className);
       return block

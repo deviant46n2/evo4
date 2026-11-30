@@ -1524,6 +1524,17 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('case "cancel_requested": return "Cancellation requested"', APP)
         self.assertIn("taskStatusLabel(run.background_task?.status || run.status)", APP)
 
+    def test_fenced_code_blocks_have_individual_accessible_copy_controls(self):
+        self.assertIn("function markdownNodeText(node: ReactNode): string", APP)
+        self.assertIn("function CodeBlock({ children }: { children: ReactNode })", APP)
+        self.assertIn('navigator.clipboard.writeText(code)', APP)
+        self.assertIn('className="code-copy-button"', APP)
+        self.assertIn('aria-label={label} title={label}', APP)
+        self.assertIn('pre: ({ children }) => <CodeBlock>{children}</CodeBlock>', APP)
+        self.assertIn(".code-block-wrap{position:relative}", CSS)
+        self.assertIn(".code-copy-button:disabled", CSS)
+
+
     def test_conversation_task_status_transitions_are_announced_without_repeating_unchanged_polling(self):
         self.assertIn("taskStatusSnapshotRef", APP)
         self.assertIn("previousStatus !== undefined && previousStatus !== currentStatus", APP)
