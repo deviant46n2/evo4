@@ -113,6 +113,61 @@ class ConversationApiScopeTests(unittest.TestCase):
         self.app.state.lab_db.close()
         self.temp.cleanup()
 
+    def test_conversation_turn_status_reports_active_provider_turn(self):
+        import threading
+        started = threading.Event()
+        release = threading.Event()
+
+        class BlockingProvider:
+            def chat(self, messages, max_tokens=0, temperature=0, on_token=None, tools=None):
+                started.set()
+                if not release.wait(5):
+                    raise RuntimeError("test provider release timed out")
+                if on_token:
+                    on_token("finished")
+                return {"content": "finished", "elapsed_seconds": 0.01, "ttft_seconds": 0.001,
+                        "prompt_tokens": 10, "completion_tokens": 1, "finish_reason": "stop"}
+
+        status, body = asgi_request(self.app, "POST", "/api/v1/conversations",
+                                    {"title": "active turn", "project_id": self.project["project_id"],
+                                     "workspace_id": None})
+        self.assertEqual(status, 201)
+        cid = body["id"]
+        self.app.state.assistant.provider = BlockingProvider()
+        errors = []
+        def send_turn():
+            try:
+                asgi_request(self.app, "POST", "/api/v1/chat",
+                             {"message": "wait for status check", "conversation_id": cid})
+            except Exception as exc:
+                errors.append(exc)
+        worker = threading.Thread(target=send_turn, daemon=True)
+        worker.start()
+        try:
+            self.assertTrue(started.wait(2), "chat provider did not start")
+            result_status, result = asgi_request(self.app, "GET", f"/api/v1/conversations/{cid}/turn-status")
+            self.assertEqual(result_status, 200)
+            self.assertEqual(result, {"conversation_id": cid, "active": True})
+        finally:
+            release.set()
+            worker.join(5)
+        self.assertFalse(worker.is_alive(), "chat request did not finish")
+        self.assertEqual(errors, [])
+
+    def test_conversation_turn_status_reports_inactive_and_enforces_scope(self):
+        status, body = asgi_request(self.app, "POST", "/api/v1/conversations",
+                                    {"title": "turn status", "project_id": self.project["project_id"],
+                                     "workspace_id": self.workspace["workspace_id"]})
+        self.assertEqual(status, 201)
+        cid = body["id"]
+        query = f"?project_id={self.project['project_id']}&workspace_id={self.workspace['workspace_id']}"
+        status, result = asgi_request(self.app, "GET", f"/api/v1/conversations/{cid}/turn-status{query}")
+        self.assertEqual(status, 200)
+        self.assertEqual(result, {"conversation_id": cid, "active": False})
+        wrong_scope = f"?project_id={self.other['project_id']}"
+        status, _ = asgi_request(self.app, "GET", f"/api/v1/conversations/{cid}/turn-status{wrong_scope}")
+        self.assertEqual(status, 404)
+
     def test_project_conversation_creation_listing_history(self):
         status, body = asgi_request(self.app, "POST", "/api/v1/conversations",
                                     {"title": "proj", "project_id": self.project["project_id"],

@@ -1306,7 +1306,6 @@ export default function App() {
     const text = draft.trim();
     if (!text || busy || creatingConversation || exportingConversation) return;
     if (turnRecoveryConversationId === activeRef.current && !window.confirm("The previous request was accepted, but its response stream was interrupted. Evo may still be finishing it. Check the conversation before resending to avoid duplicate work. Send another message anyway?")) return;
-    if (turnRecoveryConversationId === activeRef.current) setTurnRecoveryConversationId(null);
     shouldAutoScrollRef.current = true;
     setShowJumpToLatest(false);
     let draftStorageKey = active ? `conversation:${active}` : `scope:${scopeKey}`;
@@ -1357,6 +1356,7 @@ export default function App() {
       // Keep the persisted composer draft until the API accepts the turn. A
       // connection or request failure before this point must not lose user text.
       streamAccepted = true;
+      if (turnRecoveryConversationId === conversationId) setTurnRecoveryConversationId(null);
       setTurnPhase("waiting");
       shouldRefreshConversations = true;
       setDraft("");
@@ -1473,6 +1473,14 @@ export default function App() {
     try {
       const conversationScope = activeConversationScopeRef.current || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
       const params = scopeParamsFor(conversationScope);
+      const status = await request<unknown>(`/conversations/${encodeURIComponent(conversationId)}/turn-status?${params.toString()}`);
+      if (!isRecord(status) || status.conversation_id !== conversationId || typeof status.active !== "boolean") {
+        throw new Error("Conversation turn status returned invalid identity or activity evidence.");
+      }
+      if (status.active) {
+        setError("Evo is still processing this accepted request. Check again after it finishes; do not resend yet.");
+        return;
+      }
       params.set("limit", "100");
       params.set("offset", "0");
       const rows = await request<unknown>(`/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`);
@@ -1485,7 +1493,7 @@ export default function App() {
         setTurnRecoveryConversationId(null);
         setError("");
       } else {
-        setError("No completed response is saved yet. Evo may still be processing the accepted request. Check again before resending.");
+        setError("No completed assistant response is saved, and the request is no longer active. Review the transcript before deciding whether to retry.");
       }
     } catch (e) {
       if (activeRef.current === conversationId) setError(e instanceof Error ? e.message : String(e));
@@ -1791,7 +1799,7 @@ export default function App() {
       {view === "chat" ? <section className="chat-area">
         {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error">×</button></div>}
         {turnRecoveryConversationId === active && <div className="turn-recovery" role="region" aria-labelledby="turn-recovery-title">
-          <div><strong id="turn-recovery-title">Response stream interrupted</strong><p role="status">The request was accepted by Evo. The backend may still finish and save the response even though this window stopped receiving it. Check the transcript before resending.</p></div>
+          <div><strong id="turn-recovery-title">Response stream interrupted</strong><p role="status">The request was accepted by Evo. The backend may still be processing it even though this window stopped receiving the response. Check its status and transcript before resending.</p></div>
           <button type="button" className="quiet-button" onClick={() => void checkInterruptedTurn()} disabled={turnRecoveryBusy}>{turnRecoveryBusy ? "Checking…" : "Check for response"}</button>
         </div>}
         {loadingMessages ? <div className="loading-state">Loading conversation…</div> : messages.length === 0 ? <div className="welcome">

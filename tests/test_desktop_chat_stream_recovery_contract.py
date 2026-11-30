@@ -36,6 +36,19 @@ class DesktopChatStreamRecoveryContractTests(unittest.TestCase):
         self.assertIn("Check for response", APP)
         self.assertIn(".turn-recovery", CSS)
 
+    def test_recovery_checks_server_turn_activity_before_loading_transcript(self):
+        self.assertIn('/turn-status?', APP)
+        self.assertIn('status.active', APP)
+        self.assertIn('Evo is still processing this accepted request', APP)
+        self.assertIn('Conversation turn status returned invalid identity or activity evidence', APP)
+
+    def test_previous_recovery_record_is_cleared_only_after_new_turn_is_accepted(self):
+        send_start = APP.index("async function send()")
+        accepted = APP.index("streamAccepted = true;", send_start)
+        recovery_clear = APP.index("setTurnRecoveryConversationId(null)", send_start)
+        self.assertGreater(recovery_clear, accepted)
+        self.assertIn("request is no longer active", APP)
+
     def test_recovery_reconciles_durable_messages_before_resend(self):
         self.assertIn("async function checkInterruptedTurn()", APP)
         self.assertIn("setMessages(rows)", APP)

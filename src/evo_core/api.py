@@ -2129,6 +2129,19 @@ def create_app(config_path="config.toml", provider_name=None):
                 raise HTTPException(status_code=404, detail="Conversation not found")
         return None
 
+    @app.get("/api/v1/conversations/{conversation_id}/turn-status")
+    def conversation_turn_status(conversation_id: str, project_id: str | None = None, workspace_id: str | None = None):
+        try:
+            validated_project_id, validated_workspace_id = store.validate_scope(project_id, workspace_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if store.get_conversation(conversation_id, project_id=validated_project_id, workspace_id=validated_workspace_id) is None:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        with locks_guard:
+            reservation = conversation_locks.get(conversation_id)
+            active = reservation is not None and reservation["users"] > 0
+        return {"conversation_id": conversation_id, "active": active}
+
     @app.get("/api/v1/conversations/{conversation_id}/messages")
     def messages(conversation_id: str, project_id: str | None = None, workspace_id: str | None = None, limit: int = 500, offset: int = 0, before_id: int | None = None):
         try:
