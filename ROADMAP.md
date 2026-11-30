@@ -57,7 +57,7 @@ Formal acceptance covers project/workspace scope, checkout isolation, command-po
 P3.1–P3.7 are formally accepted. The cumulative independent P3.7 review passed at exact target `e65e69afa8e074e52d73b7949b8702eaecd653b5`. Registry-bound runtime construction, participant adapters, deterministic verification, dispatch admission, and participant inspection are established foundations. Dispatch remains disabled by default; acceptance did not enable live dispatch or establish that every provider/model can complete work.
 
 ### Phase 4 — Local execution bridge
-**Status: priority next phase; not accepted.**
+**Status: accepted (2026-11-30) at validated implementation commit `056b199bb3642730df0691982f0de903c38c980f`.**
 
 Turn Evo's existing workspace, managed-worker, coding-agent, approval, and task foundations into a dependable local execution capability. The objective is not merely to launch an allowlisted command: Evo must become able to take a bounded task from intent through local repository inspection, proposed edits, execution, verification, and a reviewable result.
 
@@ -79,6 +79,17 @@ Given a GPT-6-authored, bounded repository task and an explicitly selected works
 - Evo may supervise only processes it starts and owns. It must not attach to, signal, kill, or reconfigure unrelated processes or an existing inference server.
 - No autonomous merge, deployment, destructive cleanup, or privilege expansion.
 - The existing Phase 4 cooperative-experiment ledger/accounting work is retained as reusable evaluation infrastructure. The live multi-participant benchmark is deferred; it is not a prerequisite for local execution.
+
+**Acceptance evidence (2026-11-30)**
+- User approved formal Phase 4 acceptance after an independent Kilo audit of exact branch `agent-phase4-task-workspace-review-artifact-v1`, commit `056b199bb3642730df0691982f0de903c38c980f`.
+- Full backend suite: `PYTHONPATH=src /home/deviant/Projects/evo4/.venv/bin/python -m unittest discover -s tests` — 1,259 tests, OK.
+- Compilation: `python -m compileall -q src tests` — OK.
+- Desktop production build: `cd desktop && npm run build` — OK.
+- Targeted end-to-end test: `tests.test_task_workspace_files_api.TaskWorkspaceFilesApiTests.test_isolated_coding_agent_write_execution_and_review_pipeline` — OK. It exercised isolated task workspace provisioning, pinned source revision, approved file write, approved managed command execution, artifact collection, review evidence, and unchanged source checkout.
+- Review confirmed bounded changed-file diffs, approval evidence, managed execution records (argv, policy, timeout, output), verification results, artifacts, and file-change journal. Missing or mismatched provenance is omitted rather than guessed.
+- Cancellation/recovery boundaries were reviewed. Task worktrees remain operator-controlled and are not automatically deleted.
+- The original local checkout at `a8ab59324caceab5b6fb2e5c674276c5ba96d072` and its pre-existing changes/untracked files were preserved.
+- Known limitations accepted as explicit boundaries: no OS-level sandbox claim; resource limits are enforced only where supported and otherwise fail clearly; task-worktree cleanup remains manual/operator-controlled. This acceptance does not imply sandboxing, autonomous cleanup, or permission to manage unrelated processes.
 
 ### Phase 5 — Hardware and model-runtime management
 **Status: planned; depends on Phase 4 execution lifecycle.**
