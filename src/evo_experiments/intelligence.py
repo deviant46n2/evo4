@@ -106,12 +106,28 @@ def assess_workload(sample,workload,reserve_vram_mib=1024,reserve_ram_mib=2048):
 PROFILE_SCHEMA="""CREATE TABLE IF NOT EXISTS runtime_profiles (
  id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, model TEXT NOT NULL DEFAULT '',
  model_file TEXT NOT NULL DEFAULT '', runtime TEXT NOT NULL DEFAULT '', context_size INTEGER,
+ layers INTEGER, kv_heads INTEGER, head_dim INTEGER,
+ key_bytes INTEGER NOT NULL DEFAULT 2, value_bytes INTEGER NOT NULL DEFAULT 2,
  gpu_layers TEXT NOT NULL DEFAULT '', kv_cache_k TEXT NOT NULL DEFAULT '', kv_cache_v TEXT NOT NULL DEFAULT '',
  batch_size INTEGER, ubatch_size INTEGER, notes TEXT NOT NULL DEFAULT '',
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"""
 
 def initialize_profiles(connection):
-    connection.execute(PROFILE_SCHEMA); connection.commit()
+    connection.execute(PROFILE_SCHEMA)
+    # Existing profiles predate architecture-aware KV-cache estimates. Add the
+    # metadata columns in place so saved user profiles and their IDs survive.
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(runtime_profiles)")}
+    additions = (
+        ("layers", "INTEGER"),
+        ("kv_heads", "INTEGER"),
+        ("head_dim", "INTEGER"),
+        ("key_bytes", "INTEGER NOT NULL DEFAULT 2"),
+        ("value_bytes", "INTEGER NOT NULL DEFAULT 2"),
+    )
+    for name, definition in additions:
+        if name not in columns:
+            connection.execute(f"ALTER TABLE runtime_profiles ADD COLUMN {name} {definition}")
+    connection.commit()
 
 def save_profile(connection,profile):
     import uuid
@@ -123,19 +139,25 @@ def save_profile(connection,profile):
     values={"id":str(profile.get("id") or uuid.uuid4().hex),"name":name,
       "model":str(profile.get("model",""))[:200],"model_file":str(profile.get("model_file",""))[:1000],
       "runtime":str(profile.get("runtime",""))[:100],"context_size":context,
+      "layers":profile.get("layers"),"kv_heads":profile.get("kv_heads"),"head_dim":profile.get("head_dim"),
+      "key_bytes":profile.get("key_bytes",2),"value_bytes":profile.get("value_bytes",2),
       "gpu_layers":str(profile.get("gpu_layers",""))[:40],"kv_cache_k":str(profile.get("kv_cache_k",""))[:40],
       "kv_cache_v":str(profile.get("kv_cache_v",""))[:40],"batch_size":profile.get("batch_size"),
       "ubatch_size":profile.get("ubatch_size"),"notes":str(profile.get("notes",""))[:4000]}
-    for key in ("batch_size","ubatch_size"):
+    for key in ("layers","kv_heads","head_dim","key_bytes","value_bytes","batch_size","ubatch_size"):
         v=values[key]
-        if v is not None and (not isinstance(v,int) or isinstance(v,bool) or not 1<=v<=1000000):
+        if v is not None and (not isinstance(v,int) or isinstance(v,bool) or not 1<=v<=10000000):
             raise ValueError(key+" must be a positive integer")
     connection.execute("""INSERT INTO runtime_profiles
-      (id,name,model,model_file,runtime,context_size,gpu_layers,kv_cache_k,kv_cache_v,batch_size,ubatch_size,notes)
-      VALUES (:id,:name,:model,:model_file,:runtime,:context_size,:gpu_layers,:kv_cache_k,:kv_cache_v,:batch_size,:ubatch_size,:notes)
+      (id,name,model,model_file,runtime,context_size,layers,kv_heads,head_dim,key_bytes,value_bytes,
+       gpu_layers,kv_cache_k,kv_cache_v,batch_size,ubatch_size,notes)
+      VALUES (:id,:name,:model,:model_file,:runtime,:context_size,:layers,:kv_heads,:head_dim,:key_bytes,:value_bytes,
+       :gpu_layers,:kv_cache_k,:kv_cache_v,:batch_size,:ubatch_size,:notes)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,model=excluded.model,model_file=excluded.model_file,
-      runtime=excluded.runtime,context_size=excluded.context_size,gpu_layers=excluded.gpu_layers,
-      kv_cache_k=excluded.kv_cache_k,kv_cache_v=excluded.kv_cache_v,batch_size=excluded.batch_size,
+      runtime=excluded.runtime,context_size=excluded.context_size,layers=excluded.layers,
+      kv_heads=excluded.kv_heads,head_dim=excluded.head_dim,key_bytes=excluded.key_bytes,
+      value_bytes=excluded.value_bytes,gpu_layers=excluded.gpu_layers,kv_cache_k=excluded.kv_cache_k,
+      kv_cache_v=excluded.kv_cache_v,batch_size=excluded.batch_size,
       ubatch_size=excluded.ubatch_size,notes=excluded.notes,updated_at=CURRENT_TIMESTAMP""",values)
     connection.commit(); return values
 
