@@ -587,7 +587,10 @@ class DesktopNavigationContractTests(unittest.TestCase):
         request_index = send.index('const response = await fetch(API + "/chat"')
         accepted_index = send.index("if (!response.ok || !response.body)")
         clear_index = send.index('setDraft("");')
-        optimistic_index = send.index('setMessages(previous => [...previous, { role: "user", content: text }')
+        optimistic_index = send.index("setMessages(previous => [...previous,")
+        optimistic = send[optimistic_index:send.index("const reader = response.body.getReader()", optimistic_index)]
+        self.assertIn('client_id: crypto.randomUUID(), role: "user", content: text', optimistic)
+        self.assertIn('client_id: crypto.randomUUID(), role: "assistant", content: ""', optimistic)
         self.assertLess(request_index, accepted_index)
         self.assertLess(accepted_index, clear_index)
         self.assertLess(clear_index, optimistic_index)
