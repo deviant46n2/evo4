@@ -643,10 +643,10 @@ export default function App() {
 
   async function startProjectConversation(projectId: string) {
     setMobileNavOpen(false);
-    shouldAutoScrollRef.current = true;
-    setShowJumpToLatest(false);
     setShowArchived(false);
     if (busy || projectConversationStartRef.current || conversationCreateInFlightRef.current) return;
+    shouldAutoScrollRef.current = true;
+    setShowJumpToLatest(false);
     projectConversationStartRef.current = true;
     setCreatingConversation(true);
     const requestedScope = `${projectId}:`;
@@ -726,9 +726,9 @@ export default function App() {
 
   async function openProjectConversation(projectId: string, projectName: string, conversation: { id: string; title: string; updated_at?: string; workspace_id?: string | null }) {
     setMobileNavOpen(false);
+    if (busy) return;
     shouldAutoScrollRef.current = true;
     setShowJumpToLatest(false);
-    if (busy) return;
     if (projectName) setProjectNames(previous => ({ ...previous, [projectId]: projectName }));
     const workspaceId = conversation.workspace_id ?? null;
     const requestedScope = `${projectId}:${workspaceId || ""}`;
