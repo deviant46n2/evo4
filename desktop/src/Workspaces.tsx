@@ -271,6 +271,14 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
   const taskReviewGeneration = useRef(0);
   const selectedRunRef = useRef<string | null>(selected);
   selectedRunRef.current = selected;
+  function resetTaskWorkspaceInspection() {
+    taskReviewGeneration.current += 1;
+    taskFileGeneration.current += 1;
+    taskFileChangesGeneration.current += 1;
+    setTaskReview(null); setTaskReviewError(""); setReviewBusy(false);
+    setTaskFiles(null); setTaskFileContent(null); setTaskFileDraft(""); setTaskFileChanges(null);
+    setNewTaskFilePath(""); setTaskFilePath(""); setTaskFileError(""); setTaskFileBusy(false);
+  }
   const [registryWorkspaces, setRegistryWorkspaces] = useState<RegistryWorkspace[]>([]);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [configurations, setConfigurations] = useState<ConfigurationSummary[]>([]);
@@ -421,38 +429,43 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
   }
   async function loadTaskFiles(operationId: string, path = "") {
     const token = ++taskFileGeneration.current;
+    const requestedRunId = selectedRunRef.current;
     setTaskFileBusy(true); setTaskFileError(""); setTaskFileContent(null); setTaskFileDraft("");
     try {
       const params = new URLSearchParams({path, limit:"200"});
       const result = await api<TaskWorkspaceFileListing>("/task-workspaces/" + encodeURIComponent(operationId) + "/files?" + params.toString());
-      if (token !== taskFileGeneration.current) return;
+      if (token !== taskFileGeneration.current || selectedRunRef.current !== requestedRunId) return;
       setTaskFiles(result); setTaskFilePath(path); setTaskFileDraft("");
     } catch (e) {
-      if (token === taskFileGeneration.current) setTaskFileError(e instanceof Error ? e.message : String(e));
-    } finally { if (token === taskFileGeneration.current) setTaskFileBusy(false); }
+      if (token === taskFileGeneration.current && selectedRunRef.current === requestedRunId) setTaskFileError(e instanceof Error ? e.message : String(e));
+    } finally { if (token === taskFileGeneration.current && selectedRunRef.current === requestedRunId) setTaskFileBusy(false); }
   }
   async function openTaskFile(operationId: string, path: string) {
     const token = ++taskFileGeneration.current;
+    const requestedRunId = selectedRunRef.current;
     setTaskFileBusy(true); setTaskFileError(""); setTaskFileContent(null);
     try {
       const params = new URLSearchParams({path, max_bytes:"262144"});
       const result = await api<TaskWorkspaceFileContent>("/task-workspaces/" + encodeURIComponent(operationId) + "/file?" + params.toString());
-      if (token !== taskFileGeneration.current) return;
+      if (token !== taskFileGeneration.current || selectedRunRef.current !== requestedRunId) return;
       setTaskFileContent(result); setTaskFileDraft(result.content);
     } catch (e) {
-      if (token === taskFileGeneration.current) setTaskFileError(e instanceof Error ? e.message : String(e));
-    } finally { if (token === taskFileGeneration.current) setTaskFileBusy(false); }
+      if (token === taskFileGeneration.current && selectedRunRef.current === requestedRunId) setTaskFileError(e instanceof Error ? e.message : String(e));
+    } finally { if (token === taskFileGeneration.current && selectedRunRef.current === requestedRunId) setTaskFileBusy(false); }
   }
   async function loadTaskChanges(operationId: string) {
     const token = ++taskFileChangesGeneration.current;
+    const requestedRunId = selectedRunRef.current;
     try {
       const result = await api<TaskWorkspaceFileChanges>("/task-workspaces/" + encodeURIComponent(operationId) + "/changes?limit=100");
-      if (token === taskFileChangesGeneration.current) setTaskFileChanges(result);
+      if (token === taskFileChangesGeneration.current && selectedRunRef.current === requestedRunId) setTaskFileChanges(result);
     } catch (e) {
-      if (token === taskFileChangesGeneration.current) setTaskFileError(e instanceof Error ? e.message : String(e));
+      if (token === taskFileChangesGeneration.current && selectedRunRef.current === requestedRunId) setTaskFileError(e instanceof Error ? e.message : String(e));
     }
   }
   async function createTaskFile(operationId: string) {
+    const requestedRunId = selectedRunRef.current;
+    const requestGeneration = taskFileGeneration.current;
     const path = newTaskFilePath.trim();
     if (!path || taskFileSaving) return;
     if (!window.confirm("Create " + path + " inside this isolated task workspace?")) return;
@@ -462,6 +475,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
         "/task-workspaces/" + encodeURIComponent(operationId) + "/file",
         json({path,content:"",expected_sha256:null,approved:true}),
       );
+      if (selectedRunRef.current !== requestedRunId || taskFileGeneration.current !== requestGeneration) return;
       setNewTaskFilePath("");
       await loadTaskFiles(operationId, taskFilePath);
       await openTaskFile(operationId, result.path);
@@ -470,6 +484,8 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     finally { setTaskFileSaving(false); }
   }
   async function saveTaskFile(operationId: string) {
+    const requestedRunId = selectedRunRef.current;
+    const requestGeneration = taskFileGeneration.current;
     if (!taskFileContent || taskFileContent.operation_id !== operationId || taskFileSaving) return;
     if (!window.confirm("Apply the edited contents of " + taskFileContent.path + " to this isolated task workspace? This changes only the task worktree.")) return;
     setTaskFileSaving(true); setTaskFileError("");
@@ -478,6 +494,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
         "/task-workspaces/" + encodeURIComponent(operationId) + "/file",
         json({path:taskFileContent.path,content:taskFileDraft,expected_sha256:taskFileContent.sha256,approved:true}),
       );
+      if (selectedRunRef.current !== requestedRunId || taskFileGeneration.current !== requestGeneration) return;
       await loadTaskFiles(operationId, taskFilePath);
       await openTaskFile(operationId, result.path);
       await loadTaskChanges(operationId);
@@ -506,7 +523,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     setBusy(true); setError("");
     try {
       const result = await api<{run_id: string;task_workspace_operation_id?:string}>("/agents", json({ request: request.trim(), workspace_id: workspaceId, isolate_workspace: isolateWorkspace, ...(conversationId ? { conversation_id: conversationId } : {}) }));
-      setRequest(""); taskReviewGeneration.current += 1; setTaskReview(null); setTaskReviewError(""); setReviewBusy(false); setSelected(result.run_id); await refresh(); await refreshDetail(result.run_id);
+      setRequest(""); resetTaskWorkspaceInspection(); setSelected(result.run_id); await refresh(); await refreshDetail(result.run_id);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   }
@@ -529,7 +546,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
       const executeScope = scopeSuffix();
       const isolateQuery = isolateWorkspace ? (executeScope ? "&" : "?") + "isolate_workspace=true" : "";
       const result = await api<{plan_id:string;run_id:string}>("/agents/plans/" + encodeURIComponent(plan.id) + "/execute" + executeScope + isolateQuery, json({}));
-      taskReviewGeneration.current += 1; setTaskReview(null); setTaskReviewError(""); setReviewBusy(false);
+      resetTaskWorkspaceInspection();
       setSelected(result.run_id); await loadPlan(plan.id); await refresh(); await refreshPlans(); await refreshDetail(result.run_id);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); await loadPlan(plan.id); }
     finally { setBusy(false); }
@@ -558,10 +575,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     setPlans([]);
     setSelected(null);
     setDetail(null);
-    taskReviewGeneration.current += 1;
-    setTaskReview(null);
-    setTaskReviewError("");
-    setReviewBusy(false);
+    resetTaskWorkspaceInspection();
     setTaskOperations([]);
     setTaskOperationDetail(null);
     setTaskOperationError("");
@@ -573,10 +587,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
   }, [projectId, scopeWorkspaceId, refresh, refreshPlans]);
   useEffect(() => {
     if (!focusRunId) return;
-    taskReviewGeneration.current += 1;
-    setTaskReview(null);
-    setTaskReviewError("");
-    setReviewBusy(false);
+    resetTaskWorkspaceInspection();
     setSelected(focusRunId);
     setDetail(null);
     setError("");
@@ -656,12 +667,12 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
         <h3>Plan event history</h3><div className="event-list">{plan.events.map(event=><article className="event-card" key={event.id}><div className="event-head"><strong>{event.type.replaceAll("_"," ")}</strong><small>{new Date(event.created_at).toLocaleString()}</small></div>{Object.keys(event.payload).length>0&&<pre>{JSON.stringify(event.payload,null,2)}</pre>}</article>)}</div>
         {plan.error&&<p className="failed-note">{plan.error}</p>}
         {["proposed","approved"].includes(plan.status)&&<button disabled={busy||planning} onClick={()=>void approveAndExecutePlan()}>{plan.status==="proposed"?"Approve plan and execute":"Execute approved plan"}</button>}
-        {plan.run_id&&<button className="quiet-button" onClick={()=>{taskReviewGeneration.current += 1;setTaskReview(null);setTaskReviewError("");setSelected(plan.run_id!);void refreshDetail(plan.run_id!);}}>Open execution run</button>}
+        {plan.run_id&&<button className="quiet-button" onClick={()=>{resetTaskWorkspaceInspection();setSelected(plan.run_id!);void refreshDetail(plan.run_id!);}}>Open execution run</button>}
       </div>}
     </section>
     <div className="agent-layout">
       <section className="workspace-panel run-list-panel"><div className="panel-toolbar"><div><h2>Run history</h2><p>Most recent first</p></div><button className="quiet-button" onClick={() => void refresh()}>Refresh</button></div>
-        <div className="run-list">{runs.map(run => <button key={run.id} className={"run-row " + (selected === run.id ? "selected" : "")} onClick={() => { taskReviewGeneration.current += 1; setTaskReview(null); setTaskReviewError(""); setReviewBusy(false); setSelected(run.id); void refreshDetail(run.id, Boolean(focusRunId)); }}><span className={"run-status " + run.status}>{run.status}</span><strong>{String(run.metadata.request || run.summary || "Coding run").slice(0, 90)} {run.metadata.demo_seed&&<span className="demo-tag">SAMPLE</span>}</strong><small>{new Date(run.started_at).toLocaleString()}</small></button>)}{runs.length === 0 && <div className="empty-state">No agent runs yet.</div>}</div>
+        <div className="run-list">{runs.map(run => <button key={run.id} className={"run-row " + (selected === run.id ? "selected" : "")} onClick={() => { resetTaskWorkspaceInspection(); setSelected(run.id); void refreshDetail(run.id, Boolean(focusRunId)); }}><span className={"run-status " + run.status}>{run.status}</span><strong>{String(run.metadata.request || run.summary || "Coding run").slice(0, 90)} {run.metadata.demo_seed&&<span className="demo-tag">SAMPLE</span>}</strong><small>{new Date(run.started_at).toLocaleString()}</small></button>)}{runs.length === 0 && <div className="empty-state">No agent runs yet.</div>}</div>
       </section>
       <section className="workspace-panel run-detail-panel"><div className="panel-toolbar"><div><h2>Execution details</h2><p>{detail ? detail.id : "Select a run to inspect its activity"}</p></div>{detail && <div className="inline-actions"><span className={"run-status " + (detail.background_task?.status || detail.status)}>{detail.background_task?.status || detail.status}</span>{detail.background_task && ["queued","running","awaiting_approval","cancel_requested"].includes(detail.background_task.status) && <button className="quiet-button danger" onClick={()=>void cancelRun()}>Request cancellation</button>}</div>}</div>
         {detail ? <><div className="run-summary"><strong>{detail.metadata.request || detail.summary || "Coding task"}</strong><small>Workspace: {detail.metadata.workspace || "—"} · Model: {detail.metadata.model || "—"}</small>{detail.summary && <p>{detail.summary}</p>}</div>
