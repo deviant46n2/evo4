@@ -105,11 +105,12 @@ function isRunDetail(value: unknown, runId: string): value is RunDetail {
       Number.isFinite(Date.parse(event.created_at))));
 }
 function isAgentPlanDetail(value: unknown, planId: string): value is AgentPlan {
-  if (!isAgentPlanSummary(value) || value.id !== planId ||
-      typeof value.request !== "string" || typeof value.workspace !== "string" ||
-      !Array.isArray(value.steps) || !Array.isArray(value.events)) return false;
+  if (!isAgentPlanSummary(value) || value.id !== planId) return false;
+  const detail = value as AgentPlan;
+  if (typeof detail.request !== "string" || typeof detail.workspace !== "string" ||
+      !Array.isArray(detail.steps) || !Array.isArray(detail.events)) return false;
   const stepIds = new Set<string>();
-  for (const step of value.steps) {
+  for (const step of detail.steps) {
     if (!isTaskWorkspaceRecord(step) || typeof step.id !== "string" || !step.id.trim() ||
         stepIds.has(step.id) || !Number.isSafeInteger(step.position) || (step.position as number) < 0 ||
         typeof step.title !== "string" || typeof step.description !== "string" ||
@@ -122,7 +123,7 @@ function isAgentPlanDetail(value: unknown, planId: string): value is AgentPlan {
             command.every(part => typeof part === "string")))) return false;
   }
   const eventIds = new Set<number>();
-  for (const event of value.events) {
+  for (const event of detail.events) {
     if (!isTaskWorkspaceRecord(event) || !Number.isSafeInteger(event.id) ||
         eventIds.has(event.id as number) || !(event.step_id === null || typeof event.step_id === "string") ||
         typeof event.type !== "string" || !isTaskWorkspaceRecord(event.payload) ||
@@ -306,9 +307,10 @@ function isTaskWorkspaceOperationDetail(value: unknown, operationId: string, exp
       value.project_id !== expected.project_id ||
       (expected.checkout_id !== null && value.checkout_id !== expected.checkout_id) ||
       value.source_revision !== expected.source_revision ||
-      value.destination_path !== expected.destination_path || !isTaskWorkspaceRecord(value.filesystem)) return false;
+      value.destination_path !== expected.destination_path) return false;
   const detail = value as TaskWorkspaceOperationDetail;
-  return typeof detail.filesystem.path_exists === "boolean" &&
+  return isTaskWorkspaceRecord(detail.filesystem) &&
+    typeof detail.filesystem.path_exists === "boolean" &&
     typeof detail.filesystem.path_is_directory === "boolean" &&
     typeof detail.filesystem.path_is_symlink === "boolean" &&
     (!detail.filesystem.path_is_directory || detail.filesystem.path_exists) &&
