@@ -1849,7 +1849,7 @@ export default function App() {
       </section>
       <section className="conversations-navigation" aria-label="Conversations">
         <div className="conversations-navigation-heading">
-          <button type="button" className={scopeProjectId === null ? "selected" : ""} onClick={() => { switchScope(null, null); setExpandedProjectId(null); setView("chat"); setFocusedAgentRun(null); }}>CONVERSATIONS</button>
+          <button type="button" title="Conversations" aria-label="Conversations" aria-current={view === "chat" ? "page" : undefined} className={view === "chat" && scopeProjectId === null ? "selected" : ""} onClick={() => { setMobileNavOpen(false); switchScope(null, null); setExpandedProjectId(null); setView("chat"); setFocusedAgentRun(null); }}>CONVERSATIONS</button>
           <button ref={newConversationButtonRef} type="button" title="New conversation" aria-label="New conversation" disabled={busy || creatingConversation} onClick={() => { switchScope(null, null); setExpandedProjectId(null); setView("chat"); void createConversation({ projectId: null, workspaceId: null }); }}>＋</button>
         </div>
         <div className="conversation-history-toolbar">
