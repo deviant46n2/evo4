@@ -33,7 +33,7 @@ function validateCreatedConversation(conversation: Conversation, scope: Conversa
   return conversation;
 }
 
-function assertConversationList(value: unknown, scope: ConversationScope): asserts value is Conversation[] {
+function assertConversationList(value: unknown, scope: ConversationScope, allowAnyScope = false): asserts value is Conversation[] {
   if (
     !Array.isArray(value) ||
     value.some(conversation =>
@@ -42,8 +42,8 @@ function assertConversationList(value: unknown, scope: ConversationScope): asser
       !isTimestamp(conversation.updated_at) ||
       !Number.isInteger(conversation.message_count) || (conversation.message_count as number) < 0 ||
       (conversation.archived_at !== undefined && conversation.archived_at !== null && !isTimestamp(conversation.archived_at)) ||
-      (conversation.project_id ?? null) !== scope.projectId ||
-      ((conversation.workspace_id ?? null) !== null && (conversation.workspace_id ?? null) !== scope.workspaceId)
+      (!allowAnyScope && (conversation.project_id ?? null) !== scope.projectId) ||
+      (!allowAnyScope && (conversation.workspace_id ?? null) !== null && (conversation.workspace_id ?? null) !== scope.workspaceId)
     ) ||
     new Set(value.map(conversation => conversation.id)).size !== value.length
   ) {
@@ -450,6 +450,13 @@ export default function App() {
       else localStorage.removeItem("evo.desktop.expanded-project.v1");
     } catch { /* Project navigation remains usable when preferences cannot be stored. */ }
   }, [expandedProjectId]);
+  const [projectWizardOpen, setProjectWizardOpen] = useState(false);
+  const [projectWizardSource, setProjectWizardSource] = useState<"git" | "folder">("git");
+  const [projectWizardName, setProjectWizardName] = useState("");
+  const [projectWizardGitRemote, setProjectWizardGitRemote] = useState("");
+  const [projectWizardFolderPath, setProjectWizardFolderPath] = useState("");
+  const [projectWizardBusy, setProjectWizardBusy] = useState(false);
+  const [projectWizardError, setProjectWizardError] = useState("");
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversation, setActiveConversation] = useState<Conversation | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -598,11 +605,10 @@ export default function App() {
     const params = new URLSearchParams({ limit: "100" });
     if (query.trim()) params.set("q", query.trim());
     if (showArchived) params.set("archived_only", "true");
-    scopeParams().forEach((value, key) => params.set(key, value));
     setLoadingConversations(true);
     try {
       const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
-      assertConversationList(items, { projectId: scopeProjectId, workspaceId: scopeWorkspaceId });
+      assertConversationList(items, { projectId: scopeProjectId, workspaceId: scopeWorkspaceId }, true);
       if (requestId === conversationListRequestRef.current && activeScopeKeyRef.current === requestedScope) {
         setConversations(items);
         const lastItem = items[items.length - 1];
@@ -619,7 +625,7 @@ export default function App() {
     } finally {
       if (requestId === conversationListRequestRef.current) setLoadingConversations(false);
     }
-  }, [search, showArchived, scopeProjectId, scopeWorkspaceId, scopeParams]);
+  }, [search, showArchived, scopeProjectId, scopeWorkspaceId]);
 
   const loadMoreConversations = useCallback(async () => {
     if (loadingConversations || loadingMoreConversations || !hasMoreConversations) return;
@@ -634,7 +640,6 @@ export default function App() {
     });
     if (search.trim()) params.set("q", search.trim());
     if (showArchived) params.set("archived_only", "true");
-    scopeParams().forEach((value, key) => params.set(key, value));
     setLoadingMoreConversations(true);
     try {
       const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
@@ -874,7 +879,66 @@ export default function App() {
     }
   }
 
-  const createConversation = useCallback(async () => {
+  async function submitProjectWizard() {
+    if (projectWizardBusy || !projectWizardName.trim()) return;
+    if (projectWizardSource === "git" && !projectWizardGitRemote.trim()) {
+      setProjectWizardError("Enter a Git repository URL.");
+      return;
+    }
+    if (projectWizardSource === "folder" && !projectWizardFolderPath.trim()) {
+      setProjectWizardError("Enter the full path to an existing local folder.");
+      return;
+    }
+    setProjectWizardBusy(true);
+    setProjectWizardError("");
+    try {
+      const created = await request<unknown>("/projects", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: projectWizardName.trim(), description: "",
+          git_remote: projectWizardSource === "git" ? projectWizardGitRemote.trim() : null,
+          default_ref: null, project_type: null,
+        }),
+      });
+      if (!isRecord(created) || typeof created.project_id !== "string" || !created.project_id.trim() ||
+          created.name !== projectWizardName.trim() || created.status !== "active") {
+        throw new Error("Project creation returned an invalid project record.");
+      }
+      const projectId = created.project_id;
+      let folderError = "";
+      if (projectWizardSource === "folder") {
+        try {
+          const checkout = await request<unknown>(`/projects/${encodeURIComponent(projectId)}/checkouts`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: projectWizardFolderPath.trim(), branch_or_ref: null, last_known_commit: null }),
+          });
+          if (!isRecord(checkout) || checkout.project_id !== projectId || typeof checkout.checkout_id !== "string" || !checkout.checkout_id.trim()) {
+            throw new Error("The folder registration response did not match the new project.");
+          }
+        } catch (error) {
+          folderError = error instanceof Error ? error.message : String(error);
+        }
+      }
+      const refreshed = await request<unknown>("/projects?status=active");
+      assertProjectRegistry(refreshed);
+      setProjects(refreshed.items);
+      setProjectNames(previous => ({ ...previous, ...Object.fromEntries(refreshed.items.map(project => [project.project_id, project.name])) }));
+      setExpandedProjectId(projectId);
+      switchScope(projectId, null);
+      setView("chat");
+      setProjectWizardOpen(false);
+      setProjectWizardName("");
+      setProjectWizardGitRemote("");
+      setProjectWizardFolderPath("");
+      if (folderError) setError(`Project created, but the folder could not be registered: ${folderError}`);
+    } catch (error) {
+      setProjectWizardError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setProjectWizardBusy(false);
+    }
+  }
+
+  const createConversation = useCallback(async (targetScope: ConversationScope = { projectId: scopeProjectId, workspaceId: scopeWorkspaceId }) => {
     if (conversationCreateInFlightRef.current || projectConversationStartRef.current || busy) return;
     shouldAutoScrollRef.current = true;
     setShowJumpToLatest(false);
@@ -882,7 +946,7 @@ export default function App() {
     setCreatingConversation(true);
     setMobileNavOpen(false);
     setShowArchived(false);
-    const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
+    const requestedScope = `${targetScope.projectId || "global"}:${targetScope.workspaceId || ""}`;
     const requestId = ++conversationOpenRequestRef.current;
     // The pending open request is now stale; do not leave its loading state stuck
     // if creation fails before a replacement conversation is opened.
@@ -890,13 +954,13 @@ export default function App() {
     setLoadingOlderMessages(false);
     try {
       const conversation = validateCreatedConversation(await request<Conversation>("/conversations", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(scopeBody()),
-      }), { projectId: scopeProjectId, workspaceId: scopeWorkspaceId });
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(scopeBodyFor(targetScope)),
+      }), targetScope);
       if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) {
         activeRef.current = conversation.id;
         setConversationScope({
-          projectId: conversation.project_id !== undefined ? conversation.project_id : scopeProjectId,
-          workspaceId: conversation.workspace_id !== undefined ? conversation.workspace_id : scopeWorkspaceId,
+          projectId: conversation.project_id !== undefined ? conversation.project_id : targetScope.projectId,
+          workspaceId: conversation.workspace_id !== undefined ? conversation.workspace_id : targetScope.workspaceId,
         });
         setActiveConversation(conversation);
         setActive(conversation.id);
@@ -920,7 +984,7 @@ export default function App() {
       conversationCreateInFlightRef.current = false;
       setCreatingConversation(false);
     }
-  }, [busy, showArchived, scopeProjectId, scopeWorkspaceId, scopeBody, refreshConversations, setConversationScope]);
+  }, [busy, showArchived, scopeProjectId, scopeWorkspaceId, scopeBodyFor, refreshConversations, setConversationScope]);
 
   async function startProjectConversation(projectId: string, launchTask = false) {
     setMobileNavOpen(false);
@@ -1736,11 +1800,10 @@ export default function App() {
   return <div className="app-shell">
     <aside ref={mobileNavRef} id="primary-navigation" role="navigation" aria-label="Primary navigation" className={`sidebar ${sidebarCollapsed ? "collapsed" : ""} ${mobileNavOpen ? "mobile-open" : ""}`}>
       <div className="brand"><div className="brand-mark">E</div><div><strong>Evo</strong><small>PERSONAL AI WORKSPACE</small></div></div>
-      <button ref={newConversationButtonRef} className="new-chat" title="New conversation" aria-label="New conversation" onClick={createConversation} disabled={busy || creatingConversation}>＋ <span>{creatingConversation ? "Creating…" : "New conversation"}</span><kbd>⌘ K</kbd></button>
       <section className="projects-navigation" aria-label="Projects">
         <div className="projects-navigation-heading">
           <span>PROJECTS</span>
-          <button type="button" title="Manage projects" aria-label="Manage projects" onClick={() => { setMobileNavOpen(false); setView("projects"); }}>＋</button>
+          <button type="button" title="Create project" aria-label="Create project" onClick={() => { setProjectWizardSource("git"); setProjectWizardName(""); setProjectWizardGitRemote(""); setProjectWizardFolderPath(""); setProjectWizardError(""); setProjectWizardOpen(true); }}>＋</button>
         </div>
         <div className="project-navigation-list">
           {projects.map(project => {
@@ -1768,7 +1831,7 @@ export default function App() {
                 {selected && <>
                   <div className="project-conversations-toolbar"><div className="project-conversations-heading">{showArchived ? "ARCHIVED CONVERSATIONS" : "CONVERSATIONS"}</div><button type="button" className="project-archive-toggle" aria-pressed={showArchived} onClick={() => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setShowArchived(value => !value); }}>{showArchived ? "Active" : "Archive"}</button></div>
                   <div className="project-search-wrap"><input aria-label="Search project conversations" value={search} onChange={event => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setSearch(event.target.value); }} placeholder="Search conversations…" /></div>
-                  {conversations.filter(conversation => showArchived ? Boolean(conversation.archived_at) : !conversation.archived_at).slice(0, 30).map(conversation =>
+                  {conversations.filter(conversation => conversation.project_id === project.project_id && (showArchived ? Boolean(conversation.archived_at) : !conversation.archived_at)).slice(0, 30).map(conversation =>
                     <div key={conversation.id} className={active === conversation.id ? "project-conversation-row active" : "project-conversation-row"}>
                       <button type="button" title={conversation.title} onClick={() => void openConversation(conversation)}>{conversation.title}</button>
                       <div className="project-conversation-actions"><button type="button" title={showArchived ? "Restore conversation" : "Archive conversation"} aria-label={showArchived ? "Restore conversation" : "Archive conversation"} disabled={conversationActionBusy || (!showArchived && active === conversation.id)} onClick={() => void setConversationArchived(conversation, !showArchived)}>{showArchived ? "↶" : "▣"}</button><button type="button" title="Rename conversation" aria-label="Rename conversation" disabled={conversationActionBusy} onClick={() => openConversationDialog("rename", conversation)}>✎</button></div>
@@ -1784,9 +1847,13 @@ export default function App() {
           {projects.length === 0 && <div className="project-navigation-empty">Create a project to keep its conversations together.</div>}
         </div>
       </section>
-      <button type="button" className={"all-conversations-link " + (scopeProjectId === null ? "selected" : "")} onClick={() => { setExpandedProjectId(null); switchScope(null, null); setView("chat"); setMobileNavOpen(false); }}><span aria-hidden="true">◷</span> All conversations</button>
-      {scopeProjectId === null && <>
-        <div className="history-head"><span>{showArchived ? "ARCHIVED" : "RECENT CONVERSATIONS"}</span><button type="button" className="history-filter" aria-pressed={showArchived} onClick={() => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setShowArchived(value => !value); }}>{showArchived ? "Show active" : "Archive"}</button><span>{conversations.length + (showPinnedActiveConversation && !showArchived ? 1 : 0)}</span></div>
+      <section className="conversations-navigation" aria-label="Conversations">
+        <div className="conversations-navigation-heading">
+          <button type="button" className={scopeProjectId === null ? "selected" : ""} onClick={() => { switchScope(null, null); setExpandedProjectId(null); setView("chat"); setFocusedAgentRun(null); }}>CONVERSATIONS</button>
+          <button ref={newConversationButtonRef} type="button" title="New conversation" aria-label="New conversation" disabled={busy || creatingConversation} onClick={() => { switchScope(null, null); setExpandedProjectId(null); setView("chat"); void createConversation({ projectId: null, workspaceId: null }); }}>＋</button>
+        </div>
+        <div className="conversation-history-toolbar">
+          <div className="history-head"><span>{showArchived ? "ARCHIVED" : "ALL CONVERSATIONS"}</span><button type="button" className="history-filter" aria-pressed={showArchived} onClick={() => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setShowArchived(value => !value); }}>{showArchived ? "Show active" : "Archive"}</button><span>{conversations.length + (showPinnedActiveConversation && !showArchived ? 1 : 0)}</span></div>
         <div className="search-wrap"><span aria-hidden="true">⌕</span><input aria-label="Search conversations" value={search} onChange={e => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setSearch(e.target.value); }} placeholder="Search chats…" />
           {search && <button type="button" className="search-clear-button" aria-label="Clear conversation search" onClick={() => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setSearch(""); }}>×</button>}
         </div>
@@ -1800,7 +1867,7 @@ export default function App() {
           {conversations.map(conversation => <div key={conversation.id} className={active === conversation.id ? "history-row active" : "history-row"}>
             <button className="history-item" aria-current={active === conversation.id ? "page" : undefined} onClick={() => openConversation(conversation)}>
               <span className="history-title">{conversation.title}</span>
-              <small>{formatConversationTime(conversation.updated_at)}</small>
+              <small>{conversation.project_id ? (projectNames[conversation.project_id] || "Project conversation") + " · " : "Global · "}{formatConversationTime(conversation.updated_at)}</small>
             </button>
             <div className="history-actions">
               {!showArchived && <button aria-label={`Archive ${conversation.title}`} title="Archive" disabled={conversationActionBusy || active === conversation.id} onClick={() => void setConversationArchived(conversation, true)}>▣</button>}
@@ -1813,8 +1880,8 @@ export default function App() {
           {!loadingConversations && conversations.length === 0 && (!showPinnedActiveConversation || showArchived) && <div className="history-empty" role="status">{showArchived ? "No archived conversations" : search ? "No matching conversations" : "Your conversations will appear here"}</div>}
           {conversations.length > 0 && hasMoreConversations && <button type="button" className="history-load-more" onClick={() => void loadMoreConversations()} disabled={loadingMoreConversations} aria-live="polite">{loadingMoreConversations ? "Loading…" : "Load older conversations"}</button>}
         </div>
-      </>}
-      <button className={"nav-item " + (view === "chat" ? "selected" : "")} title="Conversations" aria-label="Conversations" aria-current={view === "chat" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setFocusedAgentRun(null); setView("chat"); }}><span className="nav-icon">◷</span> Conversations {view === "chat" && <span className="nav-current">CURRENT</span>}</button>
+        </div>
+      </section>
       <div className="nav-label">CAPABILITIES</div>
       <button className={"nav-item " + (view === "agents" ? "selected" : "")} title="Agents" aria-label="Agents" aria-current={view === "agents" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Agents {view === "agents" && <span className="nav-current">CURRENT</span>}</button>
       <button className={"nav-item " + (view === "memory" ? "selected" : "")} title="Memory" aria-label="Memory" aria-current={view === "memory" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("memory"); }}><span className="nav-icon">◈</span> Memory {view === "memory" && <span className="nav-current">CURRENT</span>}</button>
@@ -1988,5 +2055,35 @@ export default function App() {
         </div>
       </section> : view === "agents" ? <AgentsWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope} onOpenConversation={openOriginatingConversation}/> : view === "memory" ? <MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }} onStartTask={(projectId) => { void startProjectConversation(projectId, true); }} onOpenConversation={(projectId, projectName, conversation) => { void openProjectConversation(projectId, projectName, conversation); }} onOpenRun={openProjectRun} onOpenWorkspaces={(projectId) => { switchScope(projectId, null); setView("workspaces"); }} onOpenConfigurations={() => setView("configurations")}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
     </main>
+      {projectWizardOpen && <div className="project-wizard-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !projectWizardBusy) setProjectWizardOpen(false); }}>
+        <section className="project-wizard" role="dialog" aria-modal="true" aria-labelledby="project-wizard-title">
+          <div className="project-wizard-header">
+            <div><span className="project-wizard-eyebrow">NEW PROJECT</span><h2 id="project-wizard-title">Create a project</h2></div>
+            <button type="button" aria-label="Close project wizard" disabled={projectWizardBusy} onClick={() => setProjectWizardOpen(false)}>×</button>
+          </div>
+          <form onSubmit={event => { event.preventDefault(); void submitProjectWizard(); }}>
+            <label className="project-wizard-field">Project name
+              <input autoFocus value={projectWizardName} onChange={event => setProjectWizardName(event.target.value)} maxLength={120} placeholder="e.g. Evo" required />
+            </label>
+            <div className="project-wizard-label">Start with</div>
+            <div className="project-wizard-sources" role="group" aria-label="Project source">
+              <button type="button" className={projectWizardSource === "git" ? "selected" : ""} aria-pressed={projectWizardSource === "git"} onClick={() => setProjectWizardSource("git")}><strong>Import Git repository</strong><small>Connect a repository URL</small></button>
+              <button type="button" className={projectWizardSource === "folder" ? "selected" : ""} aria-pressed={projectWizardSource === "folder"} onClick={() => setProjectWizardSource("folder")}><strong>Select local folder</strong><small>Register an existing directory</small></button>
+            </div>
+            {projectWizardSource === "git" ? <label className="project-wizard-field">Git repository URL
+              <input value={projectWizardGitRemote} onChange={event => setProjectWizardGitRemote(event.target.value)} maxLength={2048} placeholder="https://github.com/owner/repository.git" required />
+              <small>The remote is saved to the project. This flow does not clone the repository.</small>
+            </label> : <label className="project-wizard-field">Local folder path
+              <input value={projectWizardFolderPath} onChange={event => setProjectWizardFolderPath(event.target.value)} maxLength={4096} placeholder="/home/you/projects/my-project" required />
+              <small>Enter the full path to an existing folder. Evo validates it and registers it without changing its files.</small>
+            </label>}
+            {projectWizardError && <div className="project-wizard-error" role="alert">{projectWizardError}</div>}
+            <div className="project-wizard-actions">
+              <button type="button" className="quiet-button" disabled={projectWizardBusy} onClick={() => setProjectWizardOpen(false)}>Cancel</button>
+              <button type="submit" className="project-wizard-submit" disabled={projectWizardBusy || !projectWizardName.trim()}>{projectWizardBusy ? "Creating…" : "Create project"}</button>
+            </div>
+          </form>
+        </section>
+      </div>}
   </div>;
 }
