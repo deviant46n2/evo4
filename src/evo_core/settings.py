@@ -337,6 +337,31 @@ def setting_tools():
                 },
             },
         },
+        {
+            "type": "function",
+            "function": {
+                "name": "list_setting_history",
+                "description": "Inspect recent recorded setting changes. Use this to identify the exact change_id before restoring a setting.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 200}},
+                    "additionalProperties": False,
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "restore_setting",
+                "description": "Restore a setting to the value recorded as previous_value in one exact history entry. Only use when the user explicitly asks to restore/revert a recorded change. First inspect history and use its exact change_id.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"change_id": {"type": "integer", "minimum": 1}},
+                    "required": ["change_id"],
+                    "additionalProperties": False,
+                },
+            },
+        },
     ]
     # Give each setting its own typed tool. This avoids asking smaller local
     # models to infer a dependent value type from a separate key argument.
@@ -387,6 +412,38 @@ def execute_setting_tool(store, assistant, name, arguments, conversation_id=None
             if item["key"] == arguments["key"]:
                 return {"setting": item}
         raise SettingsValidationError(f"Unknown setting: {arguments['key']}")
+    if name == "list_setting_history":
+        if set(arguments) - {"limit"}:
+            raise SettingsValidationError("list_setting_history accepts only an optional limit")
+        limit = arguments.get("limit", 50)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200:
+            raise SettingsValidationError("history limit must be an integer between 1 and 200")
+        return {"items": list_setting_history(store, limit=limit), "total_returned": len(list_setting_history(store, limit=limit))}
+    if name == "restore_setting":
+        if set(arguments) != {"change_id"}:
+            raise SettingsValidationError("restore_setting requires only change_id")
+        change_id = arguments["change_id"]
+        if isinstance(change_id, bool) or not isinstance(change_id, int) or change_id < 1:
+            raise SettingsValidationError("change_id must be a positive integer")
+        history = list_setting_history(store, limit=200)
+        entry = next((item for item in history if item["change_id"] == change_id), None)
+        if entry is None:
+            raise SettingsValidationError("Settings history entry not found")
+        current = next(
+            item for item in list_settings(store, assistant)["items"]
+            if item["key"] == entry["key"]
+        )
+        result = restore_setting(
+            store, assistant, change_id, expected_revision=current["revision"],
+        )
+        return {
+            "restored": result["changed"],
+            "change_id": change_id,
+            "setting": result["setting"],
+            "previous_value": result["previous_value"],
+            "restored_value": result["setting"]["value"],
+            "source": "restore",
+        }
     if name == "set_setting" or name.startswith("set_setting_"):
         if name == "set_setting":
             if set(arguments) - {"key", "value", "change_summary"} or not {"key", "value"} <= set(arguments):
