@@ -19,6 +19,7 @@ Current collaboration:
 
 - `ROADMAP.md`: sole authority for priorities, sequence, phase status, dependencies, and acceptance gates.
 - `docs/ARCHITECTURE.md`: durable system architecture, entities, and boundaries.
+- `docs/OPEN-SOURCE-ADOPTION-REGISTER.md`: external software candidates, evidence, adoption decisions, and reasons for deferral/rejection; it does not supersede the roadmap.
 - `docs/PRODUCT-REDESIGN-PLAN.md`: UX requirements only; no competing phase sequence.
 - `docs/DEVELOPMENT-CONTROL-PLANE.md`: proposed cooperative development-control semantics, not an implementation schedule.
 - `README.md`: user-facing implemented capabilities and limitations.
@@ -29,7 +30,7 @@ If documents conflict, follow this hierarchy and reconcile dependent documents i
 ## Current repository state
 
 - Repository: `deviant46n2/evo4`.
-- The active development branch for the current roadmap work is `agent-p4-selected-participant-admission-v1`. Always verify the branch and HEAD before a new handoff; this value may become stale.
+- GitHub default branch is `main`; the latest observed HEAD during the 2026-11-30 documentation pass was `b7e025c5bfddc07e60d2f60324bbd7d269055d53`. Multiple independent work branches exist. Do not infer the active local implementation branch from this document; verify the actual checkout, branch, HEAD, and worktree state before every implementation handoff.
 - Original local checkout preservation invariant: branch `local-demo-ready-v1`, HEAD `a8ab59324caceab5b6fb2e5c674276c5ba96d072`; do not modify or clean it unless explicitly authorized.
 - Preserve all existing worktrees and uncommitted changes. Never use destructive Git cleanup/reset operations.
 - Phase 2 isolation was accepted 2026-11-24.
@@ -40,7 +41,7 @@ If documents conflict, follow this hierarchy and reconcile dependent documents i
 
 ## Current priority
 
-Follow `ROADMAP.md`. The immediate next implementation phase is **Phase 4 — Local execution bridge**. Its exit benchmark is the ability to take a GPT-6-authored bounded task and safely inspect, edit, execute, verify, and report work in an explicitly selected local workspace, returning a reviewable diff and reproducible evidence.
+Follow `ROADMAP.md`. Use the adopt-before-build policy and maintain candidate evidence in `docs/OPEN-SOURCE-ADOPTION-REGISTER.md`. The immediate next implementation phase is **Phase 4 — Local execution bridge**. Its exit benchmark is the ability to take a GPT-6-authored bounded task and safely inspect, edit, execute, verify, and report work in an explicitly selected local workspace, returning a reviewable diff and reproducible evidence.
 
 The next phases are hardware/model-runtime management, the GPT-6-to-Evo local development loop, measured local intelligence, stronger memory/context, evaluation, and only later advanced cooperative orchestration and controlled autonomy.
 
