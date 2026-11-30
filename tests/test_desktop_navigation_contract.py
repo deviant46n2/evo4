@@ -1425,6 +1425,12 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('{refreshing ? "Refreshing…" : "Refresh review"}', AGENT_WORKSPACES)
 
 
+    def test_execution_evidence_preserves_exact_argv_boundaries(self):
+        self.assertIn("JSON.stringify(execution.argv)", AGENT_WORKSPACES)
+        self.assertNotIn('execution.argv.join(" ")', AGENT_WORKSPACES)
+        self.assertIn("JSON.stringify(item.argv)", AGENT_WORKSPACES)
+
+
     def test_task_review_details_remain_readable_and_responsive(self):
         self.assertIn(".conversation-task-review>summary", CSS)
         self.assertIn("font-size:11px;line-height:1.5", CSS)
