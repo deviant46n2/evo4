@@ -1032,7 +1032,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("taskReviewGeneration.current += 1", reset)
         self.assertIn("taskFileGeneration.current += 1", reset)
         self.assertIn("taskFileChangesGeneration.current += 1", reset)
-        self.assertIn("resetTaskWorkspaceInspection();", AGENT_WORKSPACES[AGENT_WORKSPACES.index("useEffect(() => {\\n    runsGeneration.current"):])
+        self.assertIn("resetTaskWorkspaceInspection();", AGENT_WORKSPACES[AGENT_WORKSPACES.index("useEffect(() => {\n    runsGeneration.current"):])
         self.assertIn("selectedRunRef.current !== requestedRunId", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function loadTaskFiles"):])
         self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function createTaskFile"):])
         self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function saveTaskFile"):])
