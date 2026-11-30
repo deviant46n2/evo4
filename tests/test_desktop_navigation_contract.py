@@ -266,7 +266,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("assertConversationList(items, { projectId, workspaceId });", APP[open_start:open_end])
 
     def test_conversation_history_and_pagination_status_are_accessible(self):
-        self.assertIn('role="region" aria-label={showArchived ? "Archived conversations" : "Conversation history"}', APP)
+        self.assertIn('className="history" role="region" aria-label={search.trim() ? "Search results across all conversations" : scopeProjectId ? "Project conversation history" : showArchived ? "Archived conversations" : "Conversation history"}', APP)
         self.assertIn('aria-busy={loadingConversations || loadingMoreConversations}', APP)
         self.assertIn('className="history-load-more" onClick={() => void loadMoreConversations()} disabled={loadingMoreConversations} aria-live="polite"', APP)
         self.assertIn('className="history-load-more transcript-load-older" onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages} aria-controls="conversation-transcript" aria-busy={loadingOlderMessages} aria-live="polite"', APP)
