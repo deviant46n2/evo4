@@ -1052,6 +1052,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("function isTaskWorkspaceOperationList(value: unknown, projectId: string | null)", AGENT_WORKSPACES)
         self.assertIn("function isTaskWorkspaceOperationDetail(value: unknown, operationId: string, expected: TaskWorkspaceOperation)", AGENT_WORKSPACES)
         self.assertIn("value.destination_path !== expected.destination_path", AGENT_WORKSPACES)
+        self.assertIn("(expected.task_workspace_id !== null && value.task_workspace_id !== expected.task_workspace_id)", AGENT_WORKSPACES)
+        self.assertIn("(expected.checkout_id !== null && value.checkout_id !== expected.checkout_id)", AGENT_WORKSPACES)
         self.assertIn("const expected = taskOperations.find(item => item.operation_id === operationId)", AGENT_WORKSPACES)
         self.assertIn("Task workspace operation list returned invalid, duplicate, or cross-project records.", AGENT_WORKSPACES)
         self.assertIn("Task workspace operation detail returned invalid, changed, or mismatched lifecycle evidence.", AGENT_WORKSPACES)
