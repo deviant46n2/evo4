@@ -712,9 +712,10 @@ type ConversationLaunchWorkspace = {
   project_id: string;
   checkout_id: string;
   configuration_id: string;
+  configuration_revision_id: string;
 };
 type ConversationLaunchProject = { project_id: string; name: string; status: string };
-type ConversationLaunchConfiguration = { configuration_id: string; status: string };
+type ConversationLaunchConfiguration = { configuration_id: string; status: string; current_revision_id: string };
 type ConversationLaunchCheckout = { checkout_id: string; canonical_path: string; availability_status: string };
 
 export function ConversationTaskLauncher({ projectId, workspaceId: conversationWorkspaceId, conversationId, onStarted, onClose, onOpenWorkspaces }: {
@@ -756,14 +757,21 @@ export function ConversationTaskLauncher({ projectId, workspaceId: conversationW
         const projects = items(projectResult, "Project").filter(item =>
           typeof item.project_id === "string" && item.status === "active") as unknown as ConversationLaunchProject[];
         const configurations = items(configurationResult, "Configuration").filter(item =>
-          typeof item.configuration_id === "string" && item.status === "active") as unknown as ConversationLaunchConfiguration[];
+          typeof item.configuration_id === "string" && item.status === "active" &&
+          typeof item.current_revision_id === "string" && item.current_revision_id.trim().length > 0) as unknown as ConversationLaunchConfiguration[];
         const projectIds = new Set(projects.map(item => item.project_id));
         const configurationIds = new Set(configurations.map(item => item.configuration_id));
         const activeProjectWorkspaces = items(workspaceResult, "Workspace").filter(item =>
           typeof item.workspace_id === "string" && typeof item.name === "string" &&
           item.project_id === projectId && item.status === "active");
-        const configuredProjectWorkspaces = activeProjectWorkspaces.filter(item =>
+        const identityMatchedProjectWorkspaces = activeProjectWorkspaces.filter(item =>
           typeof item.configuration_id === "string" && configurationIds.has(item.configuration_id));
+        const configuredProjectWorkspaces = identityMatchedProjectWorkspaces.filter(item =>
+          typeof item.configuration_revision_id === "string" &&
+          configurations.some(configuration =>
+            configuration.configuration_id === item.configuration_id &&
+            configuration.current_revision_id === item.configuration_revision_id,
+          ));
         const scopedWorkspaces = configuredProjectWorkspaces.filter(item =>
           !conversationWorkspaceId || item.workspace_id === conversationWorkspaceId);
         const candidates = scopedWorkspaces.filter(item =>
@@ -786,6 +794,7 @@ export function ConversationTaskLauncher({ projectId, workspaceId: conversationW
         if (!projectIds.has(projectId)) readiness = "This project is not active. Reactivate it before starting a coding task.";
         else if (activeProjectWorkspaces.length === 0) readiness = "No active execution workspace is registered for this project. Create or activate a workspace first.";
         else if (configurations.length === 0) readiness = "No active configuration is available. Create or activate a configuration, then assign it to a workspace.";
+        else if (configuredProjectWorkspaces.length === 0 && identityMatchedProjectWorkspaces.length > 0) readiness = "A workspace is linked to an active configuration, but not its current revision. Update the workspace configuration association before starting a task.";
         else if (configuredProjectWorkspaces.length === 0) readiness = "Active workspaces exist, but none is linked to an active configuration.";
         else if (scopedWorkspaces.length === 0 && conversationWorkspaceId) readiness = "This conversation is scoped to a workspace that is not currently eligible. Switch to a project-wide conversation or update the workspace.";
         else if (scopedWorkspaces.length > 0 && candidates.length === 0) readiness = "No registered checkout is attached to the eligible workspace. Attach an existing checkout before starting a task.";
