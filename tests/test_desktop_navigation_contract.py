@@ -227,6 +227,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("function assertMessageList(value: unknown): asserts value is Message[]", APP)
         self.assertIn('message.role !== "user" && message.role !== "assistant"', APP)
         self.assertIn('typeof message.content !== "string"', APP)
+        self.assertIn('typeof message.created_at !== "string" || !isTimestamp(message.created_at)', APP)
         self.assertGreaterEqual(APP.count("assertMessageList(rows);"), 3)
         self.assertIn('}), { projectId: scopeProjectId, workspaceId: scopeWorkspaceId });', APP)
         self.assertIn('}), { projectId, workspaceId: null });', APP)
