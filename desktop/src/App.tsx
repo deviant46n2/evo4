@@ -301,6 +301,7 @@ export default function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
   const preserveTranscriptPositionRef = useRef(false);
   const transcriptRef = useRef<HTMLDivElement>(null);
   const transcriptAnchorRef = useRef<{ scrollTop: number; scrollHeight: number } | null>(null);
@@ -452,6 +453,7 @@ export default function App() {
   const openConversation = useCallback(async (conversation: Conversation) => {
     setMobileNavOpen(false);
     shouldAutoScrollRef.current = true;
+    setShowJumpToLatest(false);
     const requestId = ++conversationOpenRequestRef.current;
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
     setLoadingOlderMessages(false);
@@ -594,6 +596,7 @@ export default function App() {
   const createConversation = useCallback(async () => {
     if (conversationCreateInFlightRef.current || projectConversationStartRef.current || busy) return;
     shouldAutoScrollRef.current = true;
+    setShowJumpToLatest(false);
     conversationCreateInFlightRef.current = true;
     setCreatingConversation(true);
     setMobileNavOpen(false);
@@ -641,6 +644,7 @@ export default function App() {
   async function startProjectConversation(projectId: string) {
     setMobileNavOpen(false);
     shouldAutoScrollRef.current = true;
+    setShowJumpToLatest(false);
     setShowArchived(false);
     if (busy || projectConversationStartRef.current || conversationCreateInFlightRef.current) return;
     projectConversationStartRef.current = true;
@@ -723,6 +727,7 @@ export default function App() {
   async function openProjectConversation(projectId: string, projectName: string, conversation: { id: string; title: string; updated_at?: string; workspace_id?: string | null }) {
     setMobileNavOpen(false);
     shouldAutoScrollRef.current = true;
+    setShowJumpToLatest(false);
     if (busy) return;
     if (projectName) setProjectNames(previous => ({ ...previous, [projectId]: projectName }));
     const workspaceId = conversation.workspace_id ?? null;
@@ -1004,6 +1009,7 @@ export default function App() {
     const text = draft.trim();
     if (!text || busy || creatingConversation || exportingConversation) return;
     shouldAutoScrollRef.current = true;
+    setShowJumpToLatest(false);
     let draftStorageKey = active ? `conversation:${active}` : `scope:${scopeKey}`;
     setError("");
     const turnScope = activeConversationScopeRef.current || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
@@ -1393,7 +1399,9 @@ export default function App() {
           <div className="welcome-note"><span>✳</span> Persistent conversations · Local-first · You stay in control</div>
         </div> : <div className="message-list" ref={transcriptRef} onScroll={event => {
           const element = event.currentTarget;
-          shouldAutoScrollRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 96;
+          const following = element.scrollHeight - element.scrollTop - element.clientHeight < 96;
+          shouldAutoScrollRef.current = following;
+          setShowJumpToLatest(!following);
         }}>
           {hasMoreMessages && <button type="button" className="history-load-more transcript-load-older" onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages} aria-live="polite">{loadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}</button>}
           {messages.map((message, index) => <article key={`${message.created_at || index}-${index}`} className={`message ${message.role}`}>
@@ -1444,6 +1452,11 @@ export default function App() {
             </details>}
           </div>)}
         </details>}
+        {showJumpToLatest && <button type="button" className="jump-to-latest" onClick={() => {
+          shouldAutoScrollRef.current = true;
+          setShowJumpToLatest(false);
+          endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+        }}>↓ Jump to latest</button>}
         <div className="composer-wrap">
           <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => { const value = e.target.value; const key = active ? `conversation:${active}` : `scope:${scopeKey}`; setDraft(value); draftsByKeyRef.current[key] = value; persistDrafts(draftsByKeyRef.current, key); }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy || creatingConversation || exportingConversation}/>
             <button className="send-button" onClick={() => void send()} disabled={busy || creatingConversation || exportingConversation || !draft.trim() || status !== "connected"} aria-label="Send message">↑</button>
