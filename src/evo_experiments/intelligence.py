@@ -49,7 +49,8 @@ def estimate_runtime(profile,sample):
     if sample.get("gpu_memory_total_mib") is not None and sample.get("gpu_memory_used_mib") is not None:
         vram=max(0,sample["gpu_memory_total_mib"]-sample["gpu_memory_used_mib"])
     ram=sample.get("ram_available_bytes")
-    return {"model_weights_mib":weights,"kv_cache_mib_estimate":kv,
+    return {"model_file_mib":weights,"model_weights_mib":weights,
+      "kv_cache_mib_estimate":kv,
       "kv_cache_method":"architecture-derived K+V estimate with 15% margin" if kv is not None else "unknown: supply architecture dimensions and KV element sizes",
       "vram_free_mib":vram,"ram_free_mib":round(ram/1048576,1) if isinstance(ram,(int,float)) else None,
       "fit_assessment":"unknown",
