@@ -305,6 +305,20 @@ function terminalTaskOutcome(status: string): { label: string; description: stri
   }
 }
 
+function taskStatusLabel(status: string): string {
+  switch (status) {
+    case "queued": return "Queued";
+    case "running": return "Running";
+    case "awaiting_approval": return "Waiting for approval";
+    case "cancel_requested": return "Cancellation requested";
+    case "completed": return "Completed";
+    case "failed": return "Failed";
+    case "cancelled": return "Cancelled";
+    case "interrupted": return "Interrupted";
+    default: return status.replaceAll("_", " ");
+  }
+}
+
 function formatConversationTime(value?: string): string {
   if (!value) return "Recently updated";
   const timestamp = new Date(value).getTime();
@@ -1538,7 +1552,7 @@ export default function App() {
           <summary>{conversationRuns.some(run => Boolean(run.pending_approval)) ? "Action needs approval" : "Task activity"} {conversationRuns.length > 0 ? `· ${conversationRuns.length}` : ""}</summary>
           {activityError && <p className="activity-error" role="status">{activityError}</p>}
           {conversationRuns.map(run => <div className="conversation-activity-row" key={run.id}>
-            <span className={`run-status ${run.background_task?.status || run.status}`} aria-label={`Task status: ${run.background_task?.status || run.status}`}>{(run.background_task?.status || run.status).replaceAll("_", " ")}</span>
+            <span className={`run-status ${run.background_task?.status || run.status}`} aria-label={`Task status: ${taskStatusLabel(run.background_task?.status || run.status)}`}>{taskStatusLabel(run.background_task?.status || run.status)}</span>
             <span>{String(run.metadata.request || run.summary || run.kind)}</span>
             <small>Started {new Date(run.started_at).toLocaleString()}{run.finished_at ? ` · Finished ${new Date(run.finished_at).toLocaleString()}` : ""}</small>
             {terminalTaskOutcome(run.background_task?.status || run.status) && <div className={`conversation-run-outcome ${run.background_task?.status || run.status}`} role="status">
