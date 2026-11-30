@@ -62,7 +62,7 @@ class ProjectSidebarNavigationTests(unittest.TestCase):
         self.assertIn('git_remote: projectWizardSource === "git" ? projectWizardGitRemote.trim() : null', APP)
         self.assertIn('/checkouts', APP)
         self.assertIn('The repository URL is saved as project metadata. This does not clone or push.', APP)
-        self.assertIn('open_github_repository_creation', APP)
+        self.assertIn('https://github.com/new', APP)
 
     def test_sidebar_sections_and_wizard_have_responsive_styles(self):
         self.assertIn('.conversations-navigation', CSS)
