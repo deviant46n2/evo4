@@ -93,7 +93,12 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Revision list returned invalid configuration ownership.', WORKSPACES)
         self.assertIn('!isWorkspace(created)', WORKSPACES)
         self.assertIn('created.configuration_revision_id !== revisionId', WORKSPACES)
-        self.assertIn('updated.workspace_id !== selected.workspace_id || updated.status !== next || updated.project_id !== selected.project_id || updated.configuration_id !== selected.configuration_id || updated.configuration_revision_id !== selected.configuration_revision_id || updated.checkout_id !== selected.checkout_id', WORKSPACES)
+        self.assertIn('updated.workspace_id !== selected.workspace_id', WORKSPACES)
+        self.assertIn('updated.status !== next', WORKSPACES)
+        self.assertIn('updated.project_id !== selected.project_id', WORKSPACES)
+        self.assertIn('updated.configuration_id !== selected.configuration_id', WORKSPACES)
+        self.assertIn('updated.configuration_revision_id !== selected.configuration_revision_id', WORKSPACES)
+        self.assertIn('updated.checkout_id !== selected.checkout_id', WORKSPACES)
         self.assertIn('item.configuration_revision_id !== selected.configuration_revision_id', WORKSPACES)
 
     def test_long_conversation_transcripts_load_older_messages_incrementally(self):
@@ -633,7 +638,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('updated.availability_status !== checkout.availability_status', PROJECTS)
         self.assertIn('Availability refresh returned an unexpected checkout identity, version, or state transition.', PROJECTS)
         self.assertIn('Checkout registration returned a different project or missing checkout identity.', PROJECTS)
-        self.assertIn('Checkout update returned a different checkout, project, or canonical path.', PROJECTS)
+        self.assertIn('Checkout update returned an unexpected identity, version, or metadata snapshot.', PROJECTS)
         self.assertIn('Availability refresh returned a different checkout, project, or canonical path.', PROJECTS)
         self.assertIn('Checkout unregister returned an unexpected identity or outcome.', PROJECTS)
 
