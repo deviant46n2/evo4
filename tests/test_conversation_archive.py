@@ -151,6 +151,14 @@ class ConversationArchiveTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must be supplied together"):
             self.store.list_conversations(before_id="conversation-id")
 
+        for timestamp in ("not-a-timestamp", "2026-01-01T00:00:00"):
+            with self.subTest(timestamp=timestamp):
+                with self.assertRaisesRegex(ValueError, "valid ISO 8601 timestamp|must include a timezone"):
+                    self.store.list_conversations(
+                        before_updated_at=timestamp,
+                        before_id="conversation-id",
+                    )
+
     def test_message_history_cursor_is_stable_when_new_messages_arrive(self):
         conversation_id = self.store.create_conversation("Cursor transcript")
         for content in ("First", "Second", "Third", "Fourth", "Fifth"):
