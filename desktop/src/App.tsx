@@ -643,7 +643,7 @@ export default function App() {
     setLoadingMoreConversations(true);
     try {
       const items = await request<Conversation[]>(`/conversations?${params.toString()}`);
-      assertConversationList(items, { projectId: scopeProjectId, workspaceId: scopeWorkspaceId });
+      assertConversationList(items, { projectId: scopeProjectId, workspaceId: scopeWorkspaceId }, true);
       if (requestId !== conversationListRequestRef.current || activeScopeKeyRef.current !== requestedScope) return;
       setConversations(current => {
         const known = new Set(current.map(item => item.id));
