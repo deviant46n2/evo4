@@ -170,8 +170,16 @@ class EvoStore:
         request_workspace = workspace_id.strip() if isinstance(workspace_id, str) else workspace_id
         if (before_updated_at is None) != (before_id is None):
             raise ValueError("before_updated_at and before_id must be supplied together")
-        if before_updated_at is not None and (not isinstance(before_updated_at, str) or not before_updated_at.strip()):
-            raise ValueError("before_updated_at must be a non-empty timestamp")
+        if before_updated_at is not None:
+            if not isinstance(before_updated_at, str) or not before_updated_at.strip():
+                raise ValueError("before_updated_at must be a non-empty timestamp")
+            try:
+                parsed_cursor_time = datetime.fromisoformat(before_updated_at.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ValueError("before_updated_at must be a valid ISO 8601 timestamp") from exc
+            if parsed_cursor_time.tzinfo is None:
+                raise ValueError("before_updated_at must include a timezone")
+            before_updated_at = parsed_cursor_time.astimezone(timezone.utc).isoformat()
         if before_id is not None and (not isinstance(before_id, str) or not before_id.strip()):
             raise ValueError("before_id must be a non-empty conversation ID")
         if request_project is None:
