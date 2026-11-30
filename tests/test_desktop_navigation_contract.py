@@ -184,6 +184,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
     def test_conversation_creation_and_transcript_responses_are_validated(self):
         self.assertIn("function validateCreatedConversation(conversation: Conversation, scope: ConversationScope)", APP)
         self.assertIn('typeof conversation?.id !== "string" || !conversation.id.trim()', APP)
+        self.assertIn('!isTimestamp(conversation.created_at) || !isTimestamp(conversation.updated_at)', APP)
+        self.assertIn('!Number.isInteger(conversation.message_count)', APP)
         self.assertIn('(conversation.project_id ?? null) !== scope.projectId', APP)
         self.assertIn('(conversation.workspace_id ?? null) !== scope.workspaceId', APP)
         self.assertIn("function assertMessageList(value: unknown): asserts value is Message[]", APP)
