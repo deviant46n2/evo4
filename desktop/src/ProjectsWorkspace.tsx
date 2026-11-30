@@ -188,6 +188,7 @@ function isProvisionResult(value: unknown): value is ProjectProvisionResult {
     typeof workspace.name === "string" && workspace.name.trim().length > 0 &&
     typeof workspace.project_id === "string" && workspace.project_id.trim().length > 0 &&
     (workspace.status === "active" || workspace.status === "archived") &&
+    Number.isInteger(workspace.version) && (workspace.version as number) > 0 &&
     typeof workspace.configuration_id === "string" && workspace.configuration_id.trim().length > 0 &&
     typeof workspace.configuration_revision_id === "string" && workspace.configuration_revision_id.trim().length > 0 &&
     (workspace.checkout_id === null || (typeof workspace.checkout_id === "string" && workspace.checkout_id.trim().length > 0)));
