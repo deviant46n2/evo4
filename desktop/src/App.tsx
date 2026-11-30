@@ -148,7 +148,7 @@ function assertConversationApprovalResult(value: unknown, approved: boolean): vo
     throw new Error("Conversation approval returned an unexpected decision.");
   }
 }
-const API = "http://127.0.0.1:8765/api/v1";
+const API = (import.meta.env.VITE_EVO_API_BASE || "http://127.0.0.1:8765/api/v1").replace(/\/$/, "");
 const FRONTEND_BUILD_TIME = __BUILD_TIME__;
 const FRONTEND_BUILD_COMMIT = __BUILD_COMMIT__;
 
