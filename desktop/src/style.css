@@ -423,3 +423,10 @@
   .mobile-scope-controls{max-width:340px}
   .breadcrumbs>span:first-child,.breadcrumbs>b{display:none}
 }
+
+
+/* Surface provider-reported completion evidence without crowding the answer. */
+.message-completion{margin-top:10px;color:#8799ad;font-size:10px;line-height:1.5}
+.message-completion>details>summary{width:max-content;max-width:100%;cursor:pointer;color:#91a7bd;font-size:10px}
+.message-completion-metrics{display:flex;flex-wrap:wrap;gap:5px 14px;margin-top:7px;color:#a9b8c8}
+.message-completion-warning{margin:0 0 7px;padding:7px 9px;border-left:2px solid #b58a55;background:#211d18;color:#e0c49b;font-size:10px}

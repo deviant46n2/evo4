@@ -11,7 +11,8 @@ type Conversation = { id: string; title: string; updated_at?: string; message_co
 type ConversationScope = { projectId: string | null; workspaceId: string | null };
 type Project = { project_id: string; name: string; status: string };
 type Workspace = { workspace_id: string; name: string; project_id: string; status: string };
-type Message = { id?: number; client_id?: string; role: "user" | "assistant"; content: string; created_at?: string | null };
+type TurnCompletion = { elapsed_seconds: number | null; ttft_seconds: number | null; prompt_tokens: number | null; completion_tokens: number | null; tokens_per_second: number | null; finish_reason: string | null; truncated: boolean };
+type Message = { id?: number; client_id?: string; role: "user" | "assistant"; content: string; created_at?: string | null; completion?: TurnCompletion };
 
 function messageKey(message: Message, index: number): string {
   return message.id !== undefined ? `message:${message.id}` : message.client_id ? `client:${message.client_id}` : `fallback:${message.created_at || "unknown"}:${index}`;
@@ -1339,6 +1340,30 @@ export default function App() {
             if (last?.role === "assistant") next[next.length - 1] = { ...last, content: last.content + token };
             return next;
           });
+        } else if (event.event === "complete") {
+          const data = event.data;
+          if (!isRecord(data) || data.conversation_id !== conversationId ||
+            !["elapsed_seconds", "ttft_seconds", "prompt_tokens", "completion_tokens", "tokens_per_second"].every(key =>
+              data[key] === null || (typeof data[key] === "number" && Number.isFinite(data[key]) && (data[key] as number) >= 0)) ||
+            (data.finish_reason !== null && typeof data.finish_reason !== "string") || typeof data.truncated !== "boolean") {
+            throw new Error("Chat completion returned invalid or mismatched turn metadata.");
+          }
+          const completion: TurnCompletion = {
+            elapsed_seconds: data.elapsed_seconds as number | null,
+            ttft_seconds: data.ttft_seconds as number | null,
+            prompt_tokens: data.prompt_tokens as number | null,
+            completion_tokens: data.completion_tokens as number | null,
+            tokens_per_second: data.tokens_per_second as number | null,
+            finish_reason: data.finish_reason as string | null,
+            truncated: data.truncated,
+          };
+          setMessages(previous => {
+            if (!isCurrentTurn()) return previous;
+            const next = [...previous];
+            const last = next[next.length - 1];
+            if (last?.role === "assistant") next[next.length - 1] = { ...last, completion };
+            return next;
+          });
         } else if (event.event === "error") {
           const data = event.data as { message?: string };
           throw new Error(data?.message || "Evo encountered an error");
@@ -1360,7 +1385,13 @@ export default function App() {
         const suffix = params.toString() ? `?${params.toString()}` : "";
         const persisted = await request<unknown>(`/conversations/${encodeURIComponent(conversationId)}/messages${suffix}`);
         assertMessageList(persisted);
-        if (isCurrentTurn()) setMessages(persisted);
+        if (isCurrentTurn()) setMessages(current => {
+          const completion = [...current].reverse().find(message => message.role === "assistant")?.completion;
+          const next = persisted as Message[];
+          const lastAssistant = [...next].reverse().find(message => message.role === "assistant");
+          if (completion && lastAssistant) lastAssistant.completion = completion;
+          return next;
+        });
       }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
@@ -1694,6 +1725,20 @@ export default function App() {
                 {message.role === "assistant" && message.content && <button className="copy-button" onClick={() => copyMessage(messageKey(message, index), message.content)}>{copied === messageKey(message, index) ? "Copied" : "Copy"}</button>}
               </div>
               <div className="message-content">{message.content ? <Markdown content={message.content}/> : busy && index === messages.length - 1 ? <span className="thinking"><i/><i/><i/> Thinking</span> : null}</div>
+              {message.role === "assistant" && message.completion && <div className="message-completion">
+                {message.completion.truncated && <p className="message-completion-warning" role="status">Response reached the model's output limit and may be incomplete.</p>}
+                <details>
+                  <summary>Response details</summary>
+                  <div className="message-completion-metrics">
+                    {message.completion.completion_tokens !== null && <span>{message.completion.completion_tokens.toLocaleString()} output tokens</span>}
+                    {message.completion.tokens_per_second !== null && <span>{message.completion.tokens_per_second.toFixed(1)} tokens/sec</span>}
+                    {message.completion.ttft_seconds !== null && <span>{message.completion.ttft_seconds.toFixed(2)}s to first token</span>}
+                    {message.completion.elapsed_seconds !== null && <span>{message.completion.elapsed_seconds.toFixed(2)}s total</span>}
+                    {message.completion.prompt_tokens !== null && <span>{message.completion.prompt_tokens.toLocaleString()} prompt tokens</span>}
+                    {message.completion.finish_reason && <span>Finish: {message.completion.finish_reason}</span>}
+                  </div>
+                </details>
+              </div> 
             </div>
           </article>)}
           {active && (conversationRuns.length > 0 || activityError) && <details className="conversation-activity" open={conversationRuns.some(run => Boolean(run.pending_approval)) || undefined}>
