@@ -21,6 +21,13 @@ A code change is not complete merely because tests pass. Rebuild the affected ru
 - Never claim tests, builds, live-model checks, or browser checks were run unless output was observed.
 - Never weaken tests or assertions to obtain a green result.
 
+## Adopt-before-build and decision records
+
+- Before implementing a substantial capability, investigate mature open-source projects and existing libraries/services. Evaluate source, license and transitive dependencies, maintenance, maturity, security, local/offline behavior, platform compatibility, operational/dependency cost, integration boundaries, and replacement cost.
+- Evo remains authoritative for its product model, projects, configurations, permissions, approvals, tasks/history, memory ownership, provenance, and resource policy. External components must integrate through bounded, replaceable contracts.
+- Record candidate assessments and decisions in `docs/OPEN-SOURCE-ADOPTION-REGISTER.md`; keep `ROADMAP.md` as the sole authority for implementation sequence and phase acceptance.
+- Do not add a production dependency solely because a prototype works. Require source/security/license review, measurable comparison, failure/recovery behavior, and a removal path.
+
 ## Architecture boundaries
 
 - SQLite remains the durable source of truth.
