@@ -105,9 +105,9 @@ No candidate becomes an adopted dependency merely by appearing in this register.
 
 The initial technical sequence is:
 
-1. With the chat-first interface now an accepted working baseline, make Phase 5 hardware/runtime management the next capability focus. Validate Evo's existing telemetry, resource admission, scheduler, and managed-execution capabilities before adding another management layer. Start with a disposable llama.cpp router prototype, keeping all user-owned inference services untouched.
+1. With the chat-first interface now an accepted working baseline, make Phase 5 hardware/runtime management the next capability focus. First validate the new persistent runtime-profile API/UI and existing resource admission/scheduler contracts. Then prototype llama.cpp router mode only in a disposable environment, keeping all user-owned inference services untouched.
 2. Keep MCP as the interoperability standard; defer implementation until a real external tool/server integration is selected.
-3. Prototype native llama.cpp router mode in a disposable environment first; evaluate llama-swap only if a cross-runtime manager is justified. Never attach either to unmanaged runtimes.
+3. After profile and admission validation, prototype native llama.cpp router mode in a disposable environment; evaluate llama-swap only if a cross-runtime manager is justified. Never attach either to unmanaged runtimes.
 4. Map Evo's existing memory implementation before comparing Mem0 on a shared, locally runnable evaluation set.
 5. Add Playwright only if current UI tests do not already provide equivalent end-to-end coverage.
 
