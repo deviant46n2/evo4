@@ -1,0 +1,249 @@
+"""Validated conversational controls for conversations and project registry.
+
+All operations reuse Evo's durable store and project services. Mutations are
+available to the assistant only through explicit user requests; filesystem
+provisioning is never inferred from a vague discussion.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from . import project_checkouts, project_provisioning
+
+
+def control_tools():
+    return [
+        {"type": "function", "function": {"name": "list_conversations",
+         "description": "List or search conversations visible in the current project/workspace scope. Read-only.",
+         "parameters": {"type": "object", "properties": {
+             "query": {"type": "string", "maxLength": 200},
+             "limit": {"type": "integer", "minimum": 1, "maximum": 30}},
+             "additionalProperties": False}}},
+        {"type": "function", "function": {"name": "create_conversation",
+         "description": "Create a new conversation when the user explicitly asks to start one. Optionally place it in an existing project/workspace by exact ID. Returns a navigation action so the UI opens it.",
+         "parameters": {"type": "object", "properties": {
+             "title": {"type": "string", "maxLength": 120},
+             "project_id": {"type": "string", "maxLength": 128},
+             "workspace_id": {"type": "string", "maxLength": 128}},
+             "additionalProperties": False}}},
+        {"type": "function", "function": {"name": "rename_conversation",
+         "description": "Rename a conversation only when the user explicitly asks. Use a visible conversation ID.",
+         "parameters": {"type": "object", "properties": {
+             "conversation_id": {"type": "string", "minLength": 1, "maxLength": 128},
+             "title": {"type": "string", "minLength": 1, "maxLength": 120}},
+             "required": ["conversation_id", "title"], "additionalProperties": False}}},
+        {"type": "function", "function": {"name": "select_conversation",
+         "description": "Open an existing conversation by exact ID or unique title. If a title is ambiguous, return choices instead of guessing.",
+         "parameters": {"type": "object", "properties": {
+             "conversation_id": {"type": "string", "maxLength": 128},
+             "title": {"type": "string", "maxLength": 200}},
+             "additionalProperties": False}}},
+        {"type": "function", "function": {"name": "list_projects",
+         "description": "List active Evo projects. Read-only.",
+         "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+        {"type": "function", "function": {"name": "create_project",
+         "description": "Create/register a project only when the user explicitly requests it. For an existing folder, provide its exact path; Evo validates and registers it. To create a new local project, provide parent_path; this provisions a new directory and starter files, so first obtain explicit confirmation of the name and parent directory. Git remote metadata is not a clone/import operation.",
+         "parameters": {"type": "object", "properties": {
+             "name": {"type": "string", "minLength": 1, "maxLength": 200},
+             "description": {"type": "string", "maxLength": 4000},
+             "path": {"type": "string", "maxLength": 4096},
+             "parent_path": {"type": "string", "maxLength": 4096},
+             "git_remote": {"type": "string", "maxLength": 2048},
+             "default_ref": {"type": "string", "maxLength": 512}},
+             "required": ["name"], "additionalProperties": False}}},
+        {"type": "function", "function": {"name": "select_project",
+         "description": "Select an existing project by exact ID or unique name. This changes the UI's selected project context for future conversations; it does not move the current conversation.",
+         "parameters": {"type": "object", "properties": {
+             "project_id": {"type": "string", "maxLength": 128},
+             "name": {"type": "string", "maxLength": 200}},
+             "additionalProperties": False}}},
+        {"type": "function", "function": {"name": "associate_current_conversation",
+         "description": "Move the current conversation into an existing project only when the user explicitly asks to put this conversation in that project. This is deferred until the current assistant turn is safely persisted.",
+         "parameters": {"type": "object", "properties": {
+             "project_id": {"type": "string", "minLength": 1, "maxLength": 128}},
+             "required": ["project_id"], "additionalProperties": False}}},
+    ]
+
+
+def _project_items(store):
+    return project_checkouts.list_projects(store, status="active")
+
+
+def _visible_conversation(store, conversation_id, project_id, workspace_id):
+    row = store.get_conversation(conversation_id, project_id=project_id, workspace_id=workspace_id)
+    if row is None or row["archived_at"] is not None:
+        raise ValueError("Conversation not found in the current scope")
+    return row
+
+
+def execute_control_tool(store, assistant, name, arguments, *, conversation_id,
+                         project_id=None, workspace_id=None):
+    if not isinstance(arguments, dict):
+        raise ValueError("Tool arguments must be an object")
+    if name == "list_conversations":
+        if set(arguments) - {"query", "limit"}:
+            raise ValueError("Unsupported list_conversations arguments")
+        limit = arguments.get("limit", 15)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 30:
+            raise ValueError("limit must be an integer between 1 and 30")
+        query = arguments.get("query", "")
+        if not isinstance(query, str) or len(query) > 200:
+            raise ValueError("query must be text of at most 200 characters")
+        rows = store.list_conversations(limit=limit, query=query or None,
+                                        project_id=project_id, workspace_id=workspace_id)
+        return {"items": [{"id": r["id"], "title": r["title"],
+                           "updated_at": r["updated_at"], "message_count": r["message_count"],
+                           "project_id": r["project_id"], "workspace_id": r["workspace_id"]}
+                          for r in rows]}
+    if name == "create_conversation":
+        if set(arguments) - {"title", "project_id", "workspace_id"}:
+            raise ValueError("Unsupported create_conversation arguments")
+        title = arguments.get("title", "New conversation")
+        if not isinstance(title, str) or not title.strip() or len(title.strip()) > 120:
+            raise ValueError("title must contain 1–120 characters")
+        target_project = arguments.get("project_id", project_id)
+        target_workspace = arguments.get("workspace_id", None if target_project != project_id else workspace_id)
+        target_project, target_workspace = store.validate_scope(target_project, target_workspace)
+        new_id = assistant.new_conversation(title.strip(), project_id=target_project,
+                                            workspace_id=target_workspace)
+        return {"created": True, "conversation": {"id": new_id, "title": title.strip(),
+                "project_id": target_project, "workspace_id": target_workspace},
+                "client_action": {"type": "open_conversation", "conversation_id": new_id,
+                                  "project_id": target_project, "workspace_id": target_workspace}}
+    if name == "rename_conversation":
+        if set(arguments) != {"conversation_id", "title"}:
+            raise ValueError("conversation_id and title are required")
+        cid, title = arguments["conversation_id"], arguments["title"]
+        if not isinstance(cid, str) or not cid.strip() or not isinstance(title, str):
+            raise ValueError("conversation_id and title must be text")
+        _visible_conversation(store, cid, project_id, workspace_id)
+        if not store.rename_conversation(cid, title, project_id=project_id, workspace_id=workspace_id):
+            raise ValueError("Conversation could not be renamed")
+        return {"renamed": True, "conversation_id": cid, "title": title.strip()}
+    if name == "select_conversation":
+        if set(arguments) not in ({"conversation_id"}, {"title"}):
+            raise ValueError("Provide exactly one of conversation_id or title")
+        if "conversation_id" in arguments:
+            cid = arguments["conversation_id"]
+            if not isinstance(cid, str) or not cid.strip():
+                raise ValueError("conversation_id must be non-empty text")
+            row = _visible_conversation(store, cid, project_id, workspace_id)
+        else:
+            title = arguments["title"]
+            if not isinstance(title, str) or not title.strip():
+                raise ValueError("title must be non-empty text")
+            rows = store.list_conversations(limit=10, query=title.strip(),
+                                            project_id=project_id, workspace_id=workspace_id)
+            exact = [r for r in rows if r["title"].casefold() == title.strip().casefold()]
+            matches = exact or list(rows)
+            if not matches:
+                raise ValueError("No matching conversation was found in the current scope")
+            if len(matches) > 1:
+                return {"ambiguous": True, "choices": [{"id": r["id"], "title": r["title"],
+                        "updated_at": r["updated_at"]} for r in matches[:10]]}
+            row = matches[0]
+        return {"selected": True, "conversation": {"id": row["id"], "title": row["title"],
+                "project_id": row["project_id"], "workspace_id": row["workspace_id"]},
+                "client_action": {"type": "open_conversation", "conversation_id": row["id"],
+                                  "project_id": row["project_id"], "workspace_id": row["workspace_id"]}}
+    if name == "list_projects":
+        if arguments:
+            raise ValueError("list_projects takes no arguments")
+        return {"items": [{"project_id": p["project_id"], "name": p["name"],
+                           "description": p["description"], "project_type": p["project_type"]}
+                          for p in _project_items(store)]}
+    if name == "create_project":
+        if set(arguments) - {"name", "description", "path", "parent_path", "git_remote", "default_ref"}:
+            raise ValueError("Unsupported create_project arguments")
+        name_value = arguments.get("name")
+        description = arguments.get("description", "")
+        path = arguments.get("path")
+        parent_path = arguments.get("parent_path")
+        if not isinstance(name_value, str) or not name_value.strip():
+            raise ValueError("name is required")
+        if not isinstance(description, str) or len(description) > 4000:
+            raise ValueError("description must be text of at most 4000 characters")
+        if len(name_value.strip()) > 200:
+            raise ValueError("name must be at most 200 characters")
+        if bool(path) == bool(parent_path):
+            raise ValueError("Provide exactly one of path (existing folder) or parent_path (create a new local project)")
+        if path:
+            if not isinstance(path, str) or not path.strip() or len(path) > 4096:
+                raise ValueError("path must be a directory path of at most 4096 characters")
+            project, checkout = project_checkouts.register_project_and_checkout(
+                store, name_value.strip(), path=path.strip(), description=description,
+                git_remote=arguments.get("git_remote"),
+                default_ref=arguments.get("default_ref"))
+            return {"created": True, "project": {"project_id": project["project_id"],
+                    "name": project["name"], "path": checkout["canonical_path"]},
+                    "client_action": {"type": "select_project", "project_id": project["project_id"]}}
+        if not isinstance(parent_path, str) or not parent_path.strip() or len(parent_path) > 4096:
+            raise ValueError("parent_path must be a directory path of at most 4096 characters")
+        if arguments.get("git_remote") or arguments.get("default_ref"):
+            raise ValueError("Git remote metadata is not accepted for new local project provisioning; use an existing checkout or a supported import workflow")
+        result = project_provisioning.provision_project(store, name_value.strip(), parent_path.strip(),
+                                                        description=description)
+        return {"created": True, "project": {"project_id": result["project"]["project_id"],
+                "name": result["project"]["name"], "path": result["canonical_path"]},
+                "client_action": {"type": "select_project", "project_id": result["project"]["project_id"]}}
+    if name == "select_project":
+        if set(arguments) not in ({"project_id"}, {"name"}):
+            raise ValueError("Provide exactly one of project_id or name")
+        projects = _project_items(store)
+        if "project_id" in arguments:
+            matches = [p for p in projects if p["project_id"] == arguments["project_id"]]
+        else:
+            value = arguments["name"]
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("name must be non-empty text")
+            matches = [p for p in projects if p["name"].casefold() == value.strip().casefold()]
+        if not matches:
+            raise ValueError("No active project matched")
+        if len(matches) > 1:
+            return {"ambiguous": True, "choices": [{"project_id": p["project_id"], "name": p["name"]}
+                                                    for p in matches]}
+        project = matches[0]
+        return {"selected": True, "project": {"project_id": project["project_id"], "name": project["name"]},
+                "client_action": {"type": "select_project", "project_id": project["project_id"]}}
+    if name == "associate_current_conversation":
+        if set(arguments) != {"project_id"}:
+            raise ValueError("project_id is required")
+        target_id = arguments["project_id"]
+        project = project_checkouts.get_project(store, target_id)
+        if project["status"] != "active":
+            raise ValueError("The target project is not active")
+        current = store.get_conversation_record(conversation_id)
+        if current is None:
+            raise ValueError("Current conversation not found")
+        # Defer until the current assistant message has been persisted under its
+        # original scope; the assistant turn applies this immediately afterwards.
+        return {"association_pending": True, "project": {"project_id": project["project_id"],
+                "name": project["name"]}, "deferred_action": {
+                    "type": "associate_conversation", "conversation_id": conversation_id,
+                    "project_id": project["project_id"]}}
+    raise ValueError(f"Unsupported conversational control tool: {name}")
+
+
+def apply_deferred_action(store, action):
+    if not isinstance(action, dict) or action.get("type") != "associate_conversation":
+        raise ValueError("Unsupported deferred conversational action")
+    conversation_id = action.get("conversation_id")
+    project_id = action.get("project_id")
+    project = project_checkouts.get_project(store, project_id)
+    if project["status"] != "active":
+        raise ValueError("The target project is not active")
+    with store.lock:
+        row = store.db.execute(
+            "SELECT project_id, workspace_id FROM conversations WHERE id=?", (conversation_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError("Conversation not found")
+        store.validate_scope(project_id, None)
+        store.db.execute(
+            "UPDATE conversations SET project_id=?, workspace_id=NULL, updated_at=? WHERE id=?",
+            (project_id, __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+             conversation_id),
+        )
+        store.db.commit()
+    return {"type": "open_conversation", "conversation_id": conversation_id,
+            "project_id": project_id, "workspace_id": None}

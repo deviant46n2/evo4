@@ -2,7 +2,8 @@ import { Children, isValidElement, useCallback, useEffect, useLayoutEffect, useR
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import "./style.css";
-import { AgentsWorkspace, ConversationTaskLauncher, ConversationTaskReview, MemoryWorkspace, HardwareWorkspace, ExperimentsWorkspace } from "./Workspaces";
+import { AgentsWorkspace, ConversationTaskReview, MemoryWorkspace, HardwareWorkspace, ExperimentsWorkspace } from "./Workspaces";
+import { SettingsWorkspace } from "./SettingsWorkspace";
 import { ConfigurationsWorkspace } from "./ConfigurationsWorkspace";
 import { ProjectsWorkspace } from "./ProjectsWorkspace";
 import { WorkspaceRegistryWorkspace } from "./WorkspaceRegistryWorkspace";
@@ -147,7 +148,7 @@ function assertConversationApprovalResult(value: unknown, approved: boolean): vo
     throw new Error("Conversation approval returned an unexpected decision.");
   }
 }
-const API = "http://127.0.0.1:8765/api/v1";
+const API = (import.meta.env.VITE_EVO_API_BASE || "http://127.0.0.1:8765/api/v1").replace(/\/$/, "");
 const FRONTEND_BUILD_TIME = __BUILD_TIME__;
 const FRONTEND_BUILD_COMMIT = __BUILD_COMMIT__;
 
@@ -430,7 +431,7 @@ function Markdown({ content }: { content: string }) {
 }
 
 export default function App() {
-  const [view, setView] = useState<"chat" | "agents" | "memory" | "hardware" | "experiments" | "configurations" | "projects" | "workspaces">("chat");
+  const [view, setView] = useState<"chat" | "agents" | "memory" | "hardware" | "experiments" | "configurations" | "projects" | "workspaces" | "settings">("chat");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try { return localStorage.getItem("evo.desktop.sidebar-collapsed.v1") === "true"; }
@@ -483,8 +484,6 @@ export default function App() {
   const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
   const [cancellingRunId, setCancellingRunId] = useState<string | null>(null);
   const [focusedAgentRun, setFocusedAgentRun] = useState<string | null>(null);
-  const [taskLauncherOpen, setTaskLauncherOpen] = useState(false);
-  const [taskActivityRefresh, setTaskActivityRefresh] = useState(0);
   const [taskStatusAnnouncement, setTaskStatusAnnouncement] = useState("");
   const taskStatusSnapshotRef = useRef<{ conversationId: string | null; statuses: Map<string, string> }>({
     conversationId: null,
@@ -793,7 +792,7 @@ export default function App() {
       alive = false;
       window.clearInterval(interval);
     };
-  }, [view, active, activeConversationScope, scopeProjectId, scopeWorkspaceId, taskActivityRefresh]);
+  }, [view, active, activeConversationScope, scopeProjectId, scopeWorkspaceId]);
 
   // Announce only real task-state transitions. The five-second activity refresh
   // must not repeatedly speak unchanged status to assistive-technology users.
@@ -992,10 +991,9 @@ export default function App() {
     }
   }, [busy, showArchived, scopeProjectId, scopeWorkspaceId, scopeBodyFor, refreshConversations, setConversationScope]);
 
-  async function startProjectConversation(projectId: string, launchTask = false) {
+  async function startProjectConversation(projectId: string) {
     setMobileNavOpen(false);
     setShowArchived(false);
-    setTaskLauncherOpen(false);
     if (busy || projectConversationStartRef.current || conversationCreateInFlightRef.current) return;
     shouldAutoScrollRef.current = true;
     setShowJumpToLatest(false);
@@ -1034,7 +1032,6 @@ export default function App() {
       });
       setActiveConversation(conversation);
       setActive(conversation.id);
-      setTaskLauncherOpen(launchTask);
       setMessages([]);
       setHasMoreMessages(false);
       setLoadingOlderMessages(false);
@@ -1124,6 +1121,86 @@ export default function App() {
       }
     } finally {
       if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) setLoadingMessages(false);
+    }
+  }
+
+  async function applyConversationalActions(actions: Array<Record<string, unknown>>) {
+    for (const action of actions) {
+      if (action.type === "select_project") {
+        if (typeof action.project_id !== "string" || !action.project_id.trim()) continue;
+        switchScope(action.project_id, null);
+        setExpandedProjectId(action.project_id);
+        setView("chat");
+        try {
+          const registry = await request<unknown>("/projects?status=active");
+          assertProjectRegistry(registry);
+          setProjects(registry.items);
+          setProjectNames(previous => ({
+            ...previous,
+            ...Object.fromEntries(registry.items.map(project => [project.project_id, project.name])),
+          }));
+        } catch (e) {
+          setError(e instanceof Error ? e.message : String(e));
+        }
+        continue;
+      }
+      if (action.type !== "open_conversation" ||
+          typeof action.conversation_id !== "string" || !action.conversation_id.trim()) continue;
+      const projectId = typeof action.project_id === "string" && action.project_id ? action.project_id : null;
+      const workspaceId = typeof action.workspace_id === "string" && action.workspace_id ? action.workspace_id : null;
+      if (workspaceId && !projectId) {
+        setError("Evo returned a workspace conversation without its project scope.");
+        continue;
+      }
+      const scope: ConversationScope = { projectId, workspaceId };
+      const requestedScope = `${projectId || "global"}:${workspaceId || ""}`;
+      activeScopeKeyRef.current = requestedScope;
+      conversationListRequestRef.current += 1;
+      const requestId = ++conversationOpenRequestRef.current;
+      setScopeProjectId(projectId);
+      setScopeWorkspaceId(workspaceId);
+      setConversationScope(scope);
+      activeRef.current = action.conversation_id;
+      setActive(action.conversation_id);
+      setActiveConversation({
+        id: action.conversation_id,
+        title: typeof action.title === "string" && action.title.trim() ? action.title : "Conversation",
+        project_id: projectId,
+        workspace_id: workspaceId,
+      });
+      setMessages([]);
+      setConversations([]);
+      setLoadingMessages(true);
+      setView("chat");
+      setSearch("");
+      setError("");
+      try {
+        const params = new URLSearchParams({ limit: "100", offset: "0" });
+        if (projectId) params.set("project_id", projectId);
+        if (workspaceId) params.set("workspace_id", workspaceId);
+        const rows = await request<Message[]>(`/conversations/${encodeURIComponent(action.conversation_id)}/messages?${params.toString()}`);
+        assertMessageList(rows);
+        if (requestId !== conversationOpenRequestRef.current || activeScopeKeyRef.current !== requestedScope) continue;
+        setMessages(rows);
+        setHasMoreMessages(rows.length === 100);
+        const listParams = new URLSearchParams({ limit: "100" });
+        if (projectId) listParams.set("project_id", projectId);
+        if (workspaceId) listParams.set("workspace_id", workspaceId);
+        const items = await request<Conversation[]>(`/conversations?${listParams.toString()}`);
+        assertConversationList(items, scope);
+        if (requestId !== conversationOpenRequestRef.current || activeScopeKeyRef.current !== requestedScope) continue;
+        setConversations(items);
+        const selected = items.find(item => item.id === action.conversation_id);
+        if (selected) setActiveConversation(selected);
+        setDraft(draftsByKeyRef.current[`conversation:${action.conversation_id}`] || "");
+        setMobileNavOpen(false);
+      } catch (e) {
+        if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) {
+          setError(e instanceof Error ? e.message : String(e));
+        }
+      } finally {
+        if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) setLoadingMessages(false);
+      }
     }
   }
 
@@ -1433,6 +1510,7 @@ export default function App() {
     let streamAccepted = false;
     let streamCompleted = false;
     let serverReportedTurnError = false;
+    let controlActions: Array<Record<string, unknown>> = [];
     const isCurrentTurn = () => activeRef.current === conversationId &&
       scopeKeyFor(activeConversationScopeRef.current || turnScope) === requestedScope;
     setBusy(true);
@@ -1507,9 +1585,12 @@ export default function App() {
           if (!isRecord(data) || data.conversation_id !== conversationId ||
             !["elapsed_seconds", "ttft_seconds", "prompt_tokens", "completion_tokens", "tokens_per_second"].every(key =>
               data[key] === null || (typeof data[key] === "number" && Number.isFinite(data[key]) && (data[key] as number) >= 0)) ||
-            (data.finish_reason !== null && typeof data.finish_reason !== "string") || typeof data.truncated !== "boolean") {
+            (data.finish_reason !== null && typeof data.finish_reason !== "string") || typeof data.truncated !== "boolean" ||
+            (data.control_actions !== undefined && (!Array.isArray(data.control_actions) ||
+              data.control_actions.some(action => !isRecord(action) || typeof action.type !== "string")))) {
             throw new Error("Chat completion returned invalid or mismatched turn metadata.");
           }
+          controlActions = Array.isArray(data.control_actions) ? data.control_actions as Array<Record<string, unknown>> : [];
           streamCompleted = true;
           const completion: TurnCompletion = {
             elapsed_seconds: data.elapsed_seconds as number | null,
@@ -1546,7 +1627,13 @@ export default function App() {
       // Reconcile with the durable transcript after the stream closes. The
       // database is authoritative if a provider emits unusual chunk framing.
       if (conversationId && activeRef.current === conversationId) {
-        const params = scopeParamsFor(turnScope);
+        const reassigned = controlActions.find(action =>
+          action.type === "open_conversation" && action.conversation_id === conversationId);
+        const reconciliationScope = reassigned ? {
+          projectId: typeof reassigned.project_id === "string" ? reassigned.project_id : null,
+          workspaceId: typeof reassigned.workspace_id === "string" ? reassigned.workspace_id : null,
+        } : turnScope;
+        const params = scopeParamsFor(reconciliationScope);
         const suffix = params.toString() ? `?${params.toString()}` : "";
         const persisted = await request<unknown>(`/conversations/${encodeURIComponent(conversationId)}/messages${suffix}`);
         assertMessageList(persisted);
@@ -1562,6 +1649,7 @@ export default function App() {
           return next;
         });
       }
+      if (controlActions.length) await applyConversationalActions(controlActions);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (isCurrentTurn()) setError(message);
@@ -1854,7 +1942,7 @@ export default function App() {
                 <div className="project-navigation-actions">
                   <button type="button" onClick={() => { switchScope(project.project_id, null); setView("projects"); setMobileNavOpen(false); }}>Overview</button>
                   <button type="button" onClick={() => { switchScope(project.project_id, null); setView("workspaces"); setMobileNavOpen(false); }}>Workspaces</button>
-                  <button type="button" onClick={() => void startProjectConversation(project.project_id, false)} disabled={busy || creatingConversation}>＋ New chat</button>
+                  <button type="button" onClick={() => void startProjectConversation(project.project_id)} disabled={busy || creatingConversation}>＋ New chat</button>
                   <button type="button" onClick={() => { setView("projects"); setMobileNavOpen(false); }}>Project details and settings →</button>
                 </div>
 
@@ -1905,7 +1993,8 @@ export default function App() {
       <div className="nav-label">SYSTEM</div>
       <button className={"nav-item " + (view === "hardware" ? "selected" : "")} title="Hardware" aria-label="Hardware" aria-current={view === "hardware" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("hardware"); }}><span className="nav-icon">▥</span> Hardware {view === "hardware" && <span className="nav-current">CURRENT</span>}</button>
       <button className={"nav-item " + (view === "experiments" ? "selected" : "")} title="Experiments" aria-label="Experiments" aria-current={view === "experiments" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("experiments"); }}><span className="nav-icon">⌁</span> Experiments {view === "experiments" && <span className="nav-current">CURRENT</span>}</button>
-      <button className={"nav-item " + (view === "configurations" ? "selected" : "")} title="Configurations" aria-label="Configurations" aria-current={view === "configurations" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("configurations"); }}><span className="nav-icon">⚙</span> Configurations {view === "configurations" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "configurations" ? "selected" : "")} title="AI Configurations" aria-label="AI Configurations" aria-current={view === "configurations" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("configurations"); }}><span className="nav-icon">⧉</span> AI Configurations {view === "configurations" && <span className="nav-current">CURRENT</span>}</button>
+      <button className={"nav-item " + (view === "settings" ? "selected" : "")} title="Settings" aria-label="Settings" aria-current={view === "settings" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("settings"); }}><span className="nav-icon">⚙</span> Settings {view === "settings" && <span className="nav-current">CURRENT</span>}</button>
       <button className={"nav-item " + (view === "workspaces" ? "selected" : "")} title="Workspaces" aria-label="Workspaces" aria-current={view === "workspaces" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("workspaces"); }}><span className="nav-icon">▦</span> Workspaces {view === "workspaces" && <span className="nav-current">CURRENT</span>}</button>
       <div className="sidebar-bottom" title={`${import.meta.env.DEV ? "FE DEV SERVER" : `FE ${formatBuildTime(FRONTEND_BUILD_TIME)} (${FRONTEND_BUILD_COMMIT || "unknown"})`} / ${status === "connected" ? (health?.backend_revision || health?.build?.backend_revision || "BE unknown") : "BE unavailable"}`}><span className={status === "connected" ? "status-dot" : "status-dot offline"}/><div><strong>{status === "connected" ? "Evo connected" : status === "offline" ? "API unavailable" : "Connecting…"}</strong><small>{health?.provider || "Local provider"}{health?.model ? ` · ${health.model}` : ""}</small></div></div>
     </aside>
@@ -1935,7 +2024,7 @@ export default function App() {
       <header className="topbar">
         <button type="button" className="desktop-sidebar-toggle" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-controls="primary-navigation" aria-expanded={!sidebarCollapsed} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setSidebarCollapsed(value => !value)}>{sidebarCollapsed ? "☰" : "⇤"}</button>
         <button type="button" className="mobile-nav-toggle" ref={mobileNavToggleRef} aria-label={mobileNavOpen ? "Close navigation" : "Open navigation"} aria-controls="primary-navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(open => !open)}>{mobileNavOpen ? "×" : "☰"}</button>
-        <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "Configurations" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{view === "chat" && <span className="conversation-header-title" title={activeConversation?.title || "New conversation"}>{activeConversation?.title || "New conversation"}</span>}{headerProjectId && <><b>/</b><span className="breadcrumb-project">{projectNames[headerProjectId] || projects.find(project => project.project_id === headerProjectId)?.name || "Project"}</span></>}{headerWorkspaceId && <><b>/</b><span className="breadcrumb-project">{headerWorkspaceName}</span></>}{headerIsGlobal && <><b>/</b><span className="breadcrumb-project">Global</span></>}</div>
+        <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "hardware" ? "Hardware" : view === "projects" ? "Projects" : view === "configurations" ? "AI Configurations" : view === "settings" ? "Settings" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{view === "chat" && <span className="conversation-header-title" title={activeConversation?.title || "New conversation"}>{activeConversation?.title || "New conversation"}</span>}{headerProjectId && <><b>/</b><span className="breadcrumb-project">{projectNames[headerProjectId] || projects.find(project => project.project_id === headerProjectId)?.name || "Project"}</span></>}{headerWorkspaceId && <><b>/</b><span className="breadcrumb-project">{headerWorkspaceName}</span></>}{headerIsGlobal && <><b>/</b><span className="breadcrumb-project">Global</span></>}</div>
       <div className="topbar-right">
           {view === "chat" && active && activeConversation && <button type="button" className="quiet-button" onClick={() => void setConversationArchived(activeConversation, !activeConversation.archived_at)} disabled={conversationActionBusy || busy || exportingConversation} aria-label={activeConversation.archived_at ? "Restore active conversation" : "Archive active conversation"}>{activeConversation.archived_at ? "Restore chat" : "Archive chat"}</button>}
           {view === "chat" && active && <button type="button" className="quiet-button" onClick={() => void exportActiveConversation()} disabled={exportingConversation || busy} aria-busy={exportingConversation}>{exportingConversation ? "Exporting…" : "Export chat"}</button>}
@@ -2058,7 +2147,6 @@ export default function App() {
         </details>}
           <div ref={endRef}/>
         </div>}
-        {taskLauncherOpen && active && activeConversationScope?.projectId && <ConversationTaskLauncher key={active} projectId={activeConversationScope.projectId} workspaceId={activeConversationScope.workspaceId} conversationId={active} onClose={() => setTaskLauncherOpen(false)} onOpenWorkspaces={() => { setTaskLauncherOpen(false); setView("workspaces"); }} onStarted={() => { setTaskLauncherOpen(false); setTaskActivityRefresh(value => value + 1); }}/>}
         {showJumpToLatest && <button type="button" className="jump-to-latest" aria-controls="conversation-transcript" onClick={() => {
           shouldAutoScrollRef.current = true;
           setShowJumpToLatest(false);
@@ -2068,9 +2156,9 @@ export default function App() {
           <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => { const value = e.target.value; const key = active ? `conversation:${active}` : `scope:${scopeKey}`; setDraft(value); draftsByKeyRef.current[key] = value; persistDrafts(draftsByKeyRef.current, key); }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy || creatingConversation || exportingConversation}/>
             <button className="send-button" onClick={() => void send()} disabled={busy || creatingConversation || exportingConversation || !draft.trim() || status !== "connected"} aria-label="Send message">↑</button>
           </div>
-          <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span className="composer-turn-status" role="status" aria-live="polite" aria-atomic="true">{turnPhase === "sending" ? "Sending message…" : turnPhase === "waiting" ? "Waiting for model response…" : turnPhase === "streaming" ? "Generating response…" : ""}</span>{busy && <span className="composer-limit-note">This response cannot be stopped yet</span>}{active && activeConversationScope?.projectId && <button className="quiet-button" onClick={() => setTaskLauncherOpen(value => !value)} aria-expanded={taskLauncherOpen}>{taskLauncherOpen ? "Close task launcher" : "Start coding task"}</button>}</div>
+          <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span className="composer-turn-status" role="status" aria-live="polite" aria-atomic="true">{turnPhase === "sending" ? "Sending message…" : turnPhase === "waiting" ? "Waiting for model response…" : turnPhase === "streaming" ? "Generating response…" : ""}</span>{busy && <span className="composer-limit-note">This response cannot be stopped yet</span>}</div>
         </div>
-      </section> : view === "agents" ? <AgentsWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope} onOpenConversation={openOriginatingConversation}/> : view === "memory" ? <MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }} onStartTask={(projectId) => { void startProjectConversation(projectId, true); }} onOpenConversation={(projectId, projectName, conversation) => { void openProjectConversation(projectId, projectName, conversation); }} onOpenRun={openProjectRun} onOpenWorkspaces={(projectId) => { switchScope(projectId, null); setView("workspaces"); }} onOpenConfigurations={() => setView("configurations")}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
+      </section> : view === "agents" ? <AgentsWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope} onOpenConversation={openOriginatingConversation}/> : view === "memory" ? <MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace onStartConversation={(projectId) => { void startProjectConversation(projectId); }} onOpenConversation={(projectId, projectName, conversation) => { void openProjectConversation(projectId, projectName, conversation); }} onOpenRun={openProjectRun} onOpenWorkspaces={(projectId) => { switchScope(projectId, null); setView("workspaces"); }} onOpenConfigurations={() => setView("configurations")}/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "settings" ? <SettingsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
     </main>
       {projectWizardOpen && <div className="project-wizard-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !projectWizardBusy) setProjectWizardOpen(false); }}>
         <section className="project-wizard" role="dialog" aria-modal="true" aria-labelledby="project-wizard-title">

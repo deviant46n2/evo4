@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
-const API = "http://127.0.0.1:8765/api/v1";
+const API = (import.meta.env.VITE_EVO_API_BASE || "http://127.0.0.1:8765/api/v1").replace(/\/$/, "");
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(API + path, init);
   if (!response.ok) {

@@ -204,9 +204,13 @@ def create_app(config_path="config.toml", provider_name=None):
         raise
     lab_db = ResultsDB(config.database)
     assistant = EvoAssistant(config, store=store)
+    from .settings import initialize_settings
+    initialize_settings(store, assistant)
     app = FastAPI(title="Evo 4 Local API", version="0.1.0")
     from .platform_registry_api import build_configuration_router
     app.include_router(build_configuration_router(store))
+    from .settings_api import build_settings_router
+    app.include_router(build_settings_router(store, assistant))
     from .project_checkouts_api import build_project_checkout_router
     app.include_router(build_project_checkout_router(store))
     from .workspaces_api import build_workspace_router
@@ -2257,6 +2261,7 @@ def create_app(config_path="config.toml", provider_name=None):
                             project_id=validated_project_id,
                             workspace_id=validated_workspace_id,
                             invocation_id=invocation_id,
+                            allow_settings=runtime is None,
                         )
                     publish({
                         "event": "complete",
@@ -2269,6 +2274,7 @@ def create_app(config_path="config.toml", provider_name=None):
                             "tokens_per_second": result.get("tokens_per_second"),
                             "finish_reason": result.get("finish_reason"),
                             "truncated": bool(result.get("truncated", False)),
+                            "control_actions": result.get("control_actions", []),
                         },
                     })
                 except Exception as exc:
