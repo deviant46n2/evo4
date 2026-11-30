@@ -1,6 +1,8 @@
 import inspect
 import json
 import re
+from .provider import OpenAICompatibleProvider
+from .store import EvoStore
 
 _RESTORE_SETTING_CHANGE_ID = re.compile(
     r"^\s*(?:(?:please|can you|could you|would you)\s+)?"
@@ -16,9 +18,6 @@ def explicit_settings_restore_change_id(user_text):
     match = _RESTORE_SETTING_CHANGE_ID.search(user_text or "")
     return int(match.group(1)) if match else None
 
-
-from .provider import OpenAICompatibleProvider
-from .store import EvoStore
 
 class EvoAssistant:
     def __init__(self, config, store=None, provider=None):
