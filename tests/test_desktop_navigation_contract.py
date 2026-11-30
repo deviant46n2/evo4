@@ -1294,6 +1294,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("{readinessMessage ||", AGENT_WORKSPACES)
 
 
+    def test_agent_task_inspection_uses_human_readable_lifecycle_labels(self):
+        self.assertIn("function taskStatusLabel(status: string)", AGENT_WORKSPACES)
+        self.assertIn('case "awaiting_approval": return "Waiting for approval"', AGENT_WORKSPACES)
+        self.assertIn('case "cancel_requested": return "Cancellation requested"', AGENT_WORKSPACES)
+        self.assertIn("aria-label={`Task status: ${taskStatusLabel(detail.background_task?.status || detail.status)}`}", AGENT_WORKSPACES)
+        self.assertIn("taskStatusLabel(run.status)", AGENT_WORKSPACES)
+
+
     def test_conversation_task_statuses_use_human_readable_labels(self):
         self.assertIn("function taskStatusLabel(status: string)", APP)
         self.assertIn('case "awaiting_approval": return "Waiting for approval"', APP)
