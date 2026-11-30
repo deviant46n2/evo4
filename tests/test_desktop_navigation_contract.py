@@ -1445,6 +1445,15 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('role="list" aria-label="Execution artifacts"', AGENT_WORKSPACES)
 
 
+    def test_agent_plan_and_execution_details_preserve_exact_argv(self):
+        self.assertIn("JSON.stringify(command)", AGENT_WORKSPACES)
+        self.assertIn("JSON.stringify(check.command)", AGENT_WORKSPACES)
+        self.assertIn("JSON.stringify(execution.argv)", AGENT_WORKSPACES)
+        self.assertNotIn('command.join(" ")', AGENT_WORKSPACES)
+        self.assertNotIn('check.command.join(" ")', AGENT_WORKSPACES)
+        self.assertNotIn('execution.argv.join(" ")', AGENT_WORKSPACES)
+
+
     def test_execution_evidence_preserves_exact_argv_boundaries(self):
         self.assertIn("JSON.stringify(execution.argv)", AGENT_WORKSPACES)
         self.assertNotIn('execution.argv.join(" ")', AGENT_WORKSPACES)
