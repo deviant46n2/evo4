@@ -505,6 +505,33 @@ class ConversationScopeValidationTests(unittest.TestCase):
                                     {"title": "renamed"})
         self.assertEqual(status, 200)
 
+    def test_delete_scoped_conversation_removes_its_transcript(self):
+        status, body = asgi_request(
+            self.app, "POST", "/api/v1/conversations",
+            {"title": "Delete scoped history", "project_id": self.project["project_id"],
+             "workspace_id": self.workspace["workspace_id"]},
+        )
+        self.assertEqual(status, 201)
+        conversation_id = body["id"]
+        self.store.add_message(
+            conversation_id, "user", "Private transcript",
+            project_id=self.project["project_id"], workspace_id=self.workspace["workspace_id"],
+        )
+
+        scope = f"?project_id={self.project['project_id']}&workspace_id={self.workspace['workspace_id']}"
+        status, result = asgi_request(
+            self.app, "DELETE", f"/api/v1/conversations/{conversation_id}{scope}",
+        )
+        self.assertEqual(status, 200)
+        self.assertIsNone(result)
+        self.assertIsNone(self.store.get_conversation(conversation_id))
+        self.assertEqual([], self.store.get_messages(conversation_id))
+
+        status, missing = asgi_request(
+            self.app, "GET", f"/api/v1/conversations/{conversation_id}/messages{scope}",
+        )
+        self.assertEqual(status, 404)
+
     def test_global_backward_compat(self):
         status, body = asgi_request(self.app, "POST", "/api/v1/conversations", {"title": "global"})
         self.assertEqual(status, 201)
