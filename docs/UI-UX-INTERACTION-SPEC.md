@@ -493,3 +493,8 @@ Conversation activity distinguishes the four terminal background-task outcomes: 
 ## Returning from project task activity to conversation
 
 When a recent project task is linked to a conversation that is also present in the project activity list, its primary navigation action returns directly to that conversation instead of diverting the user into the Agents workspace. Tasks without a currently available matching conversation retain the Inspect action as a fallback. Project task rows show the recorded start and finish timestamps when available and expose the recorded run summary without inferring a result from timestamps or status alone.
+
+
+## Specific task-launch prerequisite guidance
+
+When no executable workspace is available, the conversation task launcher identifies the first actionable blocker from the registry evidence it loaded: inactive project, no active project workspace, no active configuration, no workspace linked to an active configuration, conversation/workspace scope mismatch, missing checkout association, or checkout availability not confirmed. It retains a direct route to workspace management. It does not imply that a workspace is executable merely because its registry record is active, and it does not bypass existing project/workspace/configuration/checkout admission checks.
