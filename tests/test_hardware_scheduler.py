@@ -116,9 +116,15 @@ class WorkloadSchedulerTests(unittest.TestCase):
         legacy = sqlite3.connect(":memory:")
         legacy.row_factory = sqlite3.Row
         legacy.executescript(legacy_schema)
+        legacy.execute(
+            "INSERT INTO workload_jobs (id,name,created_at,updated_at) VALUES ('legacy-job','Legacy job','2026-11-21T12:00:00+00:00','2026-11-21T12:00:00+00:00')")
+        legacy.commit()
         initialize_scheduler(legacy)
         columns = {row[1] for row in legacy.execute("PRAGMA table_info(workload_jobs)")}
         self.assertIn("runtime_profile_id", columns)
+        migrated = next(item for item in list_jobs(legacy)["jobs"] if item["id"] == "legacy-job")
+        self.assertEqual(migrated["name"], "Legacy job")
+        self.assertIsNone(migrated["runtime_profile_id"])
         legacy.close()
 
     def test_dispatch_reserves_only_with_headroom(self):
