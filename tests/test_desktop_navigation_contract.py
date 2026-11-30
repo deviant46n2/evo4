@@ -368,7 +368,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('role="menuitem" disabled={conversationActionBusy} onClick={() => { setConversationActionMenu(null); openConversationDialog("rename", conversation); }}>Rename…</button>', APP)
         self.assertIn('role="menu" aria-label={`Actions for ${conversation.title}`}', APP)
         self.assertIn('aria-label={`Actions for ${conversation.title}`}', APP)
-        self.assertIn('aria-label={`Delete ${conversation.title}`} title="Delete"', APP)
+        self.assertIn('role="menuitem" className="conversation-delete-action" disabled={conversationActionBusy || (active === conversation.id && (busy || exportingConversation))} onClick={() => { setConversationActionMenu(null); openConversationDialog("delete", conversation); }}>Delete…</button>', APP)
         self.assertIn("@media(hover:none){.history-actions{opacity:1}", CSS)
         self.assertIn(".history-actions button:focus-visible{outline:2px solid", CSS)
 
