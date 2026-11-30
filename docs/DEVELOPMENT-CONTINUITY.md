@@ -50,14 +50,28 @@ The next phases are hardware/model-runtime management, the GPT-6-to-Evo local de
 
 Do not resume the live multi-participant cooperative benchmark merely because its design and accounting infrastructure exist. It is deferred to Phase 10 unless the user explicitly changes priority.
 
+## Development operating policy
+
+The binding collaboration rules live in `AGENTS.md`. The current operating agreement is:
+- The user is the Vision Officer and retains product direction, consequential decisions, and formal phase acceptance.
+- GPT-6 is technical lead and primary production-code author. It investigates, designs, implements, tests, documents, integrates, reviews, and commits directly through the repository whenever source access permits.
+- Kilo is used for local validation, runtime/environment access, and independent adversarial review—not as the default implementation author. GPT-6 integrates any accepted corrections.
+- Work is organized around complete, outcome-oriented capabilities and coherent implementation batches, not streams of micro-commits.
+- Focused checks are used during implementation. Full regression, compilation, affected application builds, and broader independent review happen at meaningful integration/milestone boundaries, with stronger scrutiny for security, persistence, isolation, lifecycle, recovery, and authorization changes.
+- Every substantial batch reports the capability advanced, exact branch/SHA, observed validation evidence, remaining limitations, and next deliverable.
+- Optimize for accepted capabilities, shorter design-to-working-feature time, reduced rework, proportionate validation overhead, and user-visible progress—not commit volume or test count.
+
+This policy supersedes older descriptions in this document that imply Kilo is a routine production-code implementer. It remains in force unless the user explicitly changes it.
+
 ## Engineering workflow
 
-1. GPT-6 investigates source, architecture, constraints, and current branch state.
-2. GPT-6 chooses implementation ownership deliberately. It authors critical code directly when that is the better engineering choice and source access permits; Kilo implements when local access or comparative advantage makes it preferable.
-3. Kilo receives complete, copy-paste-ready prompts for local tasks. Prompts specify exact branch/SHA, scope, allowed actions, tests, preservation requirements, and expected evidence.
-4. The implementing participant does not solely certify its own consequential work. The other participant reviews source and evidence where practical.
-5. GPT-6 inspects the exact resulting diff/commit and validation report, resolves technical disagreements, and makes the engineering acceptance decision.
-6. The user makes product-direction, consequential-risk, permission, and formal phase-acceptance decisions.
+1. GPT-6 verifies the active branch/HEAD and investigates source, architecture, constraints, and roadmap dependencies.
+2. GPT-6 defines a bounded, coherent capability batch with acceptance criteria and risk-appropriate verification.
+3. GPT-6 authors and integrates production code, tests, and documentation directly.
+4. GPT-6 uses focused checks while implementing; it avoids unnecessary full-suite repetition.
+5. At a meaningful integration boundary, GPT-6 runs the relevant broad checks and requests Kilo's independent local validation/review when justified.
+6. GPT-6 examines the exact resulting source, commit, and evidence; resolves findings and makes engineering acceptance decisions.
+7. The user makes product-direction, consequential-risk, permission, and formal phase-acceptance decisions.
 
 ## Safety and evidence invariants
 
