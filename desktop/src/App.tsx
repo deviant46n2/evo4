@@ -319,6 +319,17 @@ function taskStatusLabel(status: string): string {
   }
 }
 
+function conversationActivitySummary(runs: ConversationRun[]): string {
+  const statuses = runs.map(run => run.background_task?.status || run.status);
+  const approvals = statuses.filter(status => status === "awaiting_approval").length;
+  const active = statuses.filter(status =>
+    ["queued", "running", "awaiting_approval", "cancel_requested"].includes(status),
+  ).length;
+  if (approvals > 0) return `Action needs approval · ${approvals}`;
+  if (active > 0) return `Tasks in progress · ${active}`;
+  return `Recent task activity · ${runs.length}`;
+}
+
 function formatConversationTime(value?: string): string {
   if (!value) return "Recently updated";
   const timestamp = new Date(value).getTime();
@@ -1590,7 +1601,7 @@ export default function App() {
             </div>
           </article>)}
           {active && (conversationRuns.length > 0 || activityError) && <details className="conversation-activity" open={conversationRuns.some(run => Boolean(run.pending_approval))}>
-          <summary>{conversationRuns.some(run => Boolean(run.pending_approval)) ? "Action needs approval" : "Task activity"} {conversationRuns.length > 0 ? `· ${conversationRuns.length}` : ""}</summary>
+          <summary>{conversationRuns.length > 0 ? conversationActivitySummary(conversationRuns) : "Task activity unavailable"}</summary>
           {activityError && <p className="activity-error" role="status">{activityError}</p>}
           {conversationRuns.map(run => <div className="conversation-activity-row" key={run.id}>
             <span className={`run-status ${run.background_task?.status || run.status}`} aria-label={`Task status: ${taskStatusLabel(run.background_task?.status || run.status)}`}>{taskStatusLabel(run.background_task?.status || run.status)}</span>
