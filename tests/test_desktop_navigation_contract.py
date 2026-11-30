@@ -1037,6 +1037,17 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function createTaskFile"):])
         self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function saveTaskFile"):])
 
+    def test_task_workspace_file_responses_are_validated_before_use(self):
+        self.assertIn("function isTaskWorkspaceFileListing(value: unknown, operationId: string, path: string)", AGENT_WORKSPACES)
+        self.assertIn("function isTaskWorkspaceFileContent(value: unknown, operationId: string, path: string)", AGENT_WORKSPACES)
+        self.assertIn("function isTaskWorkspaceFileChange(value: unknown, operationId: string, path: string)", AGENT_WORKSPACES)
+        self.assertIn("function isTaskWorkspaceFileChanges(value: unknown, operationId: string)", AGENT_WORKSPACES)
+        self.assertIn("api<unknown>(\"/task-workspaces/\" + encodeURIComponent(operationId) + \"/files?\"", AGENT_WORKSPACES)
+        self.assertIn("Task workspace file listing returned invalid or mismatched data.", AGENT_WORKSPACES)
+        self.assertIn("Task workspace file content returned invalid or mismatched data.", AGENT_WORKSPACES)
+        self.assertIn("Task workspace file change history returned invalid or mismatched data.", AGENT_WORKSPACES)
+        self.assertIn("verify the workspace before retrying.", AGENT_WORKSPACES)
+
     def test_task_file_listing_exposes_scan_budget_and_inexact_totals(self):
         self.assertIn("total_exact:boolean;scan_truncated:boolean;scan_limit:number;omitted_unreadable:number", AGENT_WORKSPACES)
         self.assertIn("At least \"+taskFiles.total+\" entries", AGENT_WORKSPACES)
