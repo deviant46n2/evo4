@@ -170,10 +170,11 @@ def initialize_settings(store, assistant):
     """Create durable tables and apply previously saved overrides to this runtime."""
     with store.lock:
         _ensure_tables(store)
-        assistant._settings_defaults = {
-            item["key"]: getattr(assistant.config, item["attribute"])
-            for item in _DEFINITIONS
-        }
+        if not hasattr(assistant, "_settings_defaults"):
+            assistant._settings_defaults = {
+                item["key"]: getattr(assistant.config, item["attribute"])
+                for item in _DEFINITIONS
+            }
         rows = store.db.execute(
             "SELECT setting_key, value_json FROM evo_settings ORDER BY setting_key"
         ).fetchall()
