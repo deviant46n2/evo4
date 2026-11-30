@@ -571,7 +571,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
 
 
     def test_configuration_detail_and_revision_responses_are_identity_checked(self):
-        self.assertIn('Configuration detail returned an invalid or different configuration.', CONFIGURATIONS)
+        self.assertIn('Configuration detail returned an invalid, different, or stale configuration snapshot.', CONFIGURATIONS)
         self.assertIn('item.status !== status', CONFIGURATIONS)
         self.assertIn('new Set(result.items.map(item => (item as Configuration).configuration_id)).size !== result.items.length', CONFIGURATIONS)
         self.assertIn('historyResult.items.some(item => !isRevision(item, id))', CONFIGURATIONS)
