@@ -2009,7 +2009,6 @@ export default function App() {
                 <div className="project-navigation-actions">
                   <button type="button" onClick={() => { switchScope(project.project_id, null); setView("workspaces"); setMobileNavOpen(false); }}>Workspaces</button>
                   <button type="button" onClick={() => void startProjectConversation(project.project_id)} disabled={busy || creatingConversation}>＋ New chat</button>
-                  
                 </div>
 
               </div>}
