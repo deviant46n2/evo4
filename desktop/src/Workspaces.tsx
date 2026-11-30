@@ -579,7 +579,6 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     setTaskOperations([]);
     setTaskOperationDetail(null);
     setTaskOperationError("");
-    setTaskFileSaving(false);
     setPlan(null);
     setError("");
     void refresh();
