@@ -1663,7 +1663,7 @@ export default function App() {
             </details>}
           </div>)}
         </details>}
-<div ref={endRef}/>
+          <div ref={endRef}/>
         </div>}
         {taskLauncherOpen && active && activeConversationScope?.projectId && <ConversationTaskLauncher key={active} projectId={activeConversationScope.projectId} workspaceId={activeConversationScope.workspaceId} conversationId={active} onClose={() => setTaskLauncherOpen(false)} onOpenWorkspaces={() => { setTaskLauncherOpen(false); setView("workspaces"); }} onStarted={() => { setTaskLauncherOpen(false); setTaskActivityRefresh(value => value + 1); }}/>}
         {showJumpToLatest && <button type="button" className="jump-to-latest" aria-controls="conversation-transcript" onClick={() => {
