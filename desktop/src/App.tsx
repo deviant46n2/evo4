@@ -62,6 +62,10 @@ function assertMessageList(value: unknown): asserts value is Message[] {
   )) {
     throw new Error("Conversation messages returned an invalid item list.");
   }
+  const ids = value.map(message => (message as Message).id as number);
+  if (new Set(ids).size !== ids.length || ids.some((id, index) => index > 0 && id <= ids[index - 1])) {
+    throw new Error("Conversation messages returned duplicate or out-of-order message IDs.");
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
