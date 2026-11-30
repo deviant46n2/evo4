@@ -505,13 +505,13 @@ export default function App() {
     }
   }, [scopeProjectId, scopeWorkspaceId, scopeParamsFor, setConversationScope]);
 
+  const oldestMessageId = messages[0]?.id;
   const loadOlderMessages = useCallback(async () => {
     const conversationId = activeRef.current;
     const conversationScope = activeConversationScopeRef.current;
     if (!conversationId || !conversationScope || !hasMoreMessages) return;
     const openRequestId = conversationOpenRequestRef.current;
     if (loadingOlderRequestRef.current === openRequestId) return;
-    const oldestMessageId = messages[0]?.id;
     if (!Number.isInteger(oldestMessageId) || (oldestMessageId as number) < 1) {
       setError("Cannot load earlier messages because the transcript has no stable message cursor.");
       return;
@@ -545,7 +545,7 @@ export default function App() {
         setLoadingOlderMessages(false);
       }
     }
-  }, [hasMoreMessages, messages.length, scopeParamsFor]);
+  }, [hasMoreMessages, oldestMessageId, scopeParamsFor]);
 
   useEffect(() => {
     if (view !== "chat" || !active) {
