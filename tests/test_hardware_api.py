@@ -69,7 +69,7 @@ class HardwareApiTests(unittest.TestCase):
         payload = RuntimeProfileInput(
             name="Qwen local baseline", model="Qwen 27B", model_file=str(model_file),
             runtime="llama.cpp", context_size=65536, layers=64, kv_heads=8, head_dim=128,
-            key_bytes=1, value_bytes=1,
+            key_bytes=1, value_bytes=1, resident_vram_mib=4096, estimated_ram_mib=8192,
         )
         saved = create(payload)
         self.assertTrue(saved["id"])
@@ -84,7 +84,7 @@ class HardwareApiTests(unittest.TestCase):
         revised = update(saved["id"], RuntimeProfileInput(
             name="Qwen local baseline", model="Qwen 27B", model_file=str(model_file),
             runtime="llama.cpp", context_size=98304, layers=64, kv_heads=8, head_dim=128,
-            key_bytes=1, value_bytes=1,
+            key_bytes=1, value_bytes=1, resident_vram_mib=4096, estimated_ram_mib=8192,
         ))
         self.assertEqual(revised["id"], saved["id"])
         self.assertEqual(revised["context_size"], 98304)
@@ -103,6 +103,10 @@ class HardwareApiTests(unittest.TestCase):
         self.assertEqual(estimate["estimate"]["vram_free_mib"], 10384)
         self.assertEqual(estimate["estimate"]["model_file_mib"], 2.0)
         self.assertEqual(estimate["assessment"], "unknown")
+        self.assertEqual(estimate["admission_estimate"]["estimated_ram_mib"], 8192)
+        self.assertEqual(estimate["admission_estimate"]["estimated_vram_mib"],
+                         4096 + estimate["estimate"]["kv_cache_mib_estimate"])
+        self.assertTrue(estimate["admission_estimate"]["ready_for_gpu_admission"])
         self.assertTrue(estimate["limitations"])
         self.assertEqual(len(self._route("/api/v1/hardware/profiles", "GET")()), 1)
 
