@@ -557,7 +557,10 @@ export default function App() {
   const scopeBody = useCallback(() => scopeBodyFor({ projectId: scopeProjectId, workspaceId: scopeWorkspaceId }), [scopeProjectId, scopeWorkspaceId, scopeBodyFor]);
 
   const switchScope = useCallback((projectId: string | null, workspaceId: string | null = null) => {
-    if (busy) return;
+    // While an existing conversation is generating, changing the destination
+    // for future conversations is safe: the active turn retains its own scope.
+    // A first turn with no durable conversation must keep its destination fixed.
+    if (busy && !activeRef.current) return;
     setMobileNavOpen(false);
     const nextKey = `${projectId || "global"}:${workspaceId || ""}`;
     if (nextKey === activeScopeKeyRef.current) return;
@@ -1725,13 +1728,13 @@ export default function App() {
       <button ref={newConversationButtonRef} className="new-chat" title="New conversation" aria-label="New conversation" onClick={createConversation} disabled={busy || creatingConversation}>＋ <span>{creatingConversation ? "Creating…" : "New conversation"}</span><kbd>⌘ K</kbd></button>
       <section className="project-context" aria-label="New conversation destination">
         <div className="project-context-heading"><span>NEW CONVERSATIONS IN</span><button type="button" onClick={() => { setMobileNavOpen(false); setView("projects"); }}>Manage</button></div>
-        <select aria-label="Select project scope" value={scopeProjectId || ""} disabled={busy || scopeLoading}
+        <select aria-label="Select project scope" value={scopeProjectId || ""} disabled={(busy && !active) || scopeLoading}
           onChange={event => switchScope(event.target.value || null, null)}>
           <option value="">Global</option>
           {projects.map(project => <option key={project.project_id} value={project.project_id}>{project.name}</option>)}
         </select>
         {scopeProjectId && <select aria-label="Select execution workspace" value={scopeWorkspaceId || ""}
-          disabled={busy || scopeLoading || workspaceLoading} onChange={event => switchScope(scopeProjectId, event.target.value || null)}>
+          disabled={(busy && !active) || scopeLoading || workspaceLoading} onChange={event => switchScope(scopeProjectId, event.target.value || null)}>
           <option value="">Project-wide conversations</option>
           {workspaces.filter(workspace => workspace.project_id === scopeProjectId).map(workspace => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.name}</option>)}
         </select>}
@@ -1744,13 +1747,13 @@ export default function App() {
       </div>
       <div className="history" role="region" aria-label={showArchived ? "Archived conversations" : "Conversation history"} aria-busy={loadingConversations || loadingMoreConversations}>
         {!showArchived && showPinnedActiveConversation && activeConversation && <div className="history-row active">
-          <button className="history-item" aria-current="page" onClick={() => openConversation(activeConversation)} disabled={busy}>
+          <button className="history-item" aria-current="page" onClick={() => openConversation(activeConversation)}>
             <span className="history-title">{activeConversation.title}</span>
             <small>Currently open · {activeConversationScopeLabel || "Current conversation"}</small>
           </button>
         </div>}
         {conversations.map(conversation => <div key={conversation.id} className={active === conversation.id ? "history-row active" : "history-row"}>
-          <button className="history-item" aria-current={active === conversation.id ? "page" : undefined} onClick={() => openConversation(conversation)} disabled={busy}>
+          <button className="history-item" aria-current={active === conversation.id ? "page" : undefined} onClick={() => openConversation(conversation)}>
             <span className="history-title">{conversation.title}</span>
             <small>{formatConversationTime(conversation.updated_at)}</small>
           </button>
@@ -1765,9 +1768,10 @@ export default function App() {
         {!loadingConversations && conversations.length === 0 && (!showPinnedActiveConversation || showArchived) && <div className="history-empty" role="status">{showArchived ? "No archived conversations" : search ? "No matching conversations" : "Your conversations will appear here"}</div>}
         {conversations.length > 0 && hasMoreConversations && <button type="button" className="history-load-more" onClick={() => void loadMoreConversations()} disabled={loadingMoreConversations} aria-live="polite">{loadingMoreConversations ? "Loading…" : "Load older conversations"}</button>}
       </div>
-      <div className="nav-label">TOOLS</div>
+      <div className="nav-label">CAPABILITIES</div>
       <button className={"nav-item " + (view === "agents" ? "selected" : "")} title="Agents" aria-label="Agents" aria-current={view === "agents" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Agents {view === "agents" && <span className="nav-current">CURRENT</span>}</button>
       <button className={"nav-item " + (view === "memory" ? "selected" : "")} title="Memory" aria-label="Memory" aria-current={view === "memory" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("memory"); }}><span className="nav-icon">◈</span> Memory {view === "memory" && <span className="nav-current">CURRENT</span>}</button>
+      <div className="nav-label">SYSTEM</div>
       <button className={"nav-item " + (view === "hardware" ? "selected" : "")} title="Hardware" aria-label="Hardware" aria-current={view === "hardware" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("hardware"); }}><span className="nav-icon">▥</span> Hardware {view === "hardware" && <span className="nav-current">CURRENT</span>}</button>
       <button className={"nav-item " + (view === "experiments" ? "selected" : "")} title="Experiments" aria-label="Experiments" aria-current={view === "experiments" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("experiments"); }}><span className="nav-icon">⌁</span> Experiments {view === "experiments" && <span className="nav-current">CURRENT</span>}</button>
       <button className={"nav-item " + (view === "configurations" ? "selected" : "")} title="Configurations" aria-label="Configurations" aria-current={view === "configurations" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("configurations"); }}><span className="nav-icon">⚙</span> Configurations {view === "configurations" && <span className="nav-current">CURRENT</span>}</button>
