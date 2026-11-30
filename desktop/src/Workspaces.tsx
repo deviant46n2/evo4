@@ -1707,7 +1707,7 @@ function RuntimeProfilesPanel() {
       <span>KV cache estimate: {mib(estimate.estimate.kv_cache_mib_estimate)} · Model file: {mib(estimate.estimate.model_file_mib)}</span>
       <small>Observed free VRAM: {mib(estimate.estimate.vram_free_mib)} · Available RAM: {mib(estimate.estimate.ram_free_mib)}</small>
       <small>{estimate.estimate.kv_cache_method}</small>
-      <small>Admission estimate: VRAM {mib(estimate.admission_estimate.estimated_vram_mib)} · RAM {mib(estimate.admission_estimate.estimated_ram_mib)} · {estimate.admission_estimate.resource_estimates_complete?"resource estimates complete":"incomplete; scheduler will report unknown"}</small>
+      <small>Admission estimate: VRAM {mib(estimate.admission_estimate.estimated_vram_mib)} · RAM {mib(estimate.admission_estimate.estimated_ram_mib)} · {estimate.admission_estimate.resource_estimates_complete?"GPU estimate complete":"GPU admission unknown"} · {estimate.admission_estimate.ready_for_cpu_admission?"RAM estimate available for CPU-only work":"RAM estimate missing"}</small>
       <small>{estimate.admission_estimate.basis}</small>
       {estimate.telemetry_error&&<small>Telemetry warning: {estimate.telemetry_error}</small>}
       {[...estimate.estimate.warnings,...estimate.limitations].map((warning,index)=><small key={index}>{warning}</small>)}
