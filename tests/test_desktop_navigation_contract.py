@@ -8,6 +8,7 @@ API = (ROOT / "src" / "evo_core" / "api.py").read_text(encoding="utf-8")
 PROJECTS = (ROOT / "desktop" / "src" / "ProjectsWorkspace.tsx").read_text(encoding="utf-8")
 CONFIGURATIONS = (ROOT / "desktop" / "src" / "ConfigurationsWorkspace.tsx").read_text(encoding="utf-8")
 WORKSPACES = (ROOT / "desktop" / "src" / "WorkspaceRegistryWorkspace.tsx").read_text(encoding="utf-8")
+AGENT_WORKSPACES = (ROOT / "desktop" / "src" / "Workspaces.tsx").read_text(encoding="utf-8")
 STORE = (ROOT / "src" / "evo_core" / "store.py").read_text(encoding="utf-8")
 CSS = (ROOT / "desktop" / "src" / "style.css").read_text(encoding="utf-8")
 
@@ -1024,6 +1025,24 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("const result = await api<unknown>(\n        \"/projects/provision\",", PROJECTS)
         self.assertIn("!isProvisionResult(result)", PROJECTS)
         self.assertIn("new Set(result.items.map(item => (item as ProvisionRevision).revision_number)).size !== result.items.length", PROJECTS)
+
+    def test_task_workspace_inspection_invalidates_stale_run_requests(self):
+        self.assertIn("function resetTaskWorkspaceInspection()", AGENT_WORKSPACES)
+        reset = AGENT_WORKSPACES[AGENT_WORKSPACES.index("function resetTaskWorkspaceInspection()"):AGENT_WORKSPACES.index("const [registryWorkspaces", AGENT_WORKSPACES.index("function resetTaskWorkspaceInspection()"))]
+        self.assertIn("taskReviewGeneration.current += 1", reset)
+        self.assertIn("taskFileGeneration.current += 1", reset)
+        self.assertIn("taskFileChangesGeneration.current += 1", reset)
+        self.assertIn("resetTaskWorkspaceInspection();", AGENT_WORKSPACES[AGENT_WORKSPACES.index("useEffect(() => {\\n    runsGeneration.current"):])
+        self.assertIn("selectedRunRef.current !== requestedRunId", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function loadTaskFiles"):])
+        self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function createTaskFile"):])
+        self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function saveTaskFile"):])
+
+    def test_task_file_listing_exposes_scan_budget_and_inexact_totals(self):
+        self.assertIn("total_exact:boolean;scan_truncated:boolean;scan_limit:number;omitted_unreadable:number", AGENT_WORKSPACES)
+        self.assertIn("At least \"+taskFiles.total+\" entries", AGENT_WORKSPACES)
+        self.assertIn("scan budget \"+taskFiles.scan_limit+\" reached", AGENT_WORKSPACES)
+        self.assertIn("unreadable entries omitted", AGENT_WORKSPACES)
+
 
 if __name__ == "__main__":
     unittest.main()
