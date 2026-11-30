@@ -177,7 +177,7 @@ function isTaskWorkspaceReview(value: unknown, operationId: string): value is Ta
       .every(item => Number.isSafeInteger(item) && (item as number) >= 0) ||
       (summary.total as number) < history.length || (summary.limit as number) < history.length ||
       summary.truncated !== ((summary.total as number) > (summary.limit as number)) ||
-      summary.applied + summary.pending + summary.failed + summary.indeterminate !== history.length ||
+      Number(summary.applied) + Number(summary.pending) + Number(summary.failed) + Number(summary.indeterminate) !== history.length ||
       typeof summary.truncated !== "boolean" ||
       !history.every(item => isTaskWorkspaceRecord(item) &&
         typeof item.change_id === "string" && item.change_id.trim().length > 0 && item.operation_id === operationId &&
