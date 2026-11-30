@@ -1793,14 +1793,19 @@ export default function App() {
   const headerWorkspaceId = view === "chat" && active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId;
   const headerIsGlobal = view === "chat" && (active ? activeConversationScope !== null && !activeConversationScope.projectId : !scopeProjectId);
   const headerWorkspaceName = headerWorkspaceId ? workspaceNames[headerWorkspaceId] || workspaces.find(workspace => workspace.workspace_id === headerWorkspaceId)?.name || "Workspace" : null;
-  // The sidebar shares one conversation collection between project and global
-  // navigation. Keep project-owned items out of the global section even while a
-  // project conversation is open or its project history is the loaded collection.
+  // One sidebar history follows the selected project. Typing a search switches
+  // that same list to global results across project and unassigned conversations.
   const globalConversations = conversations.filter(conversation => !conversation.project_id && !conversation.workspace_id);
-  const activeConversationIsGlobal = Boolean(activeConversation &&
-    (activeConversationScope?.projectId ?? activeConversation.project_id ?? null) === null);
-  const showPinnedActiveConversation = Boolean(activeConversationIsGlobal &&
-    activeConversation && !globalConversations.some(conversation => conversation.id === activeConversation.id));
+  const visibleConversations = search.trim()
+    ? conversations
+    : scopeProjectId
+      ? conversations.filter(conversation => conversation.project_id === scopeProjectId)
+      : globalConversations;
+  const activeConversationMatchesSidebarScope = Boolean(activeConversation &&
+    (activeConversationScope?.projectId ?? activeConversation.project_id ?? null) === scopeProjectId &&
+    (scopeProjectId !== null || !(activeConversationScope?.workspaceId ?? activeConversation.workspace_id)));
+  const showPinnedActiveConversation = Boolean(!search.trim() && activeConversationMatchesSidebarScope &&
+    activeConversation && !visibleConversations.some(conversation => conversation.id === activeConversation.id));
   const activeConversationScopeLabel = activeConversationScope
     ? [activeConversationScope.projectId ? projectNames[activeConversationScope.projectId] || projects.find(project => project.project_id === activeConversationScope.projectId)?.name || "Project" : "Global", activeConversationScope.workspaceId ? workspaceNames[activeConversationScope.workspaceId] || workspaces.find(workspace => workspace.workspace_id === activeConversationScope.workspaceId)?.name || "Workspace" : activeConversationScope.projectId ? "Project-wide" : null].filter(Boolean).join(" · ")
     : "";
@@ -1835,19 +1840,7 @@ export default function App() {
                   <button type="button" onClick={() => { switchScope(project.project_id, null); setView("workspaces"); setMobileNavOpen(false); }}>Workspaces</button>
                   <button type="button" onClick={() => void startProjectConversation(project.project_id, false)} disabled={busy || creatingConversation}>＋ New chat</button>
                 </div>
-                {selected && <>
-                  <div className="project-conversations-toolbar"><div className="project-conversations-heading">{showArchived ? "ARCHIVED CONVERSATIONS" : "CONVERSATIONS"}</div><button type="button" className="project-archive-toggle" aria-pressed={showArchived} onClick={() => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setShowArchived(value => !value); }}>{showArchived ? "Active" : "Archive"}</button></div>
-                  <div className="project-search-wrap"><input aria-label="Search project conversations" value={search} onChange={event => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setSearch(event.target.value); }} placeholder="Search conversations…" /></div>
-                  {conversations.filter(conversation => conversation.project_id === project.project_id && (showArchived ? Boolean(conversation.archived_at) : !conversation.archived_at)).slice(0, 30).map(conversation =>
-                    <div key={conversation.id} className={active === conversation.id ? "project-conversation-row active" : "project-conversation-row"}>
-                      <button type="button" title={conversation.title} onClick={() => void openConversation(conversation)}>{conversation.title}</button>
-                      <div className="project-conversation-actions"><button type="button" title={showArchived ? "Restore conversation" : "Archive conversation"} aria-label={showArchived ? "Restore conversation" : "Archive conversation"} disabled={conversationActionBusy || (!showArchived && active === conversation.id)} onClick={() => void setConversationArchived(conversation, !showArchived)}>{showArchived ? "↶" : "▣"}</button><button type="button" title="Rename conversation" aria-label="Rename conversation" disabled={conversationActionBusy} onClick={() => openConversationDialog("rename", conversation)}>✎</button></div>
-                    </div>)}
-                  {loadingConversations && <div className="project-navigation-empty" role="status">Loading conversations…</div>}
-                  {!loadingConversations && conversations.filter(conversation => showArchived ? Boolean(conversation.archived_at) : !conversation.archived_at).length === 0 &&
-                    <div className="project-navigation-empty">{showArchived ? "No archived conversations" : "No conversations yet"}</div>}
-                  <button type="button" className="project-navigation-manage" onClick={() => { setView("projects"); setMobileNavOpen(false); }}>Project details and settings →</button>
-                </>}
+
               </div>}
             </div>;
           })}
@@ -1860,18 +1853,18 @@ export default function App() {
           <button ref={newConversationButtonRef} type="button" title="New conversation" aria-label="New conversation" disabled={busy || creatingConversation} onClick={() => { switchScope(null, null); setExpandedProjectId(null); setView("chat"); void createConversation({ projectId: null, workspaceId: null }); }}>＋</button>
         </div>
         <div className="conversation-history-toolbar">
-          <div className="history-head"><span>{showArchived ? "ARCHIVED" : "ALL CONVERSATIONS"}</span><button type="button" className="history-filter" aria-pressed={showArchived} onClick={() => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setShowArchived(value => !value); }}>{showArchived ? "Show active" : "Archive"}</button><span>{globalConversations.length + (showPinnedActiveConversation && !showArchived ? 1 : 0)}</span></div>
-        <div className="search-wrap"><span aria-hidden="true">⌕</span><input aria-label="Search conversations" value={search} onChange={e => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setSearch(e.target.value); }} placeholder="Search chats…" />
+          <div className="history-head"><span>{search.trim() ? "SEARCH RESULTS" : scopeProjectId ? "PROJECT CONVERSATIONS" : showArchived ? "ARCHIVED" : "CONVERSATIONS"}</span><button type="button" className="history-filter" aria-pressed={showArchived} onClick={() => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setShowArchived(value => !value); }}>{showArchived ? "Show active" : "Archive"}</button><span>{visibleConversations.length + (showPinnedActiveConversation && !showArchived ? 1 : 0)}</span></div>
+        <div className="search-wrap"><span aria-hidden="true">⌕</span><input aria-label="Search all conversations" value={search} onChange={e => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setSearch(e.target.value); }} placeholder="Search all conversations…" />
           {search && <button type="button" className="search-clear-button" aria-label="Clear conversation search" onClick={() => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setSearch(""); }}>×</button>}
         </div>
-        <div className="history" role="region" aria-label={showArchived ? "Archived conversations" : "Conversation history"} aria-busy={loadingConversations || loadingMoreConversations}>
+        <div className="history" role="region" aria-label={search.trim() ? "Search results across all conversations" : scopeProjectId ? "Project conversation history" : showArchived ? "Archived conversations" : "Conversation history"} aria-busy={loadingConversations || loadingMoreConversations}>
           {!showArchived && showPinnedActiveConversation && activeConversation && <div className="history-row active">
             <button className="history-item" aria-current="page" onClick={() => openConversation(activeConversation)}>
               <span className="history-title">{activeConversation.title}</span>
               <small>Currently open · {activeConversationScopeLabel || "Current conversation"}</small>
             </button>
           </div>}
-          {globalConversations.map(conversation => <div key={conversation.id} className={active === conversation.id ? "history-row active" : "history-row"}>
+          {visibleConversations.map(conversation => <div key={conversation.id} className={active === conversation.id ? "history-row active" : "history-row"}>
             <button className="history-item" aria-current={active === conversation.id ? "page" : undefined} onClick={() => openConversation(conversation)}>
               <span className="history-title">{conversation.title}</span>
               <small>{conversation.project_id ? (projectNames[conversation.project_id] || "Project conversation") + " · " : "Global · "}{formatConversationTime(conversation.updated_at)}</small>
@@ -1884,8 +1877,8 @@ export default function App() {
             </div>
           </div>)}
           {loadingConversations && <div className="history-empty" role="status">Updating conversations…</div>}
-          {!loadingConversations && globalConversations.length === 0 && (!showPinnedActiveConversation || showArchived) && <div className="history-empty" role="status">{showArchived ? "No archived conversations" : search ? "No matching conversations" : "Your conversations will appear here"}</div>}
-          {globalConversations.length > 0 && hasMoreConversations && <button type="button" className="history-load-more" onClick={() => void loadMoreConversations()} disabled={loadingMoreConversations} aria-live="polite">{loadingMoreConversations ? "Loading…" : "Load older conversations"}</button>}
+          {!loadingConversations && visibleConversations.length === 0 && (!showPinnedActiveConversation || showArchived) && <div className="history-empty" role="status">{showArchived ? "No archived conversations" : search ? "No matching conversations" : "Your conversations will appear here"}</div>}
+          {visibleConversations.length > 0 && hasMoreConversations && <button type="button" className="history-load-more" onClick={() => void loadMoreConversations()} disabled={loadingMoreConversations} aria-live="polite">{loadingMoreConversations ? "Loading…" : "Load older conversations"}</button>}
         </div>
         </div>
       </section>
