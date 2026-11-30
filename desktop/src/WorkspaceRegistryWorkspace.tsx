@@ -534,7 +534,7 @@ export function WorkspaceRegistryWorkspace() {
           checkout_id: checkoutId || null,
         }),
       );
-      if (!isWorkspace(created) || created.name !== name.trim() || created.status !== "active" || created.project_id !== projectId || created.configuration_id !== configurationId || created.configuration_revision_id !== revisionId || created.checkout_id !== (checkoutId || null)) {
+      if (!isWorkspace(created) || created.name !== name.trim() || created.status !== "active" || created.version !== 1 || created.project_id !== projectId || created.configuration_id !== configurationId || created.configuration_revision_id !== revisionId || created.checkout_id !== (checkoutId || null)) {
         throw new Error("Workspace creation returned mismatched workspace bindings.");
       }
       if (token === viewGeneration.current) {
