@@ -619,7 +619,7 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
     return () => { generation.current += 1; };
   }, [refresh]);
   useEffect(() => {
-    if (review || operationStatus === "failed" || operationStatus === "recovery_required") return;
+    if (review || operationStatus === "completed" || operationStatus === "failed" || operationStatus === "recovery_required") return;
     const interval = window.setInterval(() => void refresh(), 5000);
     return () => window.clearInterval(interval);
   }, [refresh, review, operationStatus]);
