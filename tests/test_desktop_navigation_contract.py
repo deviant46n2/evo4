@@ -1405,6 +1405,11 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("Verification check outcomes were not recorded for this execution.", AGENT_WORKSPACES)
 
 
+    def test_task_review_polling_pauses_while_a_refresh_is_in_flight(self):
+        self.assertIn('if (refreshing || review || operationStatus === "completed"', AGENT_WORKSPACES)
+        self.assertIn("}, [refresh, review, operationStatus, refreshing]);", AGENT_WORKSPACES)
+
+
     def test_task_review_refresh_disables_duplicate_manual_requests(self):
         self.assertIn("const [refreshing, setRefreshing] = useState(false)", AGENT_WORKSPACES)
         self.assertIn("setRefreshing(true)", AGENT_WORKSPACES)
