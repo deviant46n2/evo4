@@ -1274,7 +1274,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
     def test_agent_task_inspection_can_return_to_originating_conversation(self):
         self.assertIn("onOpenConversation?: (projectId: string, conversationId: string) => void", AGENT_WORKSPACES)
         self.assertIn("Open originating conversation", AGENT_WORKSPACES)
-        self.assertIn("onOpenConversation(projectId!, detail.metadata.conversation_id)", AGENT_WORKSPACES)
+        self.assertIn("onOpenConversation(projectId, detail.metadata.conversation_id)", AGENT_WORKSPACES)
         self.assertIn("async function openOriginatingConversation(projectId: string, conversationId: string)", APP)
         self.assertIn("/workspaces?project_id=", APP)
         self.assertIn("assertConversationList(items, { projectId, workspaceId })", APP)
