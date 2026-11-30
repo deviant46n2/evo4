@@ -541,6 +541,7 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
 
 export function ConversationTaskReview({ operationId }: { operationId: string }) {
   const [review, setReview] = useState<TaskWorkspaceReview | null>(null);
+  const [operationStatus, setOperationStatus] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const generation = useRef(0);
@@ -549,6 +550,22 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
     setLoading(true);
     setError("");
     try {
+      const operation = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId));
+      if (token !== generation.current) return;
+      if (!isTaskWorkspaceRecord(operation) || operation.operation_id !== operationId ||
+          typeof operation.status !== "string" || !operation.status.trim()) {
+        throw new Error("Task workspace operation returned invalid identity or lifecycle status.");
+      }
+      setOperationStatus(operation.status);
+      if (operation.status !== "completed") {
+        setReview(null);
+        if (operation.status === "failed" || operation.status === "recovery_required") {
+          setError(operation.status === "recovery_required"
+            ? "Task workspace recovery is required before review is available."
+            : "Task workspace creation failed; no review artifact is available.");
+        }
+        return;
+      }
       const result = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId) + "/review");
       if (token !== generation.current) return;
       if (!isTaskWorkspaceReview(result, operationId)) {
@@ -563,10 +580,12 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
   }, [operationId]);
   useEffect(() => {
     void refresh();
-    return () => { generation.current += 1; };
-  }, [refresh]);
+    if (review || operationStatus === "failed" || operationStatus === "recovery_required") return;
+    const interval = window.setInterval(() => void refresh(), 5000);
+    return () => { window.clearInterval(interval); generation.current += 1; };
+  }, [refresh, review, operationStatus]);
   return <details className="conversation-task-review">
-    <summary>{loading ? "Loading task review…" : review ? "Review changes · " + review.changed_file_count + " files · " + (review.stable ? "stable snapshot" : "snapshot needs attention") : "Task review unavailable"}</summary>
+    <summary>{loading ? "Checking task workspace…" : review ? "Review changes · " + review.changed_file_count + " files · " + (review.stable ? "stable snapshot" : "snapshot needs attention") : operationStatus === "provisioning" ? "Preparing isolated workspace…" : operationStatus === "completed" ? "Review artifact unavailable" : operationStatus === "recovery_required" ? "Task workspace needs recovery" : operationStatus === "failed" ? "Task workspace creation failed" : "Task review unavailable"}</summary>
     <div className="conversation-task-review-body">
       <div className="conversation-task-review-toolbar">
         {review && <small>Source {review.source_revision.slice(0, 12)} · Current HEAD {review.current_head.slice(0, 12)} · {review.patch_bytes.toLocaleString()} patch bytes</small>}
