@@ -1228,5 +1228,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("Showing the latest 8 recorded actions;", APP)
 
 
+    def test_project_overview_explains_coding_task_prerequisites(self):
+        self.assertIn('aria-label="Coding task prerequisites"', PROJECTS)
+        self.assertIn("Connect a working directory to start coding tasks", PROJECTS)
+        self.assertIn("Register existing checkout", PROJECTS)
+        self.assertIn("No checkout is currently confirmed available", PROJECTS)
+        self.assertIn("active workspace and configuration", PROJECTS)
+        self.assertIn(".project-task-readiness", CSS)
+
+
 if __name__ == "__main__":
     unittest.main()
