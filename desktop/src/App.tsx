@@ -1547,7 +1547,7 @@ export default function App() {
             </div>
           </article>)}<div ref={endRef}/>
         </div>}
-        {taskLauncherOpen && active && activeConversationScope?.projectId && <ConversationTaskLauncher key={active} projectId={activeConversationScope.projectId} workspaceId={activeConversationScope.workspaceId} conversationId={active} onClose={() => setTaskLauncherOpen(false)} onOpenWorkspaces={() => { setTaskLauncherOpen(false); setView("workspaces"); }} onStarted={() => { setTaskLauncherOpen(false); setTaskActivityRefresh(value => value + 1); }}/>} 
+        {taskLauncherOpen && active && activeConversationScope?.projectId && <ConversationTaskLauncher key={active} projectId={activeConversationScope.projectId} workspaceId={activeConversationScope.workspaceId} conversationId={active} onClose={() => setTaskLauncherOpen(false)} onOpenWorkspaces={() => { setTaskLauncherOpen(false); setView("workspaces"); }} onStarted={() => { setTaskLauncherOpen(false); setTaskActivityRefresh(value => value + 1); }}/>}
         {active && (conversationRuns.length > 0 || activityError) && <details className="conversation-activity" open={conversationRuns.some(run => Boolean(run.pending_approval))}>
           <summary>{conversationRuns.some(run => Boolean(run.pending_approval)) ? "Action needs approval" : "Task activity"} {conversationRuns.length > 0 ? `· ${conversationRuns.length}` : ""}</summary>
           {activityError && <p className="activity-error" role="status">{activityError}</p>}
