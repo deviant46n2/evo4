@@ -1325,6 +1325,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("Action needs approval", APP)
         self.assertIn("Tasks in progress", APP)
         self.assertIn("Recent task activity", APP)
+        self.assertIn("const latestEvent = events.reduce", APP)
+        self.assertIn("lifecycleEventSummary(latestEvent.payload)", APP)
         self.assertIn("conversationActivitySummary(conversationRuns)", APP)
         self.assertIn("Task activity unavailable", APP)
 
