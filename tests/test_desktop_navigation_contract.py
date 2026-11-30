@@ -1054,6 +1054,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("Agent plan detail returned invalid or mismatched lifecycle evidence.", AGENT_WORKSPACES)
         self.assertIn("Number.isSafeInteger(event.id)", AGENT_WORKSPACES)
         self.assertIn("const stepIds = new Set<string>()", AGENT_WORKSPACES)
+        self.assertIn("(step.position as number) < 0", AGENT_WORKSPACES)
         self.assertIn("const eventIds = new Set<number>()", AGENT_WORKSPACES)
         self.assertIn("api<unknown>(\"/agents/plans/\"", AGENT_WORKSPACES)
         self.assertIn("api<unknown>(\"/agents/\"", AGENT_WORKSPACES)
