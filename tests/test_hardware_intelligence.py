@@ -58,10 +58,36 @@ class HardwareIntelligenceTests(unittest.TestCase):
             self.assertEqual(result["processes"][0]["gpu_memory_used_mib"],700)
             self.assertNotIn("argv",result["processes"][0])
 
-    def test_profiles_persist_and_validate(self):
+    def test_profiles_persist_architecture_metadata_for_kv_estimates(self):
         db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)
-        saved=save_profile(db,{"name":"Qwen baseline","model":"qwen","context_size":49152})
-        self.assertEqual(list_profiles(db)[0]["id"],saved["id"])
+        saved=save_profile(db,{"name":"Qwen baseline","model":"qwen","context_size":49152,
+                               "layers":64,"kv_heads":8,"head_dim":128,"key_bytes":1,"value_bytes":1})
+        profile=list_profiles(db)[0]
+        self.assertEqual(profile["id"],saved["id"])
+        self.assertEqual((profile["layers"],profile["kv_heads"],profile["head_dim"]), (64,8,128))
+        estimate=estimate_runtime(profile,{"gpu_memory_total_mib":16384,"gpu_memory_used_mib":4000})
+        self.assertIsNotNone(estimate["kv_cache_mib_estimate"])
+        self.assertEqual(estimate["kv_cache_mib_estimate"],kv_cache_estimate_mib(49152,64,8,128,1,1))
+        updated=save_profile(db,{"id":saved["id"],"name":"Qwen baseline","context_size":32768,
+                                 "layers":64,"kv_heads":8,"head_dim":128})
+        self.assertEqual(updated["id"],saved["id"])
+        self.assertEqual(list_profiles(db)[0]["context_size"],32768)
         with self.assertRaises(ValueError): save_profile(db,{"name":"bad","context_size":-1})
+        with self.assertRaises(ValueError): save_profile(db,{"name":"bad dimensions","layers":0}) 
+
+    def test_profile_schema_migrates_existing_rows_without_data_loss(self):
+        db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row
+        db.execute("""CREATE TABLE runtime_profiles (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, model TEXT NOT NULL DEFAULT '',
+            model_file TEXT NOT NULL DEFAULT '', runtime TEXT NOT NULL DEFAULT '', context_size INTEGER,
+            gpu_layers TEXT NOT NULL DEFAULT '', kv_cache_k TEXT NOT NULL DEFAULT '', kv_cache_v TEXT NOT NULL DEFAULT '',
+            batch_size INTEGER, ubatch_size INTEGER, notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+        db.execute("INSERT INTO runtime_profiles (id,name,model,context_size) VALUES ('legacy','Old profile','qwen',4096)")
+        db.commit()
+        initialize_profiles(db)
+        profile=list_profiles(db)[0]
+        self.assertEqual((profile["id"],profile["name"],profile["context_size"]),("legacy","Old profile",4096))
+        self.assertEqual((profile["key_bytes"],profile["value_bytes"]),(2,2))
 
 if __name__=="__main__": unittest.main()
