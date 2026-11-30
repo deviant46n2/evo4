@@ -1068,6 +1068,10 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("isTaskWorkspaceReview(result, operationId)", review)
 
     def test_task_workspace_review_validates_nested_execution_evidence(self):
+        self.assertIn("summary.applied) + Number(summary.pending)", AGENT_WORKSPACES)
+        self.assertIn("observedCounts.applied === summary.applied", AGENT_WORKSPACES)
+        self.assertIn("new Set(history.map(item => (item as Record<string, unknown>).change_id)).size !== history.length", AGENT_WORKSPACES)
+
         self.assertIn("function isTaskWorkspaceExecutionEvidence(value: unknown)", AGENT_WORKSPACES)
         self.assertIn("value.execution_evidence.length > 20", AGENT_WORKSPACES)
         self.assertIn("value.execution_evidence.every(isTaskWorkspaceExecutionEvidence)", AGENT_WORKSPACES)
