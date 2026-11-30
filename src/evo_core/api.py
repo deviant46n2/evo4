@@ -956,9 +956,23 @@ def create_app(config_path="config.toml", provider_name=None):
             sample = {}
             telemetry_error = f"{type(exc).__name__}: {str(exc)[:240]}"
         estimate = estimate_runtime(profile, sample)
+        admission_vram = None
+        resident_vram = profile.get("resident_vram_mib")
+        kv_cache = estimate.get("kv_cache_mib_estimate")
+        if resident_vram is not None and kv_cache is not None:
+            admission_vram = float(resident_vram) + kv_cache
+        admission_ram = profile.get("estimated_ram_mib")
         return {
             "profile": {"id": profile["id"], "name": profile["name"],
-                        "model": profile["model"], "runtime": profile["runtime"]},
+                        "model": profile["model"], "runtime": profile["runtime"],
+                        "resident_vram_mib": resident_vram,
+                        "estimated_ram_mib": admission_ram},
+            "admission_estimate": {
+                "estimated_vram_mib": admission_vram,
+                "estimated_ram_mib": admission_ram,
+                "ready_for_gpu_admission": admission_vram is not None and admission_ram is not None,
+                "basis": "user-supplied resident VRAM estimate plus architecture-derived KV cache; user-supplied RAM estimate",
+            },
             "estimate": estimate,
             "telemetry_error": telemetry_error,
             "assessment": "unknown" if estimate["fit_assessment"] == "unknown"
