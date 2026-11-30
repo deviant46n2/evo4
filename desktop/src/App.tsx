@@ -1914,9 +1914,11 @@ export default function App() {
         setCopied(null);
       }
       if (targetProjectId) setExpandedProjectId(targetProjectId);
+      const destinationScopeKey = `${targetProjectId || "global"}:`;
+      const scopeChanges = destinationScopeKey !== activeScopeKeyRef.current;
       switchScope(targetProjectId, null);
       setView("chat");
-      await refreshConversations();
+      if (!scopeChanges) await refreshConversations();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -1926,6 +1928,7 @@ export default function App() {
 
   async function setConversationArchived(conversation: Conversation, archived: boolean) {
     if (conversationActionBusy || busy) return;
+    setConversationActionMenu(null);
     const fallbackScope = activeRef.current === conversation.id && activeConversationScopeRef.current
       ? activeConversationScopeRef.current
       : { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
