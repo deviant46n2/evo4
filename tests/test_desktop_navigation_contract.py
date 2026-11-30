@@ -361,7 +361,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/>', APP)
 
     def test_conversation_actions_remain_discoverable_without_hover(self):
-        self.assertIn('title="Rename" onClick={() => openConversationDialog("rename", conversation)}>✎</button>', APP)
+        self.assertIn('aria-label={`Rename ${conversation.title}`} title="Rename" disabled={conversationActionBusy} onClick={() => openConversationDialog("rename", conversation)}>✎</button>', APP)
         self.assertIn('aria-label={`Delete ${conversation.title}`} title="Delete"', APP)
         self.assertIn("@media(hover:none){.history-actions{opacity:1}", CSS)
         self.assertIn(".history-actions button:focus-visible{outline:2px solid", CSS)
