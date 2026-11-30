@@ -1218,6 +1218,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
 
 
 
+    def test_chat_task_history_does_not_repeat_expanded_older_entries(self):
+        self.assertIn("recentBackgroundEvents(run.background_events ?? []).slice(-8).map", APP)
+        self.assertIn("recentToolEvents(run.events ?? []).slice(-8).map", APP)
+        self.assertIn("recentBackgroundEvents(run.background_events ?? []).slice(0, -8).map", APP)
+        self.assertIn("recentToolEvents(run.events ?? []).slice(0, -8).map", APP)
+
+
     def test_chat_task_progress_history_is_bounded_chronological_and_transparent(self):
         self.assertIn("function recentBackgroundEvents(events:", APP)
         self.assertIn(".sort((left, right) =>", APP)
