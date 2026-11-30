@@ -1237,5 +1237,16 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn(".project-task-readiness", CSS)
 
 
+    def test_conversation_activity_explains_terminal_task_outcomes(self):
+        self.assertIn("function terminalTaskOutcome(status: string)", APP)
+        self.assertIn('case "completed":', APP)
+        self.assertIn('case "failed":', APP)
+        self.assertIn('case "cancelled":', APP)
+        self.assertIn('case "interrupted":', APP)
+        self.assertIn("Outcome: {terminalTaskOutcome", APP)
+        self.assertIn('aria-label={`Task status:', APP)
+        self.assertIn(".conversation-run-outcome", CSS)
+
+
 if __name__ == "__main__":
     unittest.main()
