@@ -21,7 +21,11 @@ def discover_runtimes(gpu_processes=None, configured=None, proc_root="/proc"):
         found.append({"pid":pid,"name":name[:100],"runtime":runtime,
                       "gpu_process":bool(gp),
                       "gpu_memory_used_mib":gp.get("memory_used_mib") if gp else None,
-                      "identity_verified":True})
+                      # A process comm name is only a heuristic classification;
+                      # it does not prove executable identity or Evo ownership.
+                      "identity_verified":False,
+                      "identity_confidence":"heuristic",
+                      "ownership":"unverified"})
     return {"discovered_at":time.time(),"processes":found,"configured_endpoint":configured or {},
             "limitations":["Process-name recognition is heuristic.",
             "Configured endpoint ownership is not inferred from process identity.",
