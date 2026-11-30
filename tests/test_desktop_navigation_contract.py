@@ -1144,12 +1144,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("scan budget \"+taskFiles.scan_limit+\" reached", AGENT_WORKSPACES)
         self.assertIn("unreadable entries omitted", AGENT_WORKSPACES)
 
-    def test_coding_tasks_launch_and_remain_in_their_conversation(self):
-        self.assertIn("ConversationTaskLauncher", APP)
+    def test_coding_work_starts_through_conversation_without_separate_launcher(self):
+        self.assertNotIn("ConversationTaskLauncher", APP)
+        self.assertNotIn("onStartTask=", APP)
         self.assertIn("ConversationTaskReview", APP)
-        self.assertIn("onStartTask={(projectId) => { void startProjectConversation(projectId, true); }}", APP)
-        self.assertIn("New coding task", PROJECTS)
-        self.assertIn("onStartTask?: (projectId: string) => void", PROJECTS)
+        self.assertIn("New conversation", PROJECTS)
+        self.assertNotIn("New coding task", PROJECTS)
+        self.assertNotIn("onStartTask", PROJECTS)
         self.assertIn('selected.status !== "active"', PROJECTS)
         self.assertIn("onOpenWorkspaces: () => void", AGENT_WORKSPACES)
         self.assertIn("Manage workspaces", AGENT_WORKSPACES)
