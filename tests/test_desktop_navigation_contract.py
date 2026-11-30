@@ -1433,6 +1433,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn(".conversation-task-review-toolbar .quiet-button{width:100%;min-height:38px}", CSS)
 
 
+    def test_task_file_editor_refuses_to_save_truncated_previews(self):
+        self.assertIn("if (taskFileContent.truncated)", AGENT_WORKSPACES)
+        self.assertIn("Saving a partial preview could destroy content", AGENT_WORKSPACES)
+        self.assertIn("taskFileContent.truncated&&<p className=\"failed-note\" role=\"alert\">", AGENT_WORKSPACES)
+        self.assertIn("readOnly={taskFileContent.truncated}", AGENT_WORKSPACES)
+        self.assertIn("disabled={taskFileContent.truncated||taskFileSaving", AGENT_WORKSPACES)
+
+
     def test_task_review_polling_stops_after_terminal_workspace_state(self):
         self.assertIn('if (refreshing || review || operationStatus === "completed" || operationStatus === "failed" || operationStatus === "recovery_required") return;', AGENT_WORKSPACES)
         self.assertIn('"Review artifact unavailable"', AGENT_WORKSPACES)
