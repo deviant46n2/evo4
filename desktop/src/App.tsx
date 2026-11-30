@@ -11,7 +11,11 @@ type Conversation = { id: string; title: string; updated_at?: string; message_co
 type ConversationScope = { projectId: string | null; workspaceId: string | null };
 type Project = { project_id: string; name: string; status: string };
 type Workspace = { workspace_id: string; name: string; project_id: string; status: string };
-type Message = { id?: number; role: "user" | "assistant"; content: string; created_at?: string | null };
+type Message = { id?: number; client_id?: string; role: "user" | "assistant"; content: string; created_at?: string | null };
+
+function messageKey(message: Message, index: number): string {
+  return message.id !== undefined ? `message:${message.id}` : message.client_id ? `client:${message.client_id}` : `fallback:${message.created_at || "unknown"}:${index}`;
+}
 type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string | null; summary?: string | null; metadata: Record<string, unknown>; pending_approval?: { id: string; tool_name: string; arguments: Record<string, unknown> } | null; events?: Array<{ id: number; tool_name: string; output: string | null; status: string; created_at: string }>; background_events?: Array<{ id: number; type: string; payload: Record<string, unknown>; created_at: string }> };
 type Health = { status: string; provider: string; model: string; endpoint: string; backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null; build?: { backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null } };
 type StreamEvent = { event: string; data: unknown };
@@ -328,7 +332,7 @@ export default function App() {
   const [conversationListOffset, setConversationListOffset] = useState(0);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState<number | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
   const [conversationDialog, setConversationDialog] = useState<{ kind: "rename" | "delete"; conversation: Conversation; title: string } | null>(null);
   const [conversationActionBusy, setConversationActionBusy] = useState(false);
   const [exportingConversation, setExportingConversation] = useState(false);
@@ -1071,7 +1075,10 @@ export default function App() {
       draftsByKeyRef.current[draftStorageKey] = "";
       if (conversationId) draftsByKeyRef.current[`conversation:${conversationId}`] = "";
       persistDrafts(draftsByKeyRef.current);
-      setMessages(previous => [...previous, { role: "user", content: text }, { role: "assistant", content: "" }]);
+      setMessages(previous => [...previous,
+        { client_id: crypto.randomUUID(), role: "user", content: text },
+        { client_id: crypto.randomUUID(), role: "assistant", content: "" },
+      ]);
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
@@ -1221,11 +1228,11 @@ export default function App() {
       setConversationActionBusy(false);
     }
   }
-  async function copyMessage(index: number, content: string) {
+  async function copyMessage(key: string, content: string) {
     try {
       await navigator.clipboard.writeText(content);
-      setCopied(index);
-      window.setTimeout(() => setCopied(current => current === index ? null : current), 1400);
+      setCopied(key);
+      window.setTimeout(() => setCopied(current => current === key ? null : current), 1400);
     } catch { setError("Clipboard access was denied by the browser."); }
   }
 
@@ -1417,11 +1424,11 @@ export default function App() {
           setShowJumpToLatest(!following);
         }}>
           {hasMoreMessages && <button type="button" className="history-load-more transcript-load-older" onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages} aria-controls="conversation-transcript" aria-busy={loadingOlderMessages} aria-live="polite">{loadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}</button>}
-          {messages.map((message, index) => <article key={`${message.created_at || index}-${index}`} className={`message ${message.role}`}>
+          {messages.map((message, index) => <article key={messageKey(message, index)} className={`message ${message.role}`}>
             <div className="avatar">{message.role === "user" ? "Y" : "E"}</div>
             <div className="message-body">
               <div className="message-heading"><span>{message.role === "user" ? "You" : "Evo"}</span>
-                {message.role === "assistant" && message.content && <button className="copy-button" onClick={() => copyMessage(index, message.content)}>{copied === index ? "Copied" : "Copy"}</button>}
+                {message.role === "assistant" && message.content && <button className="copy-button" onClick={() => copyMessage(messageKey(message, index), message.content)}>{copied === messageKey(message, index) ? "Copied" : "Copy"}</button>}
               </div>
               <div className="message-content">{message.content ? <Markdown content={message.content}/> : busy && index === messages.length - 1 ? <span className="thinking"><i/><i/><i/> Thinking</span> : null}</div>
             </div>
