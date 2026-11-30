@@ -649,6 +649,7 @@ export default function App() {
 
   const openConversation = useCallback(async (conversation: Conversation) => {
     setMobileNavOpen(false);
+    setView("chat");
     shouldAutoScrollRef.current = true;
     setShowJumpToLatest(false);
     const requestId = ++conversationOpenRequestRef.current;
@@ -1768,6 +1769,7 @@ export default function App() {
         {!loadingConversations && conversations.length === 0 && (!showPinnedActiveConversation || showArchived) && <div className="history-empty" role="status">{showArchived ? "No archived conversations" : search ? "No matching conversations" : "Your conversations will appear here"}</div>}
         {conversations.length > 0 && hasMoreConversations && <button type="button" className="history-load-more" onClick={() => void loadMoreConversations()} disabled={loadingMoreConversations} aria-live="polite">{loadingMoreConversations ? "Loading…" : "Load older conversations"}</button>}
       </div>
+      <button className={"nav-item " + (view === "chat" ? "selected" : "")} title="Conversations" aria-label="Conversations" aria-current={view === "chat" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setFocusedAgentRun(null); setView("chat"); }}><span className="nav-icon">◷</span> Conversations {view === "chat" && <span className="nav-current">CURRENT</span>}</button>
       <div className="nav-label">CAPABILITIES</div>
       <button className={"nav-item " + (view === "agents" ? "selected" : "")} title="Agents" aria-label="Agents" aria-current={view === "agents" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Agents {view === "agents" && <span className="nav-current">CURRENT</span>}</button>
       <button className={"nav-item " + (view === "memory" ? "selected" : "")} title="Memory" aria-label="Memory" aria-current={view === "memory" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("memory"); }}><span className="nav-icon">◈</span> Memory {view === "memory" && <span className="nav-current">CURRENT</span>}</button>
