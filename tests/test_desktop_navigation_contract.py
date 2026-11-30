@@ -1281,5 +1281,12 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("{readinessMessage ||", AGENT_WORKSPACES)
 
 
+    def test_conversation_task_statuses_use_human_readable_labels(self):
+        self.assertIn("function taskStatusLabel(status: string)", APP)
+        self.assertIn('case "awaiting_approval": return "Waiting for approval"', APP)
+        self.assertIn('case "cancel_requested": return "Cancellation requested"', APP)
+        self.assertIn("taskStatusLabel(run.background_task?.status || run.status)", APP)
+
+
 if __name__ == "__main__":
     unittest.main()
