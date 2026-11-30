@@ -111,7 +111,7 @@ function isAgentPlanDetail(value: unknown, planId: string): value is AgentPlan {
   const stepIds = new Set<string>();
   for (const step of value.steps) {
     if (!isTaskWorkspaceRecord(step) || typeof step.id !== "string" || !step.id.trim() ||
-        stepIds.has(step.id) || !Number.isSafeInteger(step.position) || (step.position as number) < 1 ||
+        stepIds.has(step.id) || !Number.isSafeInteger(step.position) || (step.position as number) < 0 ||
         typeof step.title !== "string" || typeof step.description !== "string" ||
         typeof step.expected_outcome !== "string" || typeof step.verification !== "string" ||
         typeof step.status !== "string" || typeof step.result !== "string") return false;
