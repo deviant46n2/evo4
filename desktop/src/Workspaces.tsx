@@ -403,6 +403,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     try {
       const result = await api<AgentPlan>("/agents/plans/" + encodeURIComponent(id) + scopeSuffix());
       if (token !== planDetailGeneration.current) return;
+      if (result.id !== id) throw new Error("Agent plan detail returned a different plan identity.");
       setPlan(result);
     } catch (e) {
       if (token !== planDetailGeneration.current) return;
@@ -417,10 +418,11 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
       if (!projectWide && scopeWorkspaceId) params.set("workspace_id", scopeWorkspaceId);
       const suffix = params.toString() ? "?" + params.toString() : "";
       const result = await api<RunDetail>("/agents/" + encodeURIComponent(id) + suffix);
-      if (token !== runDetailGeneration.current) return;
+      if (token !== runDetailGeneration.current || selectedRunRef.current !== id) return;
+      if (result.id !== id) throw new Error("Agent run detail returned a different run identity.");
       setDetail(result);
     } catch (e) {
-      if (token !== runDetailGeneration.current) return;
+      if (token !== runDetailGeneration.current || selectedRunRef.current !== id) return;
       setError(e instanceof Error ? e.message : String(e));
     }
   }, [projectId, scopeWorkspaceId]);
