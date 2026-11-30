@@ -574,6 +574,7 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
       </div>
       {error && <p className="activity-error" role="status">{error}</p>}
       {review && <>
+        {(!review.stable || review.unstable || review.status !== "ready") && <p className="conversation-task-review-warning" role="status">Review evidence needs attention · {review.status.replaceAll("_", " ")}{review.unstable ? " · workspace changed during review" : ""}</p>}
         <div className="conversation-task-review-files">
           {review.changed_files.slice(0, 12).map(file => <div key={file.path}><span>{file.status}</span><code>{file.path}</code></div>)}
           {review.changed_files_omitted > 0 && <small>{review.changed_files_omitted} additional changed files omitted by the review limit.</small>}
@@ -585,13 +586,17 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
           <span>{review.file_change_summary.failed} failed</span>
           <span>{review.file_change_summary.indeterminate} indeterminate</span>
         </div>
+        {(review.excluded_files.length > 0 || review.excluded_files_omitted > 0) && <div className="conversation-task-review-warning">Excluded from patch review: {review.excluded_files.slice(0, 5).join(", ") || "additional paths"}{review.excluded_files_omitted > 0 ? ` · ${review.excluded_files_omitted} more omitted` : ""}</div>}
+        {(review.unreadable_files.length > 0 || review.unreadable_files_omitted > 0) && <div className="conversation-task-review-warning">Some files could not be read: {review.unreadable_files.slice(0, 5).map(file => file.path).join(", ") || "additional paths"}{review.unreadable_files_omitted > 0 ? ` · ${review.unreadable_files_omitted} more omitted` : ""}</div>}
         {(review.execution_evidence || []).map(run => <div className="conversation-task-review-execution" key={run.run_id}>
           <strong>Verification · {run.status}</strong>
           <span>{run.verification_state.replaceAll("_", " ")}</span>
           {run.verification_summary && <small>{run.verification_summary.passed} passed · {run.verification_summary.failed} failed · {run.verification_summary.not_run} not run</small>}
+          {run.verification_evidence_summary && <small>{run.verification_evidence_summary.recorded_checks} recorded checks · {run.verification_evidence_summary.unrecorded_commands} unrecorded configured commands · {run.verification_evidence_summary.invalid_checks} invalid checks</small>}
         </div>)}
         <details className="conversation-task-review-patch">
           <summary>View patch ({review.patch_bytes.toLocaleString()} bytes{review.truncated ? " · truncated" : ""})</summary>
+          {review.truncated && <small className="conversation-task-review-warning">Patch is incomplete{review.truncation_reason ? ` · ${review.truncation_reason.replaceAll("_", " ")}` : ""}.</small>}
           <pre>{review.patch || "No patch content."}</pre>
         </details>
       </>}
