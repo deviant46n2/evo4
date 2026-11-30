@@ -141,6 +141,11 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('setShowJumpToLatest(!following)', APP)
         self.assertIn('.jump-to-latest{', CSS)
         self.assertIn('overflow-anchor:none', CSS)
+        self.assertIn('function messageKey(message: Message, index: number): string', APP)
+        self.assertIn('key={messageKey(message, index)}', APP)
+        self.assertIn('client_id: crypto.randomUUID()', APP)
+        self.assertIn('const [copied, setCopied] = useState<string | null>(null)', APP)
+        self.assertIn('copyMessage(messageKey(message, index), message.content)', APP)
 
     def test_conversation_history_supports_incremental_pagination(self):
         self.assertIn('offset: int = 0', API)
