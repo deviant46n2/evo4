@@ -1208,6 +1208,7 @@ def create_app(config_path="config.toml", provider_name=None):
             "hardware_runtime_discovery": True,
             "hardware_runtime_profiles": True,
             "hardware_resource_estimates": True,
+            "hardware_profile_backed_admission": True,
             "hardware_workload_admission": True,
             "hardware_workload_scheduler": True,
             "hardware_managed_execution": True,
