@@ -1,3 +1,4 @@
+import inspect
 import json
 import re
 from .provider import OpenAICompatibleProvider
@@ -321,7 +322,16 @@ class EvoAssistant:
         # screen. Registry-bound workspace runtimes intentionally do not inherit
         # global settings tools because their configuration is revision-pinned.
         tools = None
-        if allow_settings and not getattr(self.provider, "dispatch_enabled", False):
+        supports_tools = False
+        try:
+            parameters = inspect.signature(self.provider.chat).parameters.values()
+            supports_tools = any(
+                parameter.name == "tools" or parameter.kind == inspect.Parameter.VAR_KEYWORD
+                for parameter in parameters
+            )
+        except (TypeError, ValueError):
+            supports_tools = False
+        if allow_settings and supports_tools and not getattr(self.provider, "dispatch_enabled", False):
             from .settings import setting_tools
             tools = setting_tools()
             messages[0]["content"] += (
