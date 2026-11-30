@@ -143,6 +143,12 @@ Real AI models are not required to make substantial progress. Use deterministic 
 
 Build interfaces for eventual capabilities without implementing all of them prematurely. Keep scope focused on improving AI systems through software architecture and engineering. Reuse existing software and research where practical. Preserve useful existing implementation rather than assuming a rewrite is necessary.
 
+### Adoption-first engineering
+
+Before building substantial infrastructure, investigate whether a mature open-source project can provide the capability. Evaluate the actual source, license and transitive dependencies, maintenance and release history, tests, security model, local/offline behavior, platform compatibility, operational footprint, integration cost, and exit strategy. Do not equate popularity or an open-source license with suitability.
+
+Evo remains the product, control plane, and authoritative source of truth. Adopted frameworks and services are replaceable capability providers behind Evo-owned adapters/contracts. They do not become authoritative for Evo's projects, user identity, permissions, approvals, task history, memory ownership, provenance, or resource policy. Prefer bounded components over wholesale forks. Require an isolated prototype and measurable comparison before production adoption. The candidate register and recorded decisions live in `docs/OPEN-SOURCE-ADOPTION-REGISTER.md`.
+
 Every significant milestone should deliver a reusable capability, an experimentally validated improvement, or a measurable increase in what Evo can support.
 
 ## Initial deployment and portability
