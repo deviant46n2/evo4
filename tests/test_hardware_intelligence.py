@@ -79,6 +79,21 @@ class HardwareIntelligenceTests(unittest.TestCase):
         with self.assertRaises(ValueError): save_profile(db,{"name":"bad","context_size":-1})
         with self.assertRaises(ValueError): save_profile(db,{"name":"bad dimensions","layers":0})
 
+    def test_profiles_persist_explicit_resource_budgets(self):
+        db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)
+        saved=save_profile(db,{"name":"Admission profile","resident_vram_mib":4096.5,
+                               "estimated_ram_mib":8192})
+        profile=list_profiles(db)[0]
+        self.assertEqual(profile["id"],saved["id"])
+        self.assertEqual(profile["resident_vram_mib"],4096.5)
+        self.assertEqual(profile["estimated_ram_mib"],8192)
+        updated=save_profile(db,{"id":saved["id"],"name":"Admission profile",
+                                 "resident_vram_mib":0,"estimated_ram_mib":0})
+        self.assertEqual(updated["resident_vram_mib"],0)
+        self.assertEqual(updated["estimated_ram_mib"],0)
+        with self.assertRaises(ValueError):
+            save_profile(db,{"name":"Invalid budget","resident_vram_mib":-1})
+
     def test_profile_schema_migrates_existing_rows_without_data_loss(self):
         db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row
         db.execute("""CREATE TABLE runtime_profiles (
@@ -93,5 +108,7 @@ class HardwareIntelligenceTests(unittest.TestCase):
         profile=list_profiles(db)[0]
         self.assertEqual((profile["id"],profile["name"],profile["context_size"]),("legacy","Old profile",4096))
         self.assertEqual((profile["key_bytes"],profile["value_bytes"]),(2,2))
+        self.assertIsNone(profile["resident_vram_mib"])
+        self.assertIsNone(profile["estimated_ram_mib"])
 
 if __name__=="__main__": unittest.main()
