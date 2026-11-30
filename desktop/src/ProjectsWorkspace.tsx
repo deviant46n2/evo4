@@ -30,7 +30,7 @@ type Checkout = {
 type ProjectConversation = { id: string; title: string; created_at: string; updated_at: string; message_count: number; project_id: string; workspace_id?: string | null; workspace_name?: string | null };
 type ProjectRun = { id: string; kind: string; status: string; started_at: string; summary?: string | null; metadata: Record<string, unknown>; workspace_id?: string | null; workspace_name?: string | null };
 type ProjectWorkspace = { workspace_id: string; name: string; status: "active" | "archived"; project_id: string };
-type ProvisionWorkspace = ProjectWorkspace & { configuration_id: string; configuration_revision_id: string; checkout_id: string | null; version: number };
+type ProvisionWorkspace = ProjectWorkspace & { configuration_id: string; configuration_revision_id: string; checkout_id: string | null; created_at: string; updated_at: string; version: number };
 type ProvisionConfiguration = { configuration_id: string; name: string; status: "active" | "archived"; current_revision_id: string };
 type ProvisionRevision = { revision_id: string; configuration_id: string; revision_number: number; change_summary: string };
 type ProjectProvisionResult = {
@@ -188,6 +188,7 @@ function isProvisionResult(value: unknown): value is ProjectProvisionResult {
     typeof workspace.name === "string" && workspace.name.trim().length > 0 &&
     typeof workspace.project_id === "string" && workspace.project_id.trim().length > 0 &&
     (workspace.status === "active" || workspace.status === "archived") &&
+    isTimestamp(workspace.created_at) && isTimestamp(workspace.updated_at) &&
     Number.isInteger(workspace.version) && (workspace.version as number) > 0 &&
     typeof workspace.configuration_id === "string" && workspace.configuration_id.trim().length > 0 &&
     typeof workspace.configuration_revision_id === "string" && workspace.configuration_revision_id.trim().length > 0 &&
