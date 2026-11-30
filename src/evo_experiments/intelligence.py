@@ -164,9 +164,9 @@ def save_profile(connection,profile):
             raise ValueError(key+" must be between 0 and 1000000 MiB")
     connection.execute("""INSERT INTO runtime_profiles
       (id,name,model,model_file,runtime,context_size,layers,kv_heads,head_dim,key_bytes,value_bytes,
-       gpu_layers,kv_cache_k,kv_cache_v,batch_size,ubatch_size,notes)
+       resident_vram_mib,estimated_ram_mib,gpu_layers,kv_cache_k,kv_cache_v,batch_size,ubatch_size,notes)
       VALUES (:id,:name,:model,:model_file,:runtime,:context_size,:layers,:kv_heads,:head_dim,:key_bytes,:value_bytes,
-       :gpu_layers,:kv_cache_k,:kv_cache_v,:batch_size,:ubatch_size,:notes)
+       :resident_vram_mib,:estimated_ram_mib,:gpu_layers,:kv_cache_k,:kv_cache_v,:batch_size,:ubatch_size,:notes)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,model=excluded.model,model_file=excluded.model_file,
       runtime=excluded.runtime,context_size=excluded.context_size,layers=excluded.layers,
       kv_heads=excluded.kv_heads,head_dim=excluded.head_dim,key_bytes=excluded.key_bytes,
