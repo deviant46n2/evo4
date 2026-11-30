@@ -107,6 +107,7 @@ class HardwareApiTests(unittest.TestCase):
         self.assertEqual(estimate["admission_estimate"]["estimated_vram_mib"],
                          4096 + estimate["estimate"]["kv_cache_mib_estimate"])
         self.assertTrue(estimate["admission_estimate"]["resource_estimates_complete"])
+        self.assertTrue(estimate["admission_estimate"]["ready_for_cpu_admission"])
         self.assertTrue(estimate["limitations"])
         self.assertEqual(len(self._route("/api/v1/hardware/profiles", "GET")()), 1)
 
