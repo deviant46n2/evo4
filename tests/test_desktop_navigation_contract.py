@@ -1168,7 +1168,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("verification_evidence_summary", AGENT_WORKSPACES)
         self.assertIn("run.managed_executions", AGENT_WORKSPACES)
         self.assertIn("run.managed_executions_omitted", AGENT_WORKSPACES)
-        self.assertIn("execution.argv.join(\" \")", AGENT_WORKSPACES)
+        self.assertIn("JSON.stringify(execution.argv)", AGENT_WORKSPACES)
         self.assertIn("execution.returncode", AGENT_WORKSPACES)
         self.assertIn("execution.stdout_truncated", AGENT_WORKSPACES)
         self.assertIn("execution.stderr_truncated", AGENT_WORKSPACES)
