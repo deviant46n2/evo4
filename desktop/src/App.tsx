@@ -1660,7 +1660,7 @@ export default function App() {
                   </div>)}
                 </details>
               </>}
-              {recentBackgroundEvents(run.background_events ?? []).map(event => <div className="conversation-run-event" key={event.id}>
+              {recentBackgroundEvents(run.background_events ?? []).slice(-8).map(event => <div className="conversation-run-event" key={event.id}>
                 <span><strong>{event.type.replaceAll("_", " ")}</strong><small><time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time></small></span>
                 <p>{lifecycleEventSummary(event.payload)}</p>
                 {Object.keys(event.payload || {}).length > 0 && <details>
@@ -1682,7 +1682,7 @@ export default function App() {
                   </div>)}
                 </details>
               </>}
-              {recentToolEvents(run.events ?? []).map(event => <div className="conversation-run-event" key={event.id}>
+              {recentToolEvents(run.events ?? []).slice(-8).map(event => <div className="conversation-run-event" key={event.id}>
                 <span><strong>{event.tool_name}</strong><small><time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time></small></span>
                 <span className={`run-status ${event.status}`}>{event.status.replaceAll("_", " ")}</span>
                 {event.output && <p>{event.output}</p>}
