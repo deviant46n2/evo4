@@ -418,7 +418,8 @@ def execute_setting_tool(store, assistant, name, arguments, conversation_id=None
         limit = arguments.get("limit", 50)
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200:
             raise SettingsValidationError("history limit must be an integer between 1 and 200")
-        return {"items": list_setting_history(store, limit=limit), "total_returned": len(list_setting_history(store, limit=limit))}
+        items = list_setting_history(store, limit=limit)
+        return {"items": items, "total_returned": len(items)}
     if name == "restore_setting":
         if set(arguments) != {"change_id"}:
             raise SettingsValidationError("restore_setting requires only change_id")
