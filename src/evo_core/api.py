@@ -2022,12 +2022,20 @@ def create_app(config_path="config.toml", provider_name=None):
         return {"decided": True, "approved": payload.approved}
 
     @app.get("/api/v1/conversations")
-    def conversations(limit: int = 30, offset: int = 0, q: str | None = None, project_id: str | None = None, workspace_id: str | None = None, include_archived: bool = False, archived_only: bool = False):
+    def conversations(limit: int = 30, offset: int = 0, q: str | None = None, project_id: str | None = None, workspace_id: str | None = None, include_archived: bool = False, archived_only: bool = False, before_updated_at: str | None = None, before_id: str | None = None):
         try:
             validated_project_id, validated_workspace_id = store.validate_scope(project_id, workspace_id)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        rows = store.list_conversations(min(max(limit, 1), 100), query=q, project_id=validated_project_id, workspace_id=validated_workspace_id, include_archived=include_archived, archived_only=archived_only, offset=min(max(offset, 0), 1000000))
+        try:
+            rows = store.list_conversations(
+                min(max(limit, 1), 100), query=q, project_id=validated_project_id,
+                workspace_id=validated_workspace_id, include_archived=include_archived,
+                archived_only=archived_only, offset=min(max(offset, 0), 1000000),
+                before_updated_at=before_updated_at, before_id=before_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         return [
             {
                 "id": row["id"],
