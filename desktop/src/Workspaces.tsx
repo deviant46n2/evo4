@@ -170,7 +170,9 @@ function isTaskWorkspaceReview(value: unknown, operationId: string): value is Ta
       !(value.truncation_reason === null || typeof value.truncation_reason === "string") ||
       !Number.isSafeInteger(value.max_files) || (value.max_files as number) < 1 ||
       !Number.isSafeInteger(value.max_bytes) || (value.max_bytes as number) < 1 ||
-      !Array.isArray(value.steps) ||\n      (value.execution_evidence !== undefined && (!Array.isArray(value.execution_evidence) ||\n        value.execution_evidence.length > 20 || !value.execution_evidence.every(isTaskWorkspaceExecutionEvidence)))) return false;
+      !Array.isArray(value.steps) ||
+      (value.execution_evidence !== undefined && (!Array.isArray(value.execution_evidence) ||
+        value.execution_evidence.length > 20 || !value.execution_evidence.every(isTaskWorkspaceExecutionEvidence)))) return false;
   const summary = value.file_change_summary;
   const history = value.file_change_history;
   if (![summary.total, summary.applied, summary.pending, summary.failed, summary.indeterminate, summary.limit]
