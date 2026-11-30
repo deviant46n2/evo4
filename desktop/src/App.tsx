@@ -333,7 +333,7 @@ export default function App() {
   const [hasMoreConversations, setHasMoreConversations] = useState(false);
   const [loadingConversations, setLoadingConversations] = useState(false);
   const [loadingMoreConversations, setLoadingMoreConversations] = useState(false);
-  const [conversationListOffset, setConversationListOffset] = useState(0);
+  const conversationCursorRef = useRef<{ updated_at: string; id: string } | null>(null);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
@@ -403,7 +403,7 @@ export default function App() {
   const refreshConversations = useCallback(async (query = search) => {
     const requestId = ++conversationListRequestRef.current;
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
-    const params = new URLSearchParams({ limit: "100", offset: "0" });
+    const params = new URLSearchParams({ limit: "100" });
     if (query.trim()) params.set("q", query.trim());
     if (showArchived) params.set("archived_only", "true");
     scopeParams().forEach((value, key) => params.set(key, value));
@@ -413,7 +413,8 @@ export default function App() {
       assertConversationList(items, { projectId: scopeProjectId, workspaceId: scopeWorkspaceId });
       if (requestId === conversationListRequestRef.current && activeScopeKeyRef.current === requestedScope) {
         setConversations(items);
-        setConversationListOffset(items.length);
+        const lastItem = items[items.length - 1];
+        conversationCursorRef.current = lastItem ? { updated_at: lastItem.updated_at!, id: lastItem.id } : null;
         setHasMoreConversations(items.length === 100);
         setLoadingMoreConversations(false);
         const openItem = items.find(item => item.id === activeRef.current);
@@ -430,11 +431,14 @@ export default function App() {
 
   const loadMoreConversations = useCallback(async () => {
     if (loadingMoreConversations || !hasMoreConversations) return;
+    const cursor = conversationCursorRef.current;
+    if (!cursor) return;
     const requestId = conversationListRequestRef.current;
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
     const params = new URLSearchParams({
       limit: "100",
-      offset: String(conversationListOffset),
+      before_updated_at: cursor.updated_at,
+      before_id: cursor.id,
     });
     if (search.trim()) params.set("q", search.trim());
     if (showArchived) params.set("archived_only", "true");
@@ -448,7 +452,8 @@ export default function App() {
         const known = new Set(current.map(item => item.id));
         return [...current, ...items.filter(item => !known.has(item.id))];
       });
-      setConversationListOffset(current => current + items.length);
+      const lastItem = items[items.length - 1];
+      if (lastItem) conversationCursorRef.current = { updated_at: lastItem.updated_at!, id: lastItem.id };
       setHasMoreConversations(items.length === 100);
     } catch (e) {
       if (requestId === conversationListRequestRef.current && activeScopeKeyRef.current === requestedScope) {
@@ -458,7 +463,7 @@ export default function App() {
       // A stale page must not clear the loading state of a newer request.
       if (requestId === conversationListRequestRef.current) setLoadingMoreConversations(false);
     }
-  }, [loadingMoreConversations, hasMoreConversations, scopeProjectId, scopeWorkspaceId, conversationListOffset, search, showArchived, scopeParams]);
+  }, [loadingMoreConversations, hasMoreConversations, scopeProjectId, scopeWorkspaceId, search, showArchived, scopeParams]);
 
   const openConversation = useCallback(async (conversation: Conversation) => {
     setMobileNavOpen(false);
