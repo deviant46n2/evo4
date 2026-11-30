@@ -1124,6 +1124,86 @@ export default function App() {
     }
   }
 
+  async function applyConversationalActions(actions: Array<Record<string, unknown>>) {
+    for (const action of actions) {
+      if (action.type === "select_project") {
+        if (typeof action.project_id !== "string" || !action.project_id.trim()) continue;
+        switchScope(action.project_id, null);
+        setExpandedProjectId(action.project_id);
+        setView("chat");
+        try {
+          const registry = await request<unknown>("/projects?status=active");
+          assertProjectRegistry(registry);
+          setProjects(registry.items);
+          setProjectNames(previous => ({
+            ...previous,
+            ...Object.fromEntries(registry.items.map(project => [project.project_id, project.name])),
+          }));
+        } catch (e) {
+          setError(e instanceof Error ? e.message : String(e));
+        }
+        continue;
+      }
+      if (action.type !== "open_conversation" ||
+          typeof action.conversation_id !== "string" || !action.conversation_id.trim()) continue;
+      const projectId = typeof action.project_id === "string" && action.project_id ? action.project_id : null;
+      const workspaceId = typeof action.workspace_id === "string" && action.workspace_id ? action.workspace_id : null;
+      if (workspaceId && !projectId) {
+        setError("Evo returned a workspace conversation without its project scope.");
+        continue;
+      }
+      const scope: ConversationScope = { projectId, workspaceId };
+      const requestedScope = `${projectId || "global"}:${workspaceId || ""}`;
+      activeScopeKeyRef.current = requestedScope;
+      conversationListRequestRef.current += 1;
+      const requestId = ++conversationOpenRequestRef.current;
+      setScopeProjectId(projectId);
+      setScopeWorkspaceId(workspaceId);
+      setConversationScope(scope);
+      activeRef.current = action.conversation_id;
+      setActive(action.conversation_id);
+      setActiveConversation({
+        id: action.conversation_id,
+        title: typeof action.title === "string" && action.title.trim() ? action.title : "Conversation",
+        project_id: projectId,
+        workspace_id: workspaceId,
+      });
+      setMessages([]);
+      setConversations([]);
+      setLoadingMessages(true);
+      setView("chat");
+      setSearch("");
+      setError("");
+      try {
+        const params = new URLSearchParams({ limit: "100", offset: "0" });
+        if (projectId) params.set("project_id", projectId);
+        if (workspaceId) params.set("workspace_id", workspaceId);
+        const rows = await request<Message[]>(`/conversations/${encodeURIComponent(action.conversation_id)}/messages?${params.toString()}`);
+        assertMessageList(rows);
+        if (requestId !== conversationOpenRequestRef.current || activeScopeKeyRef.current !== requestedScope) continue;
+        setMessages(rows);
+        setHasMoreMessages(rows.length === 100);
+        const listParams = new URLSearchParams({ limit: "100" });
+        if (projectId) listParams.set("project_id", projectId);
+        if (workspaceId) listParams.set("workspace_id", workspaceId);
+        const items = await request<Conversation[]>(`/conversations?${listParams.toString()}`);
+        assertConversationList(items, scope);
+        if (requestId !== conversationOpenRequestRef.current || activeScopeKeyRef.current !== requestedScope) continue;
+        setConversations(items);
+        const selected = items.find(item => item.id === action.conversation_id);
+        if (selected) setActiveConversation(selected);
+        setDraft(draftsByKeyRef.current[`conversation:${action.conversation_id}`] || "");
+        setMobileNavOpen(false);
+      } catch (e) {
+        if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) {
+          setError(e instanceof Error ? e.message : String(e));
+        }
+      } finally {
+        if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) setLoadingMessages(false);
+      }
+    }
+  }
+
   async function openOriginatingConversation(projectId: string, conversationId: string) {
     if (busy) {
       setError("Wait for the current chat response to finish before returning to its originating conversation.");
@@ -1430,6 +1510,7 @@ export default function App() {
     let streamAccepted = false;
     let streamCompleted = false;
     let serverReportedTurnError = false;
+    let controlActions: Array<Record<string, unknown>> = [];
     const isCurrentTurn = () => activeRef.current === conversationId &&
       scopeKeyFor(activeConversationScopeRef.current || turnScope) === requestedScope;
     setBusy(true);
@@ -1504,9 +1585,12 @@ export default function App() {
           if (!isRecord(data) || data.conversation_id !== conversationId ||
             !["elapsed_seconds", "ttft_seconds", "prompt_tokens", "completion_tokens", "tokens_per_second"].every(key =>
               data[key] === null || (typeof data[key] === "number" && Number.isFinite(data[key]) && (data[key] as number) >= 0)) ||
-            (data.finish_reason !== null && typeof data.finish_reason !== "string") || typeof data.truncated !== "boolean") {
+            (data.finish_reason !== null && typeof data.finish_reason !== "string") || typeof data.truncated !== "boolean" ||
+            (data.control_actions !== undefined && (!Array.isArray(data.control_actions) ||
+              data.control_actions.some(action => !isRecord(action) || typeof action.type !== "string")))) {
             throw new Error("Chat completion returned invalid or mismatched turn metadata.");
           }
+          controlActions = Array.isArray(data.control_actions) ? data.control_actions as Array<Record<string, unknown>> : [];
           streamCompleted = true;
           const completion: TurnCompletion = {
             elapsed_seconds: data.elapsed_seconds as number | null,
@@ -1543,7 +1627,13 @@ export default function App() {
       // Reconcile with the durable transcript after the stream closes. The
       // database is authoritative if a provider emits unusual chunk framing.
       if (conversationId && activeRef.current === conversationId) {
-        const params = scopeParamsFor(turnScope);
+        const reassigned = controlActions.find(action =>
+          action.type === "open_conversation" && action.conversation_id === conversationId);
+        const reconciliationScope = reassigned ? {
+          projectId: typeof reassigned.project_id === "string" ? reassigned.project_id : null,
+          workspaceId: typeof reassigned.workspace_id === "string" ? reassigned.workspace_id : null,
+        } : turnScope;
+        const params = scopeParamsFor(reconciliationScope);
         const suffix = params.toString() ? `?${params.toString()}` : "";
         const persisted = await request<unknown>(`/conversations/${encodeURIComponent(conversationId)}/messages${suffix}`);
         assertMessageList(persisted);
@@ -1559,6 +1649,7 @@ export default function App() {
           return next;
         });
       }
+      if (controlActions.length) await applyConversationalActions(controlActions);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (isCurrentTurn()) setError(message);

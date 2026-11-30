@@ -2274,6 +2274,7 @@ def create_app(config_path="config.toml", provider_name=None):
                             "tokens_per_second": result.get("tokens_per_second"),
                             "finish_reason": result.get("finish_reason"),
                             "truncated": bool(result.get("truncated", False)),
+                            "control_actions": result.get("control_actions", []),
                         },
                     })
                 except Exception as exc:
