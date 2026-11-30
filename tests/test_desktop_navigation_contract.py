@@ -595,7 +595,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('const revisionInspectGeneration = useRef(0)', CONFIGURATIONS)
         self.assertIn('request === revisionInspectGeneration.current', CONFIGURATIONS)
         self.assertIn('generation === detailGeneration.current && request === revisionInspectGeneration.current', CONFIGURATIONS)
-        self.assertIn('Configuration status update returned a different configuration or status.', CONFIGURATIONS)
+        self.assertIn('updated.version !== selected.version + 1', CONFIGURATIONS)
+        self.assertIn('updated.current_revision_id !== selected.current_revision_id', CONFIGURATIONS)
+        self.assertIn('updated.created_at !== selected.created_at', CONFIGURATIONS)
+        self.assertIn('Configuration status update returned an unexpected identity, version, or immutable configuration snapshot.', CONFIGURATIONS)
+        self.assertIn('updated.version !== selected.version + 1', WORKSPACES)
+        self.assertIn('updated.configuration_revision_id !== selected.configuration_revision_id', WORKSPACES)
+        self.assertIn('updated.created_at !== selected.created_at', WORKSPACES)
+        self.assertIn('Workspace status update returned an unexpected identity, version, or immutable workspace snapshot.', WORKSPACES)
 
     def test_project_and_checkout_responses_are_identity_checked(self):
         self.assertIn('item.status !== status', PROJECTS)
