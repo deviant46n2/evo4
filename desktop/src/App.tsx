@@ -1150,7 +1150,7 @@ export default function App() {
 
   async function submitConversationDialog() {
     const dialog = conversationDialog;
-    if (!dialog || conversationActionBusy || (dialog.kind === "delete" && busy)) return;
+    if (!dialog || conversationActionBusy || (dialog.kind === "delete" && (busy || exportingConversation))) return;
     const title = dialog.title.trim();
     if (dialog.kind === "rename" && (!title || title === dialog.conversation.title)) {
       setConversationDialog(null);
@@ -1375,8 +1375,8 @@ export default function App() {
           <div className="history-actions">
             {!showArchived && <button aria-label={`Archive ${conversation.title}`} title="Archive" disabled={conversationActionBusy || active === conversation.id} onClick={() => void setConversationArchived(conversation, true)}>▣</button>}
             {showArchived && <button aria-label={`Restore ${conversation.title}`} title="Restore" disabled={conversationActionBusy} onClick={() => void setConversationArchived(conversation, false)}>↶</button>}
-            <button aria-label={`Rename ${conversation.title}`} title="Rename" onClick={() => openConversationDialog("rename", conversation)}>✎</button>
-            <button aria-label={`Delete ${conversation.title}`} title="Delete" onClick={() => openConversationDialog("delete", conversation)}>×</button>
+            <button aria-label={`Rename ${conversation.title}`} title="Rename" disabled={conversationActionBusy} onClick={() => openConversationDialog("rename", conversation)}>✎</button>
+            <button aria-label={`Delete ${conversation.title}`} title="Delete" disabled={conversationActionBusy || (active === conversation.id && (busy || exportingConversation))} onClick={() => openConversationDialog("delete", conversation)}>×</button>
           </div>
         </div>)}
         {loadingConversations && <div className="history-empty" role="status">Updating conversations…</div>}
@@ -1408,7 +1408,7 @@ export default function App() {
         </>}
         <div className="conversation-dialog-actions">
           <button type="button" className="quiet-button" disabled={conversationActionBusy} onClick={() => setConversationDialog(null)}>Cancel</button>
-          <button type="submit" className={conversationDialog.kind === "delete" ? "danger-button" : ""} disabled={conversationActionBusy || (conversationDialog.kind === "delete" && busy) || (conversationDialog.kind === "rename" && !conversationDialog.title.trim())}>
+          <button type="submit" className={conversationDialog.kind === "delete" ? "danger-button" : ""} disabled={conversationActionBusy || (conversationDialog.kind === "delete" && (busy || exportingConversation)) || (conversationDialog.kind === "rename" && !conversationDialog.title.trim())}>
             {conversationActionBusy ? "Saving…" : conversationDialog.kind === "rename" ? "Save name" : "Delete conversation"}
           </button>
         </div>
