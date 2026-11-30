@@ -60,7 +60,7 @@ type RecallPreview = { query:string; count:number; retrieval:string; matches:Arr
 type MemoryReview = {count:number;analyzed_records:number;method:string;mutates_memory:boolean;note:string;suggestions:Array<{left:{id:string;content:string;category:string;source:string;confidence:number};right:{id:string;content:string;category:string;source:string;confidence:number};similarity:number;jaccard:number;containment:number;shared_terms:string[];reason:string;method:string}>};
 type Run = { id: string; kind: string; status: string; started_at: string; finished_at?: string; summary?: string; metadata: Record<string, any> };
 type RunDetail = Run & { events: Array<{ id: number; tool_name: string; input: Record<string, any>; output: string; status: string; created_at: string }>; pending_approval: null | { id: string; tool_name: string; arguments: Record<string, any> }; background_task?: {status:string;cancel_requested:boolean}; background_events?: Array<{id:number;type:string;payload:Record<string,any>;created_at:string}> };
-type AgentPlanSummary = {id:string;title:string;summary:string;status:string;created_at:string;updated_at:string;run_id:string|null;error:string};
+type AgentPlanSummary = {id:string;title:string;summary:string;status:string;created_at:string;updated_at:string;run_id:string|null;error:string|null};
 type AgentPlan = AgentPlanSummary & {request:string;workspace:string;workspace_id?:string|null;steps:Array<{id:string;position:number;title:string;description:string;expected_outcome:string;verification:string;verification_commands?:string[][];verification_status?:string;verification_checks?:Array<{id:number;command:string[];status:string;exit_code:number|null;stdout:string;stderr:string;created_at:string}>;status:string;result:string}>;verification_summary?:{passed:number;failed:number;not_run:number;not_configured:number;not_required:number};events:Array<{id:number;step_id:string|null;type:string;payload:Record<string,any>;created_at:string}>};
 type RegistryWorkspace = {workspace_id:string;name:string;status:string;project_id:string;checkout_id:string|null;configuration_id:string;configuration_revision_id:string};
 type ProjectSummary = {project_id:string;name:string;status:string};
@@ -74,6 +74,35 @@ type TaskWorkspaceFileListing = {operation_id:string;source_revision:string;path
 type TaskWorkspaceFileContent = {operation_id:string;source_revision:string;path:string;size_bytes:number;sha256:string;content:string;truncated:boolean;max_bytes:number};
 type TaskWorkspaceFileChange = {change_id:string;operation_id:string;source_revision?:string;path:string;before_sha256:string|null;after_sha256:string;size_bytes:number;created_at:string;status:"pending"|"applied"|"failed"|"indeterminate";error_code?:string|null;finalized_at?:string|null};
 type TaskWorkspaceFileChanges = {operation_id:string;source_revision:string;items:TaskWorkspaceFileChange[];total:number;truncated:boolean;limit:number};
+function isRunRecord(value: unknown): value is Run {
+  return isTaskWorkspaceRecord(value) &&
+    typeof value.id === "string" && value.id.trim().length > 0 &&
+    typeof value.kind === "string" && value.kind.trim().length > 0 &&
+    typeof value.status === "string" && value.status.trim().length > 0 &&
+    typeof value.started_at === "string" && Number.isFinite(Date.parse(value.started_at)) &&
+    (value.finished_at === null || value.finished_at === undefined ||
+      (typeof value.finished_at === "string" && Number.isFinite(Date.parse(value.finished_at)))) &&
+    (value.summary === null || value.summary === undefined || typeof value.summary === "string") &&
+    isTaskWorkspaceRecord(value.metadata);
+}
+function isRunList(value: unknown): value is Run[] {
+  return Array.isArray(value) && value.every(isRunRecord) &&
+    new Set(value.map(item => (item as Run).id)).size === value.length;
+}
+function isAgentPlanSummary(value: unknown): value is AgentPlanSummary {
+  return isTaskWorkspaceRecord(value) &&
+    typeof value.id === "string" && value.id.trim().length > 0 &&
+    typeof value.title === "string" && typeof value.summary === "string" &&
+    typeof value.status === "string" && value.status.trim().length > 0 &&
+    typeof value.created_at === "string" && Number.isFinite(Date.parse(value.created_at)) &&
+    typeof value.updated_at === "string" && Number.isFinite(Date.parse(value.updated_at)) &&
+    (value.run_id === null || typeof value.run_id === "string") &&
+    (value.error === null || typeof value.error === "string");
+}
+function isAgentPlanSummaryList(value: unknown): value is AgentPlanSummary[] {
+  return Array.isArray(value) && value.every(isAgentPlanSummary) &&
+    new Set(value.map(item => (item as AgentPlanSummary).id)).size === value.length;
+}
 function isTaskWorkspaceOperation(value: unknown): value is TaskWorkspaceOperation {
   if (!isTaskWorkspaceRecord(value)) return false;
   return typeof value.operation_id === "string" && value.operation_id.trim().length > 0 &&
@@ -408,8 +437,11 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
       const runParams = new URLSearchParams({ limit: "100" });
       if (projectId) runParams.set("project_id", projectId);
       if (!focusRunId && scopeWorkspaceId) runParams.set("workspace_id", scopeWorkspaceId);
-      const rows = await api<Run[]>("/agents?" + runParams.toString());
-      if (requestId === runsGeneration.current && scopeKeyRef.current === requestedScope) setRuns(rows);
+      const rows = await api<unknown>("/agents?" + runParams.toString());
+      if (requestId === runsGeneration.current && scopeKeyRef.current === requestedScope) {
+        if (!isRunList(rows)) throw new Error("Agent run list returned invalid or duplicate records.");
+        setRuns(rows);
+      }
       const taskParams = new URLSearchParams({limit:"100"});
       if (projectId) taskParams.set("project_id", projectId);
       try {
@@ -434,8 +466,11 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     const requestId = ++plansGeneration.current;
     const requestedScope = scopeKey;
     try {
-      const rows = await api<AgentPlanSummary[]>("/agents/plans?limit=30" + scopeSuffix());
-      if (requestId === plansGeneration.current && scopeKeyRef.current === requestedScope) setPlans(rows);
+      const rows = await api<unknown>("/agents/plans?limit=30" + scopeSuffix());
+      if (requestId === plansGeneration.current && scopeKeyRef.current === requestedScope) {
+        if (!isAgentPlanSummaryList(rows)) throw new Error("Agent plan list returned invalid or duplicate records.");
+        setPlans(rows);
+      }
     } catch (e) {
       if (requestId === plansGeneration.current && scopeKeyRef.current === requestedScope) {
         setError(e instanceof Error ? e.message : String(e));
