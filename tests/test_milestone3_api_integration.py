@@ -523,7 +523,7 @@ class ConversationScopeValidationTests(unittest.TestCase):
             self.app, "DELETE", f"/api/v1/conversations/{conversation_id}{scope}",
         )
         self.assertEqual(status, 204)
-        self.assertIsNone(result)
+        self.assertEqual(b"", result)
         self.assertIsNone(self.store.get_conversation(conversation_id))
         self.assertEqual([], self.store.get_messages(conversation_id))
 
