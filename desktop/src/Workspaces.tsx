@@ -730,7 +730,7 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
           {run.managed_executions.length > 0 && <details className="conversation-task-review-commands">
             <summary>Inspect {run.managed_executions.length} command executions{run.managed_executions_omitted > 0 ? " · " + run.managed_executions_omitted + " more omitted" : ""}</summary>
             {run.managed_executions.map(execution => <details className="conversation-task-review-command" key={execution.id}>
-              <summary><strong>{execution.status}</strong> · <code>{execution.argv.join(" ") || "Command unavailable"}</code>{execution.returncode !== null ? " · exit " + execution.returncode : ""}{execution.elapsed_seconds !== null ? " · " + execution.elapsed_seconds.toFixed(2) + "s" : ""}</summary>
+              <summary><strong>{execution.status}</strong> · <code>{execution.argv.length ? JSON.stringify(execution.argv) : "Command unavailable"}</code>{execution.returncode !== null ? " · exit " + execution.returncode : ""}{execution.elapsed_seconds !== null ? " · " + execution.elapsed_seconds.toFixed(2) + "s" : ""}</summary>
               <div className="conversation-task-review-command-meta">
                 <span>Working directory: <code>{execution.working_directory}</code></span>
                 <span>Source revision: <code>{execution.source_revision.slice(0, 12)}</code></span>
@@ -1567,7 +1567,7 @@ function WorkloadSchedulerPanel() {
     <div className="panel-toolbar execution-history-head"><div><h3>Managed execution history</h3><p>Commands started by Evo, including captured output and restart recovery.</p></div><span className="workspace-count">{executions.length} records</span></div>
     <div className="execution-list">{executions.map(item=><article className="execution-card" key={item.id}>
       <div className="record-top"><span className={"run-status "+item.status}>{item.status}</span><span>Job {item.job_id.slice(0,8)}</span><span>{item.elapsed_seconds==null?"—":item.elapsed_seconds+"s"}</span>{item.returncode!==null&&<span>Exit {item.returncode}</span>}</div>
-      <code>{item.argv.join(" ")}</code>
+      <code>{JSON.stringify(item.argv)}</code>
       <small>Workspace: {item.workspace} · PID: {item.pid??"—"} · Timeout: {item.timeout_seconds}s</small>
       {item.status==="launch_uncertain"&&<p className="failed-note">Launch outcome unknown: Evo restarted after requesting this subprocess but before recording its PID. Evo did not terminate or retry it. Inspect the process manually before retrying.</p>}
       {item.error&&<p className="failed-note">{item.error}</p>}
