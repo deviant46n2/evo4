@@ -124,16 +124,17 @@ class WorkloadSchedulerTests(unittest.TestCase):
 
     def test_non_finite_resource_estimates_are_rejected(self):
         for key in ("estimated_vram_mib", "estimated_ram_mib"):
-            for value in (float("nan"), float("inf"), float("-inf")):
+            for value in (float("nan"), float("inf"), float("-inf"), 10**1000):
                 with self.subTest(field=key, value=value):
                     with self.assertRaisesRegex(ValueError, key):
                         self.job("invalid-" + key, **{key: value})
 
     def test_non_finite_direct_admission_inputs_are_unknown(self):
         for key in ("estimated_vram_mib", "estimated_ram_mib"):
-            workload = {"kind": "benchmark", "gpu_heavy": True,
-                        "estimated_vram_mib": 1024, "estimated_ram_mib": 256}
-            workload[key] = float("nan")
+            for invalid in (float("nan"), float("inf"), float("-inf"), 10**1000):
+                workload = {"kind": "benchmark", "gpu_heavy": True,
+                            "estimated_vram_mib": 1024, "estimated_ram_mib": 256}
+                workload[key] = invalid
             with self.subTest(field=key):
                 result = assess_workload(self.sample, workload)
                 self.assertEqual(result["decision"], "unknown")
