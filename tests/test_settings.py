@@ -133,6 +133,22 @@ class SettingsRegistryTests(unittest.TestCase):
             16,
         )
 
+    def test_set_setting_tool_schema_and_description_preserve_native_types(self):
+        tool = next(
+            item for item in settings.setting_tools()
+            if item["function"]["name"] == "set_setting"
+        )
+        function = tool["function"]
+        value_schema = function["parameters"]["properties"]["value"]
+        self.assertEqual(
+            [variant["type"] for variant in value_schema["anyOf"]],
+            ["number", "string"],
+        )
+        self.assertNotIn("oneOf", value_schema)
+        self.assertIn("unquoted JSON number", value_schema["description"])
+        self.assertIn("quoted string", function["description"])
+        self.assertIn("assistant.temperature", function["description"])
+
     def test_conversation_tools_use_the_same_registry(self):
         result = settings.execute_setting_tool(
             self.store, self.assistant, "set_setting",
