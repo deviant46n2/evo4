@@ -168,6 +168,69 @@ class SettingsRegistryTests(unittest.TestCase):
         self.assertEqual(history[0]["key"], "assistant.temperature")
         self.assertEqual(history[0]["source"], "conversation")
 
+    def test_history_and_restore_tools_are_registered(self):
+        tools = {
+            item["function"]["name"]: item["function"]
+            for item in settings.setting_tools()
+        }
+        self.assertIn("list_setting_history", tools)
+        self.assertIn("restore_setting", tools)
+        self.assertEqual(
+            tools["restore_setting"]["parameters"]["properties"]["change_id"]["type"],
+            "integer",
+        )
+        self.assertEqual(
+            tools["restore_setting"]["parameters"]["required"],
+            ["change_id"],
+        )
+        self.assertFalse(tools["restore_setting"]["parameters"]["additionalProperties"])
+
+    def test_conversational_history_restore_reverts_exact_change(self):
+        settings.update_setting(
+            self.store, self.assistant, "assistant.temperature", 0.35,
+            expected_revision=0, source="conversation",
+        )
+        settings.update_setting(
+            self.store, self.assistant, "assistant.temperature", 0.6,
+            expected_revision=1, source="conversation",
+        )
+        history = settings.execute_setting_tool(
+            self.store, self.assistant, "list_setting_history", {"limit": 10},
+        )
+        self.assertEqual(history["total_returned"], 2)
+        self.assertEqual(history["items"][0]["change_id"], 2)
+
+        restored = settings.execute_setting_tool(
+            self.store, self.assistant, "restore_setting", {"change_id": 1},
+        )
+        self.assertTrue(restored["restored"])
+        self.assertEqual(restored["change_id"], 1)
+        self.assertEqual(restored["restored_value"], 0.2)
+        self.assertEqual(restored["setting"]["revision"], 3)
+        self.assertEqual(restored["source"], "restore")
+        self.assertEqual(self.assistant.config.temperature, 0.2)
+        history_after = settings.list_setting_history(self.store)
+        self.assertEqual(len(history_after), 3)
+        self.assertEqual(history_after[0]["source"], "restore")
+        self.assertEqual(history_after[0]["previous_value"], 0.6)
+        self.assertEqual(history_after[0]["new_value"], 0.2)
+
+    def test_history_restore_rejects_unknown_ids_and_malformed_arguments(self):
+        with self.assertRaises(settings.SettingsValidationError):
+            settings.execute_setting_tool(
+                self.store, self.assistant, "restore_setting", {"change_id": 999},
+            )
+        for arguments in ({"change_id": True}, {"change_id": "1"}, {"change_id": 1, "extra": True}):
+            with self.subTest(arguments=arguments):
+                with self.assertRaises(settings.SettingsValidationError):
+                    settings.execute_setting_tool(
+                        self.store, self.assistant, "restore_setting", arguments,
+                    )
+        with self.assertRaises(settings.SettingsValidationError):
+            settings.execute_setting_tool(
+                self.store, self.assistant, "list_setting_history", {"limit": "10"},
+            )
+
     def test_conversation_tools_use_the_same_registry(self):
         result = settings.execute_setting_tool(
             self.store, self.assistant, "set_setting",
