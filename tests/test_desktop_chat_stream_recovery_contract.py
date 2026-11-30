@@ -21,12 +21,17 @@ class DesktopChatStreamRecoveryContractTests(unittest.TestCase):
         self.assertIn("if (streamAccepted && !streamCompleted)", APP)
         self.assertIn("streamCompleted = true", APP)
 
-    def test_interrupted_turn_recovery_survives_reload_with_a_bounded_retention(self):
+    def test_interrupted_turn_recovery_is_per_conversation_bounded_and_migrates_v1(self):
         self.assertIn('evo.desktop.interrupted-turn.v1', APP)
-        self.assertIn('function loadInterruptedTurn()', APP)
+        self.assertIn('function loadInterruptedTurns()', APP)
         self.assertIn('TURN_RECOVERY_RETENTION_MS = 24 * 60 * 60 * 1000', APP)
-        self.assertIn('useState<string | null>(() => loadInterruptedTurn())', APP)
-        self.assertIn('conversation_id: turnRecoveryConversationId', APP)
+        self.assertIn('TURN_RECOVERY_MAX_ENTRIES = 50', APP)
+        self.assertIn('useState<Record<string, number>>(() => loadInterruptedTurns())', APP)
+        self.assertIn('version: 2, turns: turnRecoveryConversationIds', APP)
+        self.assertIn('parsed.version === 1', APP)
+        self.assertIn('markTurnRecovery(conversationId, true)', APP)
+        self.assertIn('markTurnRecovery(conversationId, false)', APP)
+        self.assertIn('turnRecoveryConversationIds[active]', APP)
 
     def test_interrupted_stream_explains_backend_may_continue(self):
         self.assertIn('role="region" aria-labelledby="turn-recovery-title"', APP)
@@ -53,7 +58,7 @@ class DesktopChatStreamRecoveryContractTests(unittest.TestCase):
         self.assertIn("async function checkInterruptedTurn()", APP)
         self.assertIn("setMessages(rows)", APP)
         self.assertIn("const hasSavedResponse = latestUserIndex >= 0", APP)
-        self.assertIn("if (hasSavedResponse) setTurnRecoveryConversationId(null)", APP)
+        self.assertIn("if (hasSavedResponse) markTurnRecovery(conversationId, false)", APP)
         self.assertIn("No completed response is saved yet", APP)
         self.assertIn("Check the conversation before resending", APP)
 

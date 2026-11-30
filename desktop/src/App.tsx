@@ -154,21 +154,33 @@ const FRONTEND_BUILD_COMMIT = __BUILD_COMMIT__;
 const TURN_RECOVERY_STORAGE_KEY = "evo.desktop.interrupted-turn.v1";
 const TURN_RECOVERY_RETENTION_MS = 24 * 60 * 60 * 1000;
 
-function loadInterruptedTurn(): string | null {
+const TURN_RECOVERY_MAX_ENTRIES = 50;
+
+function loadInterruptedTurns(): Record<string, number> {
   try {
     const raw = localStorage.getItem(TURN_RECOVERY_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { version?: unknown; conversation_id?: unknown; updated_at?: unknown };
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as { version?: unknown; conversation_id?: unknown; updated_at?: unknown; turns?: unknown };
     const now = Date.now();
-    if (parsed.version !== 1 || typeof parsed.conversation_id !== "string" || !parsed.conversation_id.trim() ||
-      typeof parsed.updated_at !== "number" || !Number.isFinite(parsed.updated_at) ||
-      parsed.updated_at > now + 60_000 || now - parsed.updated_at > TURN_RECOVERY_RETENTION_MS) {
+    const candidates: Array<[string, number]> = [];
+    if (parsed.version === 1 && typeof parsed.conversation_id === "string" && typeof parsed.updated_at === "number") {
+      candidates.push([parsed.conversation_id, parsed.updated_at]);
+    } else if (parsed.version === 2 && isRecord(parsed.turns)) {
+      for (const [conversationId, updatedAt] of Object.entries(parsed.turns)) {
+        if (typeof updatedAt === "number") candidates.push([conversationId, updatedAt]);
+      }
+    } else {
       localStorage.removeItem(TURN_RECOVERY_STORAGE_KEY);
-      return null;
+      return {};
     }
-    return parsed.conversation_id;
+    return Object.fromEntries(candidates
+      .filter(([conversationId, updatedAt]) => conversationId.trim().length > 0 &&
+        Number.isFinite(updatedAt) && updatedAt <= now + 60_000 &&
+        now - updatedAt <= TURN_RECOVERY_RETENTION_MS)
+      .sort((left, right) => right[1] - left[1])
+      .slice(0, TURN_RECOVERY_MAX_ENTRIES));
   } catch {
-    return null;
+    return {};
   }
 }
 
@@ -467,13 +479,23 @@ export default function App() {
   const draftsByKeyRef = useRef<Record<string, string>>(initialDraftCache);
   const [busy, setBusy] = useState(false);
   const [turnPhase, setTurnPhase] = useState<"idle" | "sending" | "waiting" | "streaming">("idle");
-  const [turnRecoveryConversationId, setTurnRecoveryConversationId] = useState<string | null>(() => loadInterruptedTurn());
+  const [turnRecoveryConversationIds, setTurnRecoveryConversationIds] = useState<Record<string, number>>(() => loadInterruptedTurns());
   const [turnRecoveryBusy, setTurnRecoveryBusy] = useState(false);
+  function markTurnRecovery(conversationId: string, interrupted: boolean) {
+    setTurnRecoveryConversationIds(current => {
+      const next = { ...current };
+      if (interrupted) next[conversationId] = Date.now();
+      else delete next[conversationId];
+      return Object.fromEntries(Object.entries(next)
+        .sort((left, right) => right[1] - left[1])
+        .slice(0, TURN_RECOVERY_MAX_ENTRIES));
+    });
+  }
   useEffect(() => {
     try {
-      if (turnRecoveryConversationId) {
+      if (Object.keys(turnRecoveryConversationIds).length) {
         localStorage.setItem(TURN_RECOVERY_STORAGE_KEY, JSON.stringify({
-          version: 1, conversation_id: turnRecoveryConversationId, updated_at: Date.now(),
+          version: 2, turns: turnRecoveryConversationIds,
         }));
       } else {
         localStorage.removeItem(TURN_RECOVERY_STORAGE_KEY);
@@ -481,7 +503,7 @@ export default function App() {
     } catch {
       // Recovery remains available in memory when local storage is unavailable.
     }
-  }, [turnRecoveryConversationId]);
+  }, [turnRecoveryConversationIds]);
   const [creatingConversation, setCreatingConversation] = useState(false);
   const [status, setStatus] = useState<"connecting" | "connected" | "offline">("connecting");
   const [health, setHealth] = useState<Health | null>(null);
@@ -1305,7 +1327,7 @@ export default function App() {
   async function send() {
     const text = draft.trim();
     if (!text || busy || creatingConversation || exportingConversation) return;
-    if (turnRecoveryConversationId === activeRef.current && !window.confirm("The previous request was accepted, but its response stream was interrupted. Evo may still be finishing it. Check the conversation before resending to avoid duplicate work. Send another message anyway?")) return;
+    if (activeRef.current && turnRecoveryConversationIds[activeRef.current] && !window.confirm("The previous request was accepted, but its response stream was interrupted. Evo may still be finishing it. Check the conversation before resending to avoid duplicate work. Send another message anyway?")) return;
     shouldAutoScrollRef.current = true;
     setShowJumpToLatest(false);
     let draftStorageKey = active ? `conversation:${active}` : `scope:${scopeKey}`;
@@ -1356,7 +1378,7 @@ export default function App() {
       // Keep the persisted composer draft until the API accepts the turn. A
       // connection or request failure before this point must not lose user text.
       streamAccepted = true;
-      if (turnRecoveryConversationId === conversationId) setTurnRecoveryConversationId(null);
+      if (turnRecoveryConversationIds[conversationId]) markTurnRecovery(conversationId, false);
       setTurnPhase("waiting");
       shouldRefreshConversations = true;
       setDraft("");
@@ -1426,8 +1448,7 @@ export default function App() {
         if (done) break;
       }
       if (buffer.trim()) handleFrame(buffer);
-      if (streamAccepted && !streamCompleted) setTurnRecoveryConversationId(conversationId);
-      else setTurnRecoveryConversationId(null);
+      if (conversationId) markTurnRecovery(conversationId, streamAccepted && !streamCompleted);
       // Reconcile with the durable transcript after the stream closes. The
       // database is authoritative if a provider emits unusual chunk framing.
       if (conversationId && activeRef.current === conversationId) {
@@ -1438,7 +1459,7 @@ export default function App() {
         const persistedMessages = persisted as Message[];
         const latestUserIndex = persistedMessages.map(message => message.role).lastIndexOf("user");
         const hasSavedResponse = latestUserIndex >= 0 && persistedMessages.slice(latestUserIndex + 1).some(message => message.role === "assistant");
-        if (hasSavedResponse) setTurnRecoveryConversationId(null);
+        if (hasSavedResponse) markTurnRecovery(conversationId, false);
         if (isCurrentTurn()) setMessages(current => {
           const completion = [...current].reverse().find(message => message.role === "assistant")?.completion;
           const next = persistedMessages;
@@ -1450,7 +1471,7 @@ export default function App() {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (isCurrentTurn()) setError(message);
-      if (streamAccepted && !streamCompleted && !serverReportedTurnError && conversationId) setTurnRecoveryConversationId(conversationId);
+      if (streamAccepted && !streamCompleted && !serverReportedTurnError && conversationId) markTurnRecovery(conversationId, true);
       setMessages(previous => {
         if (!isCurrentTurn()) return previous;
         const next = [...previous];
@@ -1467,8 +1488,8 @@ export default function App() {
   }
 
   async function checkInterruptedTurn() {
-    const conversationId = turnRecoveryConversationId;
-    if (!conversationId || activeRef.current !== conversationId || turnRecoveryBusy) return;
+    const conversationId = activeRef.current;
+    if (!conversationId || !turnRecoveryConversationIds[conversationId] || turnRecoveryBusy) return;
     setTurnRecoveryBusy(true);
     try {
       const conversationScope = activeConversationScopeRef.current || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
@@ -1490,7 +1511,7 @@ export default function App() {
       const latestUserIndex = rows.map(message => message.role).lastIndexOf("user");
       const hasSavedResponse = latestUserIndex >= 0 && rows.slice(latestUserIndex + 1).some(message => message.role === "assistant");
       if (hasSavedResponse) {
-        setTurnRecoveryConversationId(null);
+        markTurnRecovery(conversationId, false);
         setError("");
       } else {
         setError("No completed assistant response is saved, and the request is no longer active. Review the transcript before deciding whether to retry.");
@@ -1798,7 +1819,7 @@ export default function App() {
       </header>
       {view === "chat" ? <section className="chat-area">
         {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error">×</button></div>}
-        {turnRecoveryConversationId === active && <div className="turn-recovery" role="region" aria-labelledby="turn-recovery-title">
+        {active && turnRecoveryConversationIds[active] && <div className="turn-recovery" role="region" aria-labelledby="turn-recovery-title">
           <div><strong id="turn-recovery-title">Response stream interrupted</strong><p role="status">The request was accepted by Evo. The backend may still be processing it even though this window stopped receiving the response. Check its status and transcript before resending.</p></div>
           <button type="button" className="quiet-button" onClick={() => void checkInterruptedTurn()} disabled={turnRecoveryBusy}>{turnRecoveryBusy ? "Checking…" : "Check for response"}</button>
         </div>}
