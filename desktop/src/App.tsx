@@ -16,7 +16,7 @@ type Message = { id?: number; client_id?: string; role: "user" | "assistant"; co
 function messageKey(message: Message, index: number): string {
   return message.id !== undefined ? `message:${message.id}` : message.client_id ? `client:${message.client_id}` : `fallback:${message.created_at || "unknown"}:${index}`;
 }
-type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string | null; summary?: string | null; metadata: Record<string, unknown>; pending_approval?: { id: string; tool_name: string; arguments: Record<string, unknown> } | null; background_task?: { status: string; cancel_requested: boolean } | null; events?: Array<{ id: number; tool_name: string; output: string | null; status: string; created_at: string }>; background_events?: Array<{ id: number; type: string; payload: Record<string, unknown>; created_at: string }> };
+type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string | null; summary?: string | null; metadata: Record<string, unknown>; pending_approval?: { id: string; tool_name: string; arguments: Record<string, unknown> } | null; background_task?: { status: string; cancel_requested: boolean } | null; events?: Array<{ id: number; tool_name: string; output: string | null; status: string; created_at: string }>; background_events?: Array<{ id: number; type: string; payload: Record<string, unknown>; created_at: string }>; background_events_omitted?: number };
 type Health = { status: string; provider: string; model: string; endpoint: string; backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null; build?: { backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null } };
 type StreamEvent = { event: string; data: unknown };
 
@@ -103,11 +103,13 @@ function assertConversationRunList(value: unknown): asserts value is Conversatio
   }
 }
 
-type ConversationRunDetail = Pick<ConversationRun, "id" | "metadata" | "pending_approval" | "background_task" | "events" | "background_events">;
+type ConversationRunDetail = Pick<ConversationRun, "id" | "metadata" | "pending_approval" | "background_task" | "events" | "background_events" | "background_events_omitted">;
 
 function assertConversationRunDetail(value: unknown, runId: string, conversationId: string): asserts value is ConversationRunDetail {
   if (!isRecord(value) || value.id !== runId || !isRecord(value.metadata) ||
     value.metadata.conversation_id !== conversationId ||
+    (value.background_events_omitted !== undefined &&
+      (!Number.isInteger(value.background_events_omitted) || (value.background_events_omitted as number) < 0)) ||
     (value.events !== undefined && (!Array.isArray(value.events) || value.events.some(event =>
       !isRecord(event) || !Number.isInteger(event.id) || typeof event.tool_name !== "string" || !event.tool_name.trim() ||
       (typeof event.output !== "string" && event.output !== null) || typeof event.status !== "string" || !event.status.trim() || !isTimestamp(event.created_at)
@@ -612,7 +614,7 @@ export default function App() {
           const detail = await request<unknown>(`/agents/${encodeURIComponent(run.id)}?${params.toString()}`);
           assertConversationRunDetail(detail, run.id, active);
           const pending = detail.pending_approval || null;
-          return { ...run, pending_approval: pending && resolvedApprovalIds.current.has(pending.id) ? null : pending, background_task: detail.background_task, events: detail.events || [], background_events: detail.background_events || [] };
+          return { ...run, pending_approval: pending && resolvedApprovalIds.current.has(pending.id) ? null : pending, background_task: detail.background_task, events: detail.events || [], background_events: detail.background_events || [], background_events_omitted: detail.background_events_omitted ?? 0 };
         }));
         if (!alive) return;
         setConversationRuns(detailed);
@@ -1560,7 +1562,8 @@ export default function App() {
               </div>
             </div>}
             {(run.background_events ?? []).length > 0 && <details className="conversation-run-events">
-              <summary>Task progress · {(run.background_events ?? []).length} events</summary>
+              <summary>Task progress · {(run.background_events ?? []).length + (run.background_events_omitted ?? 0)} events</summary>
+              {(run.background_events_omitted ?? 0) > 0 && <p className="conversation-run-events-note">Showing the latest {(run.background_events ?? []).length} lifecycle events; {run.background_events_omitted} earlier events are outside the detail response limit.</p>}
               {(run.background_events ?? []).length > 8 && <>
                 <p className="conversation-run-events-note">Showing the latest 8 updates; {(run.background_events ?? []).length - 8} earlier updates are available below.</p>
                 <details className="conversation-run-older-events">
