@@ -85,6 +85,20 @@ function date(value: string): string {
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
 }
 
+function projectTaskStatusLabel(status: string): string {
+  switch (status) {
+    case "queued": return "Queued";
+    case "running": return "Running";
+    case "awaiting_approval": return "Waiting for approval";
+    case "cancel_requested": return "Cancellation requested";
+    case "completed": return "Completed";
+    case "failed": return "Failed";
+    case "cancelled": return "Cancelled";
+    case "interrupted": return "Interrupted";
+    default: return status.replaceAll("_", " ");
+  }
+}
+
 function nullable(value: string): string | null {
   const trimmed = value.trim();
   return trimmed ? trimmed : null;
@@ -1210,7 +1224,7 @@ export function ProjectsWorkspace({ onStartConversation, onStartTask, onOpenConv
                         {run.summary && <p className="project-overview-row-summary">{run.summary}</p>}
                       </div>
                       <div className="inline-actions">
-                        <span className={`run-status ${run.status}`}>{run.status.replaceAll("_", " ")}</span>
+                        <span className={`run-status ${run.status}`} aria-label={`Task status: ${projectTaskStatusLabel(run.status)}`}>{projectTaskStatusLabel(run.status)}</span>
                         {linkedConversation && onOpenConversation
                           ? <button className="quiet-button" aria-label={`Open conversation for task: ${title}`} onClick={() => onOpenConversation(selected.project_id, selected.name, linkedConversation)}>Open conversation</button>
                           : <button className="quiet-button" aria-label={`Inspect task: ${String(run.metadata?.request || run.summary || run.kind)}`} disabled={!onOpenRun} onClick={() => onOpenRun?.(selected.project_id, run.id)}>Inspect</button>}
