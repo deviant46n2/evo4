@@ -175,8 +175,8 @@ class RuntimeProfileInput(BaseModel):
 class WorkloadAssessment(BaseModel):
     kind: str = Field(default="background", max_length=40)
     gpu_heavy: bool | None = None
-    estimated_vram_mib: float | None = Field(default=None, ge=0, le=1000000)
-    estimated_ram_mib: float | None = Field(default=None, ge=0, le=1000000)
+    estimated_vram_mib: float | None = Field(default=None, ge=0, le=1000000, allow_inf_nan=False)
+    estimated_ram_mib: float | None = Field(default=None, ge=0, le=1000000, allow_inf_nan=False)
 
 
 class SchedulerJobInput(BaseModel):
@@ -185,8 +185,8 @@ class SchedulerJobInput(BaseModel):
     kind: str = Field(default="background", max_length=40)
     priority: int = Field(default=10, ge=1, le=100)
     gpu_heavy: bool | None = None
-    estimated_vram_mib: float | None = Field(default=None, ge=0, le=1000000)
-    estimated_ram_mib: float | None = Field(default=None, ge=0, le=1000000)
+    estimated_vram_mib: float | None = Field(default=None, ge=0, le=1000000, allow_inf_nan=False)
+    estimated_ram_mib: float | None = Field(default=None, ge=0, le=1000000, allow_inf_nan=False)
 
 
 class SchedulerFinishInput(BaseModel):
