@@ -65,6 +65,7 @@ type ParticipantDescriptor = {
   configuration_revision_id: string;
   component_key: string;
   component_version: number;
+  compliance_reference?: string | null;
 };
 
 type ParticipantAvailability = {
@@ -172,7 +173,9 @@ function isParticipantDescriptor(value: unknown): value is ParticipantDescriptor
     typeof value.configuration_id === "string" && value.configuration_id.trim().length > 0 &&
     typeof value.configuration_revision_id === "string" && value.configuration_revision_id.trim().length > 0 &&
     typeof value.component_key === "string" && value.component_key.trim().length > 0 &&
-    Number.isInteger(value.component_version) && (value.component_version as number) > 0;
+    Number.isInteger(value.component_version) && (value.component_version as number) > 0 &&
+    (value.compliance_reference === undefined || value.compliance_reference === null ||
+      (typeof value.compliance_reference === "string" && value.compliance_reference.trim().length > 0));
 }
 
 function isParticipantAvailability(value: unknown): value is ParticipantAvailability {
@@ -184,7 +187,14 @@ function isParticipantAvailability(value: unknown): value is ParticipantAvailabi
     triState(value.transport_reachable) && triState(value.model_advertised) &&
     triState(value.completion_verified) &&
     isTimestamp(value.observed_at_utc) &&
-    typeof value.probe_kind === "string" && value.probe_kind.length > 0 &&
+    typeof value.probe_kind === "string" && value.probe_kind.trim().length > 0 &&
+    typeof value.probe_performed === "boolean" &&
+    (value.probe_performed ? value.probe_kind === "metadata_only" :
+      value.probe_kind === "local_binding" && value.availability === "available") &&
+    (value.timeout_seconds === undefined ||
+      (Number.isInteger(value.timeout_seconds) && (value.timeout_seconds as number) >= 1 && (value.timeout_seconds as number) <= 10)) &&
+    (value.evidence_reference === undefined ||
+      (typeof value.evidence_reference === "string" && value.evidence_reference.trim().length > 0)) &&
     value.ephemeral === true &&
     (value.metadata_preflight === undefined ||
       (typeof value.metadata_preflight === "string" && value.metadata_preflight.trim().length > 0));
