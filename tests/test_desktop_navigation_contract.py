@@ -1031,10 +1031,11 @@ class DesktopNavigationContractTests(unittest.TestCase):
         refresh_end = AGENT_WORKSPACES.index("useEffect(() => {", refresh_start)
         refresh_detail = AGENT_WORKSPACES[refresh_start:refresh_end]
         self.assertIn("selectedRunRef.current !== id", refresh_detail)
-        self.assertIn("result.id !== id", refresh_detail)
-        self.assertIn("Agent run detail returned a different run identity.", refresh_detail)
-        self.assertIn("result.id !== id", AGENT_WORKSPACES[AGENT_WORKSPACES.index("const loadPlan = useCallback"):refresh_start])
-        self.assertIn("Agent plan detail returned a different plan identity.", AGENT_WORKSPACES)
+        self.assertIn("isRunDetail(result, id)", refresh_detail)
+        self.assertIn("Agent run detail returned invalid or mismatched event evidence.", refresh_detail)
+        load_plan = AGENT_WORKSPACES[AGENT_WORKSPACES.index("const loadPlan = useCallback"):refresh_start]
+        self.assertIn("isAgentPlanDetail(result, id)", load_plan)
+        self.assertIn("Agent plan detail returned invalid or mismatched lifecycle evidence.", load_plan)
 
     def test_task_workspace_inspection_invalidates_stale_run_requests(self):
         self.assertIn("function resetTaskWorkspaceInspection()", AGENT_WORKSPACES)
@@ -1110,7 +1111,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
     def test_task_workspace_file_responses_are_validated_before_use(self):
         self.assertIn("function isTaskWorkspaceFileListing(value: unknown, operationId: string, path: string)", AGENT_WORKSPACES)
         self.assertIn("function isTaskWorkspaceFileContent(value: unknown, operationId: string, path: string)", AGENT_WORKSPACES)
-        self.assertIn("function isTaskWorkspaceFileChange(value: unknown, operationId: string, path: string)", AGENT_WORKSPACES)
+        self.assertIn("function isTaskWorkspaceFileChange(value: unknown, operationId: string, path: string, expectedSourceRevision?: string)", AGENT_WORKSPACES)
         self.assertIn("function isTaskWorkspaceFileChanges(value: unknown, operationId: string)", AGENT_WORKSPACES)
         self.assertIn("source_revision?:string", AGENT_WORKSPACES)
         self.assertIn("value.source_revision === undefined && expectedSourceRevision !== undefined", AGENT_WORKSPACES)
