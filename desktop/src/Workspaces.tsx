@@ -545,9 +545,10 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const generation = useRef(0);
+  const hasChecked = useRef(false);
   const refresh = useCallback(async () => {
     const token = ++generation.current;
-    setLoading(true);
+    if (!hasChecked.current) setLoading(true);
     setError("");
     try {
       const operation = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId));
@@ -575,7 +576,7 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
     } catch (e) {
       if (token === generation.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      if (token === generation.current) setLoading(false);
+      if (token === generation.current) { hasChecked.current = true; setLoading(false); }
     }
   }, [operationId]);
   useEffect(() => {
@@ -595,6 +596,7 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
         <button type="button" className="quiet-button" disabled={loading} onClick={() => void refresh()}>{loading ? "Refreshing…" : "Refresh review"}</button>
       </div>
       {error && <p className="activity-error" role="status">{error}</p>}
+      {!review && !error && operationStatus === "provisioning" && <p className="policy-note">The isolated workspace is still being prepared. This review will appear automatically when preparation finishes.</p>}
       {review && <>
         {(!review.stable || review.unstable || review.status !== "ok") && <p className="conversation-task-review-warning" role="status">Review evidence needs attention · {review.status.replaceAll("_", " ")}{review.unstable ? " · workspace changed during review" : ""}</p>}
         <div className="conversation-task-review-files">
