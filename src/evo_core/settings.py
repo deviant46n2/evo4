@@ -393,8 +393,11 @@ def execute_setting_tool(store, assistant, name, arguments, conversation_id=None
                 raise SettingsValidationError("set_setting requires key and value, with optional change_summary")
             key = arguments["key"]
         else:
-            key = name[len("set_setting_"):].replace("_", ".")
-            if key not in _DEFINITION_BY_KEY:
+            key = next(
+                (item["key"] for item in _DEFINITIONS if _setting_tool_name(item["key"]) == name),
+                None,
+            )
+            if key is None:
                 raise SettingsValidationError(f"Unsupported settings tool: {name}")
             if set(arguments) - {"value", "change_summary"} or "value" not in arguments:
                 raise SettingsValidationError(f"{name} requires value, with optional change_summary")
