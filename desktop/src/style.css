@@ -258,3 +258,26 @@
   .sidebar{transition:none}
   .thinking i{animation:none}
 }
+
+.chat-activity{width:100%;max-width:860px;margin:14px auto 0;border:1px solid #293949;background:#121b24;border-radius:11px;overflow:hidden}
+.chat-activity-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 14px;border-bottom:1px solid #253342}
+.chat-activity-head>div{display:flex;flex-direction:column;gap:3px}
+.activity-kicker{font-size:8px;letter-spacing:1.1px;color:#7890a8;font-weight:750}
+.chat-activity-head strong{font-size:11px;color:#dbe5ef}
+.chat-activity-head button{border:0;background:transparent;color:#91b4d8;font-size:9px;padding:5px}
+.chat-activity-list{display:flex;flex-direction:column}
+.chat-activity-item+ .chat-activity-item{border-top:1px solid #253342}
+.chat-activity-item summary{display:flex;align-items:center;gap:9px;list-style:none;cursor:pointer;padding:10px 14px}
+.chat-activity-item summary::-webkit-details-marker{display:none}
+.activity-dot{width:7px;height:7px;border-radius:50%;background:#8b9caf;flex-shrink:0}
+.activity-dot.running,.activity-dot.queued,.activity-dot.pending{background:#79a9d8;box-shadow:0 0 0 3px #79a9d81c}
+.activity-dot.completed{background:#75bd98}
+.activity-dot.failed,.activity-dot.error{background:#d17c76}
+.activity-kind{font-size:10px;color:#c6d3e0;text-transform:capitalize;flex:1;min-width:0}
+.chat-activity-item .run-status{font-size:8px}
+.activity-chevron{color:#71849a;font-size:12px;transition:transform .15s}
+.chat-activity-item[open] .activity-chevron{transform:rotate(180deg)}
+.chat-activity-detail{padding:0 14px 12px 30px;display:flex;flex-direction:column;gap:6px}
+.chat-activity-detail p{margin:0;color:#aab9c9;font-size:10px;line-height:1.55}
+.chat-activity-detail small{font-size:8px;color:#71849a;overflow-wrap:anywhere}
+@media(max-width:620px){.chat-activity{margin-top:10px}.chat-activity-head{padding:9px 11px}.chat-activity-item summary{padding:9px 11px}.chat-activity-detail{padding-left:26px}}
