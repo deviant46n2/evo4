@@ -70,7 +70,7 @@ type TaskWorkspaceReview = {operation_id:string;status:string;stable:boolean;uns
 type TaskWorkspaceOperation = {operation_id:string;task_id:string;parent_workspace_id:string;task_workspace_id:string|null;project_id:string;checkout_id:string|null;source_revision:string;destination_path:string;status:string;created_at:string;updated_at:string;error_recorded:boolean};
 type TaskWorkspaceOperationDetail = TaskWorkspaceOperation & {filesystem:{path_exists:boolean;path_is_directory:boolean;path_is_symlink:boolean};recovery_guidance:string|null};
 type TaskWorkspaceFileItem = {name:string;path:string;kind:"directory"|"file"|"symlink"|"other";size_bytes:number|null;modified_at_ns:number};
-type TaskWorkspaceFileListing = {operation_id:string;source_revision:string;path:string;items:TaskWorkspaceFileItem[];total:number;truncated:boolean;limit:number};
+type TaskWorkspaceFileListing = {operation_id:string;source_revision:string;path:string;items:TaskWorkspaceFileItem[];total:number;total_exact:boolean;scan_truncated:boolean;scan_limit:number;omitted_unreadable:number;truncated:boolean;limit:number};
 type TaskWorkspaceFileContent = {operation_id:string;source_revision:string;path:string;size_bytes:number;sha256:string;content:string;truncated:boolean;max_bytes:number};
 type TaskWorkspaceFileChange = {change_id:string;operation_id:string;source_revision:string;path:string;before_sha256:string|null;after_sha256:string;size_bytes:number;created_at:string;status:"pending"|"applied"|"failed"|"indeterminate";error_code:string|null;finalized_at:string|null};
 type TaskWorkspaceFileChanges = {operation_id:string;source_revision:string;items:TaskWorkspaceFileChange[];total:number;truncated:boolean;limit:number};
@@ -480,7 +480,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
       await loadTaskFiles(operationId, taskFilePath);
       await openTaskFile(operationId, result.path);
       await loadTaskChanges(operationId);
-    } catch (e) { setTaskFileError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { if (selectedRunRef.current === requestedRunId && taskFileGeneration.current === requestGeneration) setTaskFileError(e instanceof Error ? e.message : String(e)); }
     finally { setTaskFileSaving(false); }
   }
   async function saveTaskFile(operationId: string) {
@@ -499,7 +499,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
       await openTaskFile(operationId, result.path);
       await loadTaskChanges(operationId);
       await loadTaskReview(operationId);
-    } catch (e) { setTaskFileError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { if (selectedRunRef.current === requestedRunId && taskFileGeneration.current === requestGeneration) setTaskFileError(e instanceof Error ? e.message : String(e)); }
     finally { setTaskFileSaving(false); }
   }
   async function loadTaskReview(operationId: string) {
@@ -579,7 +579,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     setTaskOperations([]);
     setTaskOperationDetail(null);
     setTaskOperationError("");
-    setTaskFiles(null); setTaskFileContent(null); setTaskFileDraft(""); setNewTaskFilePath(""); setTaskFilePath(""); setTaskFileError(""); setTaskFileSaving(false);
+    setTaskFileSaving(false);
     setPlan(null);
     setError("");
     void refresh();
@@ -681,7 +681,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
             <div className="panel-toolbar"><div><h3>Browse task files</h3><p>Read-only text inspection. Each response includes the pinned source revision.</p></div><button className="quiet-button" disabled={taskFileBusy} onClick={()=>{void loadTaskFiles(String(detail.metadata.task_workspace_operation_id));void loadTaskChanges(String(detail.metadata.task_workspace_operation_id));}}>{taskFileBusy?"Loading…":"Open file browser"}</button></div>
             {taskFileError&&<p className="workspace-error" role="alert">{taskFileError}</p>}
             {taskFiles?.operation_id===String(detail.metadata.task_workspace_operation_id)&&<>
-              <div className="inline-actions"><span className="policy-note">/{taskFilePath}</span>{taskFilePath&&<button className="quiet-button" disabled={taskFileBusy} onClick={()=>void loadTaskFiles(String(detail.metadata.task_workspace_operation_id),taskFilePath.split("/").slice(0,-1).join("/"))}>Parent directory</button>}<small>{taskFiles.total} entries{taskFiles.truncated?" · list truncated":""}</small></div>
+              <div className="inline-actions"><span className="policy-note">/{taskFilePath}</span>{taskFilePath&&<button className="quiet-button" disabled={taskFileBusy} onClick={()=>void loadTaskFiles(String(detail.metadata.task_workspace_operation_id),taskFilePath.split("/").slice(0,-1).join("/"))}>Parent directory</button>}<small>{taskFiles.total_exact?taskFiles.total+" entries":"At least "+taskFiles.total+" entries"}{taskFiles.truncated?" · list truncated":""}{taskFiles.scan_truncated?" · scan budget "+taskFiles.scan_limit+" reached":""}{taskFiles.omitted_unreadable>0?" · "+taskFiles.omitted_unreadable+" unreadable entries omitted":""}</small></div>
               <div className="inline-actions"><input aria-label="New relative file path" placeholder="New file path (for example src/module.py)" value={newTaskFilePath} onChange={event=>setNewTaskFilePath(event.target.value)} /><button className="quiet-button" disabled={taskFileSaving||!newTaskFilePath.trim()} onClick={()=>void createTaskFile(String(detail.metadata.task_workspace_operation_id))}>Create file</button></div>
               <div className="event-list">{taskFiles.items.map(item=><div className="event-card" key={item.path}><div className="event-head"><strong>{item.kind==="directory"?"Folder":item.kind==="file"?"File":item.kind==="symlink"?"Symlink":"Other"} · {item.name}</strong><small>{item.size_bytes===null?"":item.size_bytes.toLocaleString()+" bytes"}</small></div>{(item.kind==="directory"||item.kind==="file")&&<button className="quiet-button" disabled={taskFileBusy} onClick={()=>item.kind==="directory"?void loadTaskFiles(String(detail.metadata.task_workspace_operation_id),item.path):void openTaskFile(String(detail.metadata.task_workspace_operation_id),item.path)}>{item.kind==="directory"?"Open folder":"Read text file"}</button>}</div>)}{taskFiles.items.length===0&&<div className="empty-state">This directory is empty.</div>}</div>
             </>}
