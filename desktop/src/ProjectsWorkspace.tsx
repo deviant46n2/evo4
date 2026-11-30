@@ -711,8 +711,12 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             expected_version: selected.version,
           }),
         );
-        if (!isProject(updated) || updated.project_id !== selected.project_id || updated.status !== selected.status || updated.name !== projectName.trim()) {
-          throw new Error("Project update returned an unexpected project identity, status, or name.");
+        if (!isProject(updated) || updated.project_id !== selected.project_id ||
+            updated.status !== selected.status || updated.version !== selected.version + 1 ||
+            updated.name !== projectName.trim() || updated.description !== projectDescription ||
+            updated.git_remote !== nullable(gitRemote) || updated.default_ref !== nullable(defaultRef) ||
+            updated.project_type !== nullable(projectType) || updated.created_at !== selected.created_at) {
+          throw new Error("Project update returned an unexpected identity, version, or metadata snapshot.");
         }
         result = updated;
         if (mutationGeneration === generation.current) setNotice("Project updated.");
