@@ -1524,6 +1524,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('case "cancel_requested": return "Cancellation requested"', APP)
         self.assertIn("taskStatusLabel(run.background_task?.status || run.status)", APP)
 
+    def test_conversation_task_status_transitions_are_announced_without_repeating_unchanged_polling(self):
+        self.assertIn("taskStatusSnapshotRef", APP)
+        self.assertIn("previousStatus !== undefined && previousStatus !== currentStatus", APP)
+        self.assertIn('role="status" aria-live="polite" aria-atomic="true">{taskStatusAnnouncement}', APP)
+        self.assertIn(".sr-only{", CSS)
+        self.assertIn("clip:rect(0,0,0,0)", CSS)
+
 
 
     def test_keyboard_focus_indicator_is_available_across_interactive_controls(self):

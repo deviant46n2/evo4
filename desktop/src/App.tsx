@@ -398,6 +398,11 @@ export default function App() {
   const [focusedAgentRun, setFocusedAgentRun] = useState<string | null>(null);
   const [taskLauncherOpen, setTaskLauncherOpen] = useState(false);
   const [taskActivityRefresh, setTaskActivityRefresh] = useState(0);
+  const [taskStatusAnnouncement, setTaskStatusAnnouncement] = useState("");
+  const taskStatusSnapshotRef = useRef<{ conversationId: string | null; statuses: Map<string, string> }>({
+    conversationId: null,
+    statuses: new Map(),
+  });
   const resolvedApprovalIds = useRef(new Set<string>());
   const [draft, setDraft] = useState("");
   const [initialDraftCache] = useState(() => loadPersistedDrafts());
@@ -668,6 +673,40 @@ export default function App() {
       window.clearInterval(interval);
     };
   }, [view, active, activeConversationScope, scopeProjectId, scopeWorkspaceId, taskActivityRefresh]);
+
+  // Announce only real task-state transitions. The five-second activity refresh
+  // must not repeatedly speak unchanged status to assistive-technology users.
+  useEffect(() => {
+    if (!active) {
+      taskStatusSnapshotRef.current = { conversationId: null, statuses: new Map() };
+      setTaskStatusAnnouncement("");
+      return;
+    }
+    const currentStatuses = new Map(conversationRuns.map(run => [
+      run.id,
+      run.background_task?.status || run.status,
+    ]));
+    const previous = taskStatusSnapshotRef.current;
+    if (previous.conversationId !== active) {
+      taskStatusSnapshotRef.current = { conversationId: active, statuses: currentStatuses };
+      setTaskStatusAnnouncement("");
+      return;
+    }
+    const changes = conversationRuns.filter(run => {
+      const previousStatus = previous.statuses.get(run.id);
+      const currentStatus = run.background_task?.status || run.status;
+      return previousStatus !== undefined && previousStatus !== currentStatus;
+    }).slice(0, 3);
+    if (changes.length) {
+      const messages = changes.map(run => {
+        const requestLabel = String(run.metadata.request || run.summary || run.kind).trim().slice(0, 100);
+        const status = taskStatusLabel(run.background_task?.status || run.status);
+        return requestLabel ? `Task ${requestLabel}: ${status}.` : `Task status: ${status}.`;
+      });
+      setTaskStatusAnnouncement(messages.join(" "));
+    }
+    taskStatusSnapshotRef.current = { conversationId: active, statuses: currentStatuses };
+  }, [active, conversationRuns]);
 
   async function cancelConversationRun(runId: string) {
     const run = conversationRuns.find(item => item.id === runId);
@@ -1618,6 +1657,7 @@ export default function App() {
           </article>)}
           {active && (conversationRuns.length > 0 || activityError) && <details className="conversation-activity" open={conversationRuns.some(run => Boolean(run.pending_approval)) || undefined}>
           <summary>{conversationRuns.length > 0 ? conversationActivitySummary(conversationRuns) : "Task activity unavailable"}</summary>
+          <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{taskStatusAnnouncement}</div>
           {activityError && <p className="activity-error" role="status">{activityError}</p>}
           {conversationRuns.map(run => <div className="conversation-activity-row" key={run.id}>
             <span className={`run-status ${run.background_task?.status || run.status}`} aria-label={`Task status: ${taskStatusLabel(run.background_task?.status || run.status)}`}>{taskStatusLabel(run.background_task?.status || run.status)}</span>
