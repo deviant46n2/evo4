@@ -653,7 +653,6 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
       {operationDetail?.operation_id === operationId && operationDetail.status === "provisioning" && <p className="policy-note" role="status">
         {operationDetail.filesystem.path_is_symlink ? "The recorded destination is a symbolic link; inspect it before taking action." : operationDetail.filesystem.path_is_directory ? "The destination directory exists while provisioning remains unresolved." : operationDetail.filesystem.path_exists ? "The destination path exists but is not a directory." : "The destination directory has not appeared yet."}
       </p>}
-      {!review && !error && operationStatus === "provisioning" && <p className="policy-note">The isolated workspace is still being prepared. This review will appear automatically when preparation finishes.</p>}
       {review && <>
         {(!review.stable || review.unstable || review.status !== "ok") && <p className="conversation-task-review-warning" role="status">Review evidence needs attention · {review.status.replaceAll("_", " ")}{review.unstable ? " · workspace changed during review" : ""}</p>}
         <div className="conversation-task-review-files">
