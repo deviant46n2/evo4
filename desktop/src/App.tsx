@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import "./style.css";
@@ -302,6 +302,9 @@ export default function App() {
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const preserveTranscriptPositionRef = useRef(false);
+  const transcriptRef = useRef<HTMLDivElement>(null);
+  const transcriptAnchorRef = useRef<{ scrollTop: number; scrollHeight: number } | null>(null);
+  const shouldAutoScrollRef = useRef(true);
   const [conversationRuns, setConversationRuns] = useState<ConversationRun[]>([]);
   const [activityError, setActivityError] = useState("");
   const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
@@ -448,6 +451,7 @@ export default function App() {
 
   const openConversation = useCallback(async (conversation: Conversation) => {
     setMobileNavOpen(false);
+    shouldAutoScrollRef.current = true;
     const requestId = ++conversationOpenRequestRef.current;
     const requestedScope = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
     setLoadingOlderMessages(false);
@@ -498,6 +502,10 @@ export default function App() {
       assertMessageList(rows);
       if (activeRef.current !== conversationId || openRequestId !== conversationOpenRequestRef.current) return;
       if (rows.length > 0) {
+        const transcript = transcriptRef.current;
+        if (transcript) {
+          transcriptAnchorRef.current = { scrollTop: transcript.scrollTop, scrollHeight: transcript.scrollHeight };
+        }
         preserveTranscriptPositionRef.current = true;
         setMessages(current => [...rows, ...current]);
       }
@@ -585,6 +593,7 @@ export default function App() {
 
   const createConversation = useCallback(async () => {
     if (conversationCreateInFlightRef.current || projectConversationStartRef.current || busy) return;
+    shouldAutoScrollRef.current = true;
     conversationCreateInFlightRef.current = true;
     setCreatingConversation(true);
     setMobileNavOpen(false);
@@ -631,6 +640,7 @@ export default function App() {
 
   async function startProjectConversation(projectId: string) {
     setMobileNavOpen(false);
+    shouldAutoScrollRef.current = true;
     setShowArchived(false);
     if (busy || projectConversationStartRef.current || conversationCreateInFlightRef.current) return;
     projectConversationStartRef.current = true;
@@ -712,6 +722,7 @@ export default function App() {
 
   async function openProjectConversation(projectId: string, projectName: string, conversation: { id: string; title: string; updated_at?: string; workspace_id?: string | null }) {
     setMobileNavOpen(false);
+    shouldAutoScrollRef.current = true;
     if (busy) return;
     if (projectName) setProjectNames(previous => ({ ...previous, [projectId]: projectName }));
     const workspaceId = conversation.workspace_id ?? null;
@@ -883,12 +894,24 @@ export default function App() {
     return () => { alive = false; };
   }, [scopeProjectId, scopeWorkspaceId]);
 
+  useLayoutEffect(() => {
+    const anchor = transcriptAnchorRef.current;
+    if (!anchor) return;
+    const transcript = transcriptRef.current;
+    if (transcript) {
+      transcript.scrollTop = anchor.scrollTop + (transcript.scrollHeight - anchor.scrollHeight);
+    }
+    transcriptAnchorRef.current = null;
+  }, [messages]);
+
   useEffect(() => {
     if (preserveTranscriptPositionRef.current) {
       preserveTranscriptPositionRef.current = false;
       return;
     }
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    if (shouldAutoScrollRef.current) {
+      endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
   }, [messages, busy]);
 
   useEffect(() => {
@@ -1367,7 +1390,10 @@ export default function App() {
           <div className="welcome-icon">E</div><div className="eyebrow">YOUR PRIVATE WORKSPACE</div><h1>What are we working on?</h1>
           <p>Ask a question, explore an idea, or continue building Evo.</p>
           <div className="welcome-note"><span>✳</span> Persistent conversations · Local-first · You stay in control</div>
-        </div> : <div className="message-list">
+        </div> : <div className="message-list" ref={transcriptRef} onScroll={event => {
+          const element = event.currentTarget;
+          shouldAutoScrollRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 96;
+        }}>
           {hasMoreMessages && <button type="button" className="history-load-more transcript-load-older" onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages} aria-live="polite">{loadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}</button>}
           {messages.map((message, index) => <article key={`${message.created_at || index}-${index}`} className={`message ${message.role}`}>
             <div className="avatar">{message.role === "user" ? "Y" : "E"}</div>
