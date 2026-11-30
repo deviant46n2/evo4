@@ -19,7 +19,7 @@ class ProjectSidebarNavigationTests(unittest.TestCase):
         self.assertIn('startProjectConversation(project.project_id, false)', APP)
 
     def test_project_navigation_exposes_conversations_and_project_details(self):
-        self.assertIn('project-conversation-row active', APP)
+        self.assertIn('className={active === conversation.id ? "project-conversation-row active" : "project-conversation-row"}', APP)
         self.assertIn('Project details and settings', APP)
         self.assertIn('>Workspaces</button>', APP)
 
