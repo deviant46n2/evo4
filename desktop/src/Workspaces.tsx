@@ -681,10 +681,10 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
       </div>}
       {review && <>
         {(!review.stable || review.unstable || review.status !== "ok") && <p className="conversation-task-review-warning" role="status">Review evidence needs attention · {review.status.replaceAll("_", " ")}{review.unstable ? " · workspace changed during review" : ""}</p>}
-        <div className="conversation-task-review-files">
-          {review.changed_files.slice(0, 12).map(file => <div key={file.path}><span>{file.status}</span><code>{file.path}</code></div>)}
-          {review.changed_files_omitted > 0 && <small>{review.changed_files_omitted} additional changed files omitted by the review limit.</small>}
-          {review.changed_files.length === 0 && <small>No reviewable file changes were found.</small>}
+        <div className="conversation-task-review-files" role="list" aria-label="Changed files">
+          {review.changed_files.slice(0, 12).map(file => <div key={file.path} role="listitem"><span>{file.status}</span><code>{file.path}</code></div>)}
+          {review.changed_files_omitted > 0 && <small role="listitem">{review.changed_files_omitted} additional changed files omitted by the review limit.</small>}
+          {review.changed_files.length === 0 && <small role="listitem">No reviewable file changes were found.</small>}
         </div>
         <div className="conversation-task-review-summary">
           <span>{review.file_change_summary.applied} applied</span>
@@ -694,17 +694,17 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
         </div>
         {review.file_change_history.length > 0 && <details className="conversation-task-review-write-history">
           <summary>Inspect {review.file_change_history.length} recorded file writes{review.file_change_summary.total > review.file_change_history.length ? " · " + (review.file_change_summary.total - review.file_change_history.length) + " additional records omitted" : ""}</summary>
-          {review.file_change_history.slice(0, 20).map(change => <div className="conversation-task-review-write" key={change.change_id}>
+          <div role="list" aria-label="Recorded file writes">{review.file_change_history.slice(0, 20).map(change => <div className="conversation-task-review-write" key={change.change_id} role="listitem">
             <div><strong>{change.status.replaceAll("_", " ")}</strong> · <code>{change.path}</code></div>
             <small>{change.size_bytes.toLocaleString()} bytes · {new Date(change.created_at).toLocaleString()}{change.finalized_at ? " · Finalized " + new Date(change.finalized_at).toLocaleString() : ""}</small>
             <small>Before: {change.before_sha256 ? change.before_sha256.slice(0, 12) : "new file"} · After: {change.after_sha256.slice(0, 12)}</small>
             {change.error_code && <small className="conversation-task-review-command-error">Recorded error: {change.error_code.replaceAll("_", " ")}</small>}
           </div>)}
-          {review.file_change_history.length > 20 && <small>{review.file_change_history.length - 20} additional records hidden in this view.</small>}
+          {review.file_change_history.length > 20 && <small role="listitem">{review.file_change_history.length - 20} additional records hidden in this view.</small>}</div>
         </details>}
         {(review.excluded_files.length > 0 || review.excluded_files_omitted > 0) && <div className="conversation-task-review-warning">Excluded from patch review: {review.excluded_files.slice(0, 5).join(", ") || "additional paths"}{review.excluded_files_omitted > 0 ? ` · ${review.excluded_files_omitted} more omitted` : ""}</div>}
         {(review.unreadable_files.length > 0 || review.unreadable_files_omitted > 0) && <div className="conversation-task-review-warning">Some files could not be read: {review.unreadable_files.slice(0, 5).map(file => file.path).join(", ") || "additional paths"}{review.unreadable_files_omitted > 0 ? ` · ${review.unreadable_files_omitted} more omitted` : ""}</div>}
-        {(review.execution_evidence || []).map(run => <section className="conversation-task-review-execution" key={run.run_id}>
+        {(review.execution_evidence || []).map(run => <section className="conversation-task-review-execution" key={run.run_id} aria-label={"Verification evidence for " + run.kind}>
           <div className="conversation-task-review-execution-heading">
             <strong>Verification · {run.status}</strong>
             <span>{run.verification_state.replaceAll("_", " ")}</span>
@@ -729,7 +729,7 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
           </div>}
           {run.managed_executions.length > 0 && <details className="conversation-task-review-commands">
             <summary>Inspect {run.managed_executions.length} command executions{run.managed_executions_omitted > 0 ? " · " + run.managed_executions_omitted + " more omitted" : ""}</summary>
-            {run.managed_executions.map(execution => <details className="conversation-task-review-command" key={execution.id}>
+            <div role="list" aria-label="Command executions">{run.managed_executions.map(execution => <details className="conversation-task-review-command" key={execution.id} role="listitem">
               <summary><strong>{execution.status}</strong> · <code>{execution.argv.length ? JSON.stringify(execution.argv) : "Command unavailable"}</code>{execution.returncode !== null ? " · exit " + execution.returncode : ""}{execution.elapsed_seconds !== null ? " · " + execution.elapsed_seconds.toFixed(2) + "s" : ""}</summary>
               <div className="conversation-task-review-command-meta">
                 <span>Working directory: <code>{execution.working_directory}</code></span>
@@ -740,8 +740,8 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
               </div>
               {(execution.stdout || execution.stdout_truncated) && <div><small>Standard output{execution.stdout_truncated ? " · truncated" : ""}</small><pre>{execution.stdout || "Output was truncated before capture."}</pre></div>}
               {(execution.stderr || execution.stderr_truncated) && <div><small>Standard error{execution.stderr_truncated ? " · truncated" : ""}</small><pre>{execution.stderr || "Error output was truncated before capture."}</pre></div>}
-              {execution.artifacts && execution.artifacts.length > 0 && <div className="conversation-task-review-artifacts"><small>Execution artifacts</small>{execution.artifacts.map((artifact, index) => <div key={artifact.path + index}><code>{artifact.path}</code> · {artifact.status}{artifact.size_bytes !== undefined ? " · " + artifact.size_bytes + " bytes" : ""}{artifact.reason ? " · " + artifact.reason : ""}</div>)}</div>}
-            </details>)}
+              {execution.artifacts && execution.artifacts.length > 0 && <div className="conversation-task-review-artifacts" role="list" aria-label="Execution artifacts"><small role="listitem">Execution artifacts</small>{execution.artifacts.map((artifact, index) => <div key={artifact.path + index} role="listitem"><code>{artifact.path}</code> · {artifact.status}{artifact.size_bytes !== undefined ? " · " + artifact.size_bytes + " bytes" : ""}{artifact.reason ? " · " + artifact.reason : ""}</div>)}</div>}
+            </details>)}</div>
           </details>}
         </section>)}
         <details className="conversation-task-review-patch">
