@@ -70,6 +70,12 @@ class ProjectSidebarNavigationTests(unittest.TestCase):
         self.assertIn('.project-wizard-backdrop', CSS)
         self.assertIn('.project-wizard-sources', CSS)
         self.assertIn('.project-action-menu-popover', CSS)
+        self.assertIn('createPortal(', APP)
+        self.assertIn('aria-haspopup="menu"', APP)
+        self.assertIn('projectActionMenuPopoverRef', APP)
+        self.assertIn('.project-action-menu-floating{position:fixed', CSS)
+        self.assertIn('@keyframes project-menu-emerge', CSS)
+        self.assertIn('prefers-reduced-motion:reduce){.project-action-menu-floating{animation:none}}', CSS)
         self.assertIn('.project-wizard-help', CSS)
 
 
