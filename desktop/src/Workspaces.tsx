@@ -210,7 +210,7 @@ function isTaskWorkspaceExecutionEvidence(value: unknown): value is NonNullable<
         !Number.isFinite(item.timeout_seconds) || (item.timeout_seconds as number) <= 0 ||
         !isNullableTimestamp(item.requested_at) || !isNullableTimestamp(item.started_at) ||
         !isNullableTimestamp(item.finished_at) || !isNullableInteger(item.returncode) ||
-        !(item.elapsed_seconds === null || (typeof item.elapsed_seconds === "number" && Number.isFinite(item.elapsed_seconds) && item.elapsed_seconds >= 0)) ||
+        (detailed && !(item.elapsed_seconds === null || (typeof item.elapsed_seconds === "number" && Number.isFinite(item.elapsed_seconds) && item.elapsed_seconds >= 0))) ||
         !isNullableString(item.approval_source) || !isNullableTimestamp(item.approved_at) ||
         !isNullableHash(item.argv_sha256)) return false;
     if (!detailed) return true;
