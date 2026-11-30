@@ -149,6 +149,42 @@ function isAgentPlanSummaryList(value: unknown): value is AgentPlanSummary[] {
   return Array.isArray(value) && value.every(isAgentPlanSummary) &&
     new Set(value.map(item => (item as AgentPlanSummary).id)).size === value.length;
 }
+function isTaskWorkspaceReview(value: unknown, operationId: string): value is TaskWorkspaceReview {
+  if (!isTaskWorkspaceRecord(value) || value.operation_id !== operationId ||
+      typeof value.status !== "string" || typeof value.stable !== "boolean" ||
+      typeof value.unstable !== "boolean" || typeof value.source_revision !== "string" ||
+      typeof value.current_head !== "string" || !Array.isArray(value.changed_files) ||
+      !value.changed_files.every(file => isTaskWorkspaceRecord(file) &&
+        typeof file.status === "string" && typeof file.path === "string") ||
+      !Number.isSafeInteger(value.changed_file_count) || (value.changed_file_count as number) < value.changed_files.length ||
+      !isTaskWorkspaceRecord(value.file_change_summary) || !Array.isArray(value.file_change_history) ||
+      !Number.isSafeInteger(value.changed_files_omitted) || (value.changed_files_omitted as number) < 0 ||
+      !Array.isArray(value.excluded_files) || !value.excluded_files.every(path => typeof path === "string") ||
+      !Number.isSafeInteger(value.excluded_files_omitted) || (value.excluded_files_omitted as number) < 0 ||
+      !Array.isArray(value.unreadable_files) || !value.unreadable_files.every(file =>
+        isTaskWorkspaceRecord(file) && typeof file.path === "string" && typeof file.reason === "string") ||
+      !Number.isSafeInteger(value.unreadable_files_omitted) || (value.unreadable_files_omitted as number) < 0 ||
+      typeof value.patch !== "string" || !Number.isSafeInteger(value.patch_bytes) ||
+      (value.patch_bytes as number) !== new TextEncoder().encode(value.patch).length ||
+      typeof value.truncated !== "boolean" ||
+      !(value.truncation_reason === null || typeof value.truncation_reason === "string") ||
+      !Number.isSafeInteger(value.max_files) || (value.max_files as number) < 1 ||
+      !Number.isSafeInteger(value.max_bytes) || (value.max_bytes as number) < 1 ||
+      !Array.isArray(value.steps)) return false;
+  const summary = value.file_change_summary;
+  if (![summary.total, summary.applied, summary.pending, summary.failed, summary.indeterminate, summary.limit]
+      .every(item => Number.isSafeInteger(item) && (item as number) >= 0) ||
+      typeof summary.truncated !== "boolean" ||
+      !value.file_change_history.every(item => isTaskWorkspaceRecord(item) &&
+        typeof item.change_id === "string" && item.operation_id === operationId &&
+        typeof item.path === "string" && typeof item.after_sha256 === "string" &&
+        /^[a-f0-9]{64}$/.test(item.after_sha256) &&
+        (item.before_sha256 === null || (typeof item.before_sha256 === "string" && /^[a-f0-9]{64}$/.test(item.before_sha256))) &&
+        Number.isSafeInteger(item.size_bytes) && (item.size_bytes as number) >= 0 &&
+        typeof item.created_at === "string" && Number.isFinite(Date.parse(item.created_at)) &&
+        typeof item.status === "string")) return false;
+  return true;
+}
 function isTaskWorkspaceOperation(value: unknown): value is TaskWorkspaceOperation {
   if (!isTaskWorkspaceRecord(value)) return false;
   return typeof value.operation_id === "string" && value.operation_id.trim().length > 0 &&
@@ -697,8 +733,9 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     const requestedRunId = selectedRunRef.current;
     setReviewBusy(true); setTaskReviewError(""); setTaskReview(null);
     try {
-      const result = await api<TaskWorkspaceReview>("/task-workspaces/" + encodeURIComponent(operationId) + "/review");
+      const result = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId) + "/review");
       if (token !== taskReviewGeneration.current || selectedRunRef.current !== requestedRunId) return;
+      if (!isTaskWorkspaceReview(result, operationId)) throw new Error("Task workspace review returned invalid or mismatched change evidence.");
       setTaskReview(result);
     } catch (e) {
       if (token !== taskReviewGeneration.current || selectedRunRef.current !== requestedRunId) return;
