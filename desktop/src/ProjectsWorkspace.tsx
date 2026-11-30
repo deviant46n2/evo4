@@ -751,8 +751,12 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
         `/projects/${encodeURIComponent(selected.project_id)}/${next === "archived" ? "archive" : "reactivate"}`,
         json("POST", { expected_version: selected.version }),
       );
-      if (!isProject(updated) || updated.project_id !== selected.project_id || updated.status !== next) {
-        throw new Error("Project status update returned an unexpected project or status.");
+      if (!isProject(updated) || updated.project_id !== selected.project_id ||
+          updated.status !== next || updated.version !== selected.version + 1 ||
+          updated.name !== selected.name || updated.description !== selected.description ||
+          updated.git_remote !== selected.git_remote || updated.default_ref !== selected.default_ref ||
+          updated.project_type !== selected.project_type || updated.created_at !== selected.created_at) {
+        throw new Error("Project status update returned an unexpected identity, version, or immutable project snapshot.");
       }
       if (token === generation.current) {
         setNotice(`Project ${next}.`);
@@ -831,8 +835,13 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
             expected_version: selectedCheckout.version,
           }),
         );
-        if (!isCheckout(updated) || updated.checkout_id !== selectedCheckout.checkout_id || updated.project_id !== selected.project_id || updated.canonical_path !== selectedCheckout.canonical_path) {
-          throw new Error("Checkout update returned a different checkout, project, or canonical path.");
+        if (!isCheckout(updated) || updated.checkout_id !== selectedCheckout.checkout_id ||
+            updated.project_id !== selected.project_id || updated.canonical_path !== selectedCheckout.canonical_path ||
+            updated.version !== selectedCheckout.version + 1 ||
+            updated.branch_or_ref !== nullable(checkoutBranch) ||
+            updated.last_known_commit !== nullable(checkoutCommit) ||
+            updated.created_at !== selectedCheckout.created_at) {
+          throw new Error("Checkout update returned an unexpected identity, version, or metadata snapshot.");
         }
         if (mutationGeneration === generation.current) {
           setCheckouts(previous => previous.map(item =>
