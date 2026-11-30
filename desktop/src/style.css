@@ -574,6 +574,15 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .project-navigation-actions button,.project-navigation-manage{width:100%;padding:6px 8px;border:0;border-radius:6px;background:transparent;color:#aebfd0;text-align:left;font:inherit;font-size:10px;cursor:pointer}
 .project-navigation-actions button:hover,.project-navigation-manage:hover{background:#1c2b39;color:#f1f6fb}
 .project-navigation-actions button:disabled{opacity:.45;cursor:not-allowed}
+.project-action-menu{position:relative;align-self:flex-start}
+.project-navigation-actions .project-action-menu>summary{display:flex;align-items:center;justify-content:center;width:28px;height:25px;border:1px solid transparent;border-radius:6px;color:#aebfd0;font-size:17px;line-height:1;list-style:none;cursor:pointer}
+.project-navigation-actions .project-action-menu>summary::-webkit-details-marker{display:none}
+.project-navigation-actions .project-action-menu>summary:hover,.project-action-menu[open]>summary{border-color:#35495d;background:#1b2937;color:#fff}
+.project-action-menu-popover{position:absolute;left:0;top:27px;z-index:40;display:flex;flex-direction:column;gap:2px;min-width:210px;padding:5px;border:1px solid #3a4d61;border-radius:8px;background:#172331;box-shadow:0 12px 30px #0008}
+.project-navigation-actions .project-action-menu .project-action-menu-popover button{padding:8px 9px;font-size:10px;white-space:nowrap}
+.project-folder-picker-actions{justify-content:flex-start;padding:0 0 12px}
+.project-wizard-help{margin:-7px 0 17px;color:#91a4b8;font-size:10px;line-height:1.55}
+
 .project-conversations-heading{margin:9px 8px 3px;color:#8297ad;font-size:8px;font-weight:750;letter-spacing:1px}
 .project-conversation-row button{display:block;width:100%;overflow:hidden;padding:6px 8px;border:0;border-radius:6px;background:transparent;color:#aebdcb;text-align:left;text-overflow:ellipsis;white-space:nowrap;font:inherit;font-size:10px;cursor:pointer}
 .project-conversation-row button:hover{background:#1c2b39;color:#f1f6fb}
