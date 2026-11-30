@@ -5,6 +5,7 @@ import json
 import threading
 import os
 import subprocess
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sqlite3
@@ -223,6 +224,32 @@ def create_app(config_path="config.toml", provider_name=None):
     app.state.assistant = assistant
     backend_identity = _backend_identity()
     app.state.backend_identity = backend_identity
+    @app.post("/api/v1/system/select-directory")
+    def select_local_directory():
+        """Open a native directory chooser in the user desktop session."""
+        chooser = next((name for name in ("zenity", "kdialog", "yad") if shutil.which(name)), None)
+        if chooser is None:
+            raise HTTPException(status_code=501, detail="No native directory chooser is installed. Install zenity or kdialog, or enter the full folder path manually.")
+        commands = {
+            "zenity": [chooser, "--file-selection", "--directory", "--title=Select an existing project folder"],
+            "kdialog": [chooser, "--getexistingdirectory", str(Path.home())],
+            "yad": [chooser, "--file-selection", "--directory", "--title=Select an existing project folder"],
+        }
+        try:
+            result = subprocess.run(commands[chooser], capture_output=True, text=True, timeout=120, check=False)
+        except subprocess.TimeoutExpired as exc:
+            raise HTTPException(status_code=408, detail="The directory chooser timed out") from exc
+        except OSError as exc:
+            raise HTTPException(status_code=503, detail="The native directory chooser could not be started") from exc
+        if result.returncode != 0:
+            return {"cancelled": True, "path": None}
+        selected_path = (result.stdout or "").strip()
+        if not selected_path:
+            return {"cancelled": True, "path": None}
+        path = Path(selected_path).expanduser()
+        if not path.is_dir():
+            raise HTTPException(status_code=422, detail="The selected path is not an existing directory")
+        return {"cancelled": False, "path": str(path.resolve())}
     initialize_profiles(lab_db.connection)
     initialize_scheduler(lab_db.connection)
     initialize_execution(lab_db.connection)
