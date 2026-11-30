@@ -610,6 +610,16 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
           <span>{review.file_change_summary.failed} failed</span>
           <span>{review.file_change_summary.indeterminate} indeterminate</span>
         </div>
+        {review.file_change_history.length > 0 && <details className="conversation-task-review-write-history">
+          <summary>Inspect {review.file_change_history.length} recorded file writes{review.file_change_summary.total > review.file_change_history.length ? " · " + (review.file_change_summary.total - review.file_change_history.length) + " additional records omitted" : ""}</summary>
+          {review.file_change_history.slice(0, 20).map(change => <div className="conversation-task-review-write" key={change.change_id}>
+            <div><strong>{change.status.replaceAll("_", " ")}</strong> · <code>{change.path}</code></div>
+            <small>{change.size_bytes.toLocaleString()} bytes · {new Date(change.created_at).toLocaleString()}{change.finalized_at ? " · Finalized " + new Date(change.finalized_at).toLocaleString() : ""}</small>
+            <small>Before: {change.before_sha256 ? change.before_sha256.slice(0, 12) : "new file"} · After: {change.after_sha256.slice(0, 12)}</small>
+            {change.error_code && <small className="conversation-task-review-command-error">Recorded error: {change.error_code.replaceAll("_", " ")}</small>}
+          </div>)}
+          {review.file_change_history.length > 20 && <small>{review.file_change_history.length - 20} additional records hidden in this view.</small>}
+        </details>}
         {(review.excluded_files.length > 0 || review.excluded_files_omitted > 0) && <div className="conversation-task-review-warning">Excluded from patch review: {review.excluded_files.slice(0, 5).join(", ") || "additional paths"}{review.excluded_files_omitted > 0 ? ` · ${review.excluded_files_omitted} more omitted` : ""}</div>}
         {(review.unreadable_files.length > 0 || review.unreadable_files_omitted > 0) && <div className="conversation-task-review-warning">Some files could not be read: {review.unreadable_files.slice(0, 5).map(file => file.path).join(", ") || "additional paths"}{review.unreadable_files_omitted > 0 ? ` · ${review.unreadable_files_omitted} more omitted` : ""}</div>}
         {(review.execution_evidence || []).map(run => <section className="conversation-task-review-execution" key={run.run_id}>
