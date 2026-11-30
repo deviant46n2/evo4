@@ -301,6 +301,7 @@ export default function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const loadingOlderRequestRef = useRef<number | null>(null);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
   const preserveTranscriptPositionRef = useRef(false);
   const transcriptRef = useRef<HTMLDivElement>(null);
@@ -493,8 +494,10 @@ export default function App() {
   const loadOlderMessages = useCallback(async () => {
     const conversationId = activeRef.current;
     const conversationScope = activeConversationScopeRef.current;
-    if (!conversationId || !conversationScope || !hasMoreMessages || loadingOlderMessages) return;
+    if (!conversationId || !conversationScope || !hasMoreMessages) return;
     const openRequestId = conversationOpenRequestRef.current;
+    if (loadingOlderRequestRef.current === openRequestId) return;
+    loadingOlderRequestRef.current = openRequestId;
     const params = scopeParamsFor(conversationScope);
     params.set("limit", "100");
     params.set("offset", String(messages.length));
@@ -502,6 +505,7 @@ export default function App() {
     try {
       const rows = await request<Message[]>(`/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`);
       assertMessageList(rows);
+      if (rows.length > 100) throw new Error("Conversation history returned more messages than the requested page size.");
       if (activeRef.current !== conversationId || openRequestId !== conversationOpenRequestRef.current) return;
       if (rows.length > 0) {
         const transcript = transcriptRef.current;
@@ -517,11 +521,12 @@ export default function App() {
         setError(e instanceof Error ? e.message : String(e));
       }
     } finally {
+      if (loadingOlderRequestRef.current === openRequestId) loadingOlderRequestRef.current = null;
       if (activeRef.current === conversationId && openRequestId === conversationOpenRequestRef.current) {
         setLoadingOlderMessages(false);
       }
     }
-  }, [hasMoreMessages, loadingOlderMessages, messages.length, scopeParamsFor]);
+  }, [hasMoreMessages, messages.length, scopeParamsFor]);
 
   useEffect(() => {
     if (view !== "chat" || !active) {
