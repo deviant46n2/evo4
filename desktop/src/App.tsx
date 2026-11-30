@@ -902,17 +902,26 @@ export default function App() {
         null,
         ...workspaceItems.map(item => (item as Record<string, string>).workspace_id),
       ];
-      const conversationLists = await Promise.all(workspaceIds.map(async workspaceId => {
+      const conversationResults = await Promise.allSettled(workspaceIds.map(async workspaceId => {
         const query = new URLSearchParams({ limit: "100", project_id: projectId });
         if (workspaceId) query.set("workspace_id", workspaceId);
         const items = await request<Conversation[]>(`/conversations?${query.toString()}`);
         assertConversationList(items, { projectId, workspaceId });
         return items;
       }));
-      const conversation = conversationLists.flat().find(item => item.id === conversationId);
-      if (!conversation) {
-        throw new Error("The originating conversation is not available in the project's current conversation history.");
+      const matches = conversationResults.flatMap(result =>
+        result.status === "fulfilled" ? result.value.filter(item => item.id === conversationId) : [],
+      );
+      if (matches.length > 1) {
+        throw new Error("The originating conversation appeared in multiple project scopes; refusing to guess its owner.");
       }
+      if (matches.length === 0) {
+        const failedScopes = conversationResults.filter(result => result.status === "rejected").length;
+        throw new Error(failedScopes > 0
+          ? "The originating conversation could not be resolved because one or more project scopes could not be loaded."
+          : "The originating conversation is not available in the project's current conversation history.");
+      }
+      const conversation = matches[0];
       const projectName = projectNames[projectId] || projects.find(item => item.project_id === projectId)?.name || "Project";
       await openProjectConversation(projectId, projectName, conversation);
     } catch (e) {
