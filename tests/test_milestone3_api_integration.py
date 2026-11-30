@@ -2,6 +2,7 @@ import asyncio
 import json as _json
 import tempfile
 import unittest
+from urllib.parse import urlencode
 from pathlib import Path
 
 from evo_core.api import create_app
@@ -156,6 +157,38 @@ class ConversationApiScopeTests(unittest.TestCase):
 
         status, error = asgi_request(
             self.app, "GET", f"/api/v1/conversations/{conversation_id}/messages?before_id=0"
+        )
+        self.assertEqual(status, 422)
+
+    def test_conversation_history_api_cursor_survives_newer_insertions(self):
+        for index in range(5):
+            self.store.create_conversation(f"History {index}")
+        status, baseline = asgi_request(self.app, "GET", "/api/v1/conversations?limit=5")
+        self.assertEqual(status, 200)
+        status, first_page = asgi_request(self.app, "GET", "/api/v1/conversations?limit=2")
+        self.assertEqual(status, 200)
+        self.assertEqual([row["id"] for row in baseline[:2]], [row["id"] for row in first_page])
+
+        newer_id = self.store.create_conversation("Inserted after first page")
+        self.store.db.execute(
+            "UPDATE conversations SET updated_at=? WHERE id=?",
+            ("9999-12-31T23:59:59Z", newer_id),
+        )
+        self.store.db.commit()
+
+        cursor = first_page[-1]
+        query = urlencode({
+            "limit": 2,
+            "before_updated_at": cursor["updated_at"],
+            "before_id": cursor["id"],
+        })
+        status, second_page = asgi_request(self.app, "GET", f"/api/v1/conversations?{query}")
+        self.assertEqual(status, 200)
+        self.assertEqual([row["id"] for row in baseline[2:4]], [row["id"] for row in second_page])
+
+        status, error = asgi_request(
+            self.app, "GET",
+            f"/api/v1/conversations?{urlencode({'before_id': cursor['id']})}",
         )
         self.assertEqual(status, 422)
 
