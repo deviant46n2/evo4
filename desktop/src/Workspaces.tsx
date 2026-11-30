@@ -562,11 +562,16 @@ function taskReviewVerificationLabel(review: TaskWorkspaceReview): string {
     total + (run.verification_summary?.passed ?? run.verification_evidence_summary?.passed_checks ?? 0), 0);
   const failed = evidence.reduce((total, run) =>
     total + (run.verification_summary?.failed ?? run.verification_evidence_summary?.failed_checks ?? 0), 0);
+  const otherIssues = evidence.reduce((total, run) =>
+    total + (run.verification_evidence_summary?.invalid_checks ?? 0) +
+      (run.verification_evidence_summary?.denied_checks ?? 0) +
+      (run.verification_evidence_summary?.error_checks ?? 0) +
+      (run.verification_evidence_summary?.timed_out_checks ?? 0), 0);
   const notRun = evidence.reduce((total, run) =>
     total + (run.verification_summary?.not_run ?? 0) +
       (run.verification_summary?.not_configured ?? 0) +
       (run.verification_evidence_summary?.unrecorded_commands ?? 0), 0);
-  return `Verification: ${passed} passed · ${failed} failed · ${notRun} not run/unrecorded`;
+  return `Verification: ${passed} passed · ${failed} failed · ${otherIssues} denied/invalid/error/timeout · ${notRun} not run/unrecorded`;
 }
 
 export function ConversationTaskReview({ operationId }: { operationId: string }) {
