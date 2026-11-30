@@ -341,8 +341,10 @@ class EvoAssistant:
                 "questions. Use mutation tools only when the user explicitly requests the corresponding action; "
                 "discussion, brainstorming, or a suggestion is not authorization. Never invent IDs or paths. "
                 "For new local project provisioning, first obtain explicit confirmation of the project name and "
-                "parent directory. Existing-folder registration requires the exact user-supplied path. Git remote "
-                "metadata does not clone a repository; do not claim that it does. If a conversation title is "
+                "parent directory. Existing-folder registration and checkout connection require the exact user-supplied path. "
+                "GitHub connection stores a validated repository remote as metadata only; it does not clone or push. "
+                "The GitHub repository creation tool only opens the creation page; do not claim the repository exists until the user completes it. "
+                "If a conversation title is "
                 "ambiguous, ask the user to choose. The UI will execute returned navigation actions only after "
                 "the underlying operation succeeds. Never claim success unless Evo reports it."
             )
