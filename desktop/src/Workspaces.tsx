@@ -1552,7 +1552,7 @@ function WorkloadSchedulerPanel() {
       <label>GPU use<select value={gpuHeavy} onChange={e=>setGpuHeavy(e.target.value)}><option value="auto">Assume GPU-heavy</option><option value="true">GPU-heavy</option><option value="false">CPU-only (declared)</option></select></label>
       <label>Estimated VRAM (MiB)<input type="number" min="0" max="1000000" value={vram} onChange={e=>setVram(e.target.value)} placeholder="Required for GPU jobs"/></label>
       <label>Estimated RAM (MiB)<input type="number" min="0" max="1000000" value={ram} onChange={e=>setRam(e.target.value)} placeholder="Required for background jobs"/></label>
-      <label>Runtime profile<select value={runtimeProfileId} onChange={e=>setRuntimeProfileId(e.target.value)}><option value="">No saved profile</option>{profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.name} · {profile.model||"model unspecified"}</option>)}</select></label>
+      <label>Runtime profile<select value={runtimeProfileId} disabled={busy} onChange={e=>setRuntimeProfileId(e.target.value)}><option value="">No saved profile</option>{profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.name} · {profile.model||"model unspecified"}</option>)}</select></label>
       <small>When selected, the profile supplies missing estimates: explicit resident VRAM plus architecture-derived KV cache, and explicit host RAM. Job-level estimates take precedence. Incomplete profile data remains unknown.</small>
       <label className="scheduler-command">Execution command (one argv item per line)<textarea value={commandArgs} onChange={e=>setCommandArgs(e.target.value)} rows={3} placeholder={"python\n-m\nunittest\ndiscover\n-s\ntests"}/></label>
       <label>Execution timeout (seconds)<input type="number" min="1" max="900" value={timeout} onChange={e=>setTimeout(e.target.value)}/></label>
@@ -1597,7 +1597,7 @@ type RuntimeProfile = {
 type RuntimeProfileEstimate = {
   profile: {id:string;name:string;model:string;runtime:string};
   estimate: {model_file_mib:number|null;model_weights_mib:number|null;kv_cache_mib_estimate:number|null;kv_cache_method:string;vram_free_mib:number|null;ram_free_mib:number|null;fit_assessment:string;warnings:string[]};
-  admission_estimate: {estimated_vram_mib:number|null;estimated_ram_mib:number|null;ready_for_gpu_admission:boolean;basis:string};
+  admission_estimate: {estimated_vram_mib:number|null;estimated_ram_mib:number|null;resource_estimates_complete:boolean;basis:string};
   telemetry_error: string|null; assessment: string; limitations: string[];
 };
 const optionalNumber = (value: string): number | null => value.trim() ? Number(value) : null;
@@ -1706,7 +1706,7 @@ function RuntimeProfilesPanel() {
       <span>KV cache estimate: {mib(estimate.estimate.kv_cache_mib_estimate)} · Model file: {mib(estimate.estimate.model_file_mib)}</span>
       <small>Observed free VRAM: {mib(estimate.estimate.vram_free_mib)} · Available RAM: {mib(estimate.estimate.ram_free_mib)}</small>
       <small>{estimate.estimate.kv_cache_method}</small>
-      <small>Admission estimate: VRAM {mib(estimate.admission_estimate.estimated_vram_mib)} · RAM {mib(estimate.admission_estimate.estimated_ram_mib)} · {estimate.admission_estimate.ready_for_gpu_admission?"resource estimates complete":"incomplete; scheduler will report unknown"}</small>
+      <small>Admission estimate: VRAM {mib(estimate.admission_estimate.estimated_vram_mib)} · RAM {mib(estimate.admission_estimate.estimated_ram_mib)} · {estimate.admission_estimate.resource_estimates_complete?"resource estimates complete":"incomplete; scheduler will report unknown"}</small>
       <small>{estimate.admission_estimate.basis}</small>
       {estimate.telemetry_error&&<small>Telemetry warning: {estimate.telemetry_error}</small>}
       {[...estimate.estimate.warnings,...estimate.limitations].map((warning,index)=><small key={index}>{warning}</small>)}
