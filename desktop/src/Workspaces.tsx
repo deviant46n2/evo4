@@ -97,9 +97,12 @@ function isTaskWorkspaceOperationList(value: unknown, projectId: string | null):
   return new Set(ids).size === ids.length &&
     (!projectId || value.items.every(item => (item as TaskWorkspaceOperation).project_id === projectId));
 }
-function isTaskWorkspaceOperationDetail(value: unknown, operationId: string): value is TaskWorkspaceOperationDetail {
+function isTaskWorkspaceOperationDetail(value: unknown, operationId: string, expected: TaskWorkspaceOperation): value is TaskWorkspaceOperationDetail {
   if (!isTaskWorkspaceOperation(value) || value.operation_id !== operationId ||
-      !isTaskWorkspaceRecord(value.filesystem)) return false;
+      value.task_id !== expected.task_id || value.parent_workspace_id !== expected.parent_workspace_id ||
+      value.task_workspace_id !== expected.task_workspace_id || value.project_id !== expected.project_id ||
+      value.checkout_id !== expected.checkout_id || value.source_revision !== expected.source_revision ||
+      value.destination_path !== expected.destination_path || !isTaskWorkspaceRecord(value.filesystem)) return false;
   return typeof value.filesystem.path_exists === "boolean" &&
     typeof value.filesystem.path_is_directory === "boolean" &&
     typeof value.filesystem.path_is_symlink === "boolean" &&
@@ -510,11 +513,13 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
   }, [refresh, refreshDetail, refreshPlans, loadPlan, selected, plan?.id]);
   async function inspectTaskOperation(operationId: string) {
     const token = ++taskOperationGeneration.current;
+    const expected = taskOperations.find(item => item.operation_id === operationId);
     setTaskOperationBusy(true); setTaskOperationError(""); setTaskOperationDetail(null);
     try {
+      if (!expected) throw new Error("Task workspace operation is no longer present in the loaded project registry; refresh before inspecting it.");
       const result = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId));
       if (token !== taskOperationGeneration.current) return;
-      if (!isTaskWorkspaceOperationDetail(result, operationId)) throw new Error("Task workspace operation detail returned invalid or mismatched lifecycle evidence.");
+      if (!isTaskWorkspaceOperationDetail(result, operationId, expected)) throw new Error("Task workspace operation detail returned invalid, changed, or mismatched lifecycle evidence.");
       setTaskOperationDetail(result);
     } catch (e) {
       if (token === taskOperationGeneration.current) setTaskOperationError(e instanceof Error ? e.message : String(e));
