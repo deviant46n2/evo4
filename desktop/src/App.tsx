@@ -16,7 +16,7 @@ type Message = { id?: number; client_id?: string; role: "user" | "assistant"; co
 function messageKey(message: Message, index: number): string {
   return message.id !== undefined ? `message:${message.id}` : message.client_id ? `client:${message.client_id}` : `fallback:${message.created_at || "unknown"}:${index}`;
 }
-type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string | null; summary?: string | null; metadata: Record<string, unknown>; pending_approval?: { id: string; tool_name: string; arguments: Record<string, unknown> } | null; events?: Array<{ id: number; tool_name: string; output: string | null; status: string; created_at: string }>; background_events?: Array<{ id: number; type: string; payload: Record<string, unknown>; created_at: string }> };
+type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string | null; summary?: string | null; metadata: Record<string, unknown>; pending_approval?: { id: string; tool_name: string; arguments: Record<string, unknown> } | null; background_task?: { status: string; cancel_requested: boolean }; events?: Array<{ id: number; tool_name: string; output: string | null; status: string; created_at: string }>; background_events?: Array<{ id: number; type: string; payload: Record<string, unknown>; created_at: string }> };
 type Health = { status: string; provider: string; model: string; endpoint: string; backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null; build?: { backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null } };
 type StreamEvent = { event: string; data: unknown };
 
@@ -103,7 +103,7 @@ function assertConversationRunList(value: unknown): asserts value is Conversatio
   }
 }
 
-type ConversationRunDetail = Pick<ConversationRun, "id" | "metadata" | "pending_approval" | "events" | "background_events">;
+type ConversationRunDetail = Pick<ConversationRun, "id" | "metadata" | "pending_approval" | "background_task" | "events" | "background_events">;
 
 function assertConversationRunDetail(value: unknown, runId: string, conversationId: string): asserts value is ConversationRunDetail {
   if (!isRecord(value) || value.id !== runId || !isRecord(value.metadata) ||
@@ -118,7 +118,10 @@ function assertConversationRunDetail(value: unknown, runId: string, conversation
     ) || new Set(value.background_events.map(event => (event as { id: number }).id)).size !== value.background_events.length)) ||
     (value.pending_approval !== undefined && value.pending_approval !== null &&
       (!isRecord(value.pending_approval) || typeof value.pending_approval.id !== "string" || !value.pending_approval.id.trim() ||
-        typeof value.pending_approval.tool_name !== "string" || !value.pending_approval.tool_name.trim() || !isRecord(value.pending_approval.arguments)))
+        typeof value.pending_approval.tool_name !== "string" || !value.pending_approval.tool_name.trim() || !isRecord(value.pending_approval.arguments))) ||
+    (value.background_task !== undefined && (!isRecord(value.background_task) ||
+      typeof value.background_task.status !== "string" || !value.background_task.status.trim() ||
+      typeof value.background_task.cancel_requested !== "boolean"))
   ) {
     throw new Error("Conversation task detail returned invalid approval or event data.");
   }
@@ -319,6 +322,7 @@ export default function App() {
   const [conversationRuns, setConversationRuns] = useState<ConversationRun[]>([]);
   const [activityError, setActivityError] = useState("");
   const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
+  const [cancellingRunId, setCancellingRunId] = useState<string | null>(null);
   const [focusedAgentRun, setFocusedAgentRun] = useState<string | null>(null);
   const resolvedApprovalIds = useRef(new Set<string>());
   const [draft, setDraft] = useState("");
@@ -572,7 +576,7 @@ export default function App() {
           const detail = await request<unknown>(`/agents/${encodeURIComponent(run.id)}?${params.toString()}`);
           assertConversationRunDetail(detail, run.id, active);
           const pending = detail.pending_approval || null;
-          return { ...run, pending_approval: pending && resolvedApprovalIds.current.has(pending.id) ? null : pending, events: detail.events || [], background_events: detail.background_events || [] };
+          return { ...run, pending_approval: pending && resolvedApprovalIds.current.has(pending.id) ? null : pending, background_task: detail.background_task, events: detail.events || [], background_events: detail.background_events || [] };
         }));
         if (!alive) return;
         setConversationRuns(detailed);
@@ -590,6 +594,36 @@ export default function App() {
       window.clearInterval(interval);
     };
   }, [view, active, activeConversationScope, scopeProjectId, scopeWorkspaceId]);
+
+  async function cancelConversationRun(runId: string) {
+    const run = conversationRuns.find(item => item.id === runId);
+    const task = run?.background_task;
+    if (!task || !["queued", "running", "awaiting_approval", "cancel_requested"].includes(task.status) || cancellingRunId) return;
+    if (!window.confirm("Request cancellation? Evo will stop at the next safe boundary. An active model request or tool action may need to finish or time out first.")) return;
+    const conversationAtAction = activeRef.current;
+    setCancellingRunId(runId);
+    setActivityError("");
+    try {
+      const cancellationScope = activeConversationScopeRef.current || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
+      const params = scopeParamsFor(cancellationScope);
+      const suffix = params.toString() ? `?${params.toString()}` : "";
+      const result = await request<unknown>(`/agents/${encodeURIComponent(runId)}/cancel${suffix}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}),
+      });
+      if (!isRecord(result) || typeof result.cancelled !== "boolean" || typeof result.status !== "string" || !result.status.trim()) {
+        throw new Error("Task cancellation returned invalid status evidence.");
+      }
+      if (activeRef.current === conversationAtAction) {
+        setConversationRuns(current => current.map(item => item.id === runId
+          ? { ...item, background_task: { status: result.status as string, cancel_requested: result.status === "cancel_requested" } }
+          : item));
+      }
+    } catch (e) {
+      if (activeRef.current === conversationAtAction) setActivityError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCancellingRunId(null);
+    }
+  }
 
   async function resolveConversationApproval(runId: string, approved: boolean) {
     const run = conversationRuns.find(item => item.id === runId);
@@ -1467,6 +1501,10 @@ export default function App() {
             <span>{String(run.metadata.request || run.summary || run.kind)}</span>
             <small>{new Date(run.started_at).toLocaleString()}</small>
             <button className="quiet-button" onClick={() => { setFocusedAgentRun(run.id); setView("agents"); }}>Inspect</button>
+            {run.background_task && ["queued", "running", "awaiting_approval", "cancel_requested"].includes(run.background_task.status) &&
+              <button className="quiet-button danger" disabled={cancellingRunId !== null} onClick={() => void cancelConversationRun(run.id)}>
+                {cancellingRunId === run.id ? "Requesting…" : run.background_task.cancel_requested || run.background_task.status === "cancel_requested" ? "Cancellation requested" : "Cancel task"}
+              </button>}
             {run.pending_approval && <div className="approval-card conversation-approval-card">
               <div className="approval-title">Approval required · {run.pending_approval.tool_name}</div>
               <p>This action is paused until you approve or deny it.</p>
