@@ -870,8 +870,17 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
         `/checkouts/${encodeURIComponent(checkout.checkout_id)}/refresh-availability`,
         { method: "POST" },
       );
-      if (!isCheckout(updated) || updated.checkout_id !== checkout.checkout_id || updated.project_id !== checkout.project_id || updated.canonical_path !== checkout.canonical_path) {
-        throw new Error("Availability refresh returned a different checkout, project, or canonical path.");
+      if (!isCheckout(updated) || updated.checkout_id !== checkout.checkout_id ||
+          updated.project_id !== checkout.project_id || updated.canonical_path !== checkout.canonical_path ||
+          updated.branch_or_ref !== checkout.branch_or_ref ||
+          updated.last_known_commit !== checkout.last_known_commit ||
+          updated.created_at !== checkout.created_at ||
+          (updated.version !== checkout.version && updated.version !== checkout.version + 1) ||
+          (updated.version === checkout.version &&
+            (updated.availability_status !== checkout.availability_status || updated.updated_at !== checkout.updated_at)) ||
+          (updated.version === checkout.version + 1 &&
+            (updated.availability_status === checkout.availability_status || updated.updated_at === checkout.updated_at))) {
+        throw new Error("Availability refresh returned an unexpected checkout identity, version, or state transition.");
       }
       if (mutationGeneration === generation.current) {
         setCheckouts(previous => previous.map(item =>
