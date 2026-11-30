@@ -206,6 +206,15 @@
 .conversation-task-review-execution>p{margin:0;color:#9eafc1;white-space:pre-wrap;overflow-wrap:anywhere}
 .conversation-task-review-evidence-summary{display:flex;flex-wrap:wrap;gap:5px 12px;padding:8px;border-left:2px solid #536e89;background:#17222e}
 .conversation-task-review-evidence-summary strong{flex-basis:100%;color:#c2d1e0}
+
+.conversation-task-review-write-history{margin-top:8px;border-top:1px solid #293644;padding-top:7px}
+.conversation-task-review-write-history>summary{cursor:pointer;color:#9eb2c7;font-size:9px}
+.conversation-task-review-write{display:flex;flex-direction:column;gap:4px;margin:7px 0;padding:8px;border:1px solid #2a3948;border-radius:5px;background:#0e151d;font-size:9px}
+.conversation-task-review-write>div{overflow-wrap:anywhere;color:#b9c9d9}
+.conversation-task-review-write strong{color:#d2dfeb}
+.conversation-task-review-write code{color:#c7d7e7;overflow-wrap:anywhere}
+.conversation-task-review-write small{color:#8396aa;font-size:9px;overflow-wrap:anywhere}
+
 .conversation-task-review-commands{border-top:1px solid #293644;padding-top:7px}
 .conversation-task-review-commands>summary,.conversation-task-review-command>summary{cursor:pointer;color:#9eb2c7}
 .conversation-task-review-command{margin:7px 0;padding:8px;border:1px solid #2a3948;border-radius:5px;background:#0e151d}
