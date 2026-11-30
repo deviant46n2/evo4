@@ -153,6 +153,7 @@ class AgentPlanCreate(BaseModel):
     conversation_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 class RuntimeProfileInput(BaseModel):
+    id: str | None = Field(default=None, min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=100)
     model: str = Field(default="", max_length=200)
     model_file: str = Field(default="", max_length=1000)
@@ -907,11 +908,63 @@ def create_app(config_path="config.toml", provider_name=None):
 
     @app.post("/api/v1/hardware/profiles", status_code=201)
     def hardware_profile_create(payload: RuntimeProfileInput):
+        if payload.id is not None:
+            raise HTTPException(status_code=422, detail="New runtime profiles cannot supply an id")
         try:
             with lab_db.lock:
-                return save_profile(lab_db.connection, payload.dict())
+                return save_profile(lab_db.connection, payload.dict(exclude={"id"}))
         except (ValueError, sqlite3.IntegrityError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.put("/api/v1/hardware/profiles/{profile_id}")
+    def hardware_profile_update(profile_id: str, payload: RuntimeProfileInput):
+        if payload.id is not None and payload.id != profile_id:
+            raise HTTPException(status_code=422, detail="Profile id in the body must match the URL")
+        try:
+            with lab_db.lock:
+                exists = lab_db.connection.execute(
+                    "SELECT 1 FROM runtime_profiles WHERE id=?", (profile_id,)).fetchone()
+                if exists is None:
+                    raise HTTPException(status_code=404, detail="Runtime profile not found")
+                values = payload.dict(exclude={"id"})
+                values["id"] = profile_id
+                return save_profile(lab_db.connection, values)
+        except (ValueError, sqlite3.IntegrityError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/api/v1/hardware/profiles/{profile_id}/estimate")
+    def hardware_saved_profile_estimate(profile_id: str):
+        with lab_db.lock:
+            row = lab_db.connection.execute(
+                "SELECT * FROM runtime_profiles WHERE id=?", (profile_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Runtime profile not found")
+        profile = dict(row)
+        if profile.get("model_file"):
+            try:
+                profile["model_file_bytes"] = Path(profile["model_file"]).expanduser().stat().st_size
+            except OSError:
+                profile["model_file_bytes"] = None
+        telemetry_error = None
+        try:
+            sample = sample_nvidia_smi()
+        except Exception as exc:
+            sample = {}
+            telemetry_error = f"{type(exc).__name__}: {str(exc)[:240]}"
+        estimate = estimate_runtime(profile, sample)
+        return {
+            "profile": {"id": profile["id"], "name": profile["name"],
+                        "model": profile["model"], "runtime": profile["runtime"]},
+            "estimate": estimate,
+            "telemetry_error": telemetry_error,
+            "assessment": "unknown" if estimate["fit_assessment"] == "unknown"
+                          else estimate["fit_assessment"],
+            "limitations": [
+                "This estimate is advisory and does not launch or reconfigure a runtime.",
+                "Model file size is not a measurement of GPU residency.",
+                "Runtime buffers, offload distribution, fragmentation, and other allocations are not fully modeled.",
+            ],
+        }
 
     @app.post("/api/v1/hardware/estimate")
     def hardware_estimate(payload: RuntimeProfileInput):
