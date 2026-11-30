@@ -578,7 +578,8 @@ export function WorkspaceRegistryWorkspace() {
           updated.name !== selected.name || updated.description !== selected.description ||
           updated.project_id !== selected.project_id || updated.configuration_id !== selected.configuration_id ||
           updated.configuration_revision_id !== selected.configuration_revision_id ||
-          updated.checkout_id !== selected.checkout_id || updated.created_at !== selected.created_at) {
+          updated.checkout_id !== selected.checkout_id || updated.created_at !== selected.created_at ||
+          updated.updated_at === selected.updated_at) {
         throw new Error("Workspace status update returned an unexpected identity, version, or immutable workspace snapshot.");
       }
       if (token === viewGeneration.current) {
