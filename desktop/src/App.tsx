@@ -12,7 +12,7 @@ type ConversationScope = { projectId: string | null; workspaceId: string | null 
 type Project = { project_id: string; name: string; status: string };
 type Workspace = { workspace_id: string; name: string; project_id: string; status: string };
 type Message = { role: "user" | "assistant"; content: string; created_at?: string | null };
-type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string | null; summary?: string; metadata: Record<string, unknown>; pending_approval?: { id: string; tool_name: string; arguments: Record<string, unknown> } | null; events?: Array<{ id: number; tool_name: string; output: string | null; status: string; created_at: string }>; background_events?: Array<{ id: number; type: string; payload: Record<string, unknown>; created_at: string }> };
+type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string | null; summary?: string | null; metadata: Record<string, unknown>; pending_approval?: { id: string; tool_name: string; arguments: Record<string, unknown> } | null; events?: Array<{ id: number; tool_name: string; output: string | null; status: string; created_at: string }>; background_events?: Array<{ id: number; type: string; payload: Record<string, unknown>; created_at: string }> };
 type Health = { status: string; provider: string; model: string; endpoint: string; backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null; build?: { backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null } };
 type StreamEvent = { event: string; data: unknown };
 
@@ -85,9 +85,10 @@ function assertWorkspaceRegistry(value: unknown, projectId: string): asserts val
 
 function assertConversationRunList(value: unknown): asserts value is ConversationRun[] {
   if (!Array.isArray(value) || value.some(run => !isRecord(run) ||
-    typeof run.id !== "string" || !run.id.trim() || typeof run.kind !== "string" ||
+    typeof run.id !== "string" || !run.id.trim() || typeof run.kind !== "string" || !run.kind.trim() ||
     typeof run.status !== "string" || !run.status.trim() || !isTimestamp(run.started_at) || !isRecord(run.metadata) ||
-    (run.finished_at !== undefined && run.finished_at !== null && !isTimestamp(run.finished_at))
+    (run.finished_at !== undefined && run.finished_at !== null && !isTimestamp(run.finished_at)) ||
+    (run.summary !== undefined && run.summary !== null && typeof run.summary !== "string")
   ) || new Set(value.map(run => (run as ConversationRun).id)).size !== value.length) {
     throw new Error("Conversation task activity returned invalid or duplicate runs.");
   }
