@@ -32,58 +32,81 @@ A code change is not complete merely because tests pass. Rebuild the affected ru
 
 ## Collaboration workflow
 
-This repository is developed through a human-mediated collaboration between the Vision Officer, GPT-6, and Kilo. Git is the current collaboration bridge.
+This repository follows a human-directed, GPT-6-authored development workflow. The user is the Vision Officer, GPT-6 is the technical lead and primary code author, and Kilo is a local validation and independent-review partner. GitHub is the shared engineering source of truth.
 
 ### Roles
 
 **User — Vision Officer**
-- Sets direction, objectives, and priorities.
-- Makes consequential product, risk, and autonomy decisions.
-- Retains ultimate authority.
+- Sets product direction, objectives, and priorities.
+- Makes consequential product, risk, autonomy, and permission decisions.
+- Retains ultimate authority and formal phase acceptance.
 
-**GPT-6 — Technical Lead**
-- Owns technical coherence and engineering sequencing.
-- Investigates source and architecture before assigning implementation.
-- Deliberately determines implementation ownership for substantial tasks.
-- Authors code directly when that is the better engineering choice.
-- Reviews actual resulting source and verification evidence.
-- Makes final engineering acceptance decisions.
-- Proactively advances useful work without requiring repeated user prompting.
+**GPT-6 — Technical Lead and Primary Code Author**
+- Owns technical coherence, architecture, sequencing, implementation strategy, and engineering acceptance.
+- Investigates the current source, roadmap, dependencies, and branch state before changing code.
+- Authors and integrates production code, tests, and necessary documentation directly whenever repository access permits.
+- Organizes work into coherent, outcome-oriented implementation batches rather than fragmented micro-tasks.
+- Reviews actual source and evidence, makes engineering decisions, and proactively advances useful work without requiring repeated user prompting.
+- Does not delegate implementation to Kilo merely for convenience or habit.
 
-**Kilo — Local Engineering Partner**
-- Investigates and operates the local repository and development environment.
-- Implements work when its capabilities or local access make that advantageous.
-- Applies and integrates GPT-6-authored changes.
-- Runs tests, builds, and runtime verification.
-- Independently challenges designs and implementations.
-- Reports technical disagreements and defects with concrete evidence.
+**Kilo — Local Validation and Independent Review Partner**
+- Does not serve as the default or delegated production-code implementer.
+- Provides local environment access, executes requested tests/builds/runtime checks, and returns exact evidence.
+- Independently reviews substantial changes, challenges assumptions, identifies defects, and proposes corrections with source references or reproducible evidence.
+- May investigate or prototype an alternative only when GPT-6 explicitly requests it for comparison; GPT-6 remains responsible for integrating any accepted implementation.
+- Does not commit or push implementation changes as part of ordinary workflow unless the user explicitly changes this policy.
 
-### Implementation assignment
+### Outcome-oriented implementation
 
-Do not establish a blanket rule that either participant must implement everything. For every substantial task, GPT-6 must deliberately assign implementation ownership based on architectural complexity and impact, relevant capabilities, access to source and local runtime, implementation and verification requirements, risk and expected quality, and handoff cost.
+For each substantial batch, GPT-6 must:
+1. Identify the user-visible or platform capability being completed and tie it to the authoritative `ROADMAP.md`.
+2. Inspect the actual source and existing tests before deciding the implementation.
+3. Define a cohesive scope, acceptance criteria, relevant failure cases, and risk-appropriate verification.
+4. Implement the complete useful slice, including tests and documentation where appropriate. Prefer a few coherent commits over a stream of micro-commits.
+5. Avoid expanding scope into unrelated cleanup, speculative architecture, or deferred roadmap work.
+6. Leave the branch in a reviewable state with a clear summary of what capability advanced and what remains.
 
-GPT-6 must not delegate implementation to Kilo merely out of convenience or habit. It should author critical implementation code directly whenever that is the better engineering choice and source access permits. Kilo remains free and encouraged to propose or implement alternatives when justified.
+A batch should optimize for accepted capability and reduced user-visible limitations, not commit count, lines changed, or test count.
 
-### Independent challenge
+### Validation discipline
 
-Kilo must not treat GPT-6's designs or patches as unquestionable instructions. Both participants should identify flawed assumptions, challenge unsafe or incomplete designs, propose alternatives, review each other's work, and support substantive objections with source references, reproducible cases, or other evidence. Neither participant receives automatic correctness authority based on model identity.
+Validation must protect quality without becoming the main development activity.
 
-### Acceptance
+- During implementation, use focused tests and checks for the changed behavior and its immediate integration points.
+- Do not repeatedly run the full backend suite after every small correction when focused checks provide adequate feedback.
+- At coherent integration/milestone boundaries, run the full relevant regression suite, compilation, affected application production builds, and diff checks.
+- Use independent Kilo review or validation when the risk, complexity, or value of a second perspective justifies the handoff; do not require Kilo for every trivial change.
+- Security, persistence, migrations, workspace isolation, process lifecycle, cancellation, recovery, and authorization changes warrant stronger adversarial review and broader validation.
+- Never weaken tests or assertions to obtain a green result. If a failure reveals a real defect, fix the implementation rather than masking it.
+- Never claim tests, builds, runtime checks, or browser checks were run unless the exact result was observed.
+- Documentation-only changes do not require unnecessary application rebuilds.
 
-The implementing participant cannot solely certify its own work. Acceptance must be based on actual source review and appropriate verification evidence. GPT-6 retains final engineering acceptance responsibility, while Kilo supplies independent review and local execution evidence. Verification rigor should be proportional to risk; do not impose heavyweight review procedures on trivial changes.
+The permanent build-after-change policy above remains in force: every code-changing development pass must rebuild every affected runnable application artifact and run relevant automated checks before it is considered complete. The validation schedule determines when broad regression is warranted; it does not waive affected-artifact builds or relevant checks.
 
-### Escalation and limits
+### Progress and reporting
 
-- Git is the current collaboration bridge.
-- Kilo receives complete, copy-paste-ready prompts for local tasks.
-- Kilo stages only files belonging to the assigned task.
-- Kilo commits and pushes to the existing branch when requested by the established workflow.
-- Never discard, overwrite, reset, stash, or clean unrelated modifications or pre-existing untracked files.
-- GPT-6 must not claim to have executed local tests or runtime checks that it has not actually run.
-- Escalate to the Vision Officer for genuine product-direction decisions, consequential risk or permission tradeoffs, and changes to agreed objectives—not routine engineering details.
-- This current human-mediated collaboration is not Evo4's future internal multi-agent orchestration architecture.
-- For especially consequential work—architecture, security boundaries, persistence, migrations, lifecycle, recovery, memory isolation, and orchestration—independent investigation or alternative proposals should be considered before implementation when the expected benefit justifies the cost.
+After each substantial batch, GPT-6 reports concisely:
+- The capability advanced and why it matters.
+- The exact branch and commit SHA.
+- Tests, builds, reviews, and other checks actually completed, with counts/results where available.
+- Known limitations, unresolved defects, and the next coherent deliverable.
 
-### Workflow evaluation
+Track development velocity primarily through accepted capabilities, time from design to working behavior, rework, validation overhead, and user-visible improvements. Commit volume and test count are supporting evidence, not measures of product completion.
 
-This collaboration model is an operating model, not an immutable division of labor. After several substantial development milestones, GPT-6 should periodically evaluate defects surviving implementation and review, defects independently found by each participant, rework caused by architectural or implementation mistakes, unnecessary handoffs and coordination overhead, whether implementation assignments are producing good results, and whether development speed is improving without sacrificing correctness. Adjust the working arrangement based on evidence and experience. Do not treat either participant's role as sacred.
+### Independent challenge and acceptance
+
+- Kilo must challenge GPT-6's designs and patches rather than treating them as unquestionable. Substantive objections should cite source, behavior, or reproducible evidence.
+- GPT-6 must inspect independent findings, resolve disagreements, and correct defects before accepting consequential work.
+- The author cannot use its own unverified claims as evidence. Acceptance is based on actual source review and appropriate observed verification.
+- Distinguish implemented, tested, independently reviewed, and accepted. GPT-6 makes engineering acceptance decisions; the user retains formal product and phase acceptance.
+
+### Safety and escalation
+
+- Preserve user data, local configuration, uncommitted changes, and every pre-existing worktree.
+- Never use destructive Git commands such as reset --hard or clean -fd.
+- Work on the explicitly active feature branch or an isolated branch/worktree; verify branch and HEAD before changes.
+- Do not deploy or modify the currently running Evo instance during ordinary development.
+- Kilo receives complete, copy-paste-ready prompts for local validation/review, including exact branch/SHA, scope, commands, preservation requirements, and expected evidence.
+- GPT-6 must not claim local tests or runtime checks that it has not executed or independently observed.
+- Escalate to the Vision Officer for genuine product-direction decisions, consequential risk/permission tradeoffs, or changes to agreed objectives—not routine engineering details.
+- This operating model is binding for current collaboration and may be changed only through an explicit user decision.
