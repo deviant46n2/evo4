@@ -288,6 +288,21 @@ function recentToolEvents(events: NonNullable<ConversationRun["events"]>, limit 
     .slice(-limit);
 }
 
+function terminalTaskOutcome(status: string): { label: string; description: string } | null {
+  switch (status) {
+    case "completed":
+      return { label: "Completed", description: "The task recorded a completed terminal outcome." };
+    case "failed":
+      return { label: "Failed", description: "The task recorded a failed terminal outcome. Inspect its execution evidence for the reported cause." };
+    case "cancelled":
+      return { label: "Cancelled", description: "The task reached a cancelled terminal outcome." };
+    case "interrupted":
+      return { label: "Interrupted", description: "The task stopped without recording a completed outcome. Review its lifecycle and execution evidence before retrying." };
+    default:
+      return null;
+  }
+}
+
 function formatConversationTime(value?: string): string {
   if (!value) return "Recently updated";
   const timestamp = new Date(value).getTime();
@@ -1521,9 +1536,13 @@ export default function App() {
           <summary>{conversationRuns.some(run => Boolean(run.pending_approval)) ? "Action needs approval" : "Task activity"} {conversationRuns.length > 0 ? `· ${conversationRuns.length}` : ""}</summary>
           {activityError && <p className="activity-error" role="status">{activityError}</p>}
           {conversationRuns.map(run => <div className="conversation-activity-row" key={run.id}>
-            <span className={`run-status ${run.background_task?.status || run.status}`}>{(run.background_task?.status || run.status).replaceAll("_", " ")}</span>
+            <span className={`run-status ${run.background_task?.status || run.status}`} aria-label={`Task status: ${run.background_task?.status || run.status}`}>{(run.background_task?.status || run.status).replaceAll("_", " ")}</span>
             <span>{String(run.metadata.request || run.summary || run.kind)}</span>
             <small>Started {new Date(run.started_at).toLocaleString()}{run.finished_at ? ` · Finished ${new Date(run.finished_at).toLocaleString()}` : ""}</small>
+            {terminalTaskOutcome(run.background_task?.status || run.status) && <div className={`conversation-run-outcome ${run.background_task?.status || run.status}`} role="status">
+              <strong>Outcome: {terminalTaskOutcome(run.background_task?.status || run.status)?.label}</strong>
+              <p>{terminalTaskOutcome(run.background_task?.status || run.status)?.description}</p>
+            </div>}
             {run.summary && <p className="conversation-run-summary">{run.summary}</p>}
             {typeof run.metadata.task_workspace_operation_id === "string" && <ConversationTaskReview operationId={run.metadata.task_workspace_operation_id}/>}
             <button className="quiet-button" onClick={() => { setFocusedAgentRun(run.id); setView("agents"); }}>Inspect</button>
