@@ -488,3 +488,8 @@ The active project overview explains the known prerequisites before a user launc
 ## Terminal task outcomes in conversation activity
 
 Conversation activity distinguishes the four terminal background-task outcomes: completed, failed, cancelled, and interrupted. The status label remains the authoritative recorded state. A concise outcome explanation accompanies recognized terminal states; failed outcomes direct the user to execution evidence, while interrupted outcomes advise reviewing lifecycle and execution evidence before retrying. The UI does not infer a cause for failure or interruption and does not promise automatic resumption. Unknown or non-terminal statuses retain their raw status presentation without a fabricated outcome explanation. The status label is also exposed with an explicit accessible name.
+
+
+## Returning from project task activity to conversation
+
+When a recent project task is linked to a conversation that is also present in the project activity list, its primary navigation action returns directly to that conversation instead of diverting the user into the Agents workspace. Tasks without a currently available matching conversation retain the Inspect action as a fallback. Project task rows show the recorded start and finish timestamps when available and expose the recorded run summary without inferring a result from timestamps or status alone.
