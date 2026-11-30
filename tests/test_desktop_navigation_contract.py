@@ -1375,6 +1375,18 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("taskReviewVerificationLabel(review)", AGENT_WORKSPACES)
 
 
+    def test_task_review_exposes_read_only_recovery_filesystem_evidence(self):
+        self.assertIn("function isTaskWorkspaceOperationStatusDetail", AGENT_WORKSPACES)
+        self.assertIn("setOperationDetail(operation)", AGENT_WORKSPACES)
+        self.assertIn('operationDetail.status === "recovery_required"', AGENT_WORKSPACES)
+        self.assertIn("operationDetail.recovery_guidance", AGENT_WORKSPACES)
+        self.assertIn("operationDetail.filesystem.path_is_symlink", AGENT_WORKSPACES)
+        self.assertIn("operationDetail.filesystem.path_is_directory", AGENT_WORKSPACES)
+        self.assertIn("operationDetail.error_recorded", AGENT_WORKSPACES)
+        self.assertIn("conversation-task-review-recovery", AGENT_WORKSPACES)
+        self.assertIn(".conversation-task-review-recovery", CSS)
+
+
     def test_task_review_summary_discloses_partial_verification_evidence(self):
         self.assertIn("verification_evidence_summary?.passed_checks ?? run.verification_summary?.passed", AGENT_WORKSPACES)
         self.assertIn("verification_evidence_summary?.failed_checks ?? run.verification_summary?.failed", AGENT_WORKSPACES)
