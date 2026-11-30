@@ -1254,6 +1254,11 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("these counts alone do not establish task readiness", PROJECTS)
         self.assertIn("Workspace readiness could not be confirmed", PROJECTS)
         self.assertIn("onOpenWorkspaces(selected.project_id)", PROJECTS)
+        self.assertIn("activeConfigurationsLoaded", PROJECTS)
+        self.assertIn("activeConfigurationWorkspaceCount", PROJECTS)
+        self.assertIn("No active project workspace is linked to an active configuration", PROJECTS)
+        self.assertIn("onOpenConfigurations", PROJECTS)
+        self.assertIn("onOpenConfigurations={() => setView(\"configurations\")}", APP)
         self.assertIn("onOpenWorkspaces={(projectId) => { switchScope(projectId, null); setView(\"workspaces\"); }}", APP)
 
 
