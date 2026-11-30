@@ -1226,6 +1226,10 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("summary.length > 240", APP)
         self.assertIn("function recentToolEvents(events:", APP)
         self.assertIn("Showing the latest 8 recorded actions;", APP)
+        self.assertIn("Show {(run.background_events ?? []).length - 8} earlier updates", APP)
+        self.assertIn("Show {(run.events?.length ?? 0) - 8} earlier recorded actions", APP)
+        self.assertIn(".slice(0, -8)", APP)
+        self.assertIn(".conversation-run-older-events", CSS)
 
 
     def test_project_overview_explains_coding_task_prerequisites(self):
