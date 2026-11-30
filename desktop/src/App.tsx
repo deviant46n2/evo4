@@ -1265,7 +1265,6 @@ export default function App() {
       while (true) {
         // Stop paging as soon as navigation makes this export stale.
         if (!isCurrentExport()) return;
-        if (messageCount >= 1_000_000) throw new Error("This conversation exceeds the export safety limit.");
         const pageParams = new URLSearchParams(params);
         pageParams.set("limit", "500");
         if (beforeId !== null) pageParams.set("before_id", String(beforeId));
@@ -1276,6 +1275,9 @@ export default function App() {
         if (!isCurrentExport()) return;
         if (page.length && beforeId !== null && page[page.length - 1].id! >= beforeId) {
           throw new Error("Conversation export pagination returned overlapping message IDs.");
+        }
+        if (messageCount + page.length > 1_000_000) {
+          throw new Error("This conversation exceeds the export safety limit.");
         }
         if (page.length) {
           pages.push(page);
