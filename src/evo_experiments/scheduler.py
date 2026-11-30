@@ -9,7 +9,7 @@ import json
 import sqlite3
 import uuid
 
-from .intelligence import assess_workload
+from .intelligence import assess_workload, kv_cache_estimate_mib
 
 LEASE_SECONDS = 300
 FINAL_STATES = {"completed", "failed", "cancelled"}
@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS workload_jobs (
  gpu_heavy INTEGER,
  estimated_vram_mib REAL,
  estimated_ram_mib REAL,
+ runtime_profile_id TEXT,
  decision_json TEXT NOT NULL DEFAULT '{}',
  created_at TEXT NOT NULL,
  updated_at TEXT NOT NULL,
@@ -45,6 +46,9 @@ def _stamp(value=None):
 
 def initialize_scheduler(connection):
     connection.executescript(SCHEMA)
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(workload_jobs)")}
+    if "runtime_profile_id" not in columns:
+        connection.execute("ALTER TABLE workload_jobs ADD COLUMN runtime_profile_id TEXT")
     connection.commit()
 
 def create_job(connection, payload, now=None):
@@ -69,16 +73,23 @@ def create_job(connection, payload, now=None):
         if value is not None and (not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0 or value > 1000000):
             raise ValueError(key + " must be between 0 and 1000000 MiB")
         values[key] = float(value) if value is not None else None
+    runtime_profile_id = payload.get("runtime_profile_id")
+    if runtime_profile_id is not None:
+        if not isinstance(runtime_profile_id, str) or not runtime_profile_id.strip() or len(runtime_profile_id) > 128:
+            raise ValueError("runtime_profile_id must be a non-empty profile id")
+        if connection.execute("SELECT 1 FROM runtime_profiles WHERE id=?", (runtime_profile_id,)).fetchone() is None:
+            raise ValueError("Runtime profile not found")
     now_text = _stamp(now)
     job_id = uuid.uuid4().hex
     connection.execute(
         """INSERT INTO workload_jobs
         (id,name,description,kind,status,priority,gpu_heavy,estimated_vram_mib,
-         estimated_ram_mib,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+         estimated_ram_mib,runtime_profile_id,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
         (job_id, name, description, kind, "queued", priority,
          None if gpu_heavy is None else int(gpu_heavy),
-         values["estimated_vram_mib"], values["estimated_ram_mib"], now_text, now_text))
+         values["estimated_vram_mib"], values["estimated_ram_mib"], runtime_profile_id,
+         now_text, now_text))
     connection.commit()
     return get_job(connection, job_id)
 
@@ -148,10 +159,43 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
                ORDER BY priority DESC,created_at ASC LIMIT ?""", (bounded,)).fetchall()
         decisions = []
         for row in queued:
-            workload = {"kind":row["kind"], "gpu_heavy":None if row["gpu_heavy"] is None else bool(row["gpu_heavy"]),
-                        "estimated_vram_mib":row["estimated_vram_mib"],
-                        "estimated_ram_mib":row["estimated_ram_mib"]}
+            gpu_heavy = None if row["gpu_heavy"] is None else bool(row["gpu_heavy"])
+            estimated_vram = row["estimated_vram_mib"]
+            estimated_ram = row["estimated_ram_mib"]
+            profile_evidence = None
+            if row["runtime_profile_id"]:
+                profile_row = connection.execute(
+                    "SELECT * FROM runtime_profiles WHERE id=?", (row["runtime_profile_id"],)).fetchone()
+                if profile_row is not None:
+                    profile = dict(profile_row)
+                    profile_evidence = {"runtime_profile_id": profile["id"],
+                                        "profile_name": profile["name"]}
+                    if estimated_ram is None:
+                        estimated_ram = profile.get("estimated_ram_mib")
+                    if estimated_vram is None and gpu_heavy is not False:
+                        resident = profile.get("resident_vram_mib")
+                        dims = (profile.get("context_size"), profile.get("layers"),
+                                profile.get("kv_heads"), profile.get("head_dim"),
+                                profile.get("key_bytes", 2), profile.get("value_bytes", 2))
+                        kv_estimate = None
+                        if all(isinstance(value, int) and not isinstance(value, bool) and value > 0
+                               for value in dims):
+                            kv_estimate = kv_cache_estimate_mib(*dims)
+                        if resident is not None and kv_estimate is not None:
+                            estimated_vram = float(resident) + kv_estimate
+                        profile_evidence["resident_vram_mib"] = resident
+                        profile_evidence["kv_cache_mib_estimate"] = kv_estimate
+            workload = {"kind":row["kind"], "gpu_heavy":gpu_heavy,
+                        "estimated_vram_mib":estimated_vram,
+                        "estimated_ram_mib":estimated_ram}
             decision = assess_workload(effective, workload)
+            if profile_evidence is not None:
+                decision["runtime_profile"] = profile_evidence
+            # Persist the resolved resource snapshot so later dispatches account
+            # for the exact reservation even if the source profile is edited.
+            connection.execute(
+                "UPDATE workload_jobs SET estimated_vram_mib=?,estimated_ram_mib=? WHERE id=?",
+                (estimated_vram, estimated_ram, row["id"]))
             if decision["decision"] == "allow":
                 connection.execute(
                     """UPDATE workload_jobs SET status='reserved',reserved_at=?,lease_expires_at=?,
