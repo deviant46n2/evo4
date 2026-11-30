@@ -21,7 +21,7 @@ class ProjectSidebarNavigationTests(unittest.TestCase):
         self.assertIn('aria-expanded={expanded}', APP)
         self.assertIn('setExpandedProjectId(nextExpanded)', APP)
         self.assertIn('if (!expanded) switchScope(project.project_id, null)', APP)
-        self.assertIn('startProjectConversation(project.project_id, false)', APP)
+        self.assertIn('startProjectConversation(project.project_id)', APP)
 
     def test_one_sidebar_history_follows_selected_project_and_global_search(self):
         self.assertIn('const globalConversations = conversations.filter(conversation => !conversation.project_id && !conversation.workspace_id)', APP)
