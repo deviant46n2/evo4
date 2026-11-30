@@ -63,5 +63,12 @@ class DesktopChatStreamRecoveryContractTests(unittest.TestCase):
         self.assertIn("Check the conversation before resending", APP)
 
 
+    def test_deleting_a_conversation_clears_only_its_recovery_record(self):
+        delete_start = APP.index('await request(path, { method: "DELETE" });')
+        recovery_clear = APP.index('markTurnRecovery(dialog.conversation.id, false);', delete_start)
+        active_cleanup = APP.index('if (activeRef.current === dialog.conversation.id)', delete_start)
+        self.assertLess(delete_start, recovery_clear)
+        self.assertLess(recovery_clear, active_cleanup)
+
 if __name__ == "__main__":
     unittest.main()

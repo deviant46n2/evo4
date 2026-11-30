@@ -1556,6 +1556,7 @@ export default function App() {
         setActiveConversation(current => current?.id === dialog.conversation.id ? { ...current, title } : current);
       } else {
         await request(path, { method: "DELETE" });
+        markTurnRecovery(dialog.conversation.id, false);
         if (activeRef.current === dialog.conversation.id) {
           // Invalidate pending transcript/export work before clearing the deleted conversation.
           activeRef.current = null;
