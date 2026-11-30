@@ -1447,6 +1447,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("inspectTaskFile(String(detail.metadata.task_workspace_operation_id),item.path)", AGENT_WORKSPACES)
 
 
+    def test_task_file_write_busy_state_is_scoped_to_the_active_request(self):
+        self.assertIn("const taskFileWriteGeneration = useRef(0)", AGENT_WORKSPACES)
+        self.assertIn("taskFileWriteGeneration.current += 1", AGENT_WORKSPACES)
+        self.assertEqual(AGENT_WORKSPACES.count("if (taskFileWriteGeneration.current === writeToken) setTaskFileSaving(false)"), 2)
+        self.assertGreaterEqual(AGENT_WORKSPACES.count("const writeToken = ++taskFileWriteGeneration.current"), 2)
+
+
     def test_task_file_editor_refuses_to_save_truncated_previews(self):
         self.assertIn("typeof value.truncated !== \"boolean\"", AGENT_WORKSPACES)
         self.assertIn("const contentBytes = new TextEncoder().encode(value.content).length", AGENT_WORKSPACES)
