@@ -105,6 +105,9 @@ class ChatRequest(BaseModel):
 class ConversationUpdate(BaseModel):
     title: str = Field(min_length=1, max_length=120)
 
+class ConversationMove(BaseModel):
+    project_id: str | None = None
+
 
 class ConversationCreate(BaseModel):
     title: str = Field(default="New conversation", max_length=120)
@@ -2117,6 +2120,28 @@ def create_app(config_path="config.toml", provider_name=None):
         if not updated:
             raise HTTPException(status_code=404, detail="Conversation not found")
         return {"id": conversation_id, "title": payload.title.strip()}
+
+    @app.post("/api/v1/conversations/{conversation_id}/move")
+    def move_conversation(conversation_id: str, payload: ConversationMove,
+                          project_id: str | None = None, workspace_id: str | None = None):
+        try:
+            source_project_id, source_workspace_id = store.validate_scope(project_id, workspace_id)
+            target_project_id, _ = store.validate_scope(payload.project_id, None)
+            if target_project_id is not None:
+                target_project = project_checkouts.get_project(store, target_project_id)
+                if target_project["status"] != "active":
+                    raise ValueError("Target project is not active")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        with locks_guard:
+            entry = conversation_locks.get(conversation_id)
+            if entry and entry["users"]:
+                raise HTTPException(status_code=409, detail="Conversation is currently active")
+            if not store.move_conversation(conversation_id, target_project_id,
+                                           project_id=source_project_id,
+                                           workspace_id=source_workspace_id):
+                raise HTTPException(status_code=404, detail="Conversation not found")
+        return {"id": conversation_id, "project_id": target_project_id, "workspace_id": None}
 
     @app.post("/api/v1/conversations/{conversation_id}/archive")
     def archive_conversation(conversation_id: str, project_id: str | None = None, workspace_id: str | None = None):
