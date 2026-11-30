@@ -1425,6 +1425,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('{refreshing ? "Refreshing…" : "Refresh review"}', AGENT_WORKSPACES)
 
 
+    def test_task_review_discloses_client_collapsed_changed_files(self):
+        self.assertIn("review.changed_files.length > 12", AGENT_WORKSPACES)
+        self.assertIn("Show {review.changed_files.length - 12} more changed files", AGENT_WORKSPACES)
+        self.assertIn("aria-label=\"Additional changed files\"", AGENT_WORKSPACES)
+        self.assertIn("review.changed_files_omitted > 0", AGENT_WORKSPACES)
+
+
     def test_task_review_evidence_groups_have_accessible_list_semantics(self):
         self.assertIn('role="list" aria-label="Changed files"', AGENT_WORKSPACES)
         self.assertIn('role="listitem"><span>{file.status}', AGENT_WORKSPACES)
