@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from evo_core.config import EvoConfig
 from evo_core import settings
+from evo_core.assistant import explicit_settings_restore_change_id
 
 
 class FakeStore:
@@ -167,6 +168,21 @@ class SettingsRegistryTests(unittest.TestCase):
         history = settings.list_setting_history(self.store)
         self.assertEqual(history[0]["key"], "assistant.temperature")
         self.assertEqual(history[0]["source"], "conversation")
+
+    def test_explicit_numbered_restore_requests_are_detected_without_guessing(self):
+        cases = {
+            "Restore exact change_id 5": 5,
+            "Please revert change #12": 12,
+            "Undo the settings history entry 3": 3,
+            "Can you restore assistant.temperature?": None,
+            "Show me change_id 5": None,
+            "I might want to restore change 7 later": 7,
+        }
+        for request, expected in cases.items():
+            with self.subTest(request=request):
+                self.assertEqual(
+                    explicit_settings_restore_change_id(request), expected,
+                )
 
     def test_history_and_restore_tools_are_registered(self):
         tools = {
