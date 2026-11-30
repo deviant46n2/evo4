@@ -1304,6 +1304,15 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("{readinessMessage ||", AGENT_WORKSPACES)
 
 
+    def test_collapsed_task_activity_summary_reports_active_state(self):
+        self.assertIn("function conversationActivitySummary(runs: ConversationRun[])", APP)
+        self.assertIn("Action needs approval", APP)
+        self.assertIn("Tasks in progress", APP)
+        self.assertIn("Recent task activity", APP)
+        self.assertIn("conversationActivitySummary(conversationRuns)", APP)
+        self.assertIn("Task activity unavailable", APP)
+
+
     def test_conversation_task_activity_is_inside_the_transcript(self):
         self.assertLess(APP.index('className="conversation-activity"'), APP.index("<div ref={endRef}/>"))
         self.assertIn('id="conversation-transcript"', APP)
