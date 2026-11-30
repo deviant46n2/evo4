@@ -612,12 +612,45 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
         </div>
         {(review.excluded_files.length > 0 || review.excluded_files_omitted > 0) && <div className="conversation-task-review-warning">Excluded from patch review: {review.excluded_files.slice(0, 5).join(", ") || "additional paths"}{review.excluded_files_omitted > 0 ? ` · ${review.excluded_files_omitted} more omitted` : ""}</div>}
         {(review.unreadable_files.length > 0 || review.unreadable_files_omitted > 0) && <div className="conversation-task-review-warning">Some files could not be read: {review.unreadable_files.slice(0, 5).map(file => file.path).join(", ") || "additional paths"}{review.unreadable_files_omitted > 0 ? ` · ${review.unreadable_files_omitted} more omitted` : ""}</div>}
-        {(review.execution_evidence || []).map(run => <div className="conversation-task-review-execution" key={run.run_id}>
-          <strong>Verification · {run.status}</strong>
-          <span>{run.verification_state.replaceAll("_", " ")}</span>
-          {run.verification_summary && <small>{run.verification_summary.passed} passed · {run.verification_summary.failed} failed · {run.verification_summary.not_run} not run</small>}
-          {run.verification_evidence_summary && <small>{run.verification_evidence_summary.recorded_checks} recorded checks · {run.verification_evidence_summary.unrecorded_commands} unrecorded configured commands · {run.verification_evidence_summary.invalid_checks} invalid checks</small>}
-        </div>)}
+        {(review.execution_evidence || []).map(run => <section className="conversation-task-review-execution" key={run.run_id}>
+          <div className="conversation-task-review-execution-heading">
+            <strong>Verification · {run.status}</strong>
+            <span>{run.verification_state.replaceAll("_", " ")}</span>
+            <small>{run.kind} · Started {new Date(run.started_at).toLocaleString()}{run.finished_at ? " · Finished " + new Date(run.finished_at).toLocaleString() : ""}</small>
+          </div>
+          {run.summary && <p>{run.summary}</p>}
+          {run.verification_summary && <div className="conversation-task-review-summary">
+            <span>{run.verification_summary.passed} passed</span>
+            <span>{run.verification_summary.failed} failed</span>
+            <span>{run.verification_summary.not_run} not run</span>
+            <span>{run.verification_summary.not_configured} not configured</span>
+            <span>{run.verification_summary.not_required} not required</span>
+          </div>}
+          {run.verification_evidence_summary && <div className="conversation-task-review-evidence-summary">
+            <strong>Evidence coverage · {run.verification_evidence_summary.command_coverage_state.replaceAll("_", " ")}</strong>
+            <span>{run.verification_evidence_summary.recorded_checks} recorded / {run.verification_evidence_summary.configured_commands} configured commands</span>
+            <span>{run.verification_evidence_summary.unrecorded_commands} unrecorded · {run.verification_evidence_summary.unmatched_checks} unmatched</span>
+            <span>{run.verification_evidence_summary.passed_checks} passed · {run.verification_evidence_summary.failed_checks} failed · {run.verification_evidence_summary.invalid_checks} invalid</span>
+            <span>{run.verification_evidence_summary.denied_checks} denied · {run.verification_evidence_summary.error_checks} errors · {run.verification_evidence_summary.timed_out_checks} timed out</span>
+            <span>Workspace snapshots: {run.verification_evidence_summary.stable_snapshots} stable · {run.verification_evidence_summary.changed_or_incomplete_snapshots} changed/incomplete · {run.verification_evidence_summary.unavailable_snapshots} unavailable</span>
+          </div>}
+          {run.managed_executions.length > 0 && <details className="conversation-task-review-commands">
+            <summary>Inspect {run.managed_executions.length} command executions{run.managed_executions_omitted > 0 ? " · " + run.managed_executions_omitted + " more omitted" : ""}</summary>
+            {run.managed_executions.map(execution => <details className="conversation-task-review-command" key={execution.id}>
+              <summary><strong>{execution.status}</strong> · <code>{execution.argv.join(" ") || "Command unavailable"}</code>{execution.returncode !== null ? " · exit " + execution.returncode : ""}{execution.elapsed_seconds !== null ? " · " + execution.elapsed_seconds.toFixed(2) + "s" : ""}</summary>
+              <div className="conversation-task-review-command-meta">
+                <span>Working directory: <code>{execution.working_directory}</code></span>
+                <span>Source revision: <code>{execution.source_revision.slice(0, 12)}</code></span>
+                <span>Timeout: {execution.timeout_seconds}s</span>
+                {execution.approval_source && <span>Approval: {execution.approval_source}</span>}
+                {execution.error && <span className="conversation-task-review-command-error">{execution.error}</span>}
+              </div>
+              {(execution.stdout || execution.stdout_truncated) && <div><small>Standard output{execution.stdout_truncated ? " · truncated" : ""}</small><pre>{execution.stdout || "Output was truncated before capture."}</pre></div>}
+              {(execution.stderr || execution.stderr_truncated) && <div><small>Standard error{execution.stderr_truncated ? " · truncated" : ""}</small><pre>{execution.stderr || "Error output was truncated before capture."}</pre></div>}
+              {execution.artifacts && execution.artifacts.length > 0 && <div className="conversation-task-review-artifacts"><small>Execution artifacts</small>{execution.artifacts.map((artifact, index) => <div key={artifact.path + index}><code>{artifact.path}</code> · {artifact.status}{artifact.size_bytes !== undefined ? " · " + artifact.size_bytes + " bytes" : ""}{artifact.reason ? " · " + artifact.reason : ""}</div>)}</div>}
+            </details>)}
+          </details>}
+        </section>)}
         <details className="conversation-task-review-patch">
           <summary>View patch ({review.patch_bytes.toLocaleString()} bytes{review.truncated ? " · truncated" : ""})</summary>
           {review.truncated && <small className="conversation-task-review-warning">Patch is incomplete{review.truncation_reason ? ` · ${review.truncation_reason.replaceAll("_", " ")}` : ""}.</small>}
