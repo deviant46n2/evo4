@@ -1141,6 +1141,20 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("scan budget \"+taskFiles.scan_limit+\" reached", AGENT_WORKSPACES)
         self.assertIn("unreadable entries omitted", AGENT_WORKSPACES)
 
+    def test_chat_task_activity_exposes_scoped_cancellation_and_live_status(self):
+        self.assertIn("background_task?: { status: string; cancel_requested: boolean }", APP)
+        self.assertIn('"background_task" | "events" | "background_events"', APP)
+        self.assertIn('typeof value.background_task.cancel_requested !== "boolean"', APP)
+        self.assertIn("async function cancelConversationRun(runId: string)", APP)
+        self.assertIn('"/agents/${encodeURIComponent(runId)}/cancel${suffix}"', APP)
+        self.assertIn("cancellationScope", APP)
+        self.assertIn("result.cancelled !== \"boolean\"", APP)
+        self.assertIn("run.background_task?.status || run.status", APP)
+        self.assertIn('run.background_task.status === "cancel_requested"', APP)
+        self.assertIn('"Cancel task"', APP)
+        self.assertIn('"Cancellation requested"', APP)
+
+
 
 if __name__ == "__main__":
     unittest.main()
