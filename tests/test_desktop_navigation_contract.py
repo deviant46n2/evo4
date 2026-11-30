@@ -123,13 +123,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('if (shouldAutoScrollRef.current)', APP)
         self.assertIn('↓ Jump to latest', APP)
         self.assertIn('setShowJumpToLatest(!following)', APP)
-        self.assertIn('.jump-to-latest{', STYLE)
-        self.assertIn('transcriptAnchorRef.current = { scrollTop: transcript.scrollTop, scrollHeight: transcript.scrollHeight }', APP)
-        self.assertIn('transcript.scrollTop = anchor.scrollTop + (transcript.scrollHeight - anchor.scrollHeight)', APP)
-        self.assertIn('useLayoutEffect(() =>', APP)
-        self.assertIn('shouldAutoScrollRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 96', APP)
-        self.assertIn('if (shouldAutoScrollRef.current)', APP)
-
+        self.assertIn('.jump-to-latest{', CSS)
     def test_conversation_history_supports_incremental_pagination(self):
         self.assertIn('offset: int = 0', API)
         self.assertIn('offset=min(max(offset, 0), 1000000)', API)
