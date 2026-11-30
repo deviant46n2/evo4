@@ -333,13 +333,18 @@ class EvoAssistant:
             supports_tools = False
         if allow_settings and supports_tools and not getattr(self.provider, "dispatch_enabled", False):
             from .settings import setting_tools
-            tools = setting_tools()
+            from .conversational_controls import control_tools
+            tools = setting_tools() + control_tools()
             messages[0]["content"] += (
-                "\n\nSettings-control contract: You may use list_settings and get_setting to inspect "
-                "the user's adjustable Evo settings. Use set_setting only when the user explicitly asks "
-                "you to change a setting. Do not change settings for hypothetical discussion, suggestions, "
-                "or ambiguous intent. Never claim a setting changed unless the set_setting tool succeeded. "
-                "If a value is outside Evo's supported range or type, explain the validation error."
+                "\n\nEvo capability-control contract: You may use the registered Settings, conversation, "
+                "and project tools to inspect or change Evo state. Read-only tools may be used to answer "
+                "questions. Use mutation tools only when the user explicitly requests the corresponding action; "
+                "discussion, brainstorming, or a suggestion is not authorization. Never invent IDs or paths. "
+                "For new local project provisioning, first obtain explicit confirmation of the project name and "
+                "parent directory. Existing-folder registration requires the exact user-supplied path. Git remote "
+                "metadata does not clone a repository; do not claim that it does. If a conversation title is "
+                "ambiguous, ask the user to choose. The UI will execute returned navigation actions only after "
+                "the underlying operation succeeds. Never claim success unless Evo reports it."
             )
 
         def call_provider(current_messages, token_callback, available_tools):
@@ -355,10 +360,13 @@ class EvoAssistant:
             )
 
         result = call_provider(messages, on_token, tools)
+        control_actions = []
+        deferred_actions = []
         if tools:
             from .settings import execute_setting_tool
-            # Bound tool recursion. Settings calls are validated and persisted by
-            # Evo; the model only chooses which registered operation to request.
+            from .conversational_controls import execute_control_tool, apply_deferred_action
+            # One bounded loop dispatches every registered capability through Evo-owned
+            # validation and persistence; the model never performs state changes itself.
             for tool_round in range(3):
                 calls = result.get("tool_calls") or []
                 if not calls:
@@ -383,10 +391,24 @@ class EvoAssistant:
                     function = call.get("function") or {}
                     name = function.get("name", "")
                     try:
-                        tool_result = execute_setting_tool(
-                            self.store, self, name, function.get("arguments", {}),
-                            conversation_id=conversation_id,
-                        )
+                        arguments = function.get("arguments", {})
+                        if name in {"list_settings", "get_setting", "set_setting"}:
+                            tool_result = execute_setting_tool(
+                                self.store, self, name, arguments, conversation_id=conversation_id,
+                            )
+                        else:
+                            tool_result = execute_control_tool(
+                                self.store, self, name, arguments,
+                                conversation_id=conversation_id,
+                                project_id=project_id, workspace_id=workspace_id,
+                            )
+                            if isinstance(tool_result, dict):
+                                action = tool_result.get("client_action")
+                                if action:
+                                    control_actions.append(action)
+                                deferred = tool_result.get("deferred_action")
+                                if deferred:
+                                    deferred_actions.append(deferred)
                     except Exception as exc:
                         tool_result = {"error": str(exc)}
                     messages.append({
@@ -404,6 +426,12 @@ class EvoAssistant:
             "finish_reason":result.get("finish_reason"),"truncated":bool(result.get("truncated",False)),
             **({"runtime_invocation_id": invocation_id} if invocation_id else {})},
             project_id=project_id,workspace_id=workspace_id)
+        if deferred_actions:
+            from .conversational_controls import apply_deferred_action
+            for action in deferred_actions:
+                control_actions.append(apply_deferred_action(self.store, action))
+        if control_actions:
+            result["control_actions"] = control_actions
         return result
 
     def close(self):
