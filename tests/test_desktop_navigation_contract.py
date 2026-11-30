@@ -1452,6 +1452,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("taskFileWriteGeneration.current += 1", AGENT_WORKSPACES)
         self.assertEqual(AGENT_WORKSPACES.count("if (taskFileWriteGeneration.current === writeToken) setTaskFileSaving(false)"), 2)
         self.assertGreaterEqual(AGENT_WORKSPACES.count("const writeToken = ++taskFileWriteGeneration.current"), 2)
+        self.assertLess(AGENT_WORKSPACES.index("if (!path || taskFileSaving) return;"), AGENT_WORKSPACES.index("const writeToken = ++taskFileWriteGeneration.current"))
+        self.assertLess(AGENT_WORKSPACES.index("if (!taskFileContent || taskFileContent.operation_id !== operationId || taskFileSaving) return;"), AGENT_WORKSPACES.index("const writeToken = ++taskFileWriteGeneration.current", AGENT_WORKSPACES.index("async function saveTaskFile")))
 
 
     def test_task_file_editor_refuses_to_save_truncated_previews(self):
