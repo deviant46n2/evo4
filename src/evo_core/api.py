@@ -942,7 +942,8 @@ def create_app(config_path="config.toml", provider_name=None):
         profile = dict(row)
         if profile.get("model_file"):
             try:
-                profile["model_file_bytes"] = Path(profile["model_file"]).expanduser().stat().st_size
+                model_path = Path(profile["model_file"]).expanduser()
+                profile["model_file_bytes"] = model_path.stat().st_size if model_path.is_file() else None
             except OSError:
                 profile["model_file_bytes"] = None
         telemetry_error = None
@@ -975,7 +976,8 @@ def create_app(config_path="config.toml", provider_name=None):
         profile = payload.dict()
         if profile.get("model_file"):
             try:
-                profile["model_file_bytes"] = Path(profile["model_file"]).expanduser().stat().st_size
+                model_path = Path(profile["model_file"]).expanduser()
+                profile["model_file_bytes"] = model_path.stat().st_size if model_path.is_file() else None
             except OSError:
                 profile["model_file_bytes"] = None
         return estimate_runtime(profile, sample)
