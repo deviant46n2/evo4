@@ -1375,6 +1375,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("taskReviewVerificationLabel(review)", AGENT_WORKSPACES)
 
 
+    def test_task_review_details_remain_readable_and_responsive(self):
+        self.assertIn(".conversation-task-review>summary", CSS)
+        self.assertIn("font-size:11px;line-height:1.5", CSS)
+        self.assertIn(".conversation-task-review summary:focus-visible", CSS)
+        self.assertIn("@media(max-width:620px){\n  .conversation-task-review-toolbar", CSS)
+        self.assertIn(".conversation-task-review-toolbar .quiet-button{width:100%;min-height:38px}", CSS)
+
+
     def test_task_review_polling_stops_after_terminal_workspace_state(self):
         self.assertIn('if (review || operationStatus === "completed" || operationStatus === "failed" || operationStatus === "recovery_required") return;', AGENT_WORKSPACES)
         self.assertIn('"Review artifact unavailable"', AGENT_WORKSPACES)
