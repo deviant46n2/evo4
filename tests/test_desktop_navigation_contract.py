@@ -1255,6 +1255,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("Workspace readiness could not be confirmed", PROJECTS)
         self.assertIn("onOpenWorkspaces(selected.project_id)", PROJECTS)
         self.assertIn("activeConfigurationsLoaded", PROJECTS)
+        self.assertIn('typeof value.configuration_id === "string"', PROJECTS)
+        self.assertIn('typeof value.configuration_revision_id === "string"', PROJECTS)
         self.assertIn("activeConfigurationWorkspaceCount", PROJECTS)
         self.assertIn("No active project workspace is linked to an active configuration", PROJECTS)
         self.assertIn("onOpenConfigurations", PROJECTS)
