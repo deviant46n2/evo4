@@ -1453,6 +1453,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("Saving a partial preview could destroy content", AGENT_WORKSPACES)
         self.assertIn("taskFileContent.truncated&&<p className=\"failed-note\" role=\"alert\">", AGENT_WORKSPACES)
         self.assertIn("readOnly={taskFileContent.truncated}", AGENT_WORKSPACES)
+        self.assertIn("disabled={taskFileSaving}", AGENT_WORKSPACES)
         self.assertIn("disabled={taskFileContent.truncated||taskFileSaving", AGENT_WORKSPACES)
 
 
