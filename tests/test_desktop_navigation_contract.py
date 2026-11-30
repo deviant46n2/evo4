@@ -1433,6 +1433,16 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn(".conversation-task-review-toolbar .quiet-button{width:100%;min-height:38px}", CSS)
 
 
+    def test_task_file_navigation_confirms_before_discarding_unsaved_edits(self):
+        self.assertIn("function confirmTaskFileNavigation(): boolean", AGENT_WORKSPACES)
+        self.assertIn('window.confirm("Discard unsaved edits to " + taskFileContent.path + " and continue?")', AGENT_WORKSPACES)
+        self.assertIn("function navigateTaskFileDirectory(operationId: string, path = \"\")", AGENT_WORKSPACES)
+        self.assertIn("function inspectTaskFile(operationId: string, path: string)", AGENT_WORKSPACES)
+        self.assertIn("if(!confirmTaskFileNavigation())return;void loadTaskFiles", AGENT_WORKSPACES)
+        self.assertIn("navigateTaskFileDirectory(String(detail.metadata.task_workspace_operation_id),item.path)", AGENT_WORKSPACES)
+        self.assertIn("inspectTaskFile(String(detail.metadata.task_workspace_operation_id),item.path)", AGENT_WORKSPACES)
+
+
     def test_task_file_editor_refuses_to_save_truncated_previews(self):
         self.assertIn("typeof value.truncated !== \"boolean\"", AGENT_WORKSPACES)
         self.assertIn("const contentBytes = new TextEncoder().encode(value.content).length", AGENT_WORKSPACES)
