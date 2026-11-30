@@ -373,13 +373,19 @@ function isTaskWorkspaceFileListing(value: unknown, operationId: string, path: s
     (value.limit as number) >= value.items.length && value.scan_truncated === !value.total_exact;
 }
 function isTaskWorkspaceFileContent(value: unknown, operationId: string, path: string): value is TaskWorkspaceFileContent {
-  return isTaskWorkspaceRecord(value) && value.operation_id === operationId &&
-    typeof value.source_revision === "string" && value.path === path &&
-    Number.isSafeInteger(value.size_bytes) && (value.size_bytes as number) >= 0 &&
-    typeof value.sha256 === "string" && /^[a-f0-9]{64}$/.test(value.sha256) &&
-    typeof value.content === "string" && new TextEncoder().encode(value.content).length === value.size_bytes &&
-    value.truncated === false && Number.isSafeInteger(value.max_bytes) &&
-    (value.max_bytes as number) >= value.size_bytes;
+  if (!isTaskWorkspaceRecord(value) || value.operation_id !== operationId ||
+      typeof value.source_revision !== "string" || value.path !== path ||
+      !Number.isSafeInteger(value.size_bytes) || (value.size_bytes as number) < 0 ||
+      typeof value.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.sha256) ||
+      typeof value.content !== "string" || typeof value.truncated !== "boolean" ||
+      !Number.isSafeInteger(value.max_bytes) || (value.max_bytes as number) < 1) return false;
+  const contentBytes = new TextEncoder().encode(value.content).length;
+  if (contentBytes > (value.max_bytes as number) || contentBytes > (value.size_bytes as number)) return false;
+  // A complete response must contain the entire file. A truncated response is
+  // valid evidence too, but only as a strictly incomplete, read-only preview.
+  return value.truncated
+    ? contentBytes < (value.size_bytes as number)
+    : contentBytes === value.size_bytes;
 }
 function isTaskWorkspaceFileChange(value: unknown, operationId: string, path: string, expectedSourceRevision?: string): value is TaskWorkspaceFileChange {
   if (!isTaskWorkspaceRecord(value)) return false;
