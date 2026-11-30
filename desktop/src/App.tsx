@@ -1782,6 +1782,7 @@ export default function App() {
           {projects.length === 0 && <div className="project-navigation-empty">Create a project to keep its conversations together.</div>}
         </div>
       </section>
+      <button type="button" className={"all-conversations-link " + (scopeProjectId === null ? "selected" : "")} onClick={() => { setExpandedProjectId(null); switchScope(null, null); setView("chat"); setMobileNavOpen(false); }}><span aria-hidden="true">◷</span> All conversations</button>
       {scopeProjectId === null && <>
         <div className="history-head"><span>{showArchived ? "ARCHIVED" : "RECENT CONVERSATIONS"}</span><button type="button" className="history-filter" aria-pressed={showArchived} onClick={() => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setShowArchived(value => !value); }}>{showArchived ? "Show active" : "Archive"}</button><span>{conversations.length + (showPinnedActiveConversation && !showArchived ? 1 : 0)}</span></div>
         <div className="search-wrap"><span aria-hidden="true">⌕</span><input aria-label="Search conversations" value={search} onChange={e => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setSearch(e.target.value); }} placeholder="Search chats…" />
