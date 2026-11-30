@@ -1405,6 +1405,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("Verification check outcomes were not recorded for this execution.", AGENT_WORKSPACES)
 
 
+    def test_task_review_marks_previous_evidence_when_refresh_fails(self):
+        self.assertIn("const [reviewRefreshFailed, setReviewRefreshFailed] = useState(false)", AGENT_WORKSPACES)
+        self.assertIn("setReviewRefreshFailed(true)", AGENT_WORKSPACES)
+        self.assertIn("setReviewRefreshFailed(false)", AGENT_WORKSPACES)
+        self.assertIn("earlier snapshot", AGENT_WORKSPACES)
+        self.assertIn("Showing previously loaded review evidence; the latest refresh failed.", AGENT_WORKSPACES)
+
+
     def test_task_review_polling_pauses_while_a_refresh_is_in_flight(self):
         self.assertIn('if (refreshing || review || operationStatus === "completed"', AGENT_WORKSPACES)
         self.assertIn("}, [refresh, review, operationStatus, refreshing]);", AGENT_WORKSPACES)
