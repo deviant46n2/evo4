@@ -1344,7 +1344,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("invalid_checks", AGENT_WORKSPACES)
         self.assertIn("denied_checks", AGENT_WORKSPACES)
         self.assertIn("timed_out_checks", AGENT_WORKSPACES)
-        self.assertIn("Verification: ${passed} passed · ${failed} failed · ${otherIssues} denied/invalid/error/timeout · ${notRun} not run/unrecorded", AGENT_WORKSPACES)
+        self.assertIn("Verification: ${passed} passed · ${failed} failed · ${otherIssues} other evidence flags · ${notRun} not run/unrecorded", AGENT_WORKSPACES)
         self.assertIn("taskReviewVerificationLabel(review)", AGENT_WORKSPACES)
 
 
