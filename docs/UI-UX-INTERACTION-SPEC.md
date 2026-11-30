@@ -191,7 +191,7 @@ When Evo performs work, show a compact activity row/card in the transcript. The 
 - Elapsed time or last update when useful.
 - An expand/collapse affordance.
 
-The compact state should remain unobtrusive while its summary still distinguishes approval required, work in progress, and recent completed/terminal activity. The user can continue sending messages if the active workflow permits it.
+The compact state should remain unobtrusive while its summary still distinguishes approval required, work in progress, and recent completed/terminal activity. It auto-expands when an approval is pending, but otherwise preserves the user's native disclosure choice across activity refreshes rather than forcing the panel closed. The user can continue sending messages if the active workflow permits it.
 
 ### Expanded activity
 
