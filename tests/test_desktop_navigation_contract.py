@@ -1047,6 +1047,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function createTaskFile"):])
         self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function saveTaskFile"):])
 
+    def test_agent_start_and_plan_mutations_validate_returned_identities(self):
+        self.assertIn("Agent start returned invalid run or task workspace identity evidence.", AGENT_WORKSPACES)
+        self.assertIn("Agent plan proposal returned invalid lifecycle or step evidence.", AGENT_WORKSPACES)
+        self.assertIn("Agent plan execution returned invalid plan or run identity evidence.", AGENT_WORKSPACES)
+        self.assertIn('api<unknown>("/agents", json(', AGENT_WORKSPACES)
+        self.assertIn('api<unknown>("/agents/plans", json(', AGENT_WORKSPACES)
+        self.assertIn('result.plan_id !== plan.id', AGENT_WORKSPACES)
+
     def test_task_workspace_review_evidence_is_validated_before_display(self):
         self.assertIn("function isTaskWorkspaceReview(value: unknown, operationId: string)", AGENT_WORKSPACES)
         self.assertIn("Task workspace review returned invalid or mismatched change evidence.", AGENT_WORKSPACES)
