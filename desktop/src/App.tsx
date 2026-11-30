@@ -430,7 +430,7 @@ export default function App() {
   }, [search, showArchived, scopeProjectId, scopeWorkspaceId, scopeParams]);
 
   const loadMoreConversations = useCallback(async () => {
-    if (loadingMoreConversations || !hasMoreConversations) return;
+    if (loadingConversations || loadingMoreConversations || !hasMoreConversations) return;
     const cursor = conversationCursorRef.current;
     if (!cursor) return;
     const requestId = conversationListRequestRef.current;
@@ -463,7 +463,7 @@ export default function App() {
       // A stale page must not clear the loading state of a newer request.
       if (requestId === conversationListRequestRef.current) setLoadingMoreConversations(false);
     }
-  }, [loadingMoreConversations, hasMoreConversations, scopeProjectId, scopeWorkspaceId, search, showArchived, scopeParams]);
+  }, [loadingConversations, loadingMoreConversations, hasMoreConversations, scopeProjectId, scopeWorkspaceId, search, showArchived, scopeParams]);
 
   const openConversation = useCallback(async (conversation: Conversation) => {
     setMobileNavOpen(false);
