@@ -7,7 +7,7 @@ import { ConfigurationsWorkspace } from "./ConfigurationsWorkspace";
 import { ProjectsWorkspace } from "./ProjectsWorkspace";
 import { WorkspaceRegistryWorkspace } from "./WorkspaceRegistryWorkspace";
 
-type Conversation = { id: string; title: string; created_at?: string; updated_at?: string; message_count?: number; project_id?: string | null; workspace_id?: string | null; archived_at?: string | null };
+type Conversation = { id: string; title: string; updated_at?: string; message_count?: number; project_id?: string | null; workspace_id?: string | null; archived_at?: string | null };
 type ConversationScope = { projectId: string | null; workspaceId: string | null };
 type Project = { project_id: string; name: string; status: string };
 type Workspace = { workspace_id: string; name: string; project_id: string; status: string };
@@ -20,8 +20,6 @@ function validateCreatedConversation(conversation: Conversation, scope: Conversa
   if (
     typeof conversation?.id !== "string" || !conversation.id.trim() ||
     typeof conversation.title !== "string" || !conversation.title.trim() ||
-    !isTimestamp(conversation.created_at) || !isTimestamp(conversation.updated_at) ||
-    !Number.isInteger(conversation.message_count) || (conversation.message_count as number) < 0 ||
     (conversation.project_id ?? null) !== scope.projectId ||
     (conversation.workspace_id ?? null) !== scope.workspaceId
   ) {
