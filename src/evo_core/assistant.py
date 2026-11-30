@@ -397,7 +397,7 @@ class EvoAssistant:
                     name = function.get("name", "")
                     try:
                         arguments = function.get("arguments", {})
-                        if name in {"list_settings", "get_setting", "set_setting"}:
+                        if name in {"list_settings", "get_setting", "set_setting"} or name.startswith("set_setting_"):
                             tool_result = execute_setting_tool(
                                 self.store, self, name, arguments, conversation_id=conversation_id,
                             )
