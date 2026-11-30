@@ -83,7 +83,7 @@ function isTaskWorkspaceFileItem(value: unknown): value is TaskWorkspaceFileItem
     typeof value.path === "string" && value.path.length > 0 &&
     ["directory", "file", "symlink", "other"].includes(String(value.kind)) &&
     (value.size_bytes === null || (Number.isSafeInteger(value.size_bytes) && (value.size_bytes as number) >= 0)) &&
-    Number.isSafeInteger(value.modified_at_ns);
+    typeof value.modified_at_ns === "number" && Number.isFinite(value.modified_at_ns) && Number.isInteger(value.modified_at_ns);
 }
 function isTaskWorkspaceFileListing(value: unknown, operationId: string, path: string): value is TaskWorkspaceFileListing {
   if (!isTaskWorkspaceRecord(value)) return false;
