@@ -1588,7 +1588,8 @@ export default function App() {
               </div>
               <div className="message-content">{message.content ? <Markdown content={message.content}/> : busy && index === messages.length - 1 ? <span className="thinking"><i/><i/><i/> Thinking</span> : null}</div>
             </div>
-          </article>)}        {active && (conversationRuns.length > 0 || activityError) && <details className="conversation-activity" open={conversationRuns.some(run => Boolean(run.pending_approval))}>
+          </article>)}
+          {active && (conversationRuns.length > 0 || activityError) && <details className="conversation-activity" open={conversationRuns.some(run => Boolean(run.pending_approval))}>
           <summary>{conversationRuns.some(run => Boolean(run.pending_approval)) ? "Action needs approval" : "Task activity"} {conversationRuns.length > 0 ? `· ${conversationRuns.length}` : ""}</summary>
           {activityError && <p className="activity-error" role="status">{activityError}</p>}
           {conversationRuns.map(run => <div className="conversation-activity-row" key={run.id}>
