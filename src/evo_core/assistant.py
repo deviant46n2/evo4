@@ -338,7 +338,10 @@ class EvoAssistant:
             messages[0]["content"] += (
                 "\n\nEvo capability-control contract: You may use the registered Settings, conversation, "
                 "and project tools to inspect or change Evo state. Read-only tools may be used to answer "
-                "questions. Use mutation tools only when the user explicitly requests the corresponding action; "
+                "questions. For set_setting, preserve the setting's native JSON value type: temperature and "
+                "other numeric values must be JSON numbers, integer settings must be JSON integers, and "
+                "only text settings receive JSON strings. Never send a numeric value as a quoted string. "
+                "Use mutation tools only when the user explicitly requests the corresponding action; "
                 "discussion, brainstorming, or a suggestion is not authorization. Never invent IDs or paths. "
                 "For new local project provisioning, first obtain explicit confirmation of the project name and "
                 "parent directory. Existing-folder registration and checkout connection require the exact user-supplied path. "
