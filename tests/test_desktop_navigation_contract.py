@@ -633,6 +633,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Project workspace activity returned invalid or duplicate workspace identities.', PROJECTS)
         self.assertIn('Project creation returned mismatched project identity or fields.', PROJECTS)
         self.assertIn('created.version !== 1', PROJECTS)
+        self.assertIn('result.workspace.version !== 1', PROJECTS)
         self.assertIn('updated.version !== selected.version + 1', PROJECTS)
         self.assertIn('updated.description !== projectDescription', PROJECTS)
         self.assertIn('updated.git_remote !== nullable(gitRemote)', PROJECTS)
@@ -656,7 +657,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Checkout registration returned a different project or missing checkout identity.', PROJECTS)
         self.assertIn('created.version !== 1', PROJECTS)
         self.assertIn('Checkout update returned an unexpected identity, version, or metadata snapshot.', PROJECTS)
-        self.assertIn('Availability refresh returned a different checkout, project, or canonical path.', PROJECTS)
+        self.assertIn('Availability refresh returned an unexpected checkout identity, version, or state transition.', PROJECTS)
         self.assertIn('Checkout unregister returned an unexpected identity or outcome.', PROJECTS)
 
     def test_project_provisioning_validates_configuration_revision_and_created_bindings(self):
