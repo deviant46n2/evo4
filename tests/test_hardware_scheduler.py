@@ -79,6 +79,21 @@ class WorkloadSchedulerTests(unittest.TestCase):
         self.assertIsNone(saved["estimated_vram_mib"])
         self.assertEqual(saved["estimated_ram_mib"], 2048)
 
+    def test_profile_backed_reservations_are_counted_against_later_jobs(self):
+        profile = self.profile()
+        first = self.job("first-profile-job", priority=20, estimated_vram_mib=None,
+                         estimated_ram_mib=None, runtime_profile_id=profile["id"])
+        second = self.job("second-profile-job", priority=10, estimated_vram_mib=None,
+                          estimated_ram_mib=None, runtime_profile_id=profile["id"])
+        result = dispatch_jobs(self.db, {
+            "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 1000,
+            "ram_available_bytes": 16 * 1024**3, "ram_used_percent": 40,
+        }, now=self.now)
+        by_id = {item["id"]: item for item in result["jobs"]}
+        self.assertEqual(by_id[first["id"]]["status"], "reserved")
+        self.assertEqual(by_id[second["id"]]["status"], "queued")
+        self.assertIn(by_id[second["id"]]["last_decision"]["decision"], {"defer", "unknown"})
+
     def test_job_estimates_override_saved_profile_estimates(self):
         profile = self.profile()
         job = self.job("explicit-estimate", estimated_vram_mib=2500,
