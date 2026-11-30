@@ -341,18 +341,26 @@ def setting_tools():
                 "description": (
                     "Change one Evo setting only when the user explicitly asks for that change. "
                     "Never change settings for hypothetical discussion or merely because a change was suggested. "
-                    "Use the exact key and a value of the correct type. Validation is enforced by Evo."
+                    "The value must use its native JSON type: assistant.temperature is a JSON number "
+                    "(for example 0.35, not the quoted string \"0.35\"), integer settings are JSON integers "
+                    "(for example 4096, not 4096.0 or a quoted string), and system.prompt is a JSON string. "
+                    "Do not quote numeric values. Validation is enforced by Evo."
                 ),
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "key": {"type": "string", "enum": keys},
                         "value": {
-                            "oneOf": [
-                                {"type": "integer"},
+                            "description": (
+                                "Native JSON value for the selected setting. Use an unquoted JSON number "
+                                "for numeric settings (assistant.temperature: 0.35), an unquoted JSON integer "
+                                "for integer settings (assistant.max_tokens: 4096), and a JSON string only "
+                                "for system.prompt."
+                            ),
+                            "anyOf": [
                                 {"type": "number"},
                                 {"type": "string"},
-                            ]
+                            ],
                         },
                         "change_summary": {"type": "string", "maxLength": 1000},
                     },
