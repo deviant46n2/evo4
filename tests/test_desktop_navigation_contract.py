@@ -1224,6 +1224,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn(".slice(-limit)", APP)
         self.assertIn("Showing the latest 8 updates;", APP)
         self.assertIn("summary.length > 240", APP)
+        self.assertIn("function recentToolEvents(events:", APP)
+        self.assertIn("Showing the latest 8 recorded actions;", APP)
 
 
 if __name__ == "__main__":
