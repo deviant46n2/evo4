@@ -1124,6 +1124,75 @@ export default function App() {
     }
   }
 
+  async function applyConversationalActions(actions: Array<Record<string, unknown>>) {
+    for (const action of actions) {
+      if (action.type === "select_project") {
+        if (typeof action.project_id !== "string" || !action.project_id.trim()) continue;
+        switchScope(action.project_id, null);
+        setExpandedProjectId(action.project_id);
+        setView("chat");
+        continue;
+      }
+      if (action.type !== "open_conversation" ||
+          typeof action.conversation_id !== "string" || !action.conversation_id.trim()) continue;
+      const projectId = typeof action.project_id === "string" && action.project_id ? action.project_id : null;
+      const workspaceId = typeof action.workspace_id === "string" && action.workspace_id ? action.workspace_id : null;
+      if (workspaceId && !projectId) {
+        setError("Evo returned a workspace conversation without its project scope.");
+        continue;
+      }
+      const scope: ConversationScope = { projectId, workspaceId };
+      const requestedScope = `${projectId || "global"}:${workspaceId || ""}`;
+      activeScopeKeyRef.current = requestedScope;
+      conversationListRequestRef.current += 1;
+      const requestId = ++conversationOpenRequestRef.current;
+      setScopeProjectId(projectId);
+      setScopeWorkspaceId(workspaceId);
+      setConversationScope(scope);
+      activeRef.current = action.conversation_id;
+      setActive(action.conversation_id);
+      setActiveConversation({
+        id: action.conversation_id,
+        title: typeof action.title === "string" && action.title.trim() ? action.title : "Conversation",
+        project_id: projectId,
+        workspace_id: workspaceId,
+      });
+      setMessages([]);
+      setConversations([]);
+      setLoadingMessages(true);
+      setView("chat");
+      setSearch("");
+      setError("");
+      try {
+        const params = new URLSearchParams({ limit: "100", offset: "0" });
+        if (projectId) params.set("project_id", projectId);
+        if (workspaceId) params.set("workspace_id", workspaceId);
+        const rows = await request<Message[]>(`/conversations/${encodeURIComponent(action.conversation_id)}/messages?${params.toString()}`);
+        assertMessageList(rows);
+        if (requestId !== conversationOpenRequestRef.current || activeScopeKeyRef.current !== requestedScope) continue;
+        setMessages(rows);
+        setHasMoreMessages(rows.length === 100);
+        const listParams = new URLSearchParams({ limit: "100" });
+        if (projectId) listParams.set("project_id", projectId);
+        if (workspaceId) listParams.set("workspace_id", workspaceId);
+        const items = await request<Conversation[]>(`/conversations?${listParams.toString()}`);
+        assertConversationList(items, scope);
+        if (requestId !== conversationOpenRequestRef.current || activeScopeKeyRef.current !== requestedScope) continue;
+        setConversations(items);
+        const selected = items.find(item => item.id === action.conversation_id);
+        if (selected) setActiveConversation(selected);
+        setDraft(draftsByKeyRef.current[`conversation:${action.conversation_id}`] || "");
+        setMobileNavOpen(false);
+      } catch (e) {
+        if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) {
+          setError(e instanceof Error ? e.message : String(e));
+        }
+      } finally {
+        if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) setLoadingMessages(false);
+      }
+    }
+  }
+
   async function openOriginatingConversation(projectId: string, conversationId: string) {
     if (busy) {
       setError("Wait for the current chat response to finish before returning to its originating conversation.");
