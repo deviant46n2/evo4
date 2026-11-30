@@ -71,6 +71,7 @@ class HardwareIntelligenceTests(unittest.TestCase):
         estimate=estimate_runtime(profile,{"gpu_memory_total_mib":16384,"gpu_memory_used_mib":4000})
         self.assertIsNotNone(estimate["kv_cache_mib_estimate"])
         self.assertEqual(estimate["kv_cache_mib_estimate"],kv_cache_estimate_mib(49152,64,8,128,1,1))
+        self.assertEqual(estimate["model_file_mib"],estimate["model_weights_mib"])
         updated=save_profile(db,{"id":saved["id"],"name":"Qwen baseline","context_size":32768,
                                  "layers":64,"kv_heads":8,"head_dim":128})
         self.assertEqual(updated["id"],saved["id"])
