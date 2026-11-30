@@ -124,7 +124,9 @@ Make local compute use observable, predictable, and efficient without making the
 - Runtime profiles can be created, listed, and updated through the API and Hardware workspace; existing profile rows are migrated in place without losing IDs or saved values.
 - Profiles retain context size, layer count, KV-head count, head dimension, and K/V element sizes. Saved profiles can request an architecture-derived KV-cache estimate against current telemetry.
 - Runtime discovery explicitly labels process-name matches as heuristic and ownership as unverified.
-- Estimates remain advisory. A profile fit is reported as unknown until the model's placement, runtime overhead, and actual allocation behavior can be established with sufficient evidence.
+- Saved profiles can now carry explicit user-supplied resident VRAM and host-RAM estimates. Scheduler jobs may reference a profile; missing job estimates are resolved from that profile using resident VRAM plus architecture-derived KV cache and the declared RAM estimate.
+- Job-level estimates take precedence, and the resolved resource snapshot is persisted with the queued job so later profile edits do not silently change an existing reservation.
+- Incomplete architecture or memory estimates remain unknown and cannot reserve GPU-heavy work. Profile-derived admission remains advisory and does not prove future allocations.
 - No runtime is launched, stopped, or reconfigured by this slice. Local focused/full validation is pending.
 
 **Exit benchmark**
