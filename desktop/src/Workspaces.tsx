@@ -559,19 +559,19 @@ function taskReviewVerificationLabel(review: TaskWorkspaceReview): string {
   const hasSummary = evidence.some(run => run.verification_summary || run.verification_evidence_summary);
   if (!hasSummary) return `${evidence.length} execution record${evidence.length === 1 ? "" : "s"} · check outcomes unavailable`;
   const passed = evidence.reduce((total, run) =>
-    total + (run.verification_summary?.passed ?? run.verification_evidence_summary?.passed_checks ?? 0), 0);
+    total + (run.verification_evidence_summary?.passed_checks ?? run.verification_summary?.passed ?? 0), 0);
   const failed = evidence.reduce((total, run) =>
-    total + (run.verification_summary?.failed ?? run.verification_evidence_summary?.failed_checks ?? 0), 0);
+    total + (run.verification_evidence_summary?.failed_checks ?? run.verification_summary?.failed ?? 0), 0);
   const otherIssues = evidence.reduce((total, run) =>
     total + (run.verification_evidence_summary?.invalid_checks ?? 0) +
       (run.verification_evidence_summary?.denied_checks ?? 0) +
       (run.verification_evidence_summary?.error_checks ?? 0) +
       (run.verification_evidence_summary?.timed_out_checks ?? 0), 0);
-  const notRun = evidence.reduce((total, run) =>
-    total + (run.verification_summary?.not_run ?? 0) +
-      (run.verification_summary?.not_configured ?? 0) +
-      (run.verification_evidence_summary?.unrecorded_commands ?? 0), 0);
-  return `Verification: ${passed} passed · ${failed} failed · ${otherIssues} other evidence flags · ${notRun} not run/unrecorded`;
+  const notRun = evidence.reduce((total, run) => run.verification_evidence_summary
+    ? total + run.verification_evidence_summary.unrecorded_commands
+    : total + (run.verification_summary?.not_run ?? 0) + (run.verification_summary?.not_configured ?? 0), 0);
+  const unavailableRuns = evidence.filter(run => !run.verification_summary && !run.verification_evidence_summary).length;
+  return `Verification: ${passed} passed · ${failed} failed · ${otherIssues} other evidence flags · ${notRun} not run/unrecorded · ${unavailableRuns} execution records without check summaries`;
 }
 
 export function ConversationTaskReview({ operationId }: { operationId: string }) {
@@ -673,6 +673,7 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
             <span>{run.verification_summary.not_configured} not configured</span>
             <span>{run.verification_summary.not_required} not required</span>
           </div>}
+          {!run.verification_summary && !run.verification_evidence_summary && <small className="conversation-task-review-unavailable">Verification check outcomes were not recorded for this execution.</small>}
           {run.verification_evidence_summary && <div className="conversation-task-review-evidence-summary">
             <strong>Evidence coverage · {run.verification_evidence_summary.command_coverage_state.replaceAll("_", " ")}</strong>
             <span>{run.verification_evidence_summary.recorded_checks} recorded / {run.verification_evidence_summary.configured_commands} configured commands</span>
