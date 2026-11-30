@@ -1747,7 +1747,7 @@ export default function App() {
             const expanded = expandedProjectId === project.project_id;
             const selected = scopeProjectId === project.project_id;
             return <div className={`project-navigation-item ${expanded ? "expanded" : ""} ${selected ? "selected" : ""}`} key={project.project_id}>
-              <button type="button" className="project-navigation-trigger" aria-expanded={expanded}
+              <button type="button" className="project-navigation-trigger" disabled={(busy && !active) || scopeLoading} aria-expanded={expanded}
                 aria-controls={`project-navigation-details-${project.project_id}`}
                 onClick={() => {
                   const nextExpanded = expanded ? null : project.project_id;
@@ -1790,7 +1790,7 @@ export default function App() {
         <div className="search-wrap"><span aria-hidden="true">⌕</span><input aria-label="Search conversations" value={search} onChange={e => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setSearch(e.target.value); }} placeholder="Search chats…" />
           {search && <button type="button" className="search-clear-button" aria-label="Clear conversation search" onClick={() => { conversationListRequestRef.current += 1; setLoadingMoreConversations(false); setSearch(""); }}>×</button>}
         </div>
-        <div className="history" role="region" aria-label={showArchived ? "Archived conversations" : "Recent conversations"} aria-busy={loadingConversations || loadingMoreConversations}>
+        <div className="history" role="region" aria-label={showArchived ? "Archived conversations" : "Conversation history"} aria-busy={loadingConversations || loadingMoreConversations}>
           {!showArchived && showPinnedActiveConversation && activeConversation && <div className="history-row active">
             <button className="history-item" aria-current="page" onClick={() => openConversation(activeConversation)}>
               <span className="history-title">{activeConversation.title}</span>
