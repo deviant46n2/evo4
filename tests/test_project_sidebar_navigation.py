@@ -41,7 +41,13 @@ class ProjectSidebarNavigationTests(unittest.TestCase):
         self.assertNotIn('Search project conversations', APP)
         self.assertNotIn('project-conversation-row', APP)
         self.assertEqual(APP.count('className="search-wrap"'), 1)
-        self.assertIn('Project details and settings', APP)
+        self.assertNotIn('Project details and settings', APP)
+        self.assertNotIn('setView("projects")', APP)
+        self.assertNotIn('view === "projects"', APP)
+        self.assertIn('className="project-action-menu"', APP)
+        self.assertIn('Connect local folder…', APP)
+        self.assertIn('Connect GitHub repository…', APP)
+        self.assertIn('Create GitHub repository…', APP)
         self.assertIn('>Workspaces</button>', APP)
 
     def test_global_new_conversation_explicitly_uses_global_scope(self):
@@ -50,17 +56,21 @@ class ProjectSidebarNavigationTests(unittest.TestCase):
 
     def test_project_creation_wizard_uses_existing_project_and_checkout_apis(self):
         self.assertIn('project-wizard-backdrop', APP)
-        self.assertIn('Import Git repository', APP)
-        self.assertIn('Select local folder', APP)
+        self.assertIn('Connect GitHub repository', APP)
+        self.assertIn('Connect local folder', APP)
+        self.assertIn('Browse folders…', APP)
         self.assertIn('git_remote: projectWizardSource === "git" ? projectWizardGitRemote.trim() : null', APP)
         self.assertIn('/checkouts', APP)
-        self.assertIn('The remote is saved to the project. This flow does not clone the repository.', APP)
+        self.assertIn('The repository URL is saved as project metadata. This does not clone or push.', APP)
+        self.assertIn('open_github_repository_creation', APP)
 
     def test_sidebar_sections_and_wizard_have_responsive_styles(self):
         self.assertIn('.conversations-navigation', CSS)
         self.assertIn('.sidebar.collapsed .conversations-navigation-heading', CSS)
         self.assertIn('.project-wizard-backdrop', CSS)
         self.assertIn('.project-wizard-sources', CSS)
+        self.assertIn('.project-action-menu-popover', CSS)
+        self.assertIn('.project-wizard-help', CSS)
 
 
 if __name__ == "__main__":
