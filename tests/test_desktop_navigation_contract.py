@@ -1531,7 +1531,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('className="code-copy-button"', APP)
         self.assertIn('aria-label={label} title={label}', APP)
         self.assertIn('pre: ({ children }) => <CodeBlock>{children}</CodeBlock>', APP)
-        self.assertIn(".code-block-wrap{position:relative}", CSS)
+        self.assertIn(".code-block-wrap{position:relative;margin:12px 0}", CSS)
         self.assertIn(".code-copy-button:disabled", CSS)
 
 
