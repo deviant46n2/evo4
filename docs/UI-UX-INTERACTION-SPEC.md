@@ -498,3 +498,6 @@ When a recent project task is linked to a conversation that is also present in t
 ## Specific task-launch prerequisite guidance
 
 When no executable workspace is available, the conversation task launcher identifies the first actionable blocker from the registry evidence it loaded: inactive project, no active project workspace, no active configuration, no workspace linked to an active configuration, conversation/workspace scope mismatch, missing checkout association, or checkout availability not confirmed. It retains a direct route to workspace management. It does not imply that a workspace is executable merely because its registry record is active, and it does not bypass existing project/workspace/configuration/checkout admission checks.
+
+
+Conversation activity uses concise human-readable labels for queued, running, approval-waiting, cancellation-requested, and terminal states. Unknown backend statuses remain visible as their raw underscore-separated value rather than being mapped to an invented state.
