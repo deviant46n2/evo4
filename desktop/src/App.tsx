@@ -1233,6 +1233,7 @@ export default function App() {
         setMessages([]);
         setHasMoreMessages(false);
         setLoadingOlderMessages(false);
+        setCopied(null);
       }
       await refreshConversations();
     } catch (e) {
