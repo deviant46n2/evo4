@@ -1425,6 +1425,10 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('{refreshing ? "Refreshing…" : "Refresh review"}', AGENT_WORKSPACES)
 
 
+    def test_task_review_empty_file_state_requires_no_omitted_paths(self):
+        self.assertIn("review.changed_files.length === 0 && review.changed_files_omitted === 0", AGENT_WORKSPACES)
+
+
     def test_task_review_discloses_client_collapsed_changed_files(self):
         self.assertIn("review.changed_files.length > 12", AGENT_WORKSPACES)
         self.assertIn("Show {review.changed_files.length - 12} more changed files", AGENT_WORKSPACES)
