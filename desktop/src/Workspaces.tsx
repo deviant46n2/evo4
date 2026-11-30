@@ -1491,8 +1491,9 @@ function HistoryLine({samples,field,label}:{samples:HardwareHistory[];field:"gpu
 }
 
 
-type ScheduledJob = {id:string;name:string;description:string;kind:string;status:string;priority:number;gpu_heavy:boolean|null;estimated_vram_mib:number|null;estimated_ram_mib:number|null;created_at:string;lease_expires_at:string|null;last_decision: {decision?:string;reasons?:string[]};outcome_note:string};
+type ScheduledJob = {id:string;name:string;description:string;kind:string;status:string;priority:number;gpu_heavy:boolean|null;estimated_vram_mib:number|null;estimated_ram_mib:number|null;runtime_profile_id:string|null;created_at:string;lease_expires_at:string|null;last_decision: {decision?:string;reasons?:string[]};outcome_note:string};
 type SchedulerResponse = {jobs:ScheduledJob[];counts:Record<string,number>;lease_seconds:number;process_control:boolean};
+type SchedulerProfile = {id:string;name:string;model:string;resident_vram_mib:number|null;estimated_ram_mib:number|null;context_size:number|null;layers:number|null;kv_heads:number|null;head_dim:number|null;key_bytes:number;value_bytes:number};
 type WorkloadExecution = {id:string;job_id:string;argv:string[];workspace:string;status:string;timeout_seconds:number;pid:number|null;started_at:string|null;finished_at:string|null;returncode:number|null;elapsed_seconds:number|null;stdout:string;stderr:string;error:string};
 function WorkloadSchedulerPanel() {
   const [data,setData]=useState<SchedulerResponse|null>(null);
@@ -1502,12 +1503,14 @@ function WorkloadSchedulerPanel() {
   const [gpuHeavy,setGpuHeavy]=useState("auto");
   const [vram,setVram]=useState("");
   const [ram,setRam]=useState("");
+  const [runtimeProfileId,setRuntimeProfileId]=useState("");
+  const [profiles,setProfiles]=useState<SchedulerProfile[]>([]);
   const [commandArgs,setCommandArgs]=useState("");
   const [timeout,setTimeout]=useState("300");
   const [executions,setExecutions]=useState<WorkloadExecution[]>([]);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
-  const refresh=useCallback(async()=>{try{const [queue,history]=await Promise.all([api<SchedulerResponse>("/hardware/scheduler"),api<WorkloadExecution[]>("/hardware/executions?limit=30")]);setData(queue);setExecutions(history);setError("");}catch(e){setError(e instanceof Error?e.message:String(e));}},[]);
+  const refresh=useCallback(async()=>{try{const [queue,history,savedProfiles]=await Promise.all([api<SchedulerResponse>("/hardware/scheduler"),api<WorkloadExecution[]>("/hardware/executions?limit=30"),api<SchedulerProfile[]>("/hardware/profiles")]);setData(queue);setExecutions(history);setProfiles(savedProfiles);setError("");}catch(e){setError(e instanceof Error?e.message:String(e));}},[]);
   useEffect(()=>{void refresh();const id=window.setInterval(()=>void refresh(),5000);return()=>window.clearInterval(id);},[refresh]);
   async function create(event:FormEvent) {
     event.preventDefault();if(!name.trim()||busy)return;setBusy(true);setError("");
@@ -1515,7 +1518,8 @@ function WorkloadSchedulerPanel() {
       await api("/hardware/scheduler/jobs",json({name:name.trim(),kind,priority:Number(priority),
         gpu_heavy:gpuHeavy==="auto"?null:gpuHeavy==="true",
         estimated_vram_mib:vram.trim()?Number(vram):null,
-        estimated_ram_mib:ram.trim()?Number(ram):null}));
+        estimated_ram_mib:ram.trim()?Number(ram):null,
+        runtime_profile_id:runtimeProfileId||null}));
       setName("");await refresh();
     } catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setBusy(false);}
@@ -1548,6 +1552,8 @@ function WorkloadSchedulerPanel() {
       <label>GPU use<select value={gpuHeavy} onChange={e=>setGpuHeavy(e.target.value)}><option value="auto">Assume GPU-heavy</option><option value="true">GPU-heavy</option><option value="false">CPU-only (declared)</option></select></label>
       <label>Estimated VRAM (MiB)<input type="number" min="0" max="1000000" value={vram} onChange={e=>setVram(e.target.value)} placeholder="Required for GPU jobs"/></label>
       <label>Estimated RAM (MiB)<input type="number" min="0" max="1000000" value={ram} onChange={e=>setRam(e.target.value)} placeholder="Required for background jobs"/></label>
+      <label>Runtime profile<select value={runtimeProfileId} onChange={e=>setRuntimeProfileId(e.target.value)}><option value="">No saved profile</option>{profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.name} · {profile.model||"model unspecified"}</option>)}</select></label>
+      <small>When selected, the profile supplies missing estimates: explicit resident VRAM plus architecture-derived KV cache, and explicit host RAM. Job-level estimates take precedence. Incomplete profile data remains unknown.</small>
       <label className="scheduler-command">Execution command (one argv item per line)<textarea value={commandArgs} onChange={e=>setCommandArgs(e.target.value)} rows={3} placeholder={"python\n-m\nunittest\ndiscover\n-s\ntests"}/></label>
       <label>Execution timeout (seconds)<input type="number" min="1" max="900" value={timeout} onChange={e=>setTimeout(e.target.value)}/></label>
       <div className="inline-actions"><button className="quiet-button" type="submit" disabled={busy||!name.trim()}>{busy?"Working…":"Add to queue"}</button><button className="quiet-button" type="button" disabled={busy} onClick={()=>void action("/hardware/scheduler/dispatch?limit=5")}>Evaluate queue and reserve</button><button className="quiet-button" type="button" disabled={busy} onClick={()=>void refresh()}>Refresh</button></div>
