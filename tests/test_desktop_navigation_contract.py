@@ -1304,6 +1304,12 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("{readinessMessage ||", AGENT_WORKSPACES)
 
 
+    def test_conversation_task_activity_is_inside_the_transcript(self):
+        self.assertLess(APP.index('className="conversation-activity"'), APP.index("<div ref={endRef}/>"))
+        self.assertIn('id="conversation-transcript"', APP)
+        self.assertIn('aria-label="Conversation transcript"', APP)
+
+
     def test_conversation_task_review_surfaces_verification_outcomes_when_collapsed(self):
         self.assertIn("function taskReviewVerificationLabel(review: TaskWorkspaceReview)", AGENT_WORKSPACES)
         self.assertIn("verification not recorded", AGENT_WORKSPACES)
