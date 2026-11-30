@@ -635,7 +635,7 @@ export function ProjectsWorkspace({ onStartConversation, onOpenConversation, onO
       );
       if (
         !isProvisionResult(result) ||
-        result.status !== "completed" || !result.canonical_path ||
+        result.status !== "completed" || result.error !== null || !result.canonical_path ||
         !result.project?.project_id || result.project.name !== provisionName.trim() || result.project.version !== 1 ||
         result.project.status !== "active" ||
         !result.checkout?.checkout_id || result.checkout.project_id !== result.project.project_id || result.checkout.version !== 1 ||
