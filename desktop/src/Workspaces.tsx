@@ -595,6 +595,7 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
   const [review, setReview] = useState<TaskWorkspaceReview | null>(null);
   const [operationStatus, setOperationStatus] = useState<string | null>(null);
   const [operationDetail, setOperationDetail] = useState<TaskWorkspaceOperationDetail | null>(null);
+  const [reviewRefreshFailed, setReviewRefreshFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
@@ -626,8 +627,12 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
         throw new Error("Task workspace review returned invalid or mismatched change evidence.");
       }
       setReview(result);
+      setReviewRefreshFailed(false);
     } catch (e) {
-      if (token === generation.current) setError(e instanceof Error ? e.message : String(e));
+      if (token === generation.current) {
+        setError(e instanceof Error ? e.message : String(e));
+        setReviewRefreshFailed(true);
+      }
     } finally {
       if (token === generation.current) { hasChecked.current = true; setLoading(false); setRefreshing(false); }
     }
@@ -642,13 +647,14 @@ export function ConversationTaskReview({ operationId }: { operationId: string })
     return () => window.clearInterval(interval);
   }, [refresh, review, operationStatus, refreshing]);
   return <details className="conversation-task-review">
-    <summary>{loading ? "Checking task workspace…" : review ? "Review changes · " + review.changed_file_count + " files · " + (review.stable ? "stable snapshot" : "snapshot needs attention") + " · " + taskReviewVerificationLabel(review) : operationStatus === "provisioning" ? "Preparing isolated workspace…" : operationStatus === "completed" ? "Review artifact unavailable" : operationStatus === "recovery_required" ? "Task workspace needs recovery" : operationStatus === "failed" ? "Task workspace creation failed" : "Task review unavailable"}</summary>
+    <summary>{loading ? "Checking task workspace…" : review ? "Review changes · " + review.changed_file_count + " files · " + (review.stable ? "stable snapshot" : "snapshot needs attention") + " · " + taskReviewVerificationLabel(review) + (reviewRefreshFailed ? " · earlier snapshot" : "") : operationStatus === "provisioning" ? "Preparing isolated workspace…" : operationStatus === "completed" ? "Review artifact unavailable" : operationStatus === "recovery_required" ? "Task workspace needs recovery" : operationStatus === "failed" ? "Task workspace creation failed" : "Task review unavailable"}</summary>
     <div className="conversation-task-review-body">
       <div className="conversation-task-review-toolbar">
         {review && <small>Source {review.source_revision.slice(0, 12)} · Current HEAD {review.current_head.slice(0, 12)} · {review.patch_bytes.toLocaleString()} patch bytes</small>}
         <button type="button" className="quiet-button" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh review"}</button>
       </div>
       {error && <p className="activity-error" role="status">{error}</p>}
+      {review && reviewRefreshFailed && <p className="conversation-task-review-warning" role="status">Showing previously loaded review evidence; the latest refresh failed. Treat this as an earlier snapshot until a refresh succeeds.</p>}
       {operationDetail?.operation_id === operationId && operationDetail.status === "recovery_required" && <div className="conversation-task-review-warning conversation-task-review-recovery" role="status">
         <strong>Recovery inspection required</strong>
         <p>{operationDetail.recovery_guidance || "Inspect the recorded destination and Git worktree metadata before taking action."}</p>
