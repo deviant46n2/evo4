@@ -184,7 +184,7 @@ Activity is part of the conversation, not a separate destination the user must v
 
 ### Default presentation
 
-When Evo performs work, show a compact activity row/card in the transcript. It should include:
+When Evo performs work, show a compact activity row/card in the transcript. The current task-activity disclosure is part of the transcript's scrollable region after the conversation messages, rather than a detached panel below it, so task state remains in the same conversational surface. It should include:
 - Short task description.
 - Current status.
 - A concise progress message when available.
