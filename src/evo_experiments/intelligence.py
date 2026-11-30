@@ -1,6 +1,15 @@
 """Safe, advisory-only resource intelligence for Evo."""
+import math
 from pathlib import Path
 import time
+
+def _finite_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _finite_nonnegative(value):
+    return _finite_number(value) and value >= 0
+
 
 RUNTIMES = {"llama-server":"llama.cpp", "ollama":"ollama", "vllm":"vLLM",
             "lmstudio":"LM Studio", "lm-studio":"LM Studio", "aphrodite":"Aphrodite"}
@@ -58,6 +67,9 @@ def estimate_runtime(profile,sample):
 
 def assess_workload(sample,workload,reserve_vram_mib=1024,reserve_ram_mib=2048):
     """Conservative advisory gate: unknown background demand is never treated as free."""
+    for name, reserve in (("reserve_vram_mib", reserve_vram_mib), ("reserve_ram_mib", reserve_ram_mib)):
+        if not _finite_nonnegative(reserve):
+            raise ValueError(name + " must be a finite non-negative number")
     kind=workload.get("kind","background")
     interactive=kind in {"chat","interactive"}
     gpu_value=workload.get("gpu_heavy")
@@ -68,26 +80,25 @@ def assess_workload(sample,workload,reserve_vram_mib=1024,reserve_ram_mib=2048):
     total=sample.get("gpu_memory_total_mib")
     used=sample.get("gpu_memory_used_mib")
     free_vram=None
-    if (isinstance(total,(int,float)) and not isinstance(total,bool) and total>0
-            and isinstance(used,(int,float)) and not isinstance(used,bool) and used>=0):
+    if (_finite_number(total) and total > 0
+            and _finite_nonnegative(used)):
         free_vram=max(0,total-used)
     ram_bytes=sample.get("ram_available_bytes")
-    free_ram=(ram_bytes/1048576 if isinstance(ram_bytes,(int,float))
-              and not isinstance(ram_bytes,bool) and ram_bytes>=0 else None)
+    free_ram=(ram_bytes/1048576 if _finite_nonnegative(ram_bytes) else None)
     reasons=[]
     decision="allow"
     if interactive:
         reasons.append("Interactive work is prioritized; this advisory check never preempts other processes.")
     else:
         # Host RAM is relevant to every background workload, including CPU-only work.
-        if free_ram is None or not isinstance(ram_demand,(int,float)) or isinstance(ram_demand,bool):
+        if free_ram is None or not _finite_nonnegative(ram_demand):
             decision="unknown"
             reasons.append("Host RAM headroom or workload RAM estimate is unknown.")
         elif free_ram-reserve_ram_mib<ram_demand:
             decision="defer"
             reasons.append("Estimated RAM demand would consume the protected reserve.")
         if decision=="allow" and gpu:
-            if free_vram is None or not isinstance(demand,(int,float)) or isinstance(demand,bool):
+            if free_vram is None or not _finite_nonnegative(demand):
                 decision="unknown"
                 reasons.append("GPU headroom or workload VRAM estimate is unknown.")
             elif free_vram-reserve_vram_mib<demand:
@@ -96,10 +107,10 @@ def assess_workload(sample,workload,reserve_vram_mib=1024,reserve_ram_mib=2048):
         if decision=="allow":
             temperature=sample.get("gpu_temperature_c")
             ram_percent=sample.get("ram_used_percent")
-            if isinstance(temperature,(int,float)) and temperature>=85:
+            if _finite_number(temperature) and temperature>=85:
                 decision="defer"
                 reasons.append("GPU temperature is at or above 85°C.")
-            elif isinstance(ram_percent,(int,float)) and ram_percent>=90:
+            elif _finite_number(ram_percent) and ram_percent>=90:
                 decision="defer"
                 reasons.append("System RAM usage is at or above 90%.")
             else:
