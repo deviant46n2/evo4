@@ -571,7 +571,7 @@ function taskReviewVerificationLabel(review: TaskWorkspaceReview): string {
     total + (run.verification_summary?.not_run ?? 0) +
       (run.verification_summary?.not_configured ?? 0) +
       (run.verification_evidence_summary?.unrecorded_commands ?? 0), 0);
-  return `Verification: ${passed} passed · ${failed} failed · ${otherIssues} denied/invalid/error/timeout · ${notRun} not run/unrecorded`;
+  return `Verification: ${passed} passed · ${failed} failed · ${otherIssues} other evidence flags · ${notRun} not run/unrecorded`;
 }
 
 export function ConversationTaskReview({ operationId }: { operationId: string }) {
