@@ -1189,6 +1189,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     const requestGeneration = taskFileGeneration.current;
     const path = newTaskFilePath.trim();
     if (!path || taskFileSaving) return;
+    if (!confirmTaskFileNavigation()) return;
     if (!window.confirm("Create " + path + " inside this isolated task workspace?")) return;
     setTaskFileSaving(true); setTaskFileError("");
     try {
