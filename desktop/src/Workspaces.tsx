@@ -1716,7 +1716,7 @@ function RuntimeProfilesPanel() {
   }
   const numeric=(key:keyof typeof form,label:string,step="1")=><label>{label}<input type="number" min="1" step={step} value={form[key]} disabled={busy} onChange={event=>update(key,event.target.value)}/></label>;
   const projectionInputs=[form.layers,form.kv_heads,form.head_dim,form.key_bytes,form.value_bytes].map(value=>Number(value));
-  const projectionValid=projectionInputs.every(value=>Number.isSafeInteger(value)&&value>0);
+  const projectionValid=projectionInputs.every(value=>Number.isSafeInteger(value)&&value>0)&&Number.isSafeInteger(projectionInputs[3]+projectionInputs[4]);
   const projectionContexts=[8192,16384,32768,65536,102400,131072];
   const currentContext=Number(form.context_size);
   if(Number.isSafeInteger(currentContext)&&currentContext>0&&!projectionContexts.includes(currentContext))projectionContexts.push(currentContext);
@@ -1775,7 +1775,7 @@ function RuntimeProfilesPanel() {
           <span>{item.mib==null?"Outside numeric range":mib(item.mib)}</span>
         </div>)}
       </div>
-      <small>KV cache only, with the existing 15% safety margin. This excludes model weights, runtime buffers, CUDA allocations, fragmentation, and offload effects; it is not a fit or VRAM-residency claim. Context lengths above the model's trained context may not be usable.</small>
+      <small>KV cache only, with the existing 15% safety margin. K/V bytes per element come from the profile; KV type labels are not decoded for quantization-block overhead. This excludes model weights, runtime buffers, CUDA allocations, fragmentation, and offload effects; it is not a fit or VRAM-residency claim. Context lengths above the model's trained context may not be usable.</small>
     </div>}
     {estimate&&<div className="budget-recommendation">
       <strong>Fit assessment: {estimate.assessment}</strong>
