@@ -343,18 +343,21 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
             decision["telemetry_age_seconds"] = telemetry_age
             if profile_evidence is not None:
                 decision["runtime_profile"] = profile_evidence
+            capacity_snapshot = _finite_snapshot(effective, (
+                "gpu_memory_total_mib","gpu_memory_used_mib",
+                "ram_available_bytes","ram_used_percent",
+                "gpu_temperature_c","gpu_utilization_percent",
+                "cpu_utilization_percent","cpu_logical_cores","scheduler_reserved_vram_mib",
+                "scheduler_reserved_ram_mib","scheduler_reserved_cpu_cores"))
+            capacity_snapshot["telemetry_fresh"] = telemetry_fresh
+            if telemetry_age is not None:
+                capacity_snapshot["telemetry_age_seconds"] = telemetry_age
             _record_decision(
                 connection, row["id"], now_text, decision,
                 {"gpu_heavy":gpu_heavy,"estimated_vram_mib":estimated_vram,
                  "estimated_ram_mib":estimated_ram,"estimated_cpu_cores":estimated_cpu,
                  "source":"job_override_or_runtime_profile"},
-                _finite_snapshot(effective, (
-                    "gpu_memory_total_mib","gpu_memory_used_mib",
-                    "ram_available_bytes","ram_used_percent",
-                    "gpu_temperature_c","gpu_utilization_percent",
-                    "cpu_utilization_percent","cpu_logical_cores","scheduler_reserved_vram_mib",
-                    "scheduler_reserved_ram_mib","scheduler_reserved_cpu_cores")),
-                profile_evidence,
+                capacity_snapshot, profile_evidence,
             )
             # Persist the resolved resource snapshot so later dispatches account
             # for the exact reservation even if the source profile is edited.
