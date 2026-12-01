@@ -1740,7 +1740,7 @@ function RuntimeProfilesPanel() {
   const residentVramMib=Number(form.resident_vram_mib);
   const residentVramValid=form.resident_vram_mib.trim()!==""&&Number.isSafeInteger(residentVramMib)&&residentVramMib>=0;
   const kvProjections=projectionValid?projectionContexts.sort((a,b)=>a-b).map(context=>{
-    const bytes=BigInt(context)*BigInt(projectionInputs[0])*BigInt(projectionInputs[1])*BigInt(keyHeadBytes+valueHeadBytes);
+    const bytes=BigInt(context)*BigInt(projectionInputs[0])*BigInt(projectionInputs[1])*BigInt(keyHeadBytes!+valueHeadBytes!);
     const mibValue=Number(bytes)/1048576*1.15;
     const kvMib=Number.isFinite(mibValue)?mibValue:null;
     const combinedMib=residentVramValid&&kvMib!=null?residentVramMib+kvMib:null;
@@ -1802,7 +1802,7 @@ function RuntimeProfilesPanel() {
     </div>}
     {kvProjections.length>0&&<div className="budget-recommendation">
       <strong>KV cache context planner</strong>
-      <span>Estimated cache allocation at common context lengths, using the current architecture and K/V element sizes.</span>
+      <span>Estimated cache allocation at common context lengths, using recognized K/V block layouts or the configured bytes-per-element fallback.</span>
       <div className="process-table">
         <div className="process-row process-header"><span>Context</span><span>KV cache</span><span>Profile budget + KV</span></div>
         {kvProjections.map(item=><div className="process-row" key={item.context}>
@@ -1811,7 +1811,7 @@ function RuntimeProfilesPanel() {
           <span>{item.combinedMib==null?"Set resident VRAM budget":mib(item.combinedMib)}</span>
         </div>)}
       </div>
-      <small>KV cache uses the existing 15% safety margin. “Profile budget + KV” adds the user-entered resident model VRAM estimate (excluding KV) to that projection; it is a planning sum, not a measured allocation or fit guarantee. K/V bytes per element come from the profile; KV type labels are not decoded for quantization-block overhead. Runtime buffers, CUDA allocations, fragmentation, and offload effects are excluded. Context lengths above the model's trained context may not be usable.</small>
+      <small>KV cache uses the existing 15% safety margin. Recognized llama.cpp cache types include quantization-block overhead; unrecognized labels use the configured bytes-per-element fallback. “Profile budget + KV” adds the user-entered resident model VRAM estimate (excluding KV) to that projection; it is a planning sum, not a measured allocation or fit guarantee. Runtime buffers, CUDA allocations, fragmentation, and offload effects are excluded. Context lengths above the model's trained context may not be usable.</small>
     </div>}
     {estimate&&<div className="budget-recommendation">
       <strong>Fit assessment: {estimate.assessment}</strong>
