@@ -39,6 +39,22 @@ class HardwareIntelligenceTests(unittest.TestCase):
                     {"kind":"cpu","gpu_heavy":False,"estimated_ram_mib":512})
                 self.assertEqual(result["decision"],"unknown")
 
+    def test_invalid_resource_reserves_fail_closed(self):
+        sample={"gpu_memory_total_mib":16384,"gpu_memory_used_mib":1000,
+                "ram_available_bytes":8*1024**3}
+        result=assess_workload(sample,{"kind":"benchmark","gpu_heavy":True,
+            "estimated_vram_mib":512,"estimated_ram_mib":512},reserve_vram_mib=float("nan"))
+        self.assertEqual(result["decision"],"unknown")
+        result=assess_workload(sample,{"kind":"cpu","gpu_heavy":False,
+            "estimated_ram_mib":512},reserve_ram_mib=float("inf"))
+        self.assertEqual(result["decision"],"unknown")
+
+    def test_runtime_estimate_ignores_non_finite_telemetry(self):
+        result=estimate_runtime({},{"gpu_memory_total_mib":float("inf"),
+            "gpu_memory_used_mib":1000,"ram_available_bytes":float("nan")})
+        self.assertIsNone(result["vram_free_mib"])
+        self.assertIsNone(result["ram_free_mib"])
+
     def test_non_finite_profile_budgets_are_rejected(self):
         db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)
         for bad in (float("nan"),float("inf"),float("-inf")):
