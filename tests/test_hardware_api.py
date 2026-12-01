@@ -323,6 +323,8 @@ class HardwareApiTests(unittest.TestCase):
         history = self.routes["/api/v1/hardware/history"](limit=180)
         self.assertEqual(history[0]["experiment_id"], experiment_id)
         self.assertEqual(history[0]["cpu_utilization_percent"], 35)
+        self.assertEqual(history[0]["cpu_frequency_avg_mhz"], 4300)
+        self.assertEqual(history[0]["cpu_frequency_max_mhz"], 5200)
         self.assertEqual(history[0]["memory_psi_some_10"], 3.5)
         self.assertEqual(history[0]["memory_psi_full_10"], 0.25)
         self.assertEqual(history[0]["swap_used_mib"], 4096)

@@ -1208,7 +1208,7 @@ def create_app(config_path="config.toml", provider_name=None):
                     """SELECT rs.id,rs.experiment_id,rs.sampled_at,rs.gpu_utilization_percent,
                        rs.gpu_memory_used_mib,rs.gpu_memory_total_mib,rs.gpu_memory_used_percent,
                        rs.gpu_temperature_c,rs.gpu_power_w,rs.ram_used_mib,rs.ram_used_percent,
-                       rs.cpu_utilization_percent,rs.load_average_1m,
+                       rs.cpu_utilization_percent,rs.cpu_frequency_avg_mhz,rs.cpu_frequency_max_mhz,rs.load_average_1m,
                        rs.memory_psi_some_10,rs.memory_psi_some_60,rs.memory_psi_some_300,
                        rs.memory_psi_full_10,rs.memory_psi_full_60,rs.memory_psi_full_300,
                        rs.swap_used_mib,rs.swap_used_percent,

@@ -84,9 +84,10 @@ def _memory_pressure(pressure_path="/proc/pressure/memory"):
     return result
 
 
-def _cpu():
+def _cpu(sys_root="/sys"):
     global _previous_cpu
     result = {"cpu_utilization_percent": None, "cpu_logical_cores": os.cpu_count(),
+              "cpu_frequency_avg_mhz": None, "cpu_frequency_max_mhz": None}
               "load_average_1m": None, "load_average_5m": None, "load_average_15m": None}
     try:
         fields = Path("/proc/stat").read_text(encoding="utf-8").splitlines()[0].split()[1:]
@@ -102,6 +103,25 @@ def _cpu():
                 result["cpu_utilization_percent"] = round(
                     max(0.0, min(100.0, (delta_total - delta_idle) / delta_total * 100)), 1)
     except (OSError, ValueError, IndexError):
+        pass
+    # Policy-level readings avoid counting a shared frequency once per logical CPU.
+    try:
+        root = Path(sys_root) / "devices/system/cpu/cpufreq"
+        paths = sorted(root.glob("policy*/scaling_cur_freq"))
+        if not paths:
+            paths = sorted((Path(sys_root) / "devices/system/cpu").glob("cpu*/cpufreq/scaling_cur_freq"))
+        frequencies = []
+        for path in paths:
+            try:
+                khz = int(path.read_text(encoding="ascii").strip())
+                if 100_000 <= khz <= 10_000_000:
+                    frequencies.append(khz / 1000.0)
+            except (OSError, ValueError):
+                continue
+        if frequencies:
+            result["cpu_frequency_avg_mhz"] = round(sum(frequencies) / len(frequencies), 1)
+            result["cpu_frequency_max_mhz"] = round(max(frequencies), 1)
+    except OSError:
         pass
     try:
         load = os.getloadavg()

@@ -160,6 +160,26 @@ class HardwareMonitorTests(unittest.TestCase):
         self.assertIsNone(result["gpu_power_limit_w"])
         self.assertIsNone(result["gpu_fan_speed_percent"])
 
+    def test_cpu_probe_reports_average_and_max_cpufreq_policy(self):
+        with tempfile.TemporaryDirectory() as root:
+            policy = Path(root) / "devices/system/cpu/cpufreq"
+            (policy / "policy0").mkdir(parents=True)
+            (policy / "policy1").mkdir()
+            (policy / "policy0/scaling_cur_freq").write_text("4200000")
+            (policy / "policy1/scaling_cur_freq").write_text("5100000")
+            result = _cpu(root)
+        self.assertEqual(result["cpu_frequency_avg_mhz"], 4650)
+        self.assertEqual(result["cpu_frequency_max_mhz"], 5100)
+
+    def test_cpu_probe_ignores_invalid_cpufreq_values(self):
+        with tempfile.TemporaryDirectory() as root:
+            policy = Path(root) / "devices/system/cpu/cpufreq/policy0"
+            policy.mkdir(parents=True)
+            (policy / "scaling_cur_freq").write_text("not-a-frequency")
+            result = _cpu(root)
+        self.assertIsNone(result["cpu_frequency_avg_mhz"])
+        self.assertIsNone(result["cpu_frequency_max_mhz"])
+
     def test_cpu_ram_and_psi_telemetry_remain_available_without_nvidia_smi(self):
         with patch("evo_experiments.monitor.shutil.which", return_value=None), \\
              patch("evo_experiments.monitor._ram", return_value={"ram_available_bytes": 1024}), \\
