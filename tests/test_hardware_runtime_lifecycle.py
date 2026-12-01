@@ -49,8 +49,8 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         service = ManagedRuntimeLifecycle(
             self.db,
             startup_grace_seconds=0.1,
-            reserve_resources=lambda runtime_id: (
-                events.append(("reserve", runtime_id)) or {"reserved": True}
+            reserve_resources=lambda runtime_id, estimates, profile_id: (
+                events.append(("reserve", runtime_id, estimates, profile_id)) or {"reserved": True}
             ),
             release_resources=lambda runtime_id, verified_stopped=False: events.append(
                 ("release", runtime_id, verified_stopped)
@@ -69,7 +69,7 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
     def test_resource_admission_denial_prevents_runtime_record_and_launch(self):
         service = ManagedRuntimeLifecycle(
             self.db,
-            reserve_resources=lambda _runtime_id: {
+            reserve_resources=lambda _runtime_id, _estimates, _profile_id: {
                 "reserved": False, "decision": {"reasons": ["insufficient VRAM"]},
             },
         )
