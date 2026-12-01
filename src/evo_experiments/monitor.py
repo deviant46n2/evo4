@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 import csv
 import io
+import math
 import os
 from pathlib import Path
 import shutil
@@ -71,7 +72,7 @@ def _memory_pressure(pressure_path="/proc/pressure/memory"):
             prefix = "memory_psi_" + fields[0]
             for window in ("avg10", "avg60", "avg300"):
                 value = values.get(window)
-                result[prefix + "_" + window.removeprefix("avg")] = value if value is not None and math.isfinite(value) else None
+                result[prefix + "_" + window.removeprefix("avg")] = value if value is not None and math.isfinite(value) and 0 <= value <= 100 else None
             total = values.get("total")
             result[prefix + "_total_us"] = int(total) if total is not None and math.isfinite(total) and total >= 0 else None
     except (OSError, UnicodeError):

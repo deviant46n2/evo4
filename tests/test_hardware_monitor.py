@@ -68,6 +68,16 @@ class HardwareMonitorTests(unittest.TestCase):
         self.assertIsNone(result["memory_psi_some_total_us"])
         self.assertIsNone(result["memory_psi_full_10"])
 
+
+    def test_memory_pressure_rejects_out_of_range_percentages(self):
+        with tempfile.TemporaryDirectory() as root:
+            pressure = Path(root) / "memory"
+            pressure.write_text("some avg10=101 avg60=-1 avg300=0 total=10\\n")
+            result = _memory_pressure(pressure)
+        self.assertIsNone(result["memory_psi_some_10"])
+        self.assertIsNone(result["memory_psi_some_60"])
+        self.assertEqual(result["memory_psi_some_300"], 0)
+
     def test_memory_pressure_missing_file_is_unknown(self):
         with tempfile.TemporaryDirectory() as root:
             result = _memory_pressure(Path(root) / "missing")
