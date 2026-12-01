@@ -1,9 +1,10 @@
+import sqlite3
 import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
-from evo_experiments.intelligence import discover_runtimes
+from evo_experiments.intelligence import discover_runtimes, initialize_profiles, save_profile
 
 try:
     from fastapi import HTTPException
