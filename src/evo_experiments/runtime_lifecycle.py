@@ -154,6 +154,7 @@ class ManagedRuntimeLifecycle:
         self.proc_root = proc_root
         self.startup_grace_seconds = max(0.05, min(float(startup_grace_seconds), 2.0))
         self._guardians = {}
+        self._children = {}
 
     def list(self, limit=100):
         bounded = min(max(int(limit), 1), 200)
@@ -228,6 +229,7 @@ class ManagedRuntimeLifecycle:
                 )
                 self.connection.commit()
             self._guardians[runtime_id] = guardian
+            self._children[runtime_id] = child
             return self.get(runtime_id)
         except Exception as exc:
             if guardian is not None:
@@ -306,6 +308,12 @@ class ManagedRuntimeLifecycle:
         if _verify_guardian(record, self.proc_root):
             os.killpg(group_id, signal.SIGKILL)
         guardian = self._guardians.pop(runtime_id, None)
+        child = self._children.pop(runtime_id, None)
+        if child is not None:
+            try:
+                child.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                pass
         if guardian is not None:
             try:
                 guardian.wait(timeout=3)
