@@ -212,7 +212,7 @@ class ManagedRuntimeLifecycle:
             ).fetchone()
         return _decode(row) if row else None
 
-    def create(self, name, argv, working_directory, authorized=False):
+    def create(self, name, argv, working_directory, authorized=False,\n               resource_estimates=None, source_profile_id=None):
         if authorized is not True:
             raise PermissionError("explicit user authorization is required to start a runtime")
         label = str(name).strip()
@@ -224,7 +224,7 @@ class ManagedRuntimeLifecycle:
             raise ValueError("working directory must be an existing absolute directory")
         runtime_id = uuid.uuid4().hex
         if self.reserve_resources is not None:
-            admission = self.reserve_resources(runtime_id)
+            admission = self.reserve_resources(runtime_id, resource_estimates, source_profile_id)
             if not isinstance(admission, dict) or admission.get("reserved") is not True:
                 decision = admission.get("decision", {}) if isinstance(admission, dict) else {}
                 reasons = decision.get("reasons", []) if isinstance(decision, dict) else []
