@@ -5,6 +5,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -98,6 +99,30 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
             (record["id"],),
         )
         self.db.commit()
+
+    def test_stop_terminates_descendants_in_managed_group(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pid_file = Path(directory) / "grandchild.pid"
+            code = (
+                "import subprocess,sys,time; "
+                "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); "
+                "open(sys.argv[1],'w').write(str(child.pid)); time.sleep(60)"
+            )
+            record = self.service.create(
+                "runtime with child", [sys.executable, "-c", code, str(pid_file)],
+                directory, authorized=True,
+            )
+            self.created.append(record["id"])
+            deadline = time.monotonic() + 3
+            while not pid_file.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(pid_file.exists(), "runtime did not create its child PID file")
+            grandchild_pid = int(pid_file.read_text())
+            self.service.stop(record["id"], grace_seconds=0.1)
+            from evo_experiments.runtime_lifecycle import _live_group_members
+            self.assertEqual(_live_group_members(record["process_group_id"]), [])
+            with self.assertRaises(ProcessLookupError):
+                os.kill(grandchild_pid, 0)
 
     def test_stop_does_not_claim_success_when_group_members_remain(self):
         record = self.start_sleep()
