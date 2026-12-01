@@ -63,6 +63,33 @@ class HardwareApiTests(unittest.TestCase):
                     if getattr(route, "path", None) == path
                     and method in (getattr(route, "methods", None) or set()))
 
+    def test_hardware_current_defers_background_work_on_sustained_full_memory_stalls(self):
+        sample = {
+            "gpu_available": False, "ram_used_percent": 55,
+            "ram_available_bytes": 8 * 1024**3,
+            "memory_psi_some_10": 8.0, "memory_psi_some_60": 4.0,
+            "memory_psi_full_10": 1.25, "memory_psi_full_60": 0.5,
+            "gpu_processes": [],
+        }
+        with patch("evo_core.api.sample_nvidia_smi", return_value=sample):
+            result = self._route("/api/v1/hardware/current", "GET")()
+        self.assertEqual(result["budget"]["background_work"], "defer")
+        warning = next(item for item in result["warnings"] if item["code"] == "memory_stall_pressure")
+        self.assertEqual(warning["level"], "warning")
+        self.assertIn("full memory stalls", warning["message"])
+
+    def test_hardware_current_does_not_treat_swap_use_alone_as_memory_pressure(self):
+        sample = {
+            "gpu_available": False, "ram_used_percent": 55,
+            "ram_available_bytes": 8 * 1024**3,
+            "swap_total_bytes": 8 * 1024**3, "swap_used_percent": 75,
+            "memory_psi_full_10": 0.0, "gpu_processes": [],
+        }
+        with patch("evo_core.api.sample_nvidia_smi", return_value=sample):
+            result = self._route("/api/v1/hardware/current", "GET")()
+        self.assertEqual(result["budget"]["background_work"], "limited")
+        self.assertNotIn("memory_stall_pressure", [item["code"] for item in result["warnings"]])
+
     def test_runtime_profiles_can_be_created_updated_and_estimated_without_launching(self):
         create = self._route("/api/v1/hardware/profiles", "POST")
         model_file = Path(self.temp.name) / "qwen-test.gguf"

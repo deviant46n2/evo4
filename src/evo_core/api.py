@@ -898,7 +898,11 @@ def create_app(config_path="config.toml", provider_name=None):
                       "cpu_utilization_percent": None, "cpu_logical_cores": None,
                       "load_average_1m": None, "load_average_5m": None, "load_average_15m": None,
                       "ram_used_mib": None, "ram_used_percent": None,
-                      "ram_total_bytes": None, "ram_available_bytes": None}
+                      "ram_total_bytes": None, "ram_available_bytes": None,
+                      "swap_total_bytes": None, "swap_available_bytes": None,
+                      "swap_used_bytes": None, "swap_used_mib": None, "swap_used_percent": None,
+                      "memory_psi_some_10": None, "memory_psi_some_60": None, "memory_psi_some_300": None,
+                      "memory_psi_full_10": None, "memory_psi_full_60": None, "memory_psi_full_300": None}
             telemetry_error = f"{type(exc).__name__}: {str(exc)[:240]}"
         warnings = []
         if sample.get("gpu_available"):
@@ -914,6 +918,10 @@ def create_app(config_path="config.toml", provider_name=None):
         if ram is not None and ram >= 90:
             warnings.append({"level": "warning", "code": "ram_pressure",
                              "message": "System memory is above 90%; defer large background tasks."})
+        memory_full_stall = sample.get("memory_psi_full_10")
+        if isinstance(memory_full_stall, (int, float)) and not isinstance(memory_full_stall, bool) and 1 <= memory_full_stall <= 100:
+            warnings.append({"level": "warning", "code": "memory_stall_pressure",
+                             "message": "Linux PSI reports at least 1% full memory stalls over 10 seconds; defer memory-heavy background work."})
         cpu = sample.get("cpu_utilization_percent")
         if cpu is not None and cpu >= 95:
             warnings.append({"level": "info", "code": "cpu_saturation",
