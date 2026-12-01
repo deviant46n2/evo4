@@ -27,13 +27,11 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
 
     def tearDown(self):
         for runtime_id in self.created:
-            try:
-                record = self.service.get(runtime_id)
-                if record and record["status"] not in {"stopped", "failed"}:
-                    # Restore the persisted guardian identity only in test cleanup.
-                    self.service.stop(runtime_id, grace_seconds=0.1)
-            except Exception:
-                pass
+            record = self.service.get(runtime_id)
+            if record and record["status"] not in {"stopped", "failed"}:
+                # Cleanup failures must fail the test instead of hiding leaked
+                # test-owned processes behind a broad exception handler.
+                self.service.stop(runtime_id, grace_seconds=0.1)
         self.db.close()
 
     def start_sleep(self, name="test runtime"):
@@ -121,21 +119,28 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
 
     def test_uncertain_guardian_fails_closed_without_signalling(self):
         record = self.start_sleep()
-        self.db.execute(
-            "UPDATE managed_runtimes SET guardian_start_ticks=guardian_start_ticks+1 WHERE id=?",
-            (record["id"],),
-        )
-        self.db.commit()
-        with self.assertRaisesRegex(RuntimeError, "ownership is uncertain"):
-            self.service.stop(record["id"], grace_seconds=0.1)
-        self.assertEqual(self.service.get(record["id"])["status"], "recovery_required")
-        # The real child remains alive because the altered identity prevented signalling.
-        os.kill(record["pid"], 0)
-        self.db.execute(
-            "UPDATE managed_runtimes SET guardian_start_ticks=guardian_start_ticks-1 WHERE id=?",
-            (record["id"],),
-        )
-        self.db.commit()
+        original_guardian_ticks = record["guardian_start_ticks"]
+        try:
+            self.db.execute(
+                "UPDATE managed_runtimes SET guardian_start_ticks=guardian_start_ticks+1 WHERE id=?",
+                (record["id"],),
+            )
+            self.db.commit()
+            with self.assertRaisesRegex(RuntimeError, "ownership is uncertain"):
+                self.service.stop(record["id"], grace_seconds=0.1)
+            self.assertEqual(self.service.get(record["id"])["status"], "recovery_required")
+            # The real child remains alive because the altered identity prevented signalling.
+            os.kill(record["pid"], 0)
+        finally:
+            # Restore the exact captured identity, then use the normal verified
+            # stop path. This is test cleanup, not a production ownership bypass.
+            self.db.execute(
+                "UPDATE managed_runtimes SET guardian_start_ticks=? WHERE id=?",
+                (original_guardian_ticks, record["id"]),
+            )
+            self.db.commit()
+        stopped = self.service.stop(record["id"], grace_seconds=0.1)
+        self.assertEqual(stopped["status"], "stopped")
 
     def test_stop_terminates_descendants_in_managed_group(self):
         with tempfile.TemporaryDirectory() as directory:
