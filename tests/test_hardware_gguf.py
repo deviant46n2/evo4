@@ -87,6 +87,14 @@ class GgufInspectionTests(unittest.TestCase):
         self.assertEqual(result["tensor_payload_bytes"], 136)
         self.assertTrue(result["tensor_payload_complete"])
 
+    def test_removed_runtime_repacked_types_are_named_but_not_estimated(self):
+        path = self.write(_gguf([
+            ("general.architecture", 8, _string("llama")),
+        ], [("removed.weight", (32,), 31, 0)]))
+        result = inspect_gguf(path)
+        self.assertEqual(result["unsupported_tensor_types"], ["Q4_0_4_4_REMOVED"])
+        self.assertIsNone(result["tensor_types"][0]["payload_bytes"])
+
     def test_current_ggml_q8_1_q2_0_and_f8_layouts(self):
         path = self.write(_gguf([
             ("general.architecture", 8, _string("llama")),
