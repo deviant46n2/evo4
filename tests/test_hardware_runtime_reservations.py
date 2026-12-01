@@ -3,6 +3,7 @@ import unittest
 from datetime import datetime, timezone
 
 from evo_experiments.scheduler import (
+    start_job,
     initialize_scheduler,
     reserve_runtime_resources,
     release_runtime_resources,
