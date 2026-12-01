@@ -1733,6 +1733,7 @@ function RuntimeProfilesPanel() {
   const projectionInputs=[form.layers,form.kv_heads,form.head_dim,form.key_bytes,form.value_bytes].map(value=>Number(value));
   const keyHeadBytes=kvCacheBytesPerHead(form.kv_cache_k,projectionInputs[2],projectionInputs[3]);
   const valueHeadBytes=kvCacheBytesPerHead(form.kv_cache_v,projectionInputs[2],projectionInputs[4]);
+  const projectionIssue=keyHeadBytes===null?("K cache "+form.kv_cache_k+" requires a head dimension divisible by "+KV_CACHE_BLOCK_LAYOUTS[form.kv_cache_k.trim().toLowerCase()][0]+"."):valueHeadBytes===null?("V cache "+form.kv_cache_v+" requires a head dimension divisible by "+KV_CACHE_BLOCK_LAYOUTS[form.kv_cache_v.trim().toLowerCase()][0]+"."):"";
   const projectionValid=projectionInputs.every(value=>Number.isSafeInteger(value)&&value>0)&&keyHeadBytes!==null&&valueHeadBytes!==null&&Number.isSafeInteger(keyHeadBytes+valueHeadBytes);
   const projectionContexts=[8192,16384,32768,65536,102400,131072];
   const currentContext=Number(form.context_size);
@@ -1773,6 +1774,7 @@ function RuntimeProfilesPanel() {
       <label>KV cache K type<input value={form.kv_cache_k} disabled={busy} onChange={event=>update("kv_cache_k",event.target.value)} maxLength={40} placeholder="e.g. q8_0 or f16"/></label>
       <label>KV cache V type<input value={form.kv_cache_v} disabled={busy} onChange={event=>update("kv_cache_v",event.target.value)} maxLength={40} placeholder="e.g. q8_0 or f16"/></label>
       <small>Known llama.cpp cache types use their actual quantization-block overhead in projections. Unknown labels fall back to the configured bytes per element. Storage estimates do not guarantee backend/kernel support for a K/V combination.</small>
+      {projectionIssue&&<small className="workspace-error">{projectionIssue}</small>}
       {numeric("batch_size","Batch size")}
       {numeric("ubatch_size","Micro-batch size")}
       <label className="scheduler-command">Notes<textarea value={form.notes} disabled={busy} onChange={event=>update("notes",event.target.value)} rows={2} maxLength={4000}/></label>
