@@ -1715,6 +1715,16 @@ function RuntimeProfilesPanel() {
     setEstimate(null);
   }
   const numeric=(key:keyof typeof form,label:string,step="1")=><label>{label}<input type="number" min="1" step={step} value={form[key]} disabled={busy} onChange={event=>update(key,event.target.value)}/></label>;
+  const projectionInputs=[form.layers,form.kv_heads,form.head_dim,form.key_bytes,form.value_bytes].map(value=>Number(value));
+  const projectionValid=projectionInputs.every(value=>Number.isSafeInteger(value)&&value>0);
+  const projectionContexts=[8192,16384,32768,65536,102400,131072];
+  const currentContext=Number(form.context_size);
+  if(Number.isSafeInteger(currentContext)&&currentContext>0&&!projectionContexts.includes(currentContext))projectionContexts.push(currentContext);
+  const kvProjections=projectionValid?projectionContexts.sort((a,b)=>a-b).map(context=>{
+    const bytes=BigInt(context)*BigInt(projectionInputs[0])*BigInt(projectionInputs[1])*BigInt(projectionInputs[2])*BigInt(projectionInputs[3]+projectionInputs[4]);
+    const mibValue=Number(bytes)/1048576*1.15;
+    return {context,mib:Number.isFinite(mibValue)?mibValue:null};
+  }):[];
   const budget=(key:"resident_vram_mib"|"estimated_ram_mib",label:string)=><label>{label}<input type="number" min="0" max="1000000" step="1" value={form[key]} disabled={busy} onChange={event=>update(key,event.target.value)} placeholder="Required for admission"/></label>;
   return <section className="workspace-panel">
     <div className="panel-toolbar"><div><h2>Runtime profiles</h2><p>Save model architecture and explicit memory budgets so resource estimates can be reused by the scheduler.</p></div><span className="run-status">ADVISORY ONLY</span></div>
@@ -1754,6 +1764,18 @@ function RuntimeProfilesPanel() {
       <small>These are suggestions only. Applying them updates the editor; save the profile to persist. Active context size and KV cache types are never inferred.</small>
       <button type="button" className="quiet-button" disabled={busy} onClick={applyInspection}>Apply detected architecture to editor</button>
       {inspection.limitations.map((item,index)=><small key={index}>{item}</small>)}
+    </div>}
+    {kvProjections.length>0&&<div className="budget-recommendation">
+      <strong>KV cache context planner</strong>
+      <span>Estimated cache allocation at common context lengths, using the current architecture and K/V element sizes.</span>
+      <div className="process-table">
+        <div className="process-row process-header"><span>Context</span><span>KV cache estimate</span></div>
+        {kvProjections.map(item=><div className="process-row" key={item.context}>
+          <strong>{item.context.toLocaleString()} tokens{item.context===currentContext?" · current":""}</strong>
+          <span>{item.mib==null?"Outside numeric range":mib(item.mib)}</span>
+        </div>)}
+      </div>
+      <small>KV cache only, with the existing 15% safety margin. This excludes model weights, runtime buffers, CUDA allocations, fragmentation, and offload effects; it is not a fit or VRAM-residency claim. Context lengths above the model's trained context may not be usable.</small>
     </div>}
     {estimate&&<div className="budget-recommendation">
       <strong>Fit assessment: {estimate.assessment}</strong>
