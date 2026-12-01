@@ -1,0 +1,86 @@
+import sqlite3
+import unittest
+from datetime import datetime, timezone
+
+from evo_experiments.scheduler import (
+    initialize_scheduler,
+    reserve_runtime_resources,
+    release_runtime_resources,
+    list_runtime_reservations,
+    create_job,
+    dispatch_jobs,
+)
+
+
+class ManagedRuntimeReservationTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.row_factory = sqlite3.Row
+        initialize_scheduler(self.db)
+        self.sample = {
+            "sampled_at": datetime.now(timezone.utc).isoformat(),
+            "gpu_memory_total_mib": 16384,
+            "gpu_memory_used_mib": 1000,
+            "ram_available_bytes": 12 * 1024**3,
+            "ram_used_percent": 35,
+            "cpu_logical_cores": 16,
+            "cpu_utilization_percent": 20,
+            "gpu_temperature_c": 50,
+        }
+
+    def tearDown(self):
+        self.db.close()
+
+    def test_runtime_reservation_is_durable_and_included_in_dispatch(self):
+        result = reserve_runtime_resources(
+            self.db, "runtime-a",
+            {"estimated_vram_mib": 8000, "estimated_ram_mib": 2048},
+            self.sample,
+        )
+        self.assertTrue(result["reserved"])
+        reservation = list_runtime_reservations(self.db)
+        self.assertEqual(len(reservation), 1)
+        self.assertEqual(reservation[0]["runtime_id"], "runtime-a")
+
+        job = create_job(self.db, {
+            "name": "competing job",
+            "estimated_vram_mib": 7000,
+            "estimated_ram_mib": 1024,
+        })
+        dispatched = dispatch_jobs(self.db, self.sample)
+        row = next(item for item in dispatched["jobs"] if item["id"] == job["id"])
+        self.assertEqual(row["status"], "queued")
+        self.assertEqual(row["last_decision"]["decision"], "defer")
+        self.assertGreater(
+            row["last_decision"].get("observed_vram_free_mib") or 0, 0)
+
+    def test_stale_telemetry_fails_closed_without_reservation(self):
+        sample = dict(self.sample)
+        sample["sampled_at"] = "2020-01-01T00:00:00+00:00"
+        result = reserve_runtime_resources(
+            self.db, "runtime-stale",
+            {"estimated_vram_mib": 1000, "estimated_ram_mib": 512},
+            sample,
+        )
+        self.assertFalse(result["reserved"])
+        self.assertEqual(result["decision"]["decision"], "unknown")
+        self.assertEqual(list_runtime_reservations(self.db), [])
+
+    def test_release_requires_verified_process_group_termination(self):
+        reserve_runtime_resources(
+            self.db, "runtime-release",
+            {"estimated_vram_mib": 1000, "estimated_ram_mib": 512},
+            self.sample,
+        )
+        with self.assertRaises(PermissionError):
+            release_runtime_resources(self.db, "runtime-release")
+        self.assertEqual(len(list_runtime_reservations(self.db)), 1)
+        self.assertTrue(release_runtime_resources(
+            self.db, "runtime-release", verified_stopped=True))
+        self.assertEqual(list_runtime_reservations(self.db), [])
+        self.assertFalse(release_runtime_resources(
+            self.db, "runtime-release", verified_stopped=True))
+
+
+if __name__ == "__main__":
+    unittest.main()
