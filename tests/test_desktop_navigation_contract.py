@@ -1630,7 +1630,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('@app.put("/api/v1/hardware/profiles/{profile_id}")', API)
         self.assertIn('@app.get("/api/v1/hardware/profiles/{profile_id}/estimate")', API)
         self.assertIn('if exists is None:', API)
-        self.assertIn('"fit_assessment":"unknown"', (ROOT / "src" / "evo_experiments" / "intelligence.py").read_text(encoding="utf-8"))
+        self.assertIn('fit_assessment = "unknown"', (ROOT / "src" / "evo_experiments" / "intelligence.py").read_text(encoding="utf-8"))
+        self.assertIn('"fit_assessment":fit_assessment', (ROOT / "src" / "evo_experiments" / "intelligence.py").read_text(encoding="utf-8"))
         self.assertIn("No runtime is started or changed.", AGENT_WORKSPACES)
 
 
