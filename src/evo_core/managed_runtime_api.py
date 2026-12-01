@@ -1,0 +1,185 @@
+"""Loopback API for explicitly approved Evo-managed inference runtimes."""
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+from pathlib import Path
+import threading
+from uuid import uuid4
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from evo_experiments.intelligence import kv_cache_estimate_for_profile
+from evo_experiments.monitor import sample_nvidia_smi
+from evo_experiments.runtime_lifecycle import (
+    ManagedRuntimeLifecycle, _safe_argv, initialize_runtime_lifecycle,
+)
+from evo_experiments.scheduler import (
+    reserve_runtime_resources, release_runtime_resources, list_runtime_reservations,
+)
+
+
+class RuntimeLaunchProposal(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    argv: list[str] = Field(min_items=1, max_items=128)
+    working_directory: str = Field(min_length=1, max_length=4096)
+    profile_id: str = Field(min_length=1, max_length=128)
+
+
+class RuntimeLaunchConfirmation(BaseModel):
+    proposal_id: str = Field(min_length=1, max_length=64)
+    approved: bool
+
+
+def build_managed_runtime_router(connection, lock):
+    router = APIRouter()
+    initialize_runtime_lifecycle(connection)
+
+    def reserve(runtime_id, estimates, profile_id):
+        try:
+            sample = sample_nvidia_smi()
+        except Exception:
+            sample = {}
+        with lock:
+            return reserve_runtime_resources(
+                connection, runtime_id, estimates, sample,
+                source_profile_id=profile_id,
+            )
+
+    def release(runtime_id, verified_stopped=False):
+        with lock:
+            return release_runtime_resources(
+                connection, runtime_id, verified_stopped=verified_stopped,
+            )
+
+    service = ManagedRuntimeLifecycle(
+        connection, lock=lock, reserve_resources=reserve,
+        release_resources=release,
+    )
+    with lock:
+        service.recover()
+
+    proposal_lock = threading.RLock()
+    proposals = {}
+
+    @router.get("/api/v1/hardware/managed-runtimes")
+    def managed_runtime_list():
+        with lock:
+            return {
+                "items": service.list(),
+                "resource_reservations": list_runtime_reservations(connection),
+                "ownership_model": "Evo-created process groups only",
+            }
+
+    @router.post("/api/v1/hardware/managed-runtimes/proposals")
+    def managed_runtime_propose(payload: RuntimeLaunchProposal):
+        try:
+            _safe_argv(payload.argv)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        directory = Path(payload.working_directory).expanduser()
+        if not directory.is_absolute() or not directory.is_dir():
+            raise HTTPException(status_code=422, detail="Working directory must be an existing absolute directory")
+        with lock:
+            row = connection.execute(
+                "SELECT * FROM runtime_profiles WHERE id=?", (payload.profile_id,)
+            ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Runtime profile not found")
+        profile = dict(row)
+        kv_mib, kv_method = kv_cache_estimate_for_profile(profile)
+        resident = profile.get("resident_vram_mib")
+        ram = profile.get("estimated_ram_mib")
+        if kv_mib is None or not isinstance(resident, (int, float)) or not isinstance(ram, (int, float)):
+            raise HTTPException(
+                status_code=422,
+                detail="The selected profile needs a complete resident VRAM estimate, RAM estimate, and valid KV-cache architecture.",
+            )
+        estimates = {
+            "estimated_vram_mib": float(resident) + kv_mib,
+            "estimated_ram_mib": float(ram),
+            "estimated_cpu_cores": profile.get("estimated_cpu_cores"),
+        }
+        fingerprint_payload = {
+            "name": payload.name.strip(), "argv": payload.argv,
+            "working_directory": str(directory.resolve()),
+            "profile_id": payload.profile_id,
+            "profile_updated_at": profile.get("updated_at"),
+            "resource_estimates": estimates,
+        }
+        fingerprint = hashlib.sha256(
+            json.dumps(fingerprint_payload, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        proposal_id = uuid4().hex
+        expires = datetime.now(timezone.utc) + timedelta(minutes=2)
+        with proposal_lock:
+            proposals[proposal_id] = {
+                "payload": fingerprint_payload, "fingerprint": fingerprint,
+                "expires_at": expires,
+            }
+        return {
+            "proposal_id": proposal_id,
+            "expires_at": expires.isoformat(),
+            "approval_required": True,
+            "name": payload.name.strip(),
+            "command": Path(payload.argv[0]).name,
+            "working_directory": str(directory.resolve()),
+            "profile": {"id": profile["id"], "name": profile["name"],
+                        "model": profile["model"], "runtime": profile["runtime"],
+                        "updated_at": profile.get("updated_at")},
+            "resource_estimates": estimates,
+            "kv_cache_estimate_mib": kv_mib,
+            "kv_cache_method": kv_method,
+            "fingerprint": fingerprint,
+            "limitations": [
+                "No process is started by creating a proposal.",
+                "Admission is rechecked against fresh telemetry when approval is confirmed.",
+                "Process survival is not an application readiness check.",
+            ],
+        }
+
+    @router.post("/api/v1/hardware/managed-runtimes/confirm")
+    def managed_runtime_confirm(payload: RuntimeLaunchConfirmation):
+        with proposal_lock:
+            proposal = proposals.pop(payload.proposal_id, None)
+        if proposal is None:
+            raise HTTPException(status_code=404, detail="Runtime proposal not found or already consumed")
+        if not payload.approved:
+            return {"approved": False, "status": "declined"}
+        if datetime.now(timezone.utc) >= proposal["expires_at"]:
+            raise HTTPException(status_code=409, detail="Runtime proposal expired; create a new proposal")
+        spec = proposal["payload"]
+        with lock:
+            row = connection.execute(
+                "SELECT updated_at FROM runtime_profiles WHERE id=?", (spec["profile_id"],)
+            ).fetchone()
+        if row is None or row["updated_at"] != spec["profile_updated_at"]:
+            raise HTTPException(status_code=409, detail="Runtime profile changed after proposal; review a new proposal")
+        try:
+            record = service.create(
+                spec["name"], spec["argv"], spec["working_directory"],
+                authorized=True, resource_estimates=spec["resource_estimates"],
+                source_profile_id=spec["profile_id"],
+            )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"approved": True, "runtime": record}
+
+    @router.post("/api/v1/hardware/managed-runtimes/{runtime_id}/stop")
+    def managed_runtime_stop(runtime_id: str):
+        try:
+            return service.stop(runtime_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @router.post("/api/v1/hardware/managed-runtimes/recover")
+    def managed_runtime_recover():
+        with lock:
+            return {"results": service.recover(), "items": service.list()}
+
+    router.state = {"service": service, "proposals": proposals}
+    return router
