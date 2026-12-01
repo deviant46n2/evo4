@@ -108,6 +108,25 @@ def _verify_guardian(record, proc_root="/proc"):
     ))
 
 
+def _live_group_members(group_id, proc_root="/proc"):
+    """Return non-zombie PIDs still present in a dedicated managed process group."""
+    members = []
+    try:
+        entries = list(Path(proc_root).iterdir())
+    except OSError:
+        return None
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = _proc_stat(int(entry.name), proc_root)
+        except (OSError, ValueError, TypeError):
+            continue
+        if stat["pgrp"] == int(group_id) and stat["state"] != "Z":
+            members.append(int(entry.name))
+    return members
+
+
 def _safe_argv(argv):
     if not isinstance(argv, (list, tuple)) or not 1 <= len(argv) <= 128:
         raise ValueError("argv must contain 1-128 arguments")
@@ -376,17 +395,30 @@ class ManagedRuntimeLifecycle:
             raise RuntimeError("guardian identity changed during stop; ownership is uncertain")
         guardian = self._guardians.pop(runtime_id, None)
         child = self._children.pop(runtime_id, None)
-        if child is not None:
+        wait_errors = []
+        for label, handle in (("runtime", child), ("guardian", guardian)):
+            if handle is None:
+                continue
             try:
-                child.wait(timeout=3)
+                handle.wait(timeout=3)
             except subprocess.TimeoutExpired:
-                pass
-        if guardian is not None:
-            try:
-                guardian.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                pass
+                wait_errors.append(label + " process did not exit within the reap timeout")
+        remaining = _live_group_members(group_id, self.proc_root)
         stamp = _now()
+        if remaining is None or remaining:
+            detail = ("Could not inspect the managed process group after SIGKILL."
+                      if remaining is None else
+                      "Processes remain in the managed group after SIGKILL: " +
+                      ", ".join(str(pid) for pid in remaining[:20]))
+            if wait_errors:
+                detail += " " + "; ".join(wait_errors)
+            with self.lock:
+                self.connection.execute(
+                    "UPDATE managed_runtimes SET status='recovery_required',updated_at=?,error=? WHERE id=?",
+                    (stamp, detail[:500], runtime_id),
+                )
+                self.connection.commit()
+            raise RuntimeError("managed process group did not fully terminate; recovery is required")
         with self.lock:
             self.connection.execute(
                 "UPDATE managed_runtimes SET status='stopped',updated_at=?,stopped_at=?,error='' WHERE id=?",
