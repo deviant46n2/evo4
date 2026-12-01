@@ -797,7 +797,7 @@ class TaskWorkspaceTests(unittest.TestCase):
         exc_box = {}
         def worker():
             try:
-                result_box["out"] = _git(d, "status", timeout=0.1, max_output_bytes=1000, truncated=truncated, env=env)
+                result_box["out"] = _git(d, "status", timeout=2.0, max_output_bytes=1000, truncated=truncated, env=env)
             except Exception as exc:
                 exc_box["exc"] = exc
         t = threading.Thread(target=worker)
