@@ -75,7 +75,7 @@ class WorkloadSchedulerTests(unittest.TestCase):
         self.assertTrue(history[0]["capacity_snapshot"]["sampled_at"])
         self.assertTrue(history[0]["capacity_snapshot"]["telemetry_fresh"])
         self.assertEqual(history[0]["capacity_snapshot"]["telemetry_age_seconds"], 3.0)
-        saved = next(item for item in list_jobs(self.db)["jobs"] if item["id"] == job["id"])
+        saved = next(item for item in list_jobs(self.db, now=self.now)["jobs"] if item["id"] == job["id"])
         self.assertTrue(saved["last_decision"]["telemetry_fresh"])
         self.assertEqual(saved["last_decision"]["telemetry_age_seconds"], 3.0)
 
