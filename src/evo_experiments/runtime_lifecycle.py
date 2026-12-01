@@ -213,6 +213,7 @@ class ManagedRuntimeLifecycle:
             self.connection.commit()
         guardian = None
         child = None
+        identity = None
         try:
             guardian = self.popen(
                 [sys.executable, "-c",
@@ -256,9 +257,12 @@ class ManagedRuntimeLifecycle:
         except Exception as exc:
             if guardian is not None:
                 try:
-                    if guardian.poll() is None and _guardian_identity(guardian.pid, self.proc_root) == identity:
-                        os.killpg(guardian.pid, signal.SIGKILL)
-                except (OSError, ValueError, UnboundLocalError):
+                    if guardian.poll() is None:
+                        if identity is not None and _guardian_identity(guardian.pid, self.proc_root) == identity:
+                            os.killpg(guardian.pid, signal.SIGKILL)
+                        else:
+                            guardian.kill()
+                except (OSError, ValueError):
                     pass
                 try:
                     guardian.wait(timeout=3)
