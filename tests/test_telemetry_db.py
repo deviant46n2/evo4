@@ -31,6 +31,7 @@ class TelemetryPersistenceTests(unittest.TestCase):
                     "memory_psi_some_10": 2.5, "memory_psi_some_60": 1.2,
                     "memory_psi_some_300": 0.5, "memory_psi_full_10": 0.75,
                     "memory_psi_full_60": 0.25, "memory_psi_full_300": 0.1,
+                    "swap_used_mib": 32768, "swap_used_percent": 50,
                 })
                 row = db.connection.execute("SELECT * FROM resource_samples").fetchone()
                 self.assertEqual(row["cpu_utilization_percent"], 40)
@@ -40,6 +41,8 @@ class TelemetryPersistenceTests(unittest.TestCase):
                 self.assertEqual(row["memory_psi_some_10"], 2.5)
                 self.assertEqual(row["memory_psi_full_10"], 0.75)
                 self.assertEqual(row["memory_psi_full_300"], 0.1)
+                self.assertEqual(row["swap_used_mib"], 32768)
+                self.assertEqual(row["swap_used_percent"], 50)
             finally:
                 db.close()
 
@@ -75,6 +78,8 @@ class TelemetryPersistenceTests(unittest.TestCase):
                 self.assertIn("ram_used_percent", columns)
                 self.assertIn("memory_psi_some_10", columns)
                 self.assertIn("memory_psi_full_300", columns)
+                self.assertIn("swap_used_mib", columns)
+                self.assertIn("swap_used_percent", columns)
                 legacy = db.connection.execute("SELECT id,gpu_name,gpu_memory_used_mib,memory_psi_full_10 FROM resource_samples WHERE id=7").fetchone()
                 self.assertEqual((legacy["id"],legacy["gpu_name"],legacy["gpu_memory_used_mib"]),(7,"Legacy GPU",1234))
                 self.assertIsNone(legacy["memory_psi_full_10"])
