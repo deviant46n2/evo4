@@ -1765,8 +1765,8 @@ function RuntimeProfilesPanel() {
       {numeric("layers","Model layers")}
       {numeric("kv_heads","KV heads")}
       {numeric("head_dim","Head dimension")}
-      {numeric("key_bytes","KV key bytes per element")}
-      {numeric("value_bytes","KV value bytes per element")}
+      {numeric("key_bytes","KV key fallback bytes per element")}
+      {numeric("value_bytes","KV value fallback bytes per element")}
       {budget("resident_vram_mib","Estimated resident model VRAM (MiB, excluding KV cache)")}
       {budget("estimated_ram_mib","Estimated total host RAM (MiB)")}
       <label>Estimated CPU demand (core equivalents)<input type="number" min="0" max="256" step="0.1" value={form.estimated_cpu_cores} disabled={busy} onChange={event=>update("estimated_cpu_cores",event.target.value)} placeholder="Optional; reused by scheduler"/></label>
