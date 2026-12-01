@@ -1598,7 +1598,7 @@ type RuntimeProfile = {
 type RuntimeProfileEstimate = {
   profile: {id:string;name:string;model:string;runtime:string};
   estimate: {model_file_mib:number|null;model_weights_mib:number|null;kv_cache_mib_estimate:number|null;kv_cache_method:string;vram_free_mib:number|null;ram_free_mib:number|null;fit_assessment:string;warnings:string[]};
-  admission_estimate: {estimated_vram_mib:number|null;estimated_ram_mib:number|null;resource_estimates_complete:boolean;basis:string};
+  admission_estimate: {estimated_vram_mib:number|null;estimated_ram_mib:number|null;resource_estimates_complete:boolean;ready_for_cpu_admission:boolean;basis:string};
   telemetry_error: string|null; assessment: string; limitations: string[];
 };
 const optionalNumber = (value: string): number | null => value.trim() ? Number(value) : null;
