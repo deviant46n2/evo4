@@ -1,9 +1,19 @@
 """Safe, advisory-only resource intelligence for Evo."""
 from pathlib import Path
+import math
 import time
 
 RUNTIMES = {"llama-server":"llama.cpp", "ollama":"ollama", "vllm":"vLLM",
             "lmstudio":"LM Studio", "lm-studio":"LM Studio", "aphrodite":"Aphrodite"}
+
+
+def _finite_number(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 def discover_runtimes(gpu_processes=None, configured=None, proc_root="/proc"):
     """Identify process names only. Never read argv, environ or command-line secrets."""
@@ -46,9 +56,11 @@ def estimate_runtime(profile,sample):
     size=profile.get("model_file_bytes")
     weights=round(size/1048576,1) if isinstance(size,int) and size>0 else None
     vram=None
-    if sample.get("gpu_memory_total_mib") is not None and sample.get("gpu_memory_used_mib") is not None:
+    if _finite_number(sample.get("gpu_memory_total_mib")) and sample["gpu_memory_total_mib"] > 0 and _finite_number(sample.get("gpu_memory_used_mib")) and sample["gpu_memory_used_mib"] >= 0:
         vram=max(0,sample["gpu_memory_total_mib"]-sample["gpu_memory_used_mib"])
     ram=sample.get("ram_available_bytes")
+    if not _finite_number(ram) or ram < 0:
+        ram = None
     return {"model_file_mib":weights,"model_weights_mib":weights,
       "kv_cache_mib_estimate":kv,
       "kv_cache_method":"architecture-derived K+V estimate with 15% margin" if kv is not None else "unknown: supply architecture dimensions and KV element sizes",
@@ -68,26 +80,24 @@ def assess_workload(sample,workload,reserve_vram_mib=1024,reserve_ram_mib=2048):
     total=sample.get("gpu_memory_total_mib")
     used=sample.get("gpu_memory_used_mib")
     free_vram=None
-    if (isinstance(total,(int,float)) and not isinstance(total,bool) and total>0
-            and isinstance(used,(int,float)) and not isinstance(used,bool) and used>=0):
+    if (_finite_number(total) and total > 0 and _finite_number(used) and used >= 0):
         free_vram=max(0,total-used)
     ram_bytes=sample.get("ram_available_bytes")
-    free_ram=(ram_bytes/1048576 if isinstance(ram_bytes,(int,float))
-              and not isinstance(ram_bytes,bool) and ram_bytes>=0 else None)
+    free_ram=(ram_bytes/1048576 if _finite_number(ram_bytes) and ram_bytes >= 0 else None)
     reasons=[]
     decision="allow"
     if interactive:
         reasons.append("Interactive work is prioritized; this advisory check never preempts other processes.")
     else:
         # Host RAM is relevant to every background workload, including CPU-only work.
-        if free_ram is None or not isinstance(ram_demand,(int,float)) or isinstance(ram_demand,bool):
+        if free_ram is None or not _finite_number(ram_demand) or ram_demand < 0:
             decision="unknown"
             reasons.append("Host RAM headroom or workload RAM estimate is unknown.")
         elif free_ram-reserve_ram_mib<ram_demand:
             decision="defer"
             reasons.append("Estimated RAM demand would consume the protected reserve.")
         if decision=="allow" and gpu:
-            if free_vram is None or not isinstance(demand,(int,float)) or isinstance(demand,bool):
+            if free_vram is None or not _finite_number(demand) or demand < 0:
                 decision="unknown"
                 reasons.append("GPU headroom or workload VRAM estimate is unknown.")
             elif free_vram-reserve_vram_mib<demand:
@@ -96,10 +106,10 @@ def assess_workload(sample,workload,reserve_vram_mib=1024,reserve_ram_mib=2048):
         if decision=="allow":
             temperature=sample.get("gpu_temperature_c")
             ram_percent=sample.get("ram_used_percent")
-            if isinstance(temperature,(int,float)) and temperature>=85:
+            if _finite_number(temperature) and temperature>=85:
                 decision="defer"
                 reasons.append("GPU temperature is at or above 85°C.")
-            elif isinstance(ram_percent,(int,float)) and ram_percent>=90:
+            elif _finite_number(ram_percent) and ram_percent>=90:
                 decision="defer"
                 reasons.append("System RAM usage is at or above 90%.")
             else:
@@ -160,7 +170,7 @@ def save_profile(connection,profile):
             raise ValueError(key+" must be a positive integer")
     for key in ("resident_vram_mib","estimated_ram_mib"):
         v=values[key]
-        if v is not None and (isinstance(v,bool) or not isinstance(v,(int,float)) or not 0<=v<=1000000):
+        if v is not None and (not _finite_number(v) or not 0<=v<=1000000):
             raise ValueError(key+" must be between 0 and 1000000 MiB")
     connection.execute("""INSERT INTO runtime_profiles
       (id,name,model,model_file,runtime,context_size,layers,kv_heads,head_dim,key_bytes,value_bytes,
