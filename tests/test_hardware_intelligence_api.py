@@ -37,7 +37,7 @@ class HardwareIntelligenceApiTests(unittest.TestCase):
 
     def test_profile_cpu_estimate_validation_and_legacy_migration(self):
         with self.assertRaises(ValueError):
-            save_profile(self.lab_db.connection, {"name":"invalid-cpu","estimated_cpu_cores":float("inf")})
+            save_profile(self.app.state.lab_db.connection, {"name":"invalid-cpu","estimated_cpu_cores":float("inf")})
         legacy = sqlite3.connect(":memory:")
         legacy.execute("""CREATE TABLE runtime_profiles (
             id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, model TEXT NOT NULL DEFAULT '',
