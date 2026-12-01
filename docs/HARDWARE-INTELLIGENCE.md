@@ -148,3 +148,8 @@ The Runtime Profiles context planner now optionally combines each KV-cache proje
 GGUF inspection now calculates packed tensor payload bytes for tensor encodings with explicitly supported GGML block layouts. The calculation uses tensor shapes and the encoding's elements-per-block and bytes-per-block; it reads no tensor payload data. The result includes parameter coverage and names any tensor types or shapes whose storage layout is not supported. Unknown/new encodings and shapes that do not fit complete blocks are left unestimated rather than guessed.
 
 The payload total excludes inter-tensor alignment padding, metadata, runtime buffers, allocator overhead, and offload effects. It describes model tensor storage in the GGUF representation, not actual resident VRAM or host RAM. It must not be copied into the profile's resident-VRAM field as though it were a measured runtime allocation.
+
+
+## Hardware Intelligence v15: GGUF tensor storage breakdown
+
+The GGUF inspection panel can expand a per-encoding breakdown for the 16 largest tensor-type groups. Each row shows tensor count, parameter count/share, and calculated packed payload bytes where the entire group is supported. A group remains unestimated if any tensor in it has an unknown encoding or an invalid block-aligned shape. This breakdown is explanatory and does not change runtime profiles or convert file payload size into resident memory.

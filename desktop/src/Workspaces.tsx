@@ -1769,6 +1769,17 @@ function RuntimeProfilesPanel() {
       <small>Tensor type mix (parameter share): {inspection.tensor_types.map(item=>item.type+" "+(item.parameter_share_percent??0).toFixed(1)+"%").join(" · ")||"unavailable"}</small>
       <small>{inspection.tensor_payload_complete?"Calculated GGUF tensor payload":"Known GGUF tensor payload (partial)"}: {(inspection.tensor_payload_bytes/1048576).toFixed(1)} MiB · {inspection.tensor_payload_parameter_coverage_percent==null?"coverage unknown":inspection.tensor_payload_parameter_coverage_percent.toFixed(1)+"% of parameters covered"}</small>
       {inspection.unsupported_tensor_types.length>0&&<small>Unestimated tensor encodings or block shapes: {inspection.unsupported_tensor_types.join(", ")}</small>}
+      <details className="tensor-breakdown">
+        <summary>Per-encoding tensor storage (largest 16 groups)</summary>
+        <div className="process-table">
+          {inspection.tensor_types.map(item=><div className="process-row" key={item.type}>
+            <strong>{item.type}</strong>
+            <span>{item.tensor_count.toLocaleString()} tensors · {(item.parameter_count/1e9).toFixed(3)}B parameters · {(item.parameter_share_percent??0).toFixed(1)}% of parameters</span>
+            <span>{item.payload_bytes==null?"Payload unestimated":(item.payload_bytes/1048576).toFixed(1)+" MiB calculated"}</span>
+          </div>)}
+        </div>
+        <small>Groups are ordered by parameter count. A group's payload is shown only when every tensor in that encoding group has a supported, block-aligned layout. The list is limited to the 16 largest groups.</small>
+      </details>
       <small>Tensor payload bytes account for supported GGML block layouts only; unknown/new encodings are left unestimated. This excludes alignment padding, metadata, runtime overhead, and GPU offload, so it is not a resident-VRAM estimate. These are suggestions only. Applying them updates the editor; save the profile to persist. Active context size and KV cache types are never inferred.</small>
       <button type="button" className="quiet-button" disabled={busy} onClick={applyInspection}>Apply detected architecture to editor</button>
       {inspection.limitations.map((item,index)=><small key={index}>{item}</small>)}
