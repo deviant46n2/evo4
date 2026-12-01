@@ -191,6 +191,7 @@ class ManagedRuntimeLifecycle:
                  "starting", stamp, stamp),
             )
             self.connection.commit()
+        guardian = None
         try:
             guardian = self.popen(
                 [sys.executable, "-c",
@@ -228,6 +229,13 @@ class ManagedRuntimeLifecycle:
             self._guardians[runtime_id] = guardian
             return self.get(runtime_id)
         except Exception as exc:
+            if guardian is not None:
+                try:
+                    if guardian.poll() is None:
+                        os.kill(guardian.pid, signal.SIGKILL)
+                    guardian.wait(timeout=3)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
             stamp = _now()
             with self.lock:
                 self.connection.execute(
