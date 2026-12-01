@@ -136,6 +136,41 @@ def _gpu_processes(binary):
         return None
 
 
+
+def _decode_gpu_clock_events(value):
+    """Decode NVIDIA's clock-event bitmask while preserving textual driver output."""
+    if value is None:
+        return None
+    raw = str(value).strip()
+    if not raw or raw.casefold() in {"n/a", "[not supported]"}:
+        return None
+    try:
+        try:
+            mask = int(raw, 0)
+        except ValueError:
+            mask = int(raw, 10)
+    except ValueError:
+        return "None active" if raw.casefold() == "not active" else raw
+    if mask < 0:
+        return None
+    flags = (
+        (0x001, "GPU idle"),
+        (0x002, "Application clocks setting"),
+        (0x004, "Software power cap"),
+        (0x008, "Hardware slowdown"),
+        (0x010, "Sync boost"),
+        (0x020, "Software thermal slowdown"),
+        (0x040, "Hardware thermal slowdown"),
+        (0x080, "Hardware power brake"),
+        (0x100, "Display clocks setting"),
+    )
+    names = [label for bit, label in flags if mask & bit]
+    unknown = mask & ~sum(bit for bit, _ in flags)
+    if unknown:
+        names.append("Unknown event flags 0x" + format(unknown, "x"))
+    return "; ".join(names) if names else "None active"
+
+
 def sample_nvidia_smi():
     collection_started = time.monotonic()
     sample = {
@@ -204,7 +239,7 @@ def sample_nvidia_smi():
                         sample["gpu_graphics_clock_mhz"] = optional_number(values[0])
                         sample["gpu_memory_clock_mhz"] = optional_number(values[1])
                         sample["gpu_power_limit_w"] = optional_number(values[2])
-                        sample["gpu_throttle_reasons"] = values[3] if values[3] and values[3].casefold() not in {"n/a", "[not supported]"} else None
+                        sample["gpu_throttle_reasons"] = _decode_gpu_clock_events(values[3])
                 except (subprocess.SubprocessError, OSError, IndexError):
                     pass
         except (subprocess.SubprocessError, OSError, IndexError):
