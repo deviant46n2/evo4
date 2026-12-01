@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS managed_runtimes (
  working_directory TEXT NOT NULL,
  status TEXT NOT NULL,
  pid INTEGER,
+ process_start_ticks INTEGER,
  process_group_id INTEGER,
  guardian_pid INTEGER,
  guardian_start_ticks INTEGER,
@@ -81,6 +82,16 @@ def _guardian_identity(pid, proc_root="/proc"):
     }
 
 
+def _verify_runtime_process(record, proc_root="/proc"):
+    try:
+        stat = _proc_stat(record["pid"], proc_root)
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+    return (stat["state"] != "Z"
+            and stat["pgrp"] == int(record["process_group_id"])
+            and stat["start_ticks"] == int(record["process_start_ticks"]))
+
+
 def _verify_guardian(record, proc_root="/proc"):
     try:
         current = _guardian_identity(record["guardian_pid"], proc_root)
@@ -123,6 +134,9 @@ def _safe_environment():
 
 def initialize_runtime_lifecycle(connection):
     connection.execute(TABLE_SQL)
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(managed_runtimes)")}
+    if "process_start_ticks" not in columns:
+        connection.execute("ALTER TABLE managed_runtimes ADD COLUMN process_start_ticks INTEGER")
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_managed_runtimes_status ON managed_runtimes(status, updated_at)"
     )
@@ -217,13 +231,16 @@ class ManagedRuntimeLifecycle:
                     pass
                 guardian.wait(timeout=3)
                 raise RuntimeError("runtime exited before startup grace period elapsed")
+            child_stat = _proc_stat(child.pid, self.proc_root)
+            if child_stat["pgrp"] != guardian.pid or child_stat["state"] == "Z":
+                raise RuntimeError("runtime process did not join its verified guardian process group")
             stamp = _now()
             with self.lock:
                 self.connection.execute(
-                    """UPDATE managed_runtimes SET status='running',pid=?,process_group_id=?,
+                    """UPDATE managed_runtimes SET status='running',pid=?,process_start_ticks=?,process_group_id=?,
                        guardian_pid=?,guardian_start_ticks=?,guardian_exe_device=?,guardian_exe_inode=?,
                        started_at=?,updated_at=?,error='' WHERE id=? AND status='starting'""",
-                    (child.pid, guardian.pid, identity["guardian_pid"],
+                    (child.pid, child_stat["start_ticks"], guardian.pid, identity["guardian_pid"],
                      identity["guardian_start_ticks"], identity["guardian_exe_device"],
                      identity["guardian_exe_inode"], stamp, stamp, runtime_id),
                 )
@@ -232,6 +249,11 @@ class ManagedRuntimeLifecycle:
             self._children[runtime_id] = child
             return self.get(runtime_id)
         except Exception as exc:
+            if child is not None:
+                try:
+                    child.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    pass
             if guardian is not None:
                 try:
                     if guardian.poll() is None:
@@ -256,7 +278,9 @@ class ManagedRuntimeLifecycle:
             ).fetchall()
         for row in rows:
             record = dict(row)
-            if _verify_guardian(record, self.proc_root):
+            guardian_valid = _verify_guardian(record, self.proc_root)
+            runtime_valid = guardian_valid and _verify_runtime_process(record, self.proc_root)
+            if runtime_valid:
                 with self.lock:
                     self.connection.execute(
                         "UPDATE managed_runtimes SET status='running',updated_at=?,error='' WHERE id=? AND status='recovery_required'",
@@ -265,7 +289,17 @@ class ManagedRuntimeLifecycle:
                     self.connection.commit()
                 result = "running"
             else:
-                # No signal, attach, retry, or relaunch when guardian identity is uncertain.
+                # No signal, attach, retry, or relaunch when either identity is uncertain.
+                reason = ("Runtime process is no longer present in its owned group; "
+                          "guardian remains available for an explicit stop."
+                          if guardian_valid else
+                          "Guardian ownership could not be verified; no process action was taken.")
+                with self.lock:
+                    self.connection.execute(
+                        "UPDATE managed_runtimes SET status='recovery_required',updated_at=?,error=? WHERE id=?",
+                        (_now(), reason, record["id"]),
+                    )
+                    self.connection.commit()
                 result = "recovery_required"
             results.append({"id": record["id"], "status": result})
         return results
