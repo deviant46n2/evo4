@@ -162,7 +162,6 @@ class HardwareApiTests(unittest.TestCase):
             "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 1000,
             "ram_available_bytes": 8 * 1024**3, "ram_used_percent": 40,
             "sampled_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-            "sampled_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         }
         with patch("evo_core.api.sample_nvidia_smi", return_value=sample):
             self._route("/api/v1/hardware/scheduler/dispatch", "POST")()
@@ -188,7 +187,6 @@ class HardwareApiTests(unittest.TestCase):
             "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 2000,
             "ram_available_bytes": 8 * 1024**3, "ram_used_percent": 50,
             "gpu_temperature_c": 55,
-            "sampled_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             "sampled_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         }
         with patch("evo_core.api.sample_nvidia_smi", return_value=sample):
