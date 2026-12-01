@@ -121,9 +121,9 @@ class HardwareMonitorTests(unittest.TestCase):
 
     def test_gpu_fan_probe_failure_does_not_hide_clock_telemetry(self):
         responses = [
-            SimpleNamespace(stdout="NVIDIA Test, 50, 4096, 16384, 65, 180\\n"),
-            SimpleNamespace(stdout="123, llama-server, 3000\\n"),
-            SimpleNamespace(stdout="2400, 2350, 9000, 300, 72, 0x0000000000000004\\n"),
+            SimpleNamespace(stdout="NVIDIA Test, 50, 4096, 16384, 65, 180\n"),
+            SimpleNamespace(stdout="123, llama-server, 3000\n"),
+            SimpleNamespace(stdout="2400, 2350, 9000, 300, 72, 0x0000000000000004\n"),
             __import__("subprocess").CalledProcessError(1, "nvidia-smi"),
         ]
         with patch("evo_experiments.monitor.shutil.which", return_value="/usr/bin/nvidia-smi"), \\
