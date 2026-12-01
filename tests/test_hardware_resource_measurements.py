@@ -28,6 +28,31 @@ class ResourceMeasurementTests(unittest.TestCase):
         self.assertIsNone(result["peaks"]["cpu_utilization_percent"])
         self.assertIn("not attributable", result["attribution"])
 
+    def test_summary_reports_probe_quality_and_per_metric_coverage(self):
+        result = summarize_resource_samples([
+            {"gpu_memory_used_mib": 100, "ram_used_mib": 500},
+            {"gpu_memory_used_mib": 150},
+            {"ram_used_mib": 600},
+        ], errors=1)
+        self.assertEqual(result["sampling_quality"], "probe_errors")
+        self.assertEqual(result["sample_attempts"], 4)
+        self.assertEqual(result["sample_success_rate_percent"], 75.0)
+        self.assertEqual(result["metric_sample_counts"]["gpu_memory_used_mib"], 2)
+        self.assertEqual(result["metric_sample_counts"]["ram_used_mib"], 2)
+        self.assertEqual(result["metric_sample_counts"]["gpu_temperature_c"], 0)
+
+    def test_summary_distinguishes_single_sample_and_no_samples(self):
+        single = summarize_resource_samples([{"ram_used_mib": 10}])
+        self.assertEqual(single["sampling_quality"], "single_sample")
+        self.assertEqual(single["sample_success_rate_percent"], 100.0)
+        empty = summarize_resource_samples([], errors=2)
+        self.assertEqual(empty["sampling_quality"], "probe_errors")
+        self.assertEqual(empty["sample_count"], 0)
+        self.assertEqual(empty["sample_success_rate_percent"], 0.0)
+        no_attempts = summarize_resource_samples([])
+        self.assertEqual(no_attempts["sampling_quality"], "no_samples")
+        self.assertIsNone(no_attempts["sample_success_rate_percent"])
+
     def test_collector_samples_immediately_and_stops_cleanly(self):
         calls = []
         def sample():

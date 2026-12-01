@@ -19,6 +19,7 @@ _METRICS = (
 def summarize_resource_samples(samples, *, errors=0, interval_seconds=1.0):
     """Return a compact, JSON-safe peak summary from system telemetry samples."""
     peaks = {key: None for key in _METRICS}
+    metric_sample_counts = {key: 0 for key in _METRICS}
     first = last = None
     count = 0
     for sample in samples:
@@ -36,13 +37,29 @@ def summarize_resource_samples(samples, *, errors=0, interval_seconds=1.0):
                 continue
             if not math.isfinite(value) or value < 0:
                 continue
+            metric_sample_counts[key] += 1
             current = peaks[key]
             peaks[key] = value if current is None else max(current, value)
+    attempts = count + max(0, int(errors))
+    if attempts == 0:
+        quality = "no_samples"
+    elif errors > 0:
+        quality = "probe_errors"
+    elif count < 2:
+        quality = "single_sample"
+    else:
+        quality = "multi_sample_no_probe_errors"
     return {
         "scope": "system_wide",
         "attribution": "host-wide telemetry; not attributable to this process",
         "sample_count": count,
         "sample_errors": max(0, int(errors)),
+        "sample_attempts": attempts,
+        "sample_success_rate_percent": (
+            round(count / attempts * 100, 1) if attempts else None
+        ),
+        "sampling_quality": quality,
+        "metric_sample_counts": metric_sample_counts,
         "sample_interval_seconds": float(interval_seconds),
         "first_sampled_at": first,
         "last_sampled_at": last,
