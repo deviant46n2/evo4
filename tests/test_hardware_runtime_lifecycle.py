@@ -1,0 +1,121 @@
+import os
+from pathlib import Path
+import signal
+import sqlite3
+import subprocess
+import sys
+import time
+import unittest
+
+from evo_experiments.runtime_lifecycle import (
+    ManagedRuntimeLifecycle,
+    initialize_runtime_lifecycle,
+)
+
+
+@unittest.skipUnless(sys.platform.startswith("linux") and Path("/proc").is_dir(),
+                     "managed runtime ownership currently requires Linux procfs")
+class ManagedRuntimeLifecycleTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:", check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        initialize_runtime_lifecycle(self.db)
+        self.service = ManagedRuntimeLifecycle(self.db, startup_grace_seconds=0.1)
+        self.created = []
+
+    def tearDown(self):
+        for runtime_id in self.created:
+            try:
+                record = self.service.get(runtime_id)
+                if record and record["status"] not in {"stopped", "failed"}:
+                    # Restore the persisted guardian identity only in test cleanup.
+                    self.service.stop(runtime_id, grace_seconds=0.1)
+            except Exception:
+                pass
+        self.db.close()
+
+    def start_sleep(self, name="test runtime"):
+        record = self.service.create(
+            name, [sys.executable, "-c", "import time; time.sleep(60)"],
+            str(Path.cwd().resolve()), authorized=True,
+        )
+        self.created.append(record["id"])
+        return record
+
+    def test_explicit_authorization_is_required(self):
+        with self.assertRaises(PermissionError):
+            self.service.create("no approval", [sys.executable, "-c", "pass"],
+                                str(Path.cwd().resolve()), authorized=False)
+        self.assertEqual(self.service.list(), [])
+
+    def test_shells_and_credential_shaped_arguments_are_rejected(self):
+        with self.assertRaises(ValueError):
+            self.service.create("shell", ["/bin/sh", "-c", "sleep 60"],
+                                str(Path.cwd().resolve()), authorized=True)
+        with self.assertRaises(ValueError):
+            self.service.create("secret", [sys.executable, "-c", "pass", "--api-key=secret"],
+                                str(Path.cwd().resolve()), authorized=True)
+        self.assertEqual(self.service.list(), [])
+
+    def test_start_persists_only_bounded_runtime_metadata(self):
+        record = self.start_sleep()
+        self.assertEqual(record["status"], "running")
+        self.assertEqual(record["command"], Path(sys.executable).name)
+        self.assertNotIn("argv", record)
+        self.assertIsInstance(record["guardian_start_ticks"], int)
+        self.assertIsNotNone(record["process_group_id"])
+
+    def test_recovery_verifies_guardian_then_stops_owned_group(self):
+        record = self.start_sleep()
+        initialize_runtime_lifecycle(self.db)
+        recovered = ManagedRuntimeLifecycle(self.db).recover()
+        self.assertEqual(recovered, [{"id": record["id"], "status": "running"}])
+        recovered_service = ManagedRuntimeLifecycle(self.db)
+        stopped = recovered_service.stop(record["id"], grace_seconds=0.1)
+        self.assertEqual(stopped["status"], "stopped")
+        with self.assertRaises(ProcessLookupError):
+            os.kill(record["process_group_id"], 0)
+
+    def test_uncertain_guardian_fails_closed_without_signalling(self):
+        record = self.start_sleep()
+        self.db.execute(
+            "UPDATE managed_runtimes SET guardian_start_ticks=guardian_start_ticks+1 WHERE id=?",
+            (record["id"],),
+        )
+        self.db.commit()
+        with self.assertRaisesRegex(RuntimeError, "ownership is uncertain"):
+            self.service.stop(record["id"], grace_seconds=0.1)
+        self.assertEqual(self.service.get(record["id"])["status"], "recovery_required")
+        # The real child remains alive because the altered identity prevented signalling.
+        os.kill(record["pid"], 0)
+        self.db.execute(
+            "UPDATE managed_runtimes SET guardian_start_ticks=guardian_start_ticks-1 WHERE id=?",
+            (record["id"],),
+        )
+        self.db.commit()
+
+    def test_unrelated_process_group_is_not_stopped(self):
+        unrelated = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True,
+        )
+        try:
+            record = self.start_sleep()
+            self.service.stop(record["id"], grace_seconds=0.1)
+            self.assertIsNone(unrelated.poll())
+        finally:
+            unrelated.terminate()
+            unrelated.wait(timeout=3)
+
+    def test_early_exit_is_recorded_as_failed(self):
+        with self.assertRaisesRegex(RuntimeError, "exited before startup"):
+            self.service.create(
+                "short lived", [sys.executable, "-c", "raise SystemExit(7)"],
+                str(Path.cwd().resolve()), authorized=True,
+            )
+        self.assertEqual(self.service.list()[0]["status"], "failed")
+
+
+if __name__ == "__main__":
+    unittest.main()
