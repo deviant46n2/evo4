@@ -1471,6 +1471,8 @@ type HardwareSample = {
   load_average_1m: number | null; load_average_5m: number | null; load_average_15m: number | null;
   ram_used_mib: number | null; ram_used_percent: number | null;
   ram_total_bytes: number | null; ram_available_bytes: number | null;
+  swap_total_bytes: number | null; swap_available_bytes: number | null;
+  swap_used_mib: number | null; swap_used_percent: number | null;
 };
 type HardwareResponse = {telemetry_error?:string|null;sample:HardwareSample;runtime:{provider:string;model:string;endpoint:string};budget:{vram_free_mib:number|null;ram_free_mib:number|null;background_work:string;reason:string};policy:{mode:string;actions_enabled:boolean;description:string};warnings:Array<{level:string;code:string;message:string}>};
 type HardwareHistory = {id:number;experiment_id:number;is_demo?:boolean;sampled_at:string;gpu_utilization_percent:number|null;gpu_memory_used_mib:number|null;gpu_temperature_c:number|null;ram_used_mib:number|null;cpu_utilization_percent:number|null;ram_used_percent:number|null;gpu_memory_used_percent:number|null};
@@ -1865,6 +1867,7 @@ export function HardwareWorkspace() {
       <Metric label="GPU temperature" value={s?.gpu_temperature_c==null?"—":fmt(s.gpu_temperature_c,0)+"°C"} detail={s?.gpu_power_w==null?"Power unavailable":fmt(s.gpu_power_w,0)+" W board draw"}/>
       <Metric label="CPU utilization" value={s?.cpu_utilization_percent==null?"Sampling…":fmt(s.cpu_utilization_percent,0)+"%"} detail={(s?.cpu_logical_cores??"—")+" logical cores"} percent={s?.cpu_utilization_percent}/>
       <Metric label="System RAM" value={s?.ram_used_mib==null?"—":mib(s.ram_used_mib)} detail={s?.ram_used_percent==null?"Memory unavailable":fmt(s.ram_used_percent,0)+"% used"} percent={s?.ram_used_percent}/>
+      <Metric label="Swap in use" value={s?.swap_used_mib==null?"—":mib(s.swap_used_mib)} detail={s?.swap_total_bytes==null?"Swap telemetry unavailable":mib(s.swap_total_bytes/1048576)+" total · "+mib((s.swap_available_bytes??0)/1048576)+" available"} percent={s?.swap_used_percent}/>
       <Metric label="Load average" value={fmt(s?.load_average_1m,2)} detail={"5m "+fmt(s?.load_average_5m,2)+" · 15m "+fmt(s?.load_average_15m,2)}/>
     </div>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Active inference runtime</h2><p>Provider identity from Evo configuration; endpoint shown without credentials.</p></div><span className="workspace-count">{data?.runtime.provider||"—"}</span></div><div className="runtime-details"><div><small>MODEL</small><strong>{data?.runtime.model||"—"}</strong></div><div><small>ENDPOINT</small><strong>{data?.runtime.endpoint||"—"}</strong></div></div></section>

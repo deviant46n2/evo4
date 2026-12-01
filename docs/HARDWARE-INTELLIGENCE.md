@@ -174,3 +174,7 @@ Runtime profile estimates and the context planner now account for the storage ov
 This is storage arithmetic only. Runtime/backend support varies by build, device, flash-attention path, and K/V pairing; a calculated memory requirement does not establish that a selected combination will execute efficiently or at all. The estimate retains the existing 15% safety margin.
 
 References: [llama.cpp server cache-type options](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) and [GGML block layouts](https://github.com/ggml-org/llama.cpp/blob/master/ggml/src/ggml-common.h).
+
+## Hardware Intelligence v19: swap telemetry
+
+Live hardware telemetry now reports Linux swap total, available, used, and utilization percentage from /proc/meminfo. The Hardware workspace displays swap use separately from physical RAM. Swap is observational only: it is not counted as available RAM for workload admission and does not trigger automatic process or scheduling actions.

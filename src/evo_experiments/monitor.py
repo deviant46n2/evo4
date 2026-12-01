@@ -14,25 +14,35 @@ _cpu_lock = threading.Lock()
 _previous_cpu = None
 
 
-def _ram():
+def _ram(meminfo_path="/proc/meminfo"):
     try:
         values = {}
-        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+        for line in Path(meminfo_path).read_text(encoding="utf-8").splitlines():
             key, value = line.split(":", 1)
             values[key] = float(value.strip().split()[0]) * 1024
         total = values["MemTotal"]
         available = values.get("MemAvailable", values.get("MemFree", 0))
         used = max(0.0, total - available)
+        swap_total = values.get("SwapTotal")
+        swap_free = values.get("SwapFree")
+        swap_used = max(0.0, swap_total - swap_free) if swap_total is not None and swap_free is not None else None
         return {
             "ram_total_bytes": total,
             "ram_available_bytes": available,
             "ram_used_bytes": used,
             "ram_used_mib": used / (1024 * 1024),
             "ram_used_percent": (used / total * 100) if total else None,
+            "swap_total_bytes": swap_total,
+            "swap_available_bytes": swap_free,
+            "swap_used_bytes": swap_used,
+            "swap_used_mib": swap_used / (1024 * 1024) if swap_used is not None else None,
+            "swap_used_percent": (swap_used / swap_total * 100) if swap_used is not None and swap_total else None,
         }
     except (OSError, ValueError, KeyError):
         return {"ram_total_bytes": None, "ram_available_bytes": None,
-                "ram_used_bytes": None, "ram_used_mib": None, "ram_used_percent": None}
+                "ram_used_bytes": None, "ram_used_mib": None, "ram_used_percent": None, "swap_total_bytes": None,
+                "swap_available_bytes": None, "swap_used_bytes": None,
+                "swap_used_mib": None, "swap_used_percent": None}
 
 
 def _cpu():
