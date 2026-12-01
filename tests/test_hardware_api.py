@@ -216,7 +216,7 @@ class HardwareApiTests(unittest.TestCase):
             )(profile["id"])
         self.assertEqual(result["assessment"], "fits_estimates")
         self.assertEqual(result["estimate"]["fit_assessment"], "fits_estimates")
-        self.assertIn("protected reserves", result["estimate"]["fit_assessment_reason"])
+        self.assertIn("1,024 MiB VRAM", result["estimate"]["fit_assessment_reason"])
         self.assertFalse(result["telemetry_error"])
 
     def test_scheduler_uses_saved_profile_for_resource_admission_and_reserves_snapshot(self):
