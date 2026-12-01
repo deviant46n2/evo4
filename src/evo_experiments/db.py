@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS resource_samples (
  load_average_15m REAL, gpu_processes_json TEXT, gpu_available INTEGER,
  memory_psi_some_10 REAL, memory_psi_some_60 REAL, memory_psi_some_300 REAL,
  memory_psi_full_10 REAL, memory_psi_full_60 REAL, memory_psi_full_300 REAL,
- swap_used_mib REAL, swap_used_percent REAL,
+ swap_used_mib REAL, swap_used_percent REAL, swap_in_mib_per_second REAL, swap_out_mib_per_second REAL,
  gpu_graphics_clock_mhz REAL, gpu_sm_clock_mhz REAL, gpu_memory_clock_mhz REAL, gpu_power_limit_w REAL, gpu_memory_controller_utilization_percent REAL, gpu_fan_speed_percent REAL
 );
 """
@@ -84,6 +84,7 @@ class ResultsDB:
             ("memory_psi_some_300", "REAL"), ("memory_psi_full_10", "REAL"),
             ("memory_psi_full_60", "REAL"), ("memory_psi_full_300", "REAL"),
             ("swap_used_mib", "REAL"), ("swap_used_percent", "REAL"),
+            ("swap_in_mib_per_second", "REAL"), ("swap_out_mib_per_second", "REAL"),
             ("gpu_graphics_clock_mhz", "REAL"), ("gpu_sm_clock_mhz", "REAL"), ("gpu_memory_clock_mhz", "REAL"),
             ("gpu_power_limit_w", "REAL"), ("gpu_memory_controller_utilization_percent", "REAL"),
             ("gpu_fan_speed_percent", "REAL"),

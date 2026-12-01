@@ -313,6 +313,7 @@ class HardwareApiTests(unittest.TestCase):
             "memory_psi_some_300": 1.0, "memory_psi_full_10": 0.25,
             "memory_psi_full_60": 0.1, "memory_psi_full_300": 0.05,
             "swap_used_mib": 4096, "swap_used_percent": 12.5,
+            "swap_in_mib_per_second": 1.25, "swap_out_mib_per_second": 0.5,
             "gpu_graphics_clock_mhz": 2400, "gpu_sm_clock_mhz": 2350, "gpu_memory_clock_mhz": 9000,
             "gpu_power_limit_w": 300, "gpu_memory_controller_utilization_percent": 72, "gpu_fan_speed_percent": 65,
         })
@@ -328,6 +329,8 @@ class HardwareApiTests(unittest.TestCase):
         self.assertEqual(history[0]["memory_psi_some_10"], 3.5)
         self.assertEqual(history[0]["memory_psi_full_10"], 0.25)
         self.assertEqual(history[0]["swap_used_mib"], 4096)
+        self.assertEqual(history[0]["swap_in_mib_per_second"], 1.25)
+        self.assertEqual(history[0]["swap_out_mib_per_second"], 0.5)
         self.assertEqual(history[0]["swap_used_percent"], 12.5)
         self.assertEqual(history[0]["gpu_graphics_clock_mhz"], 2400)
         self.assertEqual(history[0]["gpu_sm_clock_mhz"], 2350)

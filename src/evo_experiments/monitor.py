@@ -47,6 +47,43 @@ def _ram(meminfo_path="/proc/meminfo"):
 
 
 
+
+def _swap_activity(vmstat_path="/proc/vmstat"):
+    """Return observed swap-in/out rates from Linux cumulative page counters."""
+    result = {"swap_in_mib_per_second": None, "swap_out_mib_per_second": None}
+    try:
+        counters = {}
+        for line in Path(vmstat_path).read_text(encoding="ascii").splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[0] in {"pswpin", "pswpout"}:
+                counters[parts[0]] = int(parts[1])
+        if not {"pswpin", "pswpout"}.issubset(counters):
+            return result
+        page_size = int(os.sysconf("SC_PAGE_SIZE"))
+        if page_size <= 0:
+            return result
+        now = time.monotonic()
+        current = (counters["pswpin"], counters["pswpout"], now, page_size)
+        global _previous_swap_activity
+        with _swap_activity_lock:
+            previous = _previous_swap_activity
+            _previous_swap_activity = current
+        if previous is None:
+            return result
+        elapsed = now - previous[2]
+        if elapsed <= 0 or page_size != previous[3]:
+            return result
+        swap_in_pages = current[0] - previous[0]
+        swap_out_pages = current[1] - previous[1]
+        if swap_in_pages < 0 or swap_out_pages < 0:
+            return result
+        result["swap_in_mib_per_second"] = round(swap_in_pages * page_size / 1048576 / elapsed, 3)
+        result["swap_out_mib_per_second"] = round(swap_out_pages * page_size / 1048576 / elapsed, 3)
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return result
+
+
 def _memory_pressure(pressure_path="/proc/pressure/memory"):
     """Read Linux PSI memory stall percentages; unavailable kernels remain unknown."""
     result = {
@@ -203,6 +240,7 @@ def sample_nvidia_smi():
     }
     sample.update(_ram())
     sample.update(_memory_pressure())
+    sample.update(_swap_activity())
     sample.update(_cpu())
     binary = shutil.which("nvidia-smi")
     if binary:

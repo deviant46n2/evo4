@@ -32,6 +32,7 @@ class TelemetryPersistenceTests(unittest.TestCase):
                     "memory_psi_some_300": 0.5, "memory_psi_full_10": 0.75,
                     "memory_psi_full_60": 0.25, "memory_psi_full_300": 0.1,
                     "swap_used_mib": 32768, "swap_used_percent": 50,
+                    "swap_in_mib_per_second": 0.5, "swap_out_mib_per_second": 0.25,
                     "gpu_graphics_clock_mhz": 2400, "gpu_sm_clock_mhz": 2350, "gpu_memory_clock_mhz": 9000,
                     "gpu_power_limit_w": 300, "gpu_memory_controller_utilization_percent": 72, "gpu_fan_speed_percent": 65,
                 })
@@ -47,6 +48,8 @@ class TelemetryPersistenceTests(unittest.TestCase):
                 self.assertEqual(row["memory_psi_full_300"], 0.1)
                 self.assertEqual(row["swap_used_mib"], 32768)
                 self.assertEqual(row["swap_used_percent"], 50)
+                self.assertEqual(row["swap_in_mib_per_second"], 0.5)
+                self.assertEqual(row["swap_out_mib_per_second"], 0.25)
                 self.assertEqual(row["gpu_graphics_clock_mhz"], 2400)
                 self.assertEqual(row["gpu_sm_clock_mhz"], 2350)
                 self.assertEqual(row["gpu_memory_clock_mhz"], 9000)
@@ -90,6 +93,8 @@ class TelemetryPersistenceTests(unittest.TestCase):
                 self.assertIn("memory_psi_full_300", columns)
                 self.assertIn("swap_used_mib", columns)
                 self.assertIn("swap_used_percent", columns)
+                self.assertIn("swap_in_mib_per_second", columns)
+                self.assertIn("swap_out_mib_per_second", columns)
                 self.assertIn("gpu_graphics_clock_mhz", columns)
                 self.assertIn("gpu_sm_clock_mhz", columns)
                 self.assertIn("gpu_memory_clock_mhz", columns)

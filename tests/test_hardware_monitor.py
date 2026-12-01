@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from evo_experiments.monitor import _cpu, _memory_pressure, _ram, sample_nvidia_smi
+from evo_experiments.monitor import _cpu, _memory_pressure, _ram, _swap_activity, sample_nvidia_smi
 
 
 class HardwareMonitorTests(unittest.TestCase):
@@ -159,6 +159,33 @@ class HardwareMonitorTests(unittest.TestCase):
         self.assertIsNone(result["gpu_graphics_clock_mhz"])
         self.assertIsNone(result["gpu_power_limit_w"])
         self.assertIsNone(result["gpu_fan_speed_percent"])
+
+    def test_swap_activity_reports_rates_from_page_counter_deltas(self):
+        with tempfile.TemporaryDirectory() as root:
+            vmstat = Path(root) / "vmstat"
+            vmstat.write_text("pswpin 100\npswpout 200\n")
+            with patch("evo_experiments.monitor._previous_swap_activity", None), \
+                 patch("evo_experiments.monitor.time.monotonic", side_effect=[10.0, 12.0]), \
+                 patch("evo_experiments.monitor.os.sysconf", return_value=4096):
+                first = _swap_activity(vmstat)
+                vmstat.write_text("pswpin 356\npswpout 328\n")
+                second = _swap_activity(vmstat)
+        self.assertIsNone(first["swap_in_mib_per_second"])
+        self.assertEqual(second["swap_in_mib_per_second"], 0.5)
+        self.assertEqual(second["swap_out_mib_per_second"], 0.25)
+
+    def test_swap_activity_counter_reset_returns_unknown_rate(self):
+        with tempfile.TemporaryDirectory() as root:
+            vmstat = Path(root) / "vmstat"
+            vmstat.write_text("pswpin 100\npswpout 200\n")
+            with patch("evo_experiments.monitor._previous_swap_activity", None), \
+                 patch("evo_experiments.monitor.time.monotonic", side_effect=[10.0, 12.0]), \
+                 patch("evo_experiments.monitor.os.sysconf", return_value=4096):
+                _swap_activity(vmstat)
+                vmstat.write_text("pswpin 2\npswpout 1\n")
+                result = _swap_activity(vmstat)
+        self.assertIsNone(result["swap_in_mib_per_second"])
+        self.assertIsNone(result["swap_out_mib_per_second"])
 
     def test_cpu_probe_reports_average_and_max_cpufreq_policy(self):
         with tempfile.TemporaryDirectory() as root:
