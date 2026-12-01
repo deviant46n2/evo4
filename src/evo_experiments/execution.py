@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS workload_executions (
  status TEXT NOT NULL,
  timeout_seconds INTEGER NOT NULL,
  pid INTEGER,
+ process_group_id INTEGER,
  process_started_at TEXT,
  started_at TEXT,
  finished_at TEXT,
@@ -84,7 +85,7 @@ def _migrate_execution_schema(connection):
             "job_id": None, "agent_run_id": None, "workspace_id": None, "project_id": None,
             "approval_id": None, "approval_evidence_json": "TEXT NOT NULL DEFAULT '{}'",
             "source_revision": None, "cancel_requested": "INTEGER NOT NULL DEFAULT 0",
-            "requested_at": None,
+            "requested_at": None, "process_group_id": None,
             "environment_json": "TEXT NOT NULL DEFAULT '{}'",
             "resource_limits_json": "TEXT NOT NULL DEFAULT '{}'",
             "expected_artifacts_json": "TEXT NOT NULL DEFAULT '[]'",
@@ -112,15 +113,15 @@ def _migrate_execution_schema(connection):
             f"""INSERT INTO workload_executions
             (id, job_id, agent_run_id, workspace_id, project_id, approval_id,
              approval_evidence_json, source_revision, cancel_requested, requested_at,
-             argv_json, policy_json, workspace, status, timeout_seconds, pid,
+             argv_json, policy_json, workspace, status, timeout_seconds, pid, process_group_id,
              process_started_at, started_at, finished_at, returncode, elapsed_seconds,
              stdout, stderr, error, created_at, environment_json, resource_limits_json,
              expected_artifacts_json, artifacts_json, output_limit_bytes,
              execution_specification_json, execution_specification_sha256)
             SELECT {col('id')}, {col('job_id')}, NULL, NULL, NULL, NULL, '{{}}', NULL, 0, NULL,
                    {col('argv_json')}, {col('policy_json')}, {col('workspace')}, {col('status')},
-                   {col('timeout_seconds')}, {col('pid')}, {col('process_started_at')},
-                   {col('started_at')}, {col('finished_at')}, {col('returncode')},
+                   {col('timeout_seconds')}, {col('pid')}, {col('process_group_id')},
+                   {col('process_started_at')}, {col('started_at')}, {col('finished_at')}, {col('returncode')},
                    {col('elapsed_seconds')}, {col('stdout')}, {col('stderr')}, {col('error')},
                    {col('created_at')}, '{{}}', '{{}}', '[]', '[]', 20000, NULL, NULL
             FROM workload_executions_legacy"""
@@ -157,6 +158,7 @@ def initialize_execution(connection):
                 ("execution_specification_json", "TEXT"),
                 ("execution_specification_sha256", "TEXT"),
                 ("resource_measurements_json", "TEXT NOT NULL DEFAULT '{}'"),
+                ("process_group_id", "INTEGER"),
             ]
             for column, definition in additions:
                 if column not in columns:
@@ -1092,7 +1094,8 @@ def run_execution(connection, lock, execution_id):
         process._evo_cleanup_lock = threading.Lock()
         process._evo_cleanup_done = False
         process._evo_cleanup_error = None
-        _persist(connection, lock, execution_id, status="running", pid=process.pid, started_at=started, process_started_at=started)
+        _persist(connection, lock, execution_id, status="running", pid=process.pid,
+                 process_group_id=group_pid, started_at=started, process_started_at=started)
         with lock:
             current = get_execution(connection, execution_id)
         if current is not None and current.get("cancel_requested"):

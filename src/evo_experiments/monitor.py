@@ -84,7 +84,7 @@ def _gpu_processes(binary):
                          "memory_used_mib": used})
         return rows
     except (subprocess.SubprocessError, OSError):
-        return []
+        return None
 
 
 def sample_nvidia_smi():
@@ -93,7 +93,7 @@ def sample_nvidia_smi():
         "gpu_name": None, "gpu_utilization_percent": None,
         "gpu_memory_used_mib": None, "gpu_memory_total_mib": None,
         "gpu_memory_used_percent": None, "gpu_temperature_c": None,
-        "gpu_power_w": None, "gpu_processes": [], "gpu_available": False,
+        "gpu_power_w": None, "gpu_processes": [], "gpu_processes_available": False, "gpu_available": False,
     }
     sample.update(_ram())
     sample.update(_cpu())
@@ -123,7 +123,9 @@ def sample_nvidia_smi():
                     "gpu_power_w": number(fields[5]),
                     "gpu_available": True,
                 })
-                sample["gpu_processes"] = _gpu_processes(binary)
+                processes = _gpu_processes(binary)
+                sample["gpu_processes_available"] = processes is not None
+                sample["gpu_processes"] = processes or []
         except (subprocess.SubprocessError, OSError, IndexError):
             pass
     # Timestamp only after every bounded probe has completed. Admission freshness

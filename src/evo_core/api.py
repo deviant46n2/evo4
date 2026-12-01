@@ -57,14 +57,39 @@ from evo_experiments.intelligence import assess_workload, discover_runtimes, est
 from evo_experiments.scheduler import initialize_scheduler, create_job, list_jobs, list_decision_history, dispatch_jobs, start_job, finish_job, cancel_job
 from evo_experiments.execution import initialize_execution, register_execution, list_executions, run_execution, recover_interrupted_executions
 from evo_experiments.execution import save_execution_measurements
-from evo_experiments.resource_measurements import ResourceMeasurementCollector
+from evo_experiments.resource_measurements import ResourceMeasurementCollector, attribute_gpu_processes_to_group
 
 
 _BACKEND_STARTED_AT = datetime.now(timezone.utc).isoformat()
 
+def _sample_execution_resources(connection, lock, execution_id):
+    """Add narrowly scoped GPU PID attribution for the active Evo-owned process group."""
+    sample = sample_nvidia_smi()
+    with lock:
+        row = connection.execute(
+            "SELECT process_group_id FROM workload_executions WHERE id=?", (execution_id,)
+        ).fetchone()
+    process_group_id = row["process_group_id"] if row is not None else None
+    if isinstance(process_group_id, bool) or not isinstance(process_group_id, int) or process_group_id <= 0:
+        attribution = {"status": "owned_process_group_not_recorded", "process_count": None,
+                       "memory_used_mib": None}
+    else:
+        attribution = attribute_gpu_processes_to_group(
+            sample.get("gpu_processes", []), process_group_id,
+            probe_available=sample.get("gpu_processes_available") is True,
+        )
+    sample["execution_gpu_attribution_status"] = attribution["status"]
+    sample["execution_gpu_process_count"] = attribution["process_count"]
+    sample["execution_gpu_memory_used_mib"] = attribution["memory_used_mib"]
+    return sample
+
+
 def _run_execution_with_measurements(connection, lock, execution_id):
-    """Run a managed command while recording bounded, explicitly host-wide telemetry."""
-    collector = ResourceMeasurementCollector(sample_nvidia_smi, interval_seconds=1.0)
+    """Run a managed command with host telemetry and qualified GPU process attribution."""
+    collector = ResourceMeasurementCollector(
+        lambda: _sample_execution_resources(connection, lock, execution_id),
+        interval_seconds=1.0,
+    )
     started = False
     try:
         collector.start()

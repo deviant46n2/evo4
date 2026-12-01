@@ -1,9 +1,10 @@
-"""Bounded system-wide resource measurements for Evo-managed executions.
+"""Bounded resource measurements for Evo-managed executions.
 
-These measurements describe the host during an execution window. They are not
-process-attributed measurements and must never be presented as such.
+Host telemetry remains system-wide. GPU process memory is separately attributed
+only when an NVIDIA-reported PID is verified to share Evo's owned process group.
 """
 import math
+from pathlib import Path
 import threading
 
 _METRICS = (
@@ -16,10 +17,56 @@ _METRICS = (
 )
 
 
+def _process_group_for_pid(pid, proc_root="/proc"):
+    """Read a PID's process group from procfs without inspecting argv or environ."""
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return None
+    try:
+        stat = (Path(proc_root) / str(pid) / "stat").read_text(encoding="utf-8")
+        fields = stat.rsplit(")", 1)[1].split()
+        return int(fields[2]) if len(fields) > 2 else None
+    except (OSError, UnicodeError, ValueError, IndexError):
+        return None
+
+
+def attribute_gpu_processes_to_group(gpu_processes, process_group_id, proc_root="/proc",
+                                      *, probe_available=True):
+    """Attribute NVIDIA GPU PIDs only when procfs confirms owned process-group membership."""
+    if probe_available is not True:
+        return {"status": "gpu_process_probe_unavailable", "process_count": None,
+                "memory_used_mib": None}
+    if isinstance(process_group_id, bool) or not isinstance(process_group_id, int) or process_group_id <= 0:
+        return {"status": "process_group_unavailable", "process_count": None,
+                "memory_used_mib": None}
+    matched = []
+    seen = set()
+    for process in gpu_processes if isinstance(gpu_processes, (list, tuple)) else ():
+        if not isinstance(process, dict):
+            continue
+        pid = process.get("pid")
+        memory = process.get("memory_used_mib")
+        if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0 or pid in seen:
+            continue
+        if isinstance(memory, bool) or not isinstance(memory, (int, float)) or not math.isfinite(memory) or memory < 0:
+            continue
+        seen.add(pid)
+        if _process_group_for_pid(pid, proc_root) == process_group_id:
+            matched.append(float(memory))
+    return {
+        "status": "attributed" if matched else "no_gpu_processes_observed",
+        "process_count": len(matched),
+        "memory_used_mib": round(sum(matched), 1),
+    }
+
+
 def summarize_resource_samples(samples, *, errors=0, interval_seconds=1.0):
-    """Return a compact, JSON-safe peak summary from system telemetry samples."""
+    """Return compact host peaks plus separately qualified process-group GPU attribution."""
     peaks = {key: None for key in _METRICS}
     metric_sample_counts = {key: 0 for key in _METRICS}
+    gpu_attribution_status_counts = {}
+    gpu_attribution_sample_count = 0
+    gpu_memory_peak = None
+    gpu_process_peak = None
     first = last = None
     count = 0
     for sample in samples:
@@ -40,6 +87,17 @@ def summarize_resource_samples(samples, *, errors=0, interval_seconds=1.0):
             metric_sample_counts[key] += 1
             current = peaks[key]
             peaks[key] = value if current is None else max(current, value)
+        status = sample.get("execution_gpu_attribution_status")
+        if isinstance(status, str):
+            gpu_attribution_status_counts[status] = gpu_attribution_status_counts.get(status, 0) + 1
+        if status in {"attributed", "no_gpu_processes_observed"}:
+            memory = sample.get("execution_gpu_memory_used_mib")
+            processes = sample.get("execution_gpu_process_count")
+            if isinstance(memory, (int, float)) and not isinstance(memory, bool) and math.isfinite(memory) and memory >= 0:
+                gpu_attribution_sample_count += 1
+                gpu_memory_peak = memory if gpu_memory_peak is None else max(gpu_memory_peak, memory)
+            if isinstance(processes, int) and not isinstance(processes, bool) and processes >= 0:
+                gpu_process_peak = processes if gpu_process_peak is None else max(gpu_process_peak, processes)
     attempts = count + max(0, int(errors))
     if attempts == 0:
         quality = "no_samples"
@@ -64,8 +122,22 @@ def summarize_resource_samples(samples, *, errors=0, interval_seconds=1.0):
         "first_sampled_at": first,
         "last_sampled_at": last,
         "peaks": peaks,
+        "gpu_process_attribution": {
+            "scope": "Evo-owned process group",
+            "method": "NVIDIA-reported GPU PIDs matched to the owned process group through procfs",
+            "sample_count": gpu_attribution_sample_count,
+            "peak_memory_used_mib": gpu_memory_peak,
+            "peak_process_count": gpu_process_peak,
+            "status_counts": gpu_attribution_status_counts,
+            "limitations": [
+                "Only NVIDIA-reported processes still visible in the same owned process group are counted.",
+                "Processes that detach into another process group are not attributed.",
+                "This covers GPU memory only; host RAM, CPU, GPU utilization, temperature, and power remain system-wide.",
+                "Short executions may have too few samples to capture true peaks.",
+            ],
+        },
         "limitations": [
-            "Measurements include other workloads running during the window.",
+            "Host measurements include other workloads running during the window.",
             "Short executions may have too few samples to capture true peaks.",
             "Missing metrics remain unknown; they are not treated as zero.",
         ],
@@ -93,8 +165,10 @@ class ResourceMeasurementCollector:
             if not isinstance(value, dict):
                 raise ValueError("telemetry sampler returned a non-object")
             with self._lock:
-                # Retain only compact numeric/timestamp fields, not process lists.
-                self._samples.append({key: value.get(key) for key in (*_METRICS, "sampled_at")})
+                # Retain compact metrics and attribution results, never raw process lists.
+                retained = (*_METRICS, "sampled_at", "execution_gpu_memory_used_mib",
+                            "execution_gpu_process_count", "execution_gpu_attribution_status")
+                self._samples.append({key: value.get(key) for key in retained})
                 if len(self._samples) > 3600:
                     self._samples.pop(0)
         except Exception:

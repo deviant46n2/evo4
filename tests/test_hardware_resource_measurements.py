@@ -1,17 +1,72 @@
 import sqlite3
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from evo_experiments.execution import (
     TABLE_SQL, get_execution, initialize_execution, save_execution_measurements,
 )
 from evo_experiments.resource_measurements import (
-    ResourceMeasurementCollector, summarize_resource_samples,
+    ResourceMeasurementCollector, attribute_gpu_processes_to_group,
+    summarize_resource_samples,
 )
 
 
 class ResourceMeasurementTests(unittest.TestCase):
+    def test_gpu_process_attribution_requires_verified_process_group_membership(self):
+        with tempfile.TemporaryDirectory() as root:
+            for pid, group in ((123, 77), (124, 88), (125, 77)):
+                directory = Path(root) / str(pid)
+                directory.mkdir()
+                (directory / "stat").write_text(
+                    f"{pid} (worker (child)) S 1 {group} {group} 0 0 0"
+                )
+            result = attribute_gpu_processes_to_group([
+                {"pid": 123, "memory_used_mib": 400},
+                {"pid": 124, "memory_used_mib": 600},
+                {"pid": 125, "memory_used_mib": 200},
+                {"pid": 123, "memory_used_mib": 400},
+                {"pid": 126, "memory_used_mib": 900},
+            ], 77, root)
+        self.assertEqual(result, {
+            "status": "attributed", "process_count": 2, "memory_used_mib": 600.0
+        })
+
+    def test_gpu_process_attribution_reports_unknown_group_without_zero(self):
+        result = attribute_gpu_processes_to_group(
+            [{"pid": 123, "memory_used_mib": 400}], None
+        )
+        self.assertEqual(result["status"], "process_group_unavailable")
+        self.assertIsNone(result["memory_used_mib"])
+        self.assertIsNone(result["process_count"])
+        unavailable = attribute_gpu_processes_to_group(
+            [], 77, probe_available=False
+        )
+        self.assertEqual(unavailable["status"], "gpu_process_probe_unavailable")
+        self.assertIsNone(unavailable["memory_used_mib"])
+
+    def test_summary_separates_attributed_gpu_memory_from_host_peaks(self):
+        result = summarize_resource_samples([
+            {"gpu_memory_used_mib": 12000,
+             "execution_gpu_attribution_status": "attributed",
+             "execution_gpu_memory_used_mib": 900,
+             "execution_gpu_process_count": 2},
+            {"gpu_memory_used_mib": 13000,
+             "execution_gpu_attribution_status": "no_gpu_processes_observed",
+             "execution_gpu_memory_used_mib": 0,
+             "execution_gpu_process_count": 0},
+            {"execution_gpu_attribution_status": "process_group_unavailable"},
+        ])
+        attribution = result["gpu_process_attribution"]
+        self.assertEqual(result["peaks"]["gpu_memory_used_mib"], 13000)
+        self.assertEqual(attribution["peak_memory_used_mib"], 900)
+        self.assertEqual(attribution["peak_process_count"], 2)
+        self.assertEqual(attribution["sample_count"], 2)
+        self.assertEqual(attribution["status_counts"]["process_group_unavailable"], 1)
+        self.assertIn("GPU memory only", " ".join(attribution["limitations"]))
+
     def test_summary_keeps_host_scope_and_uses_finite_peaks(self):
         result = summarize_resource_samples([
             {"sampled_at": "t1", "gpu_memory_used_mib": 100, "ram_used_mib": 500,
@@ -86,7 +141,7 @@ class ResourceMeasurementTests(unittest.TestCase):
         db.row_factory = sqlite3.Row
         legacy_sql = TABLE_SQL.replace(
             ",\n resource_measurements_json TEXT NOT NULL DEFAULT '{}'", ""
-        )
+        ).replace(",\n process_group_id INTEGER", "")
         db.execute(legacy_sql)
         db.execute(
             """INSERT INTO workload_executions
@@ -97,6 +152,8 @@ class ResourceMeasurementTests(unittest.TestCase):
         initialize_execution(db)
         columns = {row[1] for row in db.execute("PRAGMA table_info(workload_executions)")}
         self.assertIn("resource_measurements_json", columns)
+        self.assertIn("process_group_id", columns)
+        self.assertIsNone(get_execution(db, "legacy-run")["process_group_id"])
         self.assertEqual(get_execution(db, "legacy-run")["resource_measurements"], {})
         db.close()
 
@@ -124,6 +181,41 @@ class ResourceMeasurementTests(unittest.TestCase):
         measurements = get_execution(db, "wrapped-run")["resource_measurements"]
         self.assertEqual(measurements["scope"], "system_wide")
         self.assertEqual(measurements["peaks"]["gpu_memory_used_mib"], 128)
+        db.close()
+
+    def test_execution_wrapper_attributes_gpu_pids_to_owned_group(self):
+        from evo_core.api import _run_execution_with_measurements
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        lock = threading.RLock()
+        initialize_execution(db)
+        db.execute(
+            """INSERT INTO workload_executions
+               (id, argv_json, policy_json, workspace, status, timeout_seconds, created_at, pid, process_group_id)
+               VALUES ('attributed-run','[]','[]','/tmp','running',5,'now',123,77)"""
+        )
+        db.commit()
+        sample = {
+            "sampled_at": "now", "gpu_memory_used_mib": 12000,
+            "gpu_processes": [{"pid": 456, "memory_used_mib": 700}],
+            "gpu_processes_available": True,
+        }
+        attributed = {"status": "attributed", "process_count": 1,
+                      "memory_used_mib": 700.0}
+        with patch("evo_core.api.sample_nvidia_smi", return_value=sample), patch(
+            "evo_core.api.attribute_gpu_processes_to_group", return_value=attributed
+        ), patch("evo_core.api.run_execution", return_value="execution-result"):
+            _run_execution_with_measurements(db, lock, "attributed-run")
+        measurements = get_execution(db, "attributed-run")["resource_measurements"]
+        self.assertEqual(
+            measurements["gpu_process_attribution"]["peak_memory_used_mib"], 700.0
+        )
+        self.assertEqual(
+            measurements["gpu_process_attribution"]["peak_process_count"], 1
+        )
+        self.assertEqual(
+            measurements["gpu_process_attribution"]["status_counts"]["attributed"], 1
+        )
         db.close()
 
     def test_execution_measurements_persist_through_execution_record(self):

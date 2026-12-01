@@ -60,3 +60,17 @@ These states are terminal for automatic handling. A `launch_uncertain` record ca
 - Managed executions are not resumable and are not hard resource-isolated. Scheduler admission is advisory; child CPU, RAM, and VRAM use can differ from estimates. The worker does not inspect or attach to the user's existing model server.
 
 This is controlled command execution, not autonomous coding-agent orchestration. The coding agent still uses its separate per-action approval workflow. Commands must be deliberately added to the user's allowlist, and each launch requires a separate confirmation in the UI. This is not an OS sandbox: child commands run with Evo's user permissions and may access resources available to that account. The allowlist and confirmation reduce accidental execution; they do not provide privilege isolation.
+
+
+## Hardware Intelligence v4: managed GPU process attribution
+
+Managed execution telemetry now keeps two distinct measurement scopes:
+
+- Host-wide peaks remain available for VRAM allocation, RAM, CPU/GPU utilization, temperature, and power. These can include unrelated concurrent workloads and are not process-attributed.
+- GPU memory can additionally be attributed to an Evo-managed execution when an NVIDIA-reported GPU PID is verified through procfs to share the process group created and owned by that execution.
+- The summary reports attributed GPU-memory peak, peak count of matching NVIDIA processes, sample coverage, and explicit attribution status counts. Raw process lists are not persisted.
+- A missing execution PID, unavailable process group, or absence of a matching GPU process is represented distinctly; unknown attribution is never presented as zero usage.
+
+Attribution is intentionally narrow. It covers only NVIDIA-reported GPU processes still visible in the same owned process group. A child that detaches into another process group may be missed. The keeper process group is an execution ownership boundary, not proof that every descendant remains attached. Host RAM and CPU are still system-wide; no process-level RAM/CPU accounting is claimed.
+
+This remains observational only. Evo does not attach to, signal, terminate, or reconfigure unrelated processes or the user's existing inference server. The scheduler and runtime profiles are unchanged.
