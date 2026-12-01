@@ -84,6 +84,48 @@ class HardwareIntelligenceTests(unittest.TestCase):
             "estimated_ram_mib":512},reserve_ram_mib=float("inf"))
         self.assertEqual(result["decision"],"unknown")
 
+    def test_runtime_fit_assessment_uses_user_estimates_and_protected_reserves(self):
+        profile = {
+            "context_size": 4096, "layers": 1, "kv_heads": 1, "head_dim": 32,
+            "kv_cache_k": "f16", "kv_cache_v": "f16",
+            "resident_vram_mib": 4000, "estimated_ram_mib": 2048,
+        }
+        sample = {
+            "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 4096,
+            "ram_available_bytes": 8 * 1024**3,
+        }
+        result = estimate_runtime(profile, sample)
+        self.assertEqual(result["fit_assessment"], "fits_estimates")
+        self.assertIn("1,024 MiB VRAM", result["fit_assessment_reason"])
+
+    def test_runtime_fit_assessment_detects_insufficient_vram_headroom(self):
+        profile = {
+            "context_size": 4096, "layers": 1, "kv_heads": 1, "head_dim": 32,
+            "kv_cache_k": "f16", "kv_cache_v": "f16",
+            "resident_vram_mib": 4000, "estimated_ram_mib": 2048,
+        }
+        sample = {
+            "gpu_memory_total_mib": 8192, "gpu_memory_used_mib": 4096,
+            "ram_available_bytes": 8 * 1024**3,
+        }
+        result = estimate_runtime(profile, sample)
+        self.assertEqual(result["fit_assessment"], "insufficient_headroom")
+
+    def test_runtime_fit_assessment_stays_unknown_when_estimates_or_telemetry_are_missing(self):
+        profile = {"resident_vram_mib": 4000, "estimated_ram_mib": 2048}
+        sample = {
+            "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 4096,
+            "ram_available_bytes": 8 * 1024**3,
+        }
+        self.assertEqual(estimate_runtime(profile, sample)["fit_assessment"], "unknown")
+        profile["context_size"] = 4096
+        profile["layers"] = 1
+        profile["kv_heads"] = 1
+        profile["head_dim"] = 32
+        profile["kv_cache_k"] = "f16"
+        profile["kv_cache_v"] = "f16"
+        self.assertEqual(estimate_runtime(profile, {"ram_available_bytes": 8 * 1024**3})["fit_assessment"], "unknown")
+
     def test_runtime_estimate_ignores_non_finite_telemetry(self):
         result=estimate_runtime({},{"gpu_memory_total_mib":float("inf"),
             "gpu_memory_used_mib":1000,"ram_available_bytes":float("nan")})

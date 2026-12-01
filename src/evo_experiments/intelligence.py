@@ -97,12 +97,30 @@ def estimate_runtime(profile,sample):
     ram=sample.get("ram_available_bytes")
     if not _finite_number(ram) or ram < 0:
         ram = None
+    ram_free = round(ram/1048576, 1) if isinstance(ram, (int, float)) else None
+    resident_vram = profile.get("resident_vram_mib")
+    ram_demand = profile.get("estimated_ram_mib")
+    fit_assessment = "unknown"
+    fit_reason = "Supply validated resident VRAM and RAM estimates, KV architecture details, and live resource telemetry."
+    if (_finite_number(resident_vram) and resident_vram >= 0
+            and _finite_number(ram_demand) and ram_demand >= 0
+            and kv is not None and vram is not None and ram_free is not None):
+        required_vram = resident_vram + kv
+        if required_vram + 1024 > vram or ram_demand + 2048 > ram_free:
+            fit_assessment = "insufficient_headroom"
+            fit_reason = ("The configured estimate exceeds observed free resources after preserving "
+                          "1,024 MiB VRAM and 2,048 MiB RAM reserves.")
+        else:
+            fit_assessment = "fits_estimates"
+            fit_reason = ("User-supplied residency and RAM estimates plus the KV-cache projection fit "
+                          "observed free resources after the 1,024 MiB VRAM and 2,048 MiB RAM reserves.")
     return {"model_file_mib":weights,"model_weights_mib":weights,
       "kv_cache_mib_estimate":kv,
       "kv_cache_method":kv_method,
-      "vram_free_mib":vram,"ram_free_mib":round(ram/1048576,1) if isinstance(ram,(int,float)) else None,
-      "fit_assessment":"unknown",
-      "warnings":["Weights are not equivalent to GPU residency; runtime buffers, CUDA allocations, fragmentation, offload distribution and overhead are excluded."]}
+      "vram_free_mib":vram,"ram_free_mib":ram_free,
+      "fit_assessment":fit_assessment,"fit_assessment_reason":fit_reason,
+      "warnings":["Weights are not equivalent to GPU residency; runtime buffers, CUDA allocations, fragmentation, offload distribution and overhead are excluded.",
+                  "Fit assessment uses user-supplied residency and RAM estimates; it is a conservative planning aid, not a runtime fit guarantee."]}
 
 def assess_workload(sample,workload,reserve_vram_mib=1024,reserve_ram_mib=2048):
     """Conservative advisory gate: unknown background demand is never treated as free."""

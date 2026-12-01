@@ -1630,7 +1630,7 @@ type GgufInspection = {
 };
 type RuntimeProfileEstimate = {
   profile: {id:string;name:string;model:string;runtime:string};
-  estimate: {model_file_mib:number|null;model_weights_mib:number|null;kv_cache_mib_estimate:number|null;kv_cache_method:string;vram_free_mib:number|null;ram_free_mib:number|null;fit_assessment:string;warnings:string[]};
+  estimate: {model_file_mib:number|null;model_weights_mib:number|null;kv_cache_mib_estimate:number|null;kv_cache_method:string;vram_free_mib:number|null;ram_free_mib:number|null;fit_assessment:string;fit_assessment_reason:string;warnings:string[]};
   admission_estimate: {estimated_vram_mib:number|null;estimated_ram_mib:number|null;estimated_cpu_cores:number|null;resource_estimates_complete:boolean;ready_for_cpu_admission:boolean;basis:string};
   telemetry_error: string|null; assessment: string; limitations: string[];
 };
@@ -1822,7 +1822,8 @@ function RuntimeProfilesPanel() {
       <small>KV cache uses the existing 15% safety margin. Recognized llama.cpp cache types include quantization-block overhead; unrecognized labels use the configured bytes-per-element fallback. “Profile budget + KV” adds the user-entered resident model VRAM estimate (excluding KV) to that projection; it is a planning sum, not a measured allocation or fit guarantee. Runtime buffers, CUDA allocations, fragmentation, and offload effects are excluded. Context lengths above the model's trained context may not be usable.</small>
     </div>}
     {estimate&&<div className="budget-recommendation">
-      <strong>Fit assessment: {estimate.assessment}</strong>
+      <strong>Fit assessment: {estimate.assessment==="fits_estimates"?"Fits configured estimates":estimate.assessment==="insufficient_headroom"?"Insufficient resource headroom":"Unknown"}</strong>
+      <small>{estimate.estimate.fit_assessment_reason}</small>
       <span>KV cache estimate: {mib(estimate.estimate.kv_cache_mib_estimate)} · Model file: {mib(estimate.estimate.model_file_mib)}</span>
       <small>Observed free VRAM: {mib(estimate.estimate.vram_free_mib)} · Available RAM: {mib(estimate.estimate.ram_free_mib)}</small>
       <small>{estimate.estimate.kv_cache_method}</small>
@@ -1830,7 +1831,7 @@ function RuntimeProfilesPanel() {
       <small>{estimate.admission_estimate.basis}</small>
       {estimate.telemetry_error&&<small>Telemetry warning: {estimate.telemetry_error}</small>}
       {[...estimate.estimate.warnings,...estimate.limitations].map((warning,index)=><small key={index}>{warning}</small>)}
-      <small>Unknown means Evo lacks enough validated information to claim that the profile fits. No runtime is started or changed.</small>
+      <small>A positive result means the supplied estimates fit the current snapshot after protected reserves; it is not a launch guarantee. Unknown means Evo lacks enough validated information. No runtime is started or changed.</small>
     </div>}
     {!profiles.length&&<div className="empty-state">No saved runtime profiles. Add architecture details to enable KV-cache estimates.</div>}
   </section>;
