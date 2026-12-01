@@ -180,10 +180,18 @@ def sample_nvidia_smi():
                 sample["gpu_processes"] = processes or []
                 # Optional operating-state fields must never make core telemetry fail.
                 try:
-                    clocks = subprocess.run(
-                        [binary, "--query-gpu=clocks.current.graphics,clocks.current.memory,power.limit,clocks_throttle_reasons.active",
-                         "--format=csv,noheader,nounits"],
-                        capture_output=True, text=True, timeout=3, check=True)
+                    clock_fields = "clocks.current.graphics,clocks.current.memory,power.limit"
+                    try:
+                        clocks = subprocess.run(
+                            [binary, f"--query-gpu={clock_fields},clocks_event_reasons.active",
+                             "--format=csv,noheader,nounits"],
+                            capture_output=True, text=True, timeout=1.5, check=True)
+                    except subprocess.SubprocessError:
+                        # R535+ uses clocks_event_reasons; older drivers use the legacy spelling.
+                        clocks = subprocess.run(
+                            [binary, f"--query-gpu={clock_fields},clocks_throttle_reasons.active",
+                             "--format=csv,noheader,nounits"],
+                            capture_output=True, text=True, timeout=1.5, check=True)
                     clock_rows = list(csv.reader(io.StringIO(clocks.stdout)))
                     if clock_rows and len(clock_rows[0]) >= 4:
                         values = [value.strip() for value in clock_rows[0]]
