@@ -31,6 +31,7 @@ _TENSOR_BLOCK_LAYOUTS = {
     22: (256, 82), 23: (256, 136), 24: (1, 1),
     25: (1, 2), 26: (1, 4), 27: (1, 8), 28: (1, 8),
     29: (256, 56), 30: (1, 2), 34: (256, 54), 35: (256, 66),
+    39: (32, 17), 40: (64, 36), 41: (128, 18),
 }
 
 
@@ -162,7 +163,9 @@ def inspect_gguf(path):
                 item["tensor_count"] += 1
                 item["parameter_count"] += parameters
                 layout = _TENSOR_BLOCK_LAYOUTS.get(tensor_type)
-                if layout is None or parameters % layout[0] != 0:
+                # Quantized rows must each contain whole blocks; total element
+                # divisibility alone would accept invalid row shapes.
+                if layout is None or shape[0] % layout[0] != 0:
                     item["payload_complete"] = False
                     unsupported_tensor_types.add(tensor_type)
                 else:
