@@ -178,7 +178,7 @@ def sample_nvidia_smi():
         "gpu_memory_used_mib": None, "gpu_memory_total_mib": None,
         "gpu_memory_used_percent": None, "gpu_temperature_c": None,
         "gpu_power_w": None, "gpu_graphics_clock_mhz": None, "gpu_memory_clock_mhz": None,
-        "gpu_power_limit_w": None, "gpu_throttle_reasons": None,
+        "gpu_power_limit_w": None, "gpu_clock_event_reasons": None,
         "gpu_processes": [], "gpu_processes_available": False, "gpu_available": False,
     }
     sample.update(_ram())
@@ -239,7 +239,7 @@ def sample_nvidia_smi():
                         sample["gpu_graphics_clock_mhz"] = optional_number(values[0])
                         sample["gpu_memory_clock_mhz"] = optional_number(values[1])
                         sample["gpu_power_limit_w"] = optional_number(values[2])
-                        sample["gpu_throttle_reasons"] = _decode_gpu_clock_events(values[3])
+                        sample["gpu_clock_event_reasons"] = _decode_gpu_clock_events(values[3])
                 except (subprocess.SubprocessError, OSError, IndexError):
                     pass
         except (subprocess.SubprocessError, OSError, IndexError):

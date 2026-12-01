@@ -112,7 +112,7 @@ class HardwareMonitorTests(unittest.TestCase):
         self.assertEqual(result["gpu_graphics_clock_mhz"], 2400)
         self.assertEqual(result["gpu_memory_clock_mhz"], 9000)
         self.assertEqual(result["gpu_power_limit_w"], 300)
-        self.assertEqual(result["gpu_throttle_reasons"], "Software power cap")
+        self.assertEqual(result["gpu_clock_event_reasons"], "Software power cap")
         self.assertEqual(result["gpu_processes"][0]["pid"], 123)
 
     def test_gpu_operating_state_falls_back_to_legacy_throttle_field(self):
@@ -125,7 +125,7 @@ class HardwareMonitorTests(unittest.TestCase):
         with patch("evo_experiments.monitor.shutil.which", return_value="/usr/bin/nvidia-smi"), \\
              patch("evo_experiments.monitor.subprocess.run", side_effect=responses) as run:
             result = sample_nvidia_smi()
-        self.assertEqual(result["gpu_throttle_reasons"], "Hardware thermal slowdown")
+        self.assertEqual(result["gpu_clock_event_reasons"], "Hardware thermal slowdown")
         self.assertIn("clocks_event_reasons.active", run.call_args_list[2].args[0][1])
         self.assertIn("clocks_throttle_reasons.active", run.call_args_list[3].args[0][1])
 

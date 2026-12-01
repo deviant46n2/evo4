@@ -1467,7 +1467,7 @@ type HardwareSample = {
   gpu_memory_total_mib: number | null; gpu_memory_used_percent: number | null;
   gpu_temperature_c: number | null; gpu_power_w: number | null;
   gpu_graphics_clock_mhz: number | null; gpu_memory_clock_mhz: number | null;
-  gpu_power_limit_w: number | null; gpu_throttle_reasons: string | null;
+  gpu_power_limit_w: number | null; gpu_clock_event_reasons: string | null;
   gpu_processes: Array<{pid:number;process_name:string;memory_used_mib:number}>; gpu_processes_available: boolean;
   cpu_utilization_percent: number | null; cpu_logical_cores: number | null;
   load_average_1m: number | null; load_average_5m: number | null; load_average_15m: number | null;
@@ -1870,7 +1870,7 @@ export function HardwareWorkspace() {
       <Metric label="VRAM in use" value={s?.gpu_memory_used_mib==null?"—":mib(s.gpu_memory_used_mib)} detail={s?.gpu_memory_total_mib==null?"No GPU detected":mib(s.gpu_memory_total_mib)+" total"} percent={s?.gpu_memory_used_percent}/>
       <Metric label="GPU temperature" value={s?.gpu_temperature_c==null?"—":fmt(s.gpu_temperature_c,0)+"°C"} detail={s?.gpu_power_w==null?"Power unavailable":fmt(s.gpu_power_w,0)+" W board draw"}/>
       <Metric label="GPU clocks" value={s?.gpu_graphics_clock_mhz==null?"—":fmt(s.gpu_graphics_clock_mhz,0)+" MHz"} detail={s?.gpu_memory_clock_mhz==null?"Memory clock unavailable":fmt(s.gpu_memory_clock_mhz,0)+" MHz memory"}/>
-      <Metric label="GPU power limit" value={s?.gpu_power_limit_w==null?"—":fmt(s.gpu_power_limit_w,0)+" W"} detail={s?.gpu_throttle_reasons||"Throttle reason unavailable"}/>
+      <Metric label="GPU power limit" value={s?.gpu_power_limit_w==null?"—":fmt(s.gpu_power_limit_w,0)+" W"} detail={s?.gpu_clock_event_reasons||"Throttle reason unavailable"}/>
       <Metric label="CPU utilization" value={s?.cpu_utilization_percent==null?"Sampling…":fmt(s.cpu_utilization_percent,0)+"%"} detail={(s?.cpu_logical_cores??"—")+" logical cores"} percent={s?.cpu_utilization_percent}/>
       <Metric label="System RAM" value={s?.ram_used_mib==null?"—":mib(s.ram_used_mib)} detail={s?.ram_used_percent==null?"Memory unavailable":fmt(s.ram_used_percent,0)+"% used"} percent={s?.ram_used_percent}/>
       <Metric label="Swap in use" value={s?.swap_used_mib==null?"—":mib(s.swap_used_mib)} detail={s?.swap_total_bytes==null?"Swap telemetry unavailable":mib(s.swap_total_bytes/1048576)+" total · "+(s.swap_available_bytes==null?"available unknown":mib(s.swap_available_bytes/1048576)+" available")} percent={s?.swap_used_percent}/>
