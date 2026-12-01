@@ -92,7 +92,7 @@ def assess_workload(sample,workload,reserve_vram_mib=1024,reserve_ram_mib=2048):
         reasons.append("Protected resource reserves are invalid or unknown.")
     if interactive:
         reasons.append("Interactive work is prioritized; this advisory check never preempts other processes.")
-    else:
+    elif decision == "allow":
         # Host RAM is relevant to every background workload, including CPU-only work.
         if free_ram is None or not _finite_number(ram_demand) or ram_demand < 0:
             decision="unknown"
