@@ -6,6 +6,17 @@ MAX_HEADER_BYTES = 16 * 1024 * 1024
 MAX_STRING_BYTES = 1024 * 1024
 MAX_METADATA_ENTRIES = 100_000
 MAX_ARRAY_ITEMS = 1_000_000
+MAX_TENSORS = 100_000
+_TENSOR_TYPES = {
+    0: "F32", 1: "F16", 2: "Q4_0", 3: "Q4_1", 4: "Q4_2", 5: "Q4_3",
+    6: "Q5_0", 7: "Q5_1", 8: "Q8_0", 9: "Q8_1", 10: "Q2_K",
+    11: "Q3_K", 12: "Q4_K", 13: "Q5_K", 14: "Q6_K", 15: "Q8_K",
+    16: "IQ2_XXS", 17: "IQ2_XS", 18: "IQ3_XXS", 19: "IQ1_S",
+    20: "IQ4_NL", 21: "IQ3_S", 22: "IQ2_S", 23: "IQ4_XS",
+    24: "I8", 25: "I16", 26: "I32", 27: "I64", 28: "F64",
+    29: "IQ1_M", 30: "BF16", 34: "TQ1_0", 35: "TQ2_0",
+    39: "MXFP4", 40: "NVFP4", 41: "Q1_0",
+}
 
 _TYPES = {
     0: ("B", 1), 1: ("b", 1), 2: ("H", 2), 3: ("h", 2),
@@ -103,6 +114,31 @@ def inspect_gguf(path):
                 value = reader.value(value_type)
                 if key == "general.architecture" or suffix in wanted_suffixes:
                     metadata[key] = value
+            if tensor_count > MAX_TENSORS:
+                raise ValueError("GGUF tensor count exceeds the inspection limit")
+            tensor_types = {}
+            parameter_count = 0
+            for _ in range(tensor_count):
+                reader.string()  # Tensor name; intentionally not returned.
+                dimensions = reader.unpack("I")
+                if not 1 <= dimensions <= 8:
+                    raise ValueError("GGUF tensor has an invalid dimension count")
+                shape = [reader.unpack("Q") for _ in range(dimensions)]
+                if any(dimension <= 0 for dimension in shape):
+                    raise ValueError("GGUF tensor has an invalid dimension")
+                tensor_type = reader.unpack("I")
+                reader.unpack("Q")  # Offset into the tensor data section.
+                parameters = 1
+                for dimension in shape:
+                    parameters *= dimension
+                    if parameters > (1 << 63) - 1:
+                        raise ValueError("GGUF tensor parameter count exceeds the inspection limit")
+                parameter_count += parameters
+                if parameter_count > (1 << 63) - 1:
+                    raise ValueError("GGUF model parameter count exceeds the inspection limit")
+                item = tensor_types.setdefault(tensor_type, {"tensor_count": 0, "parameter_count": 0})
+                item["tensor_count"] += 1
+                item["parameter_count"] += parameters
             header_bytes_read = stream.tell()
     except FileNotFoundError as exc:
         raise ValueError("The model file does not exist") from exc
@@ -126,8 +162,22 @@ def inspect_gguf(path):
         attention_heads = positive_int("attention.head_count")
         if embedding and attention_heads and embedding % attention_heads == 0:
             head_dim = embedding // attention_heads
+    type_inventory = []
+    for tensor_type, counts in sorted(
+        tensor_types.items(), key=lambda pair: pair[1]["parameter_count"], reverse=True
+    )[:16]:
+        type_inventory.append({
+            "type": _TENSOR_TYPES.get(tensor_type, f"TYPE_{tensor_type}"),
+            "tensor_count": counts["tensor_count"],
+            "parameter_count": counts["parameter_count"],
+            "parameter_share_percent": round(
+                counts["parameter_count"] / parameter_count * 100, 2
+            ) if parameter_count else None,
+        })
     return {
         "format": "GGUF", "version": version, "tensor_count": tensor_count,
+        "file_size_bytes": file_size, "parameter_count": parameter_count,
+        "tensor_types": type_inventory,
         "architecture": architecture, "layers": layers, "kv_heads": kv_heads,
         "head_dim": head_dim, "trained_context_length": positive_int("context_length"),
         "metadata_bytes_read": header_bytes_read,
@@ -135,6 +185,8 @@ def inspect_gguf(path):
         "limitations": [
             "Trained context length is model metadata, not the runtime's active context setting.",
             "KV cache element types, runtime buffers, GPU offload, and actual residency are not inferred.",
+            "Tensor parameter counts come from tensor shapes; quantized storage size, padding, and runtime residency are not calculated.",
+            "Tensor type names are reported from known GGML type identifiers; unknown identifiers remain numeric labels.",
             "Only architecture fields explicitly present or safely derivable from the header are returned.",
         ],
     }
