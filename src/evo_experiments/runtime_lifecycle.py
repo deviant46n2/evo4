@@ -254,17 +254,20 @@ class ManagedRuntimeLifecycle:
             self._children[runtime_id] = child
             return self.get(runtime_id)
         except Exception as exc:
-            if child is not None:
-                try:
-                    child.wait(timeout=1)
-                except subprocess.TimeoutExpired:
-                    pass
             if guardian is not None:
                 try:
-                    if guardian.poll() is None:
+                    if guardian.poll() is None and _guardian_identity(guardian.pid, self.proc_root) == identity:
                         os.killpg(guardian.pid, signal.SIGKILL)
+                except (OSError, ValueError, UnboundLocalError):
+                    pass
+                try:
                     guardian.wait(timeout=3)
-                except (OSError, subprocess.TimeoutExpired):
+                except subprocess.TimeoutExpired:
+                    pass
+            if child is not None:
+                try:
+                    child.wait(timeout=3)
+                except subprocess.TimeoutExpired:
                     pass
             stamp = _now()
             with self.lock:
@@ -337,6 +340,12 @@ class ManagedRuntimeLifecycle:
         # Re-verify immediately before each group signal. The persistent guardian
         # keeps the PGID allocated while this identity remains valid.
         if not _verify_guardian(record, self.proc_root):
+            with self.lock:
+                self.connection.execute(
+                    "UPDATE managed_runtimes SET status='recovery_required',updated_at=?,error=? WHERE id=?",
+                    (_now(), "Guardian identity changed before stop; no process signal was sent.", runtime_id),
+                )
+                self.connection.commit()
             raise RuntimeError("runtime guardian identity changed before stop; no signal was sent")
         try:
             os.killpg(group_id, signal.SIGTERM)
