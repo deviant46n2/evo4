@@ -87,7 +87,7 @@ def _memory_pressure(pressure_path="/proc/pressure/memory"):
 def _cpu(sys_root="/sys"):
     global _previous_cpu
     result = {"cpu_utilization_percent": None, "cpu_logical_cores": os.cpu_count(),
-              "cpu_frequency_avg_mhz": None, "cpu_frequency_max_mhz": None}
+              "cpu_frequency_avg_mhz": None, "cpu_frequency_max_mhz": None,
               "load_average_1m": None, "load_average_5m": None, "load_average_15m": None}
     try:
         fields = Path("/proc/stat").read_text(encoding="utf-8").splitlines()[0].split()[1:]

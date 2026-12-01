@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from evo_experiments.monitor import _memory_pressure, _ram, sample_nvidia_smi
+from evo_experiments.monitor import _cpu, _memory_pressure, _ram, sample_nvidia_smi
 
 
 class HardwareMonitorTests(unittest.TestCase):
