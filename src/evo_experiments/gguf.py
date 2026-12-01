@@ -18,6 +18,22 @@ _TENSOR_TYPES = {
     39: "MXFP4", 40: "NVFP4", 41: "Q1_0",
 }
 
+# (elements per block, bytes per block) for GGML tensor encodings whose
+# storage layouts are stable and explicitly known here. Unknown/new encodings
+# remain unestimated rather than being guessed.
+_TENSOR_BLOCK_LAYOUTS = {
+    0: (1, 4), 1: (1, 2), 2: (32, 18), 3: (32, 20),
+    6: (32, 22), 7: (32, 24), 8: (32, 34), 9: (32, 40),
+    10: (256, 84), 11: (256, 110), 12: (256, 144),
+    13: (256, 176), 14: (256, 210), 15: (256, 292),
+    16: (256, 66), 17: (256, 74), 18: (256, 98),
+    19: (256, 50), 20: (32, 18), 21: (256, 110),
+    22: (256, 82), 23: (256, 136), 24: (1, 1),
+    25: (1, 2), 26: (1, 4), 27: (1, 8), 28: (1, 8),
+    29: (256, 56), 30: (1, 2), 34: (256, 54), 35: (256, 66),
+}
+
+
 _TYPES = {
     0: ("B", 1), 1: ("b", 1), 2: ("H", 2), 3: ("h", 2),
     4: ("I", 4), 5: ("i", 4), 6: ("f", 4), 7: ("?", 1),
@@ -118,6 +134,9 @@ def inspect_gguf(path):
                 raise ValueError("GGUF tensor count exceeds the inspection limit")
             tensor_types = {}
             parameter_count = 0
+            tensor_payload_bytes = 0
+            tensor_payload_parameter_count = 0
+            unsupported_tensor_types = set()
             for _ in range(tensor_count):
                 reader.string()  # Tensor name; intentionally not returned.
                 dimensions = reader.unpack("I")
@@ -136,9 +155,23 @@ def inspect_gguf(path):
                 parameter_count += parameters
                 if parameter_count > (1 << 63) - 1:
                     raise ValueError("GGUF model parameter count exceeds the inspection limit")
-                item = tensor_types.setdefault(tensor_type, {"tensor_count": 0, "parameter_count": 0})
+                item = tensor_types.setdefault(tensor_type, {
+                    "tensor_count": 0, "parameter_count": 0,
+                    "payload_bytes": 0, "payload_complete": True,
+                })
                 item["tensor_count"] += 1
                 item["parameter_count"] += parameters
+                layout = _TENSOR_BLOCK_LAYOUTS.get(tensor_type)
+                if layout is None or parameters % layout[0] != 0:
+                    item["payload_complete"] = False
+                    unsupported_tensor_types.add(tensor_type)
+                else:
+                    payload_bytes = (parameters // layout[0]) * layout[1]
+                    if payload_bytes > (1 << 63) - 1 or tensor_payload_bytes + payload_bytes > (1 << 63) - 1:
+                        raise ValueError("GGUF tensor payload size exceeds the inspection limit")
+                    item["payload_bytes"] += payload_bytes
+                    tensor_payload_bytes += payload_bytes
+                    tensor_payload_parameter_count += parameters
             header_bytes_read = stream.tell()
     except FileNotFoundError as exc:
         raise ValueError("The model file does not exist") from exc
@@ -170,6 +203,7 @@ def inspect_gguf(path):
             "type": _TENSOR_TYPES.get(tensor_type, f"TYPE_{tensor_type}"),
             "tensor_count": counts["tensor_count"],
             "parameter_count": counts["parameter_count"],
+            "payload_bytes": counts["payload_bytes"] if counts["payload_complete"] else None,
             "parameter_share_percent": round(
                 counts["parameter_count"] / parameter_count * 100, 2
             ) if parameter_count else None,
@@ -177,6 +211,15 @@ def inspect_gguf(path):
     return {
         "format": "GGUF", "version": version, "tensor_count": tensor_count,
         "file_size_bytes": file_size, "parameter_count": parameter_count,
+        "tensor_payload_bytes": tensor_payload_bytes,
+        "tensor_payload_complete": not unsupported_tensor_types,
+        "tensor_payload_parameter_coverage_percent": round(
+            tensor_payload_parameter_count / parameter_count * 100, 2
+        ) if parameter_count else None,
+        "unsupported_tensor_types": [
+            _TENSOR_TYPES.get(tensor_type, f"TYPE_{tensor_type}")
+            for tensor_type in sorted(unsupported_tensor_types)
+        ],
         "tensor_types": type_inventory,
         "architecture": architecture, "layers": layers, "kv_heads": kv_heads,
         "head_dim": head_dim, "trained_context_length": positive_int("context_length"),
@@ -185,7 +228,8 @@ def inspect_gguf(path):
         "limitations": [
             "Trained context length is model metadata, not the runtime's active context setting.",
             "KV cache element types, runtime buffers, GPU offload, and actual residency are not inferred.",
-            "Tensor parameter counts come from tensor shapes; quantized storage size, padding, and runtime residency are not calculated.",
+            "Tensor payload bytes are calculated only for explicitly supported GGML block layouts; unknown encodings or non-divisible block shapes remain unestimated.",
+            "Tensor payload totals exclude inter-tensor alignment padding, metadata, runtime buffers, and allocator overhead; they are not resident VRAM estimates.",
             "Tensor type names are reported from known GGML type identifiers; unknown identifiers remain numeric labels.",
             "Only architecture fields explicitly present or safely derivable from the header are returned.",
         ],

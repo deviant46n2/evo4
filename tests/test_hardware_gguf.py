@@ -70,6 +70,32 @@ class GgufInspectionTests(unittest.TestCase):
         self.assertEqual(result["tensor_types"][0]["parameter_count"], 4096 * 4096)
         self.assertAlmostEqual(result["tensor_types"][0]["parameter_share_percent"], 99.98, places=2)
         self.assertEqual(result["tensor_types"][1]["type"], "F16")
+        expected_payload = (4096 * 4096 // 32) * 18 + 4096 * 2
+        self.assertEqual(result["tensor_payload_bytes"], expected_payload)
+        self.assertTrue(result["tensor_payload_complete"])
+        self.assertEqual(result["tensor_payload_parameter_coverage_percent"], 100.0)
+        self.assertEqual(result["tensor_types"][0]["payload_bytes"], (4096 * 4096 // 32) * 18)
+
+ 
+    def test_unknown_tensor_encoding_is_reported_as_partial_not_guessed(self):
+        path = self.write(_gguf([
+            ("general.architecture", 8, _string("llama")),
+        ], [("unknown.weight", (128,), 999, 0)]))
+        result = inspect_gguf(path)
+        self.assertFalse(result["tensor_payload_complete"])
+        self.assertEqual(result["tensor_payload_bytes"], 0)
+        self.assertEqual(result["tensor_payload_parameter_coverage_percent"], 0.0)
+        self.assertEqual(result["unsupported_tensor_types"], ["TYPE_999"])
+        self.assertIsNone(result["tensor_types"][0]["payload_bytes"])
+
+    def test_quantized_tensor_shape_must_fit_complete_blocks(self):
+        path = self.write(_gguf([
+            ("general.architecture", 8, _string("llama")),
+        ], [("misaligned.weight", (33,), 2, 0)]))
+        result = inspect_gguf(path)
+        self.assertFalse(result["tensor_payload_complete"])
+        self.assertEqual(result["unsupported_tensor_types"], ["Q4_0"])
+        self.assertEqual(result["tensor_payload_bytes"], 0)
 
     def test_rejects_invalid_tensor_dimensions_and_excessive_tensor_count(self):
         invalid = self.write(_gguf([("general.architecture", 8, _string("llama"))], [

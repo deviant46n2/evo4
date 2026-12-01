@@ -141,3 +141,10 @@ These are KV-cache-only projections. They do not include model weights, runtime 
 ## Hardware Intelligence v13: combined VRAM context projections
 
 The Runtime Profiles context planner now optionally combines each KV-cache projection with the profile's user-entered resident model VRAM estimate (which is explicitly defined as excluding KV cache). The resulting planning sum is shown only when that base estimate is present and valid. It is not a measured allocation, a fit decision, or a VRAM-residency guarantee. The KV portion retains the existing 15% margin; the model-residency input is used as entered. Runtime buffers, CUDA allocations, fragmentation, offload effects, and quantization-block overhead not represented by the configured K/V bytes per element remain outside the estimate.
+
+
+## Hardware Intelligence v14: GGUF tensor payload accounting
+
+GGUF inspection now calculates packed tensor payload bytes for tensor encodings with explicitly supported GGML block layouts. The calculation uses tensor shapes and the encoding's elements-per-block and bytes-per-block; it reads no tensor payload data. The result includes parameter coverage and names any tensor types or shapes whose storage layout is not supported. Unknown/new encodings and shapes that do not fit complete blocks are left unestimated rather than guessed.
+
+The payload total excludes inter-tensor alignment padding, metadata, runtime buffers, allocator overhead, and offload effects. It describes model tensor storage in the GGUF representation, not actual resident VRAM or host RAM. It must not be copied into the profile's resident-VRAM field as though it were a measured runtime allocation.
