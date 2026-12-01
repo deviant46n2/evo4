@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest.mock import patch
 
 from evo_experiments.runtime_lifecycle import (
     ManagedRuntimeLifecycle,
@@ -97,6 +98,17 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
             (record["id"],),
         )
         self.db.commit()
+
+    def test_stop_does_not_claim_success_when_group_members_remain(self):
+        record = self.start_sleep()
+        with patch("evo_experiments.runtime_lifecycle._live_group_members", return_value=[999999]):
+            with self.assertRaisesRegex(RuntimeError, "did not fully terminate"):
+                self.service.stop(record["id"], grace_seconds=0.1)
+        self.assertEqual(self.service.get(record["id"])["status"], "recovery_required")
+        # The real managed group was still sent SIGKILL; only the postcondition
+        # observation was fault-injected to exercise fail-closed status handling.
+        with patch("evo_experiments.runtime_lifecycle._live_group_members", return_value=[]):
+            self.assertEqual(self.service.stop(record["id"], grace_seconds=0.1)["status"], "stopped")
 
     def test_unrelated_process_group_is_not_stopped(self):
         unrelated = subprocess.Popen(
