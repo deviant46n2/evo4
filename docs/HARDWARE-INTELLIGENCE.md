@@ -110,3 +110,8 @@ CPU demand is optional for backward compatibility. Jobs without a declared estim
 ## Hardware Intelligence v8: telemetry freshness gate
 
 Scheduler dispatch now requires a timezone-aware host telemetry timestamp no more than 15 seconds old (with at most five seconds of clock skew into the future). Missing, malformed, timezone-free, stale, or implausibly future-dated snapshots produce an explicit `unknown` decision and leave jobs queued. The decision records the freshness result and observed age for audit. This prevents a previously valid but obsolete capacity snapshot from authorizing a new reservation; refresh telemetry and dispatch again. The gate is conservative and does not change the advisory nature of resource estimates or create process isolation.
+
+
+## Hardware Intelligence v9: CPU-aware runtime profiles
+
+Runtime profiles may now store an optional expected CPU demand in core equivalents. A scheduler job linked to a profile inherits that CPU estimate when the job does not provide its own; an explicit job estimate always takes precedence. The resolved demand is persisted with the reservation and included in the decision evidence, so later profile edits do not silently rewrite an existing job's resource budget. Older profiles migrate additively with an unknown CPU estimate and remain backward-compatible. This remains advisory accounting: profile values are user-supplied, no CPU limits or affinity are applied, and missing CPU telemetry still fails closed for CPU-budgeted jobs.

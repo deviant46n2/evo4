@@ -1494,7 +1494,7 @@ function HistoryLine({samples,field,label}:{samples:HardwareHistory[];field:"gpu
 type ScheduledJob = {id:string;name:string;description:string;kind:string;status:string;priority:number;gpu_heavy:boolean|null;estimated_vram_mib:number|null;estimated_ram_mib:number|null;estimated_cpu_cores:number|null;runtime_profile_id:string|null;created_at:string;lease_expires_at:string|null;last_decision: {decision?:string;reasons?:string[]};outcome_note:string};
 type SchedulerResponse = {jobs:ScheduledJob[];counts:Record<string,number>;lease_seconds:number;process_control:boolean};
 type SchedulerDecision = {id:number;job_id:string;decided_at:string;decision:string;reasons:string[];resource_estimates:Record<string,number|string|boolean|null>;capacity_snapshot:Record<string,number|string>;profile_evidence:Record<string,any>};
-type SchedulerProfile = {id:string;name:string;model:string;resident_vram_mib:number|null;estimated_ram_mib:number|null;context_size:number|null;layers:number|null;kv_heads:number|null;head_dim:number|null;key_bytes:number;value_bytes:number};
+type SchedulerProfile = {id:string;name:string;model:string;resident_vram_mib:number|null;estimated_ram_mib:number|null;estimated_cpu_cores:number|null;context_size:number|null;layers:number|null;kv_heads:number|null;head_dim:number|null;key_bytes:number;value_bytes:number};
 type WorkloadExecution = {id:string;job_id:string;argv:string[];workspace:string;status:string;timeout_seconds:number;pid:number|null;started_at:string|null;finished_at:string|null;returncode:number|null;elapsed_seconds:number|null;stdout:string;stderr:string;error:string;resource_measurements?:{scope:string;sample_count:number;sample_errors:number;sample_attempts?:number;sample_success_rate_percent?:number|null;sampling_quality?:string;metric_sample_counts?:Record<string,number>;attribution:string;peaks:Record<string,number|null>;gpu_process_attribution?:{scope:string;method:string;sample_count:number;peak_memory_used_mib:number|null;peak_process_count:number|null;status_counts:Record<string,number>;limitations:string[]};process_memory_attribution?:{scope:string;method:string;sample_count:number;peak_memory_used_mib:number|null;peak_process_count:number|null;status_counts:Record<string,number>;limitations:string[]};process_cpu_attribution?:{scope:string;method:string;sample_count:number;peak_cpu_percent_of_host_capacity:number|null;peak_core_equivalents:number|null;status_counts:Record<string,number>;limitations:string[]};limitations:string[]}};
 function WorkloadSchedulerPanel() {
   const [data,setData]=useState<SchedulerResponse|null>(null);
@@ -1609,14 +1609,14 @@ function WorkloadSchedulerPanel() {
 type RuntimeProfile = {
   id: string; name: string; model: string; model_file: string; runtime: string;
   context_size: number | null; layers: number | null; kv_heads: number | null; head_dim: number | null;
-  key_bytes: number; value_bytes: number; resident_vram_mib: number | null; estimated_ram_mib: number | null;
+  key_bytes: number; value_bytes: number; resident_vram_mib: number | null; estimated_ram_mib: number | null; estimated_cpu_cores: number | null;
   gpu_layers: string; kv_cache_k: string; kv_cache_v: string;
   batch_size: number | null; ubatch_size: number | null; notes: string;
 };
 type RuntimeProfileEstimate = {
   profile: {id:string;name:string;model:string;runtime:string};
   estimate: {model_file_mib:number|null;model_weights_mib:number|null;kv_cache_mib_estimate:number|null;kv_cache_method:string;vram_free_mib:number|null;ram_free_mib:number|null;fit_assessment:string;warnings:string[]};
-  admission_estimate: {estimated_vram_mib:number|null;estimated_ram_mib:number|null;resource_estimates_complete:boolean;ready_for_cpu_admission:boolean;basis:string};
+  admission_estimate: {estimated_vram_mib:number|null;estimated_ram_mib:number|null;estimated_cpu_cores:number|null;resource_estimates_complete:boolean;ready_for_cpu_admission:boolean;basis:string};
   telemetry_error: string|null; assessment: string; limitations: string[];
 };
 const optionalNumber = (value: string): number | null => value.trim() ? Number(value) : null;
@@ -1626,7 +1626,7 @@ function RuntimeProfilesPanel() {
   const [selectedId,setSelectedId]=useState("");
   const [form,setForm]=useState({
     name:"",model:"",model_file:"",runtime:"llama.cpp",context_size:"",layers:"",
-    kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",gpu_layers:"",
+    kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",
     kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",notes:"",
   });
   const [estimate,setEstimate]=useState<RuntimeProfileEstimate|null>(null);
@@ -1643,7 +1643,7 @@ function RuntimeProfilesPanel() {
   function selectProfile(id:string) {
     setSelectedId(id);setEstimate(null);setError("");
     const profile=profiles.find(item=>item.id===id);
-    if(!profile){setForm({name:"",model:"",model_file:"",runtime:"llama.cpp",context_size:"",layers:"",kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",gpu_layers:"",kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",notes:""});return;}
+    if(!profile){setForm({name:"",model:"",model_file:"",runtime:"llama.cpp",context_size:"",layers:"",kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",notes:""});return;}
     setForm({
       name:profile.name,model:profile.model,model_file:profile.model_file,runtime:profile.runtime,
       context_size:profile.context_size==null?"":String(profile.context_size),
@@ -1651,6 +1651,7 @@ function RuntimeProfilesPanel() {
       head_dim:profile.head_dim==null?"":String(profile.head_dim),key_bytes:String(profile.key_bytes),
       value_bytes:String(profile.value_bytes),resident_vram_mib:profile.resident_vram_mib==null?"":String(profile.resident_vram_mib),
       estimated_ram_mib:profile.estimated_ram_mib==null?"":String(profile.estimated_ram_mib),
+      estimated_cpu_cores:profile.estimated_cpu_cores==null?"":String(profile.estimated_cpu_cores),
       gpu_layers:profile.gpu_layers,kv_cache_k:profile.kv_cache_k,
       kv_cache_v:profile.kv_cache_v,batch_size:profile.batch_size==null?"":String(profile.batch_size),
       ubatch_size:profile.ubatch_size==null?"":String(profile.ubatch_size),notes:profile.notes,
@@ -1667,7 +1668,7 @@ function RuntimeProfilesPanel() {
       kv_heads:optionalNumber(form.kv_heads),head_dim:optionalNumber(form.head_dim),
       key_bytes:Number(form.key_bytes),value_bytes:Number(form.value_bytes),
       resident_vram_mib:optionalNumber(form.resident_vram_mib),estimated_ram_mib:optionalNumber(form.estimated_ram_mib),
-      gpu_layers:form.gpu_layers,
+      estimated_cpu_cores:optionalNumber(form.estimated_cpu_cores),gpu_layers:form.gpu_layers,
       kv_cache_k:form.kv_cache_k,kv_cache_v:form.kv_cache_v,batch_size:optionalNumber(form.batch_size),
       ubatch_size:optionalNumber(form.ubatch_size),notes:form.notes,
     };
@@ -1712,6 +1713,7 @@ function RuntimeProfilesPanel() {
       {numeric("value_bytes","KV value bytes per element")}
       {budget("resident_vram_mib","Estimated resident model VRAM (MiB, excluding KV cache)")}
       {budget("estimated_ram_mib","Estimated total host RAM (MiB)")}
+      <label>Estimated CPU demand (core equivalents)<input type="number" min="0" max="256" step="0.1" value={form.estimated_cpu_cores} disabled={busy} onChange={event=>update("estimated_cpu_cores",event.target.value)} placeholder="Optional; reused by scheduler"/></label>
       <label>GPU layers<input value={form.gpu_layers} disabled={busy} onChange={event=>update("gpu_layers",event.target.value)} maxLength={40} placeholder="e.g. all or 40"/></label>
       <label>KV cache K type<input value={form.kv_cache_k} disabled={busy} onChange={event=>update("kv_cache_k",event.target.value)} maxLength={40}/></label>
       <label>KV cache V type<input value={form.kv_cache_v} disabled={busy} onChange={event=>update("kv_cache_v",event.target.value)} maxLength={40}/></label>
@@ -1725,7 +1727,7 @@ function RuntimeProfilesPanel() {
       <span>KV cache estimate: {mib(estimate.estimate.kv_cache_mib_estimate)} · Model file: {mib(estimate.estimate.model_file_mib)}</span>
       <small>Observed free VRAM: {mib(estimate.estimate.vram_free_mib)} · Available RAM: {mib(estimate.estimate.ram_free_mib)}</small>
       <small>{estimate.estimate.kv_cache_method}</small>
-      <small>Admission estimate: VRAM {mib(estimate.admission_estimate.estimated_vram_mib)} · RAM {mib(estimate.admission_estimate.estimated_ram_mib)} · {estimate.admission_estimate.resource_estimates_complete?"GPU estimate complete":"GPU admission unknown"} · {estimate.admission_estimate.ready_for_cpu_admission?"RAM estimate available for CPU-only work":"RAM estimate missing"}</small>
+      <small>Admission estimate: VRAM {mib(estimate.admission_estimate.estimated_vram_mib)} · RAM {mib(estimate.admission_estimate.estimated_ram_mib)} · CPU {estimate.admission_estimate.estimated_cpu_cores==null?"not budgeted":estimate.admission_estimate.estimated_cpu_cores+" cores"} · {estimate.admission_estimate.resource_estimates_complete?"GPU estimate complete":"GPU admission unknown"} · {estimate.admission_estimate.ready_for_cpu_admission?"RAM estimate available for CPU-only work":"RAM estimate missing"}</small>
       <small>{estimate.admission_estimate.basis}</small>
       {estimate.telemetry_error&&<small>Telemetry warning: {estimate.telemetry_error}</small>}
       {[...estimate.estimate.warnings,...estimate.limitations].map((warning,index)=><small key={index}>{warning}</small>)}

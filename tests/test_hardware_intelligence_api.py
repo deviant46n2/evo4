@@ -28,10 +28,32 @@ class HardwareIntelligenceApiTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_profile_api_persists_runtime_record(self):
-        payload=RuntimeProfileInput(name="Qwen baseline",model="qwen",context_size=49152,gpu_layers="all",kv_cache_k="q4_0")
+        payload=RuntimeProfileInput(name="Qwen baseline",model="qwen",context_size=49152,gpu_layers="all",kv_cache_k="q4_0",estimated_cpu_cores=2.5)
         saved=self.routes[("/api/v1/hardware/profiles","POST")](payload)
         self.assertEqual(saved["name"],"Qwen baseline")
+        self.assertEqual(saved["estimated_cpu_cores"],2.5)
         self.assertEqual(self.routes[("/api/v1/hardware/profiles","GET")]()[0]["id"],saved["id"])
+
+    def test_profile_cpu_estimate_validation_and_legacy_migration(self):
+        with self.assertRaises(ValueError):
+            save_profile(self.lab_db.connection, {"name":"invalid-cpu","estimated_cpu_cores":float("inf")})
+        legacy = sqlite3.connect(":memory:")
+        legacy.execute("""CREATE TABLE runtime_profiles (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, model TEXT NOT NULL DEFAULT '',
+            model_file TEXT NOT NULL DEFAULT '', runtime TEXT NOT NULL DEFAULT '', context_size INTEGER,
+            layers INTEGER, kv_heads INTEGER, head_dim INTEGER, key_bytes INTEGER NOT NULL DEFAULT 2,
+            value_bytes INTEGER NOT NULL DEFAULT 2, resident_vram_mib REAL, estimated_ram_mib REAL,
+            gpu_layers TEXT NOT NULL DEFAULT '', kv_cache_k TEXT NOT NULL DEFAULT '',
+            kv_cache_v TEXT NOT NULL DEFAULT '', batch_size INTEGER, ubatch_size INTEGER,
+            notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+        legacy.execute("INSERT INTO runtime_profiles(id,name) VALUES ('legacy','Legacy')")
+        legacy.commit()
+        initialize_profiles(legacy)
+        columns={row[1] for row in legacy.execute("PRAGMA table_info(runtime_profiles)")}
+        self.assertIn("estimated_cpu_cores",columns)
+        self.assertIsNone(legacy.execute("SELECT estimated_cpu_cores FROM runtime_profiles WHERE id='legacy'").fetchone()[0])
+        legacy.close()
 
     def test_estimate_api_accepts_architecture_and_reports_unknown_fit(self):
         payload=RuntimeProfileInput(name="estimate",context_size=4096,layers=32,kv_heads=8,head_dim=128)

@@ -147,7 +147,7 @@ PROFILE_SCHEMA="""CREATE TABLE IF NOT EXISTS runtime_profiles (
  model_file TEXT NOT NULL DEFAULT '', runtime TEXT NOT NULL DEFAULT '', context_size INTEGER,
  layers INTEGER, kv_heads INTEGER, head_dim INTEGER,
  key_bytes INTEGER NOT NULL DEFAULT 2, value_bytes INTEGER NOT NULL DEFAULT 2,
- resident_vram_mib REAL, estimated_ram_mib REAL,
+ resident_vram_mib REAL, estimated_ram_mib REAL, estimated_cpu_cores REAL,
  gpu_layers TEXT NOT NULL DEFAULT '', kv_cache_k TEXT NOT NULL DEFAULT '', kv_cache_v TEXT NOT NULL DEFAULT '',
  batch_size INTEGER, ubatch_size INTEGER, notes TEXT NOT NULL DEFAULT '',
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"""
@@ -165,6 +165,7 @@ def initialize_profiles(connection):
         ("value_bytes", "INTEGER NOT NULL DEFAULT 2"),
         ("resident_vram_mib", "REAL"),
         ("estimated_ram_mib", "REAL"),
+        ("estimated_cpu_cores", "REAL"),
     )
     for name, definition in additions:
         if name not in columns:
@@ -185,6 +186,7 @@ def save_profile(connection,profile):
       "key_bytes":profile.get("key_bytes",2),"value_bytes":profile.get("value_bytes",2),
       "resident_vram_mib":profile.get("resident_vram_mib"),
       "estimated_ram_mib":profile.get("estimated_ram_mib"),
+      "estimated_cpu_cores":profile.get("estimated_cpu_cores"),
       "gpu_layers":str(profile.get("gpu_layers",""))[:40],"kv_cache_k":str(profile.get("kv_cache_k",""))[:40],
       "kv_cache_v":str(profile.get("kv_cache_v",""))[:40],"batch_size":profile.get("batch_size"),
       "ubatch_size":profile.get("ubatch_size"),"notes":str(profile.get("notes",""))[:4000]}
@@ -196,16 +198,19 @@ def save_profile(connection,profile):
         v=values[key]
         if v is not None and (not _finite_number(v) or not 0<=v<=1000000):
             raise ValueError(key+" must be between 0 and 1000000 MiB")
+    cpu = values["estimated_cpu_cores"]
+    if cpu is not None and (not _finite_number(cpu) or not 0 <= cpu <= 256):
+        raise ValueError("estimated_cpu_cores must be between 0 and 256")
     connection.execute("""INSERT INTO runtime_profiles
       (id,name,model,model_file,runtime,context_size,layers,kv_heads,head_dim,key_bytes,value_bytes,
-       resident_vram_mib,estimated_ram_mib,gpu_layers,kv_cache_k,kv_cache_v,batch_size,ubatch_size,notes)
+       resident_vram_mib,estimated_ram_mib,estimated_cpu_cores,gpu_layers,kv_cache_k,kv_cache_v,batch_size,ubatch_size,notes)
       VALUES (:id,:name,:model,:model_file,:runtime,:context_size,:layers,:kv_heads,:head_dim,:key_bytes,:value_bytes,
-       :resident_vram_mib,:estimated_ram_mib,:gpu_layers,:kv_cache_k,:kv_cache_v,:batch_size,:ubatch_size,:notes)
+       :resident_vram_mib,:estimated_ram_mib,:estimated_cpu_cores,:gpu_layers,:kv_cache_k,:kv_cache_v,:batch_size,:ubatch_size,:notes)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,model=excluded.model,model_file=excluded.model_file,
       runtime=excluded.runtime,context_size=excluded.context_size,layers=excluded.layers,
       kv_heads=excluded.kv_heads,head_dim=excluded.head_dim,key_bytes=excluded.key_bytes,
       value_bytes=excluded.value_bytes,resident_vram_mib=excluded.resident_vram_mib,
-      estimated_ram_mib=excluded.estimated_ram_mib,gpu_layers=excluded.gpu_layers,kv_cache_k=excluded.kv_cache_k,
+      estimated_ram_mib=excluded.estimated_ram_mib,estimated_cpu_cores=excluded.estimated_cpu_cores,gpu_layers=excluded.gpu_layers,kv_cache_k=excluded.kv_cache_k,
       kv_cache_v=excluded.kv_cache_v,batch_size=excluded.batch_size,
       ubatch_size=excluded.ubatch_size,notes=excluded.notes,updated_at=CURRENT_TIMESTAMP""",values)
     connection.commit(); return values

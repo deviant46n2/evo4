@@ -303,6 +303,11 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
                     profile_ram = profile.get("estimated_ram_mib")
                     if estimated_ram is None and _valid_mib(profile_ram):
                         estimated_ram = float(profile_ram)
+                    profile_cpu = profile.get("estimated_cpu_cores")
+                    if estimated_cpu is None and _valid_mib(profile_cpu) and profile_cpu <= 256:
+                        estimated_cpu = float(profile_cpu)
+                    profile_evidence["estimated_cpu_cores"] = (
+                        float(profile_cpu) if _valid_mib(profile_cpu) and profile_cpu <= 256 else None)
                     if estimated_vram is None and gpu_heavy is not False:
                         resident = profile.get("resident_vram_mib")
                         if not _valid_mib(resident):

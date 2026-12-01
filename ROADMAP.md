@@ -251,3 +251,6 @@ The Phase 4 cooperative-experiment design, participant/handoff contracts, and ex
 - Project Provisioning v1: implemented, reviewed, accepted, and closed at `d0b56afee86b208aab738994cee8a13c63bff107`.
 - Existing managed workload execution, hardware telemetry/advisory admission, background agent tasks, plans/approvals/cancellation, memory retrieval, experiment records, and Registry/runtime integration are partial foundations. Consult `README.md` and subsystem specifications for exact current behavior; none should be overstated as a complete local execution or hardware management system.
 - Dispatch remains disabled by default unless separately configured and authorized.
+
+
+**Hardware management increment:** Runtime profiles now accept an optional CPU-core estimate. Profile-linked scheduler jobs inherit that estimate unless a job-level CPU demand explicitly overrides it. The profile migration is additive and preserves existing profile IDs and values; legacy profiles remain CPU-unbudgeted until configured.

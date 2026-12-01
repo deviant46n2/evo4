@@ -225,6 +225,7 @@ class RuntimeProfileInput(BaseModel):
     value_bytes: int = Field(default=2, ge=1, le=16)
     resident_vram_mib: float | None = Field(default=None, ge=0, le=1000000)
     estimated_ram_mib: float | None = Field(default=None, ge=0, le=1000000)
+    estimated_cpu_cores: float | None = Field(default=None, ge=0, le=256)
     gpu_layers: str = Field(default="", max_length=40)
     kv_cache_k: str = Field(default="", max_length=40)
     kv_cache_v: str = Field(default="", max_length=40)
@@ -1033,7 +1034,7 @@ def create_app(config_path="config.toml", provider_name=None):
                 "estimated_ram_mib": admission_ram,
                 "resource_estimates_complete": admission_vram is not None and admission_ram is not None,
                 "ready_for_cpu_admission": admission_ram is not None,
-                "basis": "user-supplied resident VRAM estimate plus architecture-derived KV cache; user-supplied RAM estimate",
+                "basis": "user-supplied resident VRAM estimate plus architecture-derived KV cache; user-supplied RAM and optional CPU core estimate",
             },
             "estimate": estimate,
             "telemetry_error": telemetry_error,

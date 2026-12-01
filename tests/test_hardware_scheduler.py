@@ -147,7 +147,7 @@ class WorkloadSchedulerTests(unittest.TestCase):
     def profile(self, **overrides):
         values = {"name": "scheduler-profile", "context_size": 32768, "layers": 32,
                   "kv_heads": 8, "head_dim": 128, "key_bytes": 2, "value_bytes": 2,
-                  "resident_vram_mib": 4000, "estimated_ram_mib": 2048}
+                  "resident_vram_mib": 4000, "estimated_ram_mib": 2048, "estimated_cpu_cores": 3.5}
         values.update(overrides)
         return save_profile(self.db, values)
 
@@ -166,11 +166,29 @@ class WorkloadSchedulerTests(unittest.TestCase):
         self.assertEqual(saved["status"], "reserved")
         self.assertEqual(saved["estimated_vram_mib"], 4000 + expected_kv)
         self.assertEqual(saved["estimated_ram_mib"], 2048)
+        self.assertEqual(saved["estimated_cpu_cores"], 3.5)
         self.assertEqual(saved["last_decision"]["runtime_profile"]["runtime_profile_id"], profile["id"])
         self.assertEqual(saved["last_decision"]["runtime_profile"]["kv_cache_mib_estimate"], expected_kv)
         history = list_decision_history(self.db, job_id=job["id"])
         self.assertEqual(history[0]["profile_evidence"]["runtime_profile_id"], profile["id"])
         self.assertEqual(history[0]["resource_estimates"]["estimated_vram_mib"], 4000 + expected_kv)
+        self.assertEqual(history[0]["resource_estimates"]["estimated_cpu_cores"], 3.5)
+
+    def test_job_cpu_estimate_overrides_saved_profile_cpu_estimate(self):
+        profile = self.profile(estimated_cpu_cores=3.5)
+        job = self.job("profile-cpu-override", estimated_vram_mib=None,
+                       estimated_ram_mib=None, estimated_cpu_cores=1.25,
+                       runtime_profile_id=profile["id"])
+        result = dispatch_jobs(self.db, {
+            "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 1000,
+            "ram_available_bytes": 12 * 1024**3, "ram_used_percent": 40,
+            "cpu_logical_cores": 16, "cpu_utilization_percent": 10,
+            "gpu_temperature_c": 55,
+            "sampled_at": self.now.isoformat().replace("+00:00", "Z"),
+        }, now=self.now)
+        saved = next(item for item in result["jobs"] if item["id"] == job["id"])
+        self.assertEqual(saved["estimated_cpu_cores"], 1.25)
+        self.assertEqual(saved["last_decision"]["runtime_profile"]["estimated_cpu_cores"], 3.5)
 
     def test_incomplete_profile_never_becomes_zero_cost_admission(self):
         profile = self.profile(resident_vram_mib=None, layers=None)
