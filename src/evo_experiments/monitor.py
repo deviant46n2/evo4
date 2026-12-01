@@ -13,6 +13,8 @@ import time
 
 _cpu_lock = threading.Lock()
 _previous_cpu = None
+_swap_activity_lock = threading.Lock()
+_previous_swap_activity = None
 
 
 def _ram(meminfo_path="/proc/meminfo"):
