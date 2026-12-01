@@ -57,7 +57,7 @@ from evo_experiments.intelligence import assess_workload, discover_runtimes, est
 from evo_experiments.scheduler import initialize_scheduler, create_job, list_jobs, list_decision_history, dispatch_jobs, start_job, finish_job, cancel_job
 from evo_experiments.execution import initialize_execution, register_execution, list_executions, run_execution, recover_interrupted_executions
 from evo_experiments.execution import save_execution_measurements
-from evo_experiments.resource_measurements import ResourceMeasurementCollector, attribute_gpu_processes_to_group
+from evo_experiments.resource_measurements import (ResourceMeasurementCollector, attribute_gpu_processes_to_group, attribute_process_group_memory)
 
 
 _BACKEND_STARTED_AT = datetime.now(timezone.utc).isoformat()
@@ -78,9 +78,13 @@ def _sample_execution_resources(connection, lock, execution_id):
             sample.get("gpu_processes", []), process_group_id,
             probe_available=sample.get("gpu_processes_available") is True,
         )
+    process_memory = attribute_process_group_memory(process_group_id)
     sample["execution_gpu_attribution_status"] = attribution["status"]
     sample["execution_gpu_process_count"] = attribution["process_count"]
     sample["execution_gpu_memory_used_mib"] = attribution["memory_used_mib"]
+    sample["execution_process_memory_status"] = process_memory["status"]
+    sample["execution_process_count"] = process_memory["process_count"]
+    sample["execution_process_memory_used_mib"] = process_memory["memory_used_mib"]
     return sample
 
 

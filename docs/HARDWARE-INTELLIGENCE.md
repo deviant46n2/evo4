@@ -74,3 +74,16 @@ Managed execution telemetry now keeps two distinct measurement scopes:
 Attribution is intentionally narrow. It covers only NVIDIA-reported GPU processes still visible in the same owned process group. A child that detaches into another process group may be missed. The keeper process group is an execution ownership boundary, not proof that every descendant remains attached. Host RAM and CPU are still system-wide; no process-level RAM/CPU accounting is claimed.
 
 This remains observational only. Evo does not attach to, signal, terminate, or reconfigure unrelated processes or the user's existing inference server. The scheduler and runtime profiles are unchanged.
+
+
+## Hardware Intelligence v5: managed process-group RAM attribution
+
+Managed execution telemetry now also samples resident memory for processes verified to belong to the execution's persisted process group:
+
+- The summary reports the peak process count and peak aggregate resident set size (RSS), plus complete-sample coverage and procfs attribution statuses.
+- The process-group RSS measurement is separate from host-wide RAM usage and is never substituted for it.
+- A procfs scan with unreadable or disappearing process records is marked partial and its memory total remains unknown; Evo does not present a partial sum as a complete measurement.
+- RSS is the sum of each process's resident pages. Shared pages can therefore be counted more than once; this is not proportional set size (PSS) or unique physical memory.
+- Processes that detach into a different process group are not included. Very short-lived processes between samples can be missed.
+
+This remains observational only. Evo reads Linux procfs metadata for process-group membership and resident pages; it does not inspect command arguments or environments, signal processes, or change runtime settings. GPU process memory remains separately attributed using NVIDIA process telemetry. CPU utilization, GPU utilization, temperature, and power remain host-wide.

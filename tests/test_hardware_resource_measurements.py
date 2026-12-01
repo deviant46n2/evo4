@@ -9,12 +9,63 @@ from evo_experiments.execution import (
     TABLE_SQL, get_execution, initialize_execution, save_execution_measurements,
 )
 from evo_experiments.resource_measurements import (
-    ResourceMeasurementCollector, attribute_gpu_processes_to_group,
+    ResourceMeasurementCollector, attribute_gpu_processes_to_group, attribute_process_group_memory,
     summarize_resource_samples,
 )
 
 
 class ResourceMeasurementTests(unittest.TestCase):
+    def test_process_group_memory_sums_only_verified_group_rss(self):
+        with tempfile.TemporaryDirectory() as root:
+            for pid, group, rss_pages in ((123, 77, 256), (124, 88, 512), (125, 77, 128)):
+                directory = Path(root) / str(pid)
+                directory.mkdir()
+                fields = ["S", "1", str(group)] + ["0"] * 18 + [str(rss_pages)]
+                (directory / "stat").write_text(f"{pid} (worker (child)) " + " ".join(fields))
+            result = attribute_process_group_memory(77, root, page_size=4096)
+        self.assertEqual(result, {
+            "status": "attributed", "process_count": 2, "memory_used_mib": 1.5
+        })
+
+    def test_process_group_memory_keeps_unreadable_sample_unknown(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root) / "123"
+            directory.mkdir()
+            (directory / "stat").write_text("malformed")
+            result = attribute_process_group_memory(77, root, page_size=4096)
+        self.assertEqual(result["status"], "partial_procfs_read")
+        self.assertIsNone(result["memory_used_mib"])
+
+    def test_process_group_memory_distinguishes_empty_and_unknown_group(self):
+        with tempfile.TemporaryDirectory() as root:
+            empty = attribute_process_group_memory(77, root, page_size=4096)
+        missing = attribute_process_group_memory(None, page_size=4096)
+        self.assertEqual(empty["status"], "no_processes_observed")
+        self.assertEqual(empty["memory_used_mib"], 0.0)
+        self.assertEqual(missing["status"], "process_group_unavailable")
+        self.assertIsNone(missing["memory_used_mib"])
+
+    def test_summary_keeps_process_memory_separate_from_host_ram(self):
+        result = summarize_resource_samples([
+            {
+                "ram_used_mib": 12000,
+                "execution_process_memory_status": "attributed",
+                "execution_process_memory_used_mib": 800,
+                "execution_process_count": 3,
+            },
+            {
+                "ram_used_mib": 13000,
+                "execution_process_memory_status": "partial_procfs_read",
+                "execution_process_memory_used_mib": None,
+                "execution_process_count": 2,
+            },
+        ])
+        self.assertEqual(result["peaks"]["ram_used_mib"], 13000)
+        attribution = result["process_memory_attribution"]
+        self.assertEqual(attribution["peak_memory_used_mib"], 800)
+        self.assertEqual(attribution["peak_process_count"], 3)
+        self.assertEqual(attribution["sample_count"], 1)
+        self.assertEqual(attribution["status_counts"]["partial_procfs_read"], 1)
     def test_gpu_process_attribution_requires_verified_process_group_membership(self):
         with tempfile.TemporaryDirectory() as root:
             for pid, group in ((123, 77), (124, 88), (125, 77)):
@@ -202,8 +253,12 @@ class ResourceMeasurementTests(unittest.TestCase):
         }
         attributed = {"status": "attributed", "process_count": 1,
                       "memory_used_mib": 700.0}
+        process_memory = {"status": "attributed", "process_count": 2,
+                          "memory_used_mib": 512.0}
         with patch("evo_core.api.sample_nvidia_smi", return_value=sample), patch(
             "evo_core.api.attribute_gpu_processes_to_group", return_value=attributed
+        ), patch(
+            "evo_core.api.attribute_process_group_memory", return_value=process_memory
         ), patch("evo_core.api.run_execution", return_value="execution-result"):
             _run_execution_with_measurements(db, lock, "attributed-run")
         measurements = get_execution(db, "attributed-run")["resource_measurements"]
@@ -215,6 +270,12 @@ class ResourceMeasurementTests(unittest.TestCase):
         )
         self.assertEqual(
             measurements["gpu_process_attribution"]["status_counts"]["attributed"], 1
+        )
+        self.assertEqual(
+            measurements["process_memory_attribution"]["peak_memory_used_mib"], 512.0
+        )
+        self.assertEqual(
+            measurements["process_memory_attribution"]["peak_process_count"], 2
         )
         db.close()
 

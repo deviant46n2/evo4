@@ -4,6 +4,7 @@ Host telemetry remains system-wide. GPU process memory is separately attributed
 only when an NVIDIA-reported PID is verified to share Evo's owned process group.
 """
 import math
+import os
 from pathlib import Path
 import threading
 
@@ -59,6 +60,76 @@ def attribute_gpu_processes_to_group(gpu_processes, process_group_id, proc_root=
     }
 
 
+def attribute_process_group_memory(process_group_id, proc_root="/proc", *,
+                                    page_size=None):
+    """Measure aggregate RSS for readable processes verified in an owned process group.
+
+    RSS is summed across processes and can double-count shared pages. If procfs
+    cannot be read consistently, memory remains unknown rather than a partial sum.
+    """
+    if isinstance(process_group_id, bool) or not isinstance(process_group_id, int) or process_group_id <= 0:
+        return {"status": "process_group_unavailable", "process_count": None,
+                "memory_used_mib": None}
+    try:
+        page_size = int(page_size or os.sysconf("SC_PAGE_SIZE"))
+    except (OSError, ValueError, AttributeError):
+        return {"status": "procfs_unavailable", "process_count": None,
+                "memory_used_mib": None}
+    if page_size <= 0:
+        return {"status": "procfs_unavailable", "process_count": None,
+                "memory_used_mib": None}
+    root = Path(proc_root)
+    matched = 0
+    memory_pages = 0
+    read_errors = 0
+    try:
+        entries = list(root.iterdir())
+    except OSError:
+        return {"status": "procfs_unavailable", "process_count": None,
+                "memory_used_mib": None}
+    for entry in entries:
+        if not entry.name.isdecimal():
+            continue
+        try:
+            stat = (entry / "stat").read_text(encoding="utf-8")
+            fields = stat.rsplit(")", 1)[1].split()
+            if len(fields) <= 21:
+                read_errors += 1
+                continue
+            if int(fields[2]) != process_group_id:
+                continue
+            rss_pages = int(fields[21])
+            if rss_pages < 0:
+                read_errors += 1
+                continue
+            matched += 1
+            memory_pages += rss_pages
+        except FileNotFoundError:
+            # A process can exit between directory enumeration and stat read.
+            continue
+        except PermissionError:
+            # Only an unreadable process owned by this user could belong to our group.
+            try:
+                if entry.stat().st_uid == os.getuid():
+                    read_errors += 1
+            except OSError:
+                read_errors += 1
+        except (OSError, UnicodeError, ValueError, IndexError):
+            try:
+                if entry.stat().st_uid == os.getuid():
+                    read_errors += 1
+            except OSError:
+                read_errors += 1
+    if read_errors:
+        return {"status": "partial_procfs_read", "process_count": matched,
+                "memory_used_mib": None}
+    return {
+        "status": "attributed" if matched else "no_processes_observed",
+        "process_count": matched,
+        "memory_used_mib": round(memory_pages * page_size / (1024 * 1024), 1),
+    }
+
+
 def summarize_resource_samples(samples, *, errors=0, interval_seconds=1.0):
     """Return compact host peaks plus separately qualified process-group GPU attribution."""
     peaks = {key: None for key in _METRICS}
@@ -67,6 +138,10 @@ def summarize_resource_samples(samples, *, errors=0, interval_seconds=1.0):
     gpu_attribution_sample_count = 0
     gpu_memory_peak = None
     gpu_process_peak = None
+    process_memory_status_counts = {}
+    process_memory_sample_count = 0
+    process_memory_peak = None
+    process_count_peak = None
     first = last = None
     count = 0
     for sample in samples:
@@ -90,6 +165,17 @@ def summarize_resource_samples(samples, *, errors=0, interval_seconds=1.0):
         status = sample.get("execution_gpu_attribution_status")
         if isinstance(status, str):
             gpu_attribution_status_counts[status] = gpu_attribution_status_counts.get(status, 0) + 1
+        process_status = sample.get("execution_process_memory_status")
+        if isinstance(process_status, str):
+            process_memory_status_counts[process_status] = process_memory_status_counts.get(process_status, 0) + 1
+        if process_status in {"attributed", "no_processes_observed"}:
+            memory = sample.get("execution_process_memory_used_mib")
+            processes = sample.get("execution_process_count")
+            if isinstance(memory, (int, float)) and not isinstance(memory, bool) and math.isfinite(memory) and memory >= 0:
+                process_memory_sample_count += 1
+                process_memory_peak = memory if process_memory_peak is None else max(process_memory_peak, memory)
+            if isinstance(processes, int) and not isinstance(processes, bool) and processes >= 0:
+                process_count_peak = processes if process_count_peak is None else max(process_count_peak, processes)
         if status in {"attributed", "no_gpu_processes_observed"}:
             memory = sample.get("execution_gpu_memory_used_mib")
             processes = sample.get("execution_gpu_process_count")
@@ -122,6 +208,19 @@ def summarize_resource_samples(samples, *, errors=0, interval_seconds=1.0):
         "first_sampled_at": first,
         "last_sampled_at": last,
         "peaks": peaks,
+        "process_memory_attribution": {
+            "scope": "Evo-owned process group",
+            "method": "procfs resident set size (RSS), summed across verified process-group members",
+            "sample_count": process_memory_sample_count,
+            "peak_memory_used_mib": process_memory_peak,
+            "peak_process_count": process_count_peak,
+            "status_counts": process_memory_status_counts,
+            "limitations": [
+                "RSS can double-count shared pages mapped by multiple processes.",
+                "Processes that detach into another process group are not attributed.",
+                "Incomplete procfs reads leave the sample unknown rather than reporting a partial sum.",
+            ],
+        },
         "gpu_process_attribution": {
             "scope": "Evo-owned process group",
             "method": "NVIDIA-reported GPU PIDs matched to the owned process group through procfs",
@@ -167,7 +266,9 @@ class ResourceMeasurementCollector:
             with self._lock:
                 # Retain compact metrics and attribution results, never raw process lists.
                 retained = (*_METRICS, "sampled_at", "execution_gpu_memory_used_mib",
-                            "execution_gpu_process_count", "execution_gpu_attribution_status")
+                            "execution_gpu_process_count", "execution_gpu_attribution_status",
+                            "execution_process_memory_used_mib", "execution_process_count",
+                            "execution_process_memory_status")
                 self._samples.append({key: value.get(key) for key in retained})
                 if len(self._samples) > 3600:
                     self._samples.pop(0)
