@@ -72,6 +72,9 @@ class TelemetryPersistenceTests(unittest.TestCase):
                 self.assertIn("ram_used_percent", columns)
                 self.assertIn("memory_psi_some_10", columns)
                 self.assertIn("memory_psi_full_300", columns)
+                legacy = db.connection.execute("SELECT id,gpu_name,gpu_memory_used_mib,memory_psi_full_10 FROM resource_samples WHERE id=7").fetchone()
+                self.assertEqual((legacy["id"],legacy["gpu_name"],legacy["gpu_memory_used_mib"]),(7,"Legacy GPU",1234))
+                self.assertIsNone(legacy["memory_psi_full_10"])
             finally:
                 db.close()
 

@@ -73,8 +73,12 @@ def _memory_pressure(pressure_path="/proc/pressure/memory"):
             for window in ("avg10", "avg60", "avg300"):
                 value = values.get(window)
                 result[prefix + "_" + window.removeprefix("avg")] = value if value is not None and math.isfinite(value) and 0 <= value <= 100 else None
-            total = values.get("total")
-            result[prefix + "_total_us"] = int(total) if total is not None and math.isfinite(total) and total >= 0 else None
+            total_raw = next((item.partition("=")[2] for item in fields[1:] if item.startswith("total=")), None)
+            try:
+                total = int(total_raw) if total_raw is not None else None
+            except ValueError:
+                total = None
+            result[prefix + "_total_us"] = total if total is not None and total >= 0 else None
     except (OSError, UnicodeError):
         pass
     return result
