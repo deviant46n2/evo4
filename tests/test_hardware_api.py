@@ -130,7 +130,7 @@ class HardwareApiTests(unittest.TestCase):
                          round(98304 * 64 * 8 * 128 * 2 / 1048576 * 1.15, 1))
         self.assertEqual(estimate["estimate"]["vram_free_mib"], 10384)
         self.assertEqual(estimate["estimate"]["model_file_mib"], 2.0)
-        self.assertEqual(estimate["assessment"], "unknown")
+        self.assertEqual(estimate["assessment"], "insufficient_headroom")
         self.assertEqual(estimate["admission_estimate"]["estimated_ram_mib"], 8192)
         self.assertEqual(estimate["admission_estimate"]["estimated_vram_mib"],
                          4096 + estimate["estimate"]["kv_cache_mib_estimate"])
@@ -212,7 +212,7 @@ class HardwareApiTests(unittest.TestCase):
         }
         with patch("evo_core.api.sample_nvidia_smi", return_value=sample):
             result = self._route(
-                "/api/v1/hardware/profiles/{profile_id}/estimate"
+                "/api/v1/hardware/profiles/{profile_id}/estimate", "GET"
             )(profile["id"])
         self.assertEqual(result["assessment"], "fits_estimates")
         self.assertEqual(result["estimate"]["fit_assessment"], "fits_estimates")

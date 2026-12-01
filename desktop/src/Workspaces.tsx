@@ -1831,7 +1831,7 @@ function RuntimeProfilesPanel() {
       <small>{estimate.admission_estimate.basis}</small>
       {estimate.telemetry_error&&<small>Telemetry warning: {estimate.telemetry_error}</small>}
       {[...estimate.estimate.warnings,...estimate.limitations].map((warning,index)=><small key={index}>{warning}</small>)}
-      <small>A positive result means the supplied estimates fit the current snapshot after protected reserves; it is not a launch guarantee. Unknown means Evo lacks enough validated information. No runtime is started or changed.</small>
+      <small>A positive result means the supplied estimates fit the current snapshot after protected reserves; it is not a launch guarantee. Unknown means Evo lacks enough validated information to claim that the profile fits. No runtime is started or changed.</small>
     </div>}
     {!profiles.length&&<div className="empty-state">No saved runtime profiles. Add architecture details to enable KV-cache estimates.</div>}
   </section>;
