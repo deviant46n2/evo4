@@ -95,6 +95,7 @@ class HardwareMonitorTests(unittest.TestCase):
              patch("evo_experiments.monitor.subprocess.run", side_effect=responses):
             result = sample_nvidia_smi()
         self.assertTrue(result["gpu_available"])
+        self.assertGreaterEqual(result["collection_duration_seconds"], 0)
         self.assertEqual(result["gpu_graphics_clock_mhz"], 2400)
         self.assertEqual(result["gpu_memory_clock_mhz"], 9000)
         self.assertEqual(result["gpu_power_limit_w"], 300)
@@ -112,6 +113,18 @@ class HardwareMonitorTests(unittest.TestCase):
         self.assertTrue(result["gpu_available"])
         self.assertIsNone(result["gpu_graphics_clock_mhz"])
         self.assertIsNone(result["gpu_power_limit_w"])
+
+    def test_cpu_ram_and_psi_telemetry_remain_available_without_nvidia_smi(self):
+        with patch("evo_experiments.monitor.shutil.which", return_value=None), \\
+             patch("evo_experiments.monitor._ram", return_value={"ram_available_bytes": 1024}), \\
+             patch("evo_experiments.monitor._memory_pressure", return_value={"memory_psi_full_10": 0.5}), \\
+             patch("evo_experiments.monitor._cpu", return_value={"cpu_utilization_percent": 25}):
+            result = sample_nvidia_smi()
+        self.assertFalse(result["gpu_available"])
+        self.assertEqual(result["ram_available_bytes"], 1024)
+        self.assertEqual(result["memory_psi_full_10"], 0.5)
+        self.assertEqual(result["cpu_utilization_percent"], 25)
+        self.assertGreaterEqual(result["collection_duration_seconds"], 0)
 
     def test_ram_probe_reports_zero_swap_without_division_by_zero(self):
         with tempfile.TemporaryDirectory() as root:
