@@ -322,6 +322,8 @@ def create_app(config_path="config.toml", provider_name=None):
         return {"cancelled": False, "path": str(path.resolve())}
     initialize_profiles(lab_db.connection)
     initialize_scheduler(lab_db.connection)
+    from .managed_runtime_api import build_managed_runtime_router
+    app.include_router(build_managed_runtime_router(lab_db.connection, lab_db.lock))
     initialize_execution(lab_db.connection)
     background_agent.initialize(lab_db.connection)
     orchestration.initialize(lab_db.connection)
