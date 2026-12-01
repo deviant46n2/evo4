@@ -37,6 +37,18 @@ CREATE TABLE IF NOT EXISTS workload_jobs (
 );
 CREATE INDEX IF NOT EXISTS idx_workload_jobs_queue
  ON workload_jobs(status, priority DESC, created_at ASC);
+CREATE TABLE IF NOT EXISTS scheduler_decision_history (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ job_id TEXT NOT NULL,
+ decided_at TEXT NOT NULL,
+ decision TEXT NOT NULL,
+ reasons_json TEXT NOT NULL DEFAULT '[]',
+ resource_estimates_json TEXT NOT NULL DEFAULT '{}',
+ capacity_snapshot_json TEXT NOT NULL DEFAULT '{}',
+ profile_evidence_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_scheduler_decision_history_job
+ ON scheduler_decision_history(job_id, id DESC);
 """
 
 def _now():
@@ -48,6 +60,61 @@ def _stamp(value=None):
 def _valid_mib(value):
     return (isinstance(value, (int, float)) and not isinstance(value, bool)
             and 0 <= value <= 1000000 and math.isfinite(value))
+
+def _finite_snapshot(source, keys):
+    snapshot = {}
+    for key in keys:
+        value = source.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if math.isfinite(value):
+            snapshot[key] = value
+    stamp = source.get("sampled_at")
+    if isinstance(stamp, str):
+        snapshot["sampled_at"] = stamp[:80]
+    return snapshot
+
+
+def _record_decision(connection, job_id, decided_at, decision, estimates,
+                     capacity_snapshot, profile_evidence=None):
+    connection.execute(
+        """INSERT INTO scheduler_decision_history
+           (job_id,decided_at,decision,reasons_json,resource_estimates_json,
+            capacity_snapshot_json,profile_evidence_json)
+           VALUES (?,?,?,?,?,?,?)""",
+        (job_id, decided_at, str(decision.get("decision", "unknown")),
+         json.dumps(decision.get("reasons", []), ensure_ascii=False, allow_nan=False),
+         json.dumps(estimates, ensure_ascii=False, allow_nan=False),
+         json.dumps(capacity_snapshot, ensure_ascii=False, allow_nan=False),
+         json.dumps(profile_evidence or {}, ensure_ascii=False, allow_nan=False)),
+    )
+
+
+def list_decision_history(connection, limit=100, job_id=None):
+    bounded = min(max(int(limit), 1), 500)
+    if job_id is None:
+        rows = connection.execute(
+            """SELECT * FROM scheduler_decision_history
+               ORDER BY id DESC LIMIT ?""", (bounded,)).fetchall()
+    else:
+        rows = connection.execute(
+            """SELECT * FROM scheduler_decision_history WHERE job_id=?
+               ORDER BY id DESC LIMIT ?""", (job_id, bounded)).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        for column, key, default in (
+            ("reasons_json", "reasons", []),
+            ("resource_estimates_json", "resource_estimates", {}),
+            ("capacity_snapshot_json", "capacity_snapshot", {}),
+            ("profile_evidence_json", "profile_evidence", {}),
+        ):
+            try:
+                item[key] = json.loads(item.pop(column) or json.dumps(default))
+            except (ValueError, TypeError):
+                item[key] = default
+        result.append(item)
+    return result
 
 def initialize_scheduler(connection):
     connection.executescript(SCHEMA)
@@ -138,10 +205,15 @@ def _expire_reservations(connection, now_text):
         "SELECT id FROM workload_jobs WHERE status='reserved' AND lease_expires_at<=?",
         (now_text,)).fetchall()
     for row in rows:
+        expired_decision = {
+            "decision":"expired",
+            "reasons":["Reservation lease expired; job returned to queue."],
+        }
+        _record_decision(connection, row["id"], now_text, expired_decision, {}, {}, {})
         connection.execute(
             """UPDATE workload_jobs SET status='queued',reserved_at=NULL,lease_expires_at=NULL,
             updated_at=?,decision_json=? WHERE id=? AND status='reserved'""",
-            (now_text, json.dumps({"decision":"expired","reasons":["Reservation lease expired; job returned to queue."]}), row["id"]))
+            (now_text, json.dumps(expired_decision), row["id"]))
     return len(rows)
 
 def dispatch_jobs(connection, sample, limit=5, now=None):
@@ -165,6 +237,8 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
         if isinstance(sample.get("ram_available_bytes"), (int,float)):
             effective["ram_available_bytes"] = max(
                 0, sample["ram_available_bytes"] - reserved["ram"] * 1048576)
+        effective["scheduler_reserved_vram_mib"] = reserved["vram"]
+        effective["scheduler_reserved_ram_mib"] = reserved["ram"]
         queued = connection.execute(
             """SELECT * FROM workload_jobs WHERE status='queued'
                ORDER BY priority DESC,created_at ASC LIMIT ?""", (bounded,)).fetchall()
@@ -213,6 +287,19 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
             decision = assess_workload(effective, workload)
             if profile_evidence is not None:
                 decision["runtime_profile"] = profile_evidence
+            _record_decision(
+                connection, row["id"], now_text, decision,
+                {"gpu_heavy":gpu_heavy,"estimated_vram_mib":estimated_vram,
+                 "estimated_ram_mib":estimated_ram,
+                 "source":"job_override_or_runtime_profile"},
+                _finite_snapshot(effective, (
+                    "gpu_memory_total_mib","gpu_memory_used_mib",
+                    "ram_available_bytes","ram_used_percent",
+                    "gpu_temperature_c","gpu_utilization_percent",
+                    "cpu_utilization_percent","scheduler_reserved_vram_mib",
+                    "scheduler_reserved_ram_mib")),
+                profile_evidence,
+            )
             # Persist the resolved resource snapshot so later dispatches account
             # for the exact reservation even if the source profile is edited.
             connection.execute(

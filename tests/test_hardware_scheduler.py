@@ -6,7 +6,7 @@ from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 
 from evo_experiments.scheduler import (
-    LEASE_SECONDS, cancel_job, create_job, dispatch_jobs, finish_job,
+    LEASE_SECONDS, cancel_job, create_job, dispatch_jobs, finish_job, list_decision_history,
     initialize_scheduler, list_jobs, start_job, SCHEMA,
 )
 from evo_experiments.intelligence import initialize_profiles, save_profile, kv_cache_estimate_mib
@@ -44,6 +44,49 @@ class WorkloadSchedulerTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     create_job(self.db,{"name":"bad RAM","estimated_ram_mib":bad})
 
+    def test_dispatch_persists_append_only_decision_with_capacity_and_demand(self):
+        job = self.job("decision-history")
+        sample = dict(self.sample, sampled_at="2026-11-21T12:00:00Z",
+                      gpu_utilization_percent=45, cpu_utilization_percent=22)
+        dispatch_jobs(self.db, sample, now=self.now)
+        history = list_decision_history(self.db, job_id=job["id"])
+        self.assertEqual(len(history), 1)
+        decision = history[0]
+        self.assertEqual(decision["decision"], "allow")
+        self.assertEqual(decision["resource_estimates"]["estimated_vram_mib"], 1500)
+        self.assertEqual(decision["resource_estimates"]["estimated_ram_mib"], 512)
+        self.assertEqual(decision["capacity_snapshot"]["gpu_memory_used_mib"], 12000)
+        self.assertEqual(decision["capacity_snapshot"]["sampled_at"], "2026-11-21T12:00:00Z")
+
+    def test_decision_history_keeps_unknown_values_unknown_and_rejects_nonfinite_json(self):
+        job = self.job("unknown-capacity", estimated_vram_mib=None, estimated_ram_mib=None)
+        sample = {"gpu_memory_total_mib": float("nan"),
+                  "gpu_memory_used_mib": float("inf"),
+                  "ram_available_bytes": None}
+        dispatch_jobs(self.db, sample, now=self.now)
+        history = list_decision_history(self.db, job_id=job["id"])
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["decision"], "unknown")
+        self.assertEqual(history[0]["capacity_snapshot"], {})
+        self.assertIsNone(history[0]["resource_estimates"]["estimated_vram_mib"])
+
+    def test_expired_reservation_is_recorded_in_decision_history(self):
+        job = self.job("expire-history")
+        dispatch_jobs(self.db, self.sample, now=self.now)
+        later = self.now + timedelta(seconds=LEASE_SECONDS + 1)
+        list_jobs(self.db, now=later)
+        history = list_decision_history(self.db, job_id=job["id"])
+        self.assertEqual([item["decision"] for item in history], ["expired", "allow"])
+
+    def test_decision_history_schema_initializes_idempotently(self):
+        self.db.execute("DROP TABLE scheduler_decision_history")
+        self.db.commit()
+        initialize_scheduler(self.db)
+        initialize_scheduler(self.db)
+        tables = {row[0] for row in self.db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertIn("scheduler_decision_history", tables)
+
     def test_jobs_persist_and_are_ordered_by_priority(self):
         low = self.job("low", priority=5)
         high = self.job("high", priority=80)
@@ -75,6 +118,9 @@ class WorkloadSchedulerTests(unittest.TestCase):
         self.assertEqual(saved["estimated_ram_mib"], 2048)
         self.assertEqual(saved["last_decision"]["runtime_profile"]["runtime_profile_id"], profile["id"])
         self.assertEqual(saved["last_decision"]["runtime_profile"]["kv_cache_mib_estimate"], expected_kv)
+        history = list_decision_history(self.db, job_id=job["id"])
+        self.assertEqual(history[0]["profile_evidence"]["runtime_profile_id"], profile["id"])
+        self.assertEqual(history[0]["resource_estimates"]["estimated_vram_mib"], 4000 + expected_kv)
 
     def test_incomplete_profile_never_becomes_zero_cost_admission(self):
         profile = self.profile(resident_vram_mib=None, layers=None)

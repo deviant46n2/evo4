@@ -153,6 +153,28 @@ class HardwareApiTests(unittest.TestCase):
         values.update(overrides)
         return self._route("/api/v1/hardware/profiles", "POST")(RuntimeProfileInput(**values))
 
+    def test_scheduler_decision_history_endpoint_exposes_read_only_audit_metadata(self):
+        job = self._route("/api/v1/hardware/scheduler/jobs", "POST")(
+            SchedulerJobInput(name="Decision history API test",
+                              estimated_vram_mib=1000, estimated_ram_mib=512))
+        sample = {
+            "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 1000,
+            "ram_available_bytes": 8 * 1024**3, "ram_used_percent": 40,
+        }
+        with patch("evo_core.api.sample_nvidia_smi", return_value=sample):
+            self._route("/api/v1/hardware/scheduler/dispatch", "POST")()
+        payload = self._route("/api/v1/hardware/scheduler/decisions", "GET")(
+            limit=10, job_id=job["id"])
+        self.assertTrue(payload["history_is_append_only"])
+        self.assertTrue(payload["capacity_snapshots_are_dispatch_time_observations"])
+        self.assertFalse(payload["measurements_are_process_attributed"])
+        self.assertEqual(len(payload["decisions"]), 1)
+        self.assertEqual(payload["decisions"][0]["job_id"], job["id"])
+        self.assertEqual(payload["decisions"][0]["decision"], "allow")
+        self.assertEqual(payload["decisions"][0]["resource_estimates"]["estimated_vram_mib"], 1000)
+        self.assertEqual(payload["decisions"][0]["capacity_snapshot"]["scheduler_reserved_vram_mib"], 0)
+        self.assertEqual(payload["decisions"][0]["profile_evidence"], {})
+
     def test_scheduler_uses_saved_profile_for_resource_admission_and_reserves_snapshot(self):
         profile = self._create_admission_profile()
         create = self._route("/api/v1/hardware/scheduler/jobs", "POST")

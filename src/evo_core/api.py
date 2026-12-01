@@ -54,7 +54,7 @@ from .demo_data import seed_demo_data, demo_data_status, clear_demo_data
 from evo_experiments.monitor import sample_nvidia_smi
 from evo_experiments.db import ResultsDB
 from evo_experiments.intelligence import assess_workload, discover_runtimes, estimate_runtime, initialize_profiles, list_profiles, save_profile
-from evo_experiments.scheduler import initialize_scheduler, create_job, list_jobs, dispatch_jobs, start_job, finish_job, cancel_job
+from evo_experiments.scheduler import initialize_scheduler, create_job, list_jobs, list_decision_history, dispatch_jobs, start_job, finish_job, cancel_job
 from evo_experiments.execution import initialize_execution, register_execution, list_executions, run_execution, recover_interrupted_executions
 from evo_experiments.execution import save_execution_measurements
 from evo_experiments.resource_measurements import ResourceMeasurementCollector
@@ -1035,6 +1035,18 @@ def create_app(config_path="config.toml", provider_name=None):
     def hardware_scheduler():
         with lab_db.lock:
             return list_jobs(lab_db.connection)
+
+    @app.get("/api/v1/hardware/scheduler/decisions")
+    def hardware_scheduler_decisions(limit: int = 100, job_id: str | None = None):
+        with lab_db.lock:
+            return {
+                "decisions": list_decision_history(
+                    lab_db.connection, limit=limit, job_id=job_id
+                ),
+                "history_is_append_only": True,
+                "capacity_snapshots_are_dispatch_time_observations": True,
+                "measurements_are_process_attributed": False,
+            }
 
     @app.post("/api/v1/hardware/scheduler/jobs", status_code=201)
     def hardware_scheduler_create(payload: SchedulerJobInput):
