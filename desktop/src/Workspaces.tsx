@@ -1614,8 +1614,9 @@ type RuntimeProfile = {
   batch_size: number | null; ubatch_size: number | null; notes: string;
 };
 type GgufInspection = {
-  format:string; version:number; tensor_count:number; architecture:string;
-  layers:number|null; kv_heads:number|null; head_dim:number|null;
+  format:string; version:number; tensor_count:number; file_size_bytes:number;
+  parameter_count:number; tensor_types:{type:string;tensor_count:number;parameter_count:number;parameter_share_percent:number|null}[];
+  architecture:string; layers:number|null; kv_heads:number|null; head_dim:number|null;
   trained_context_length:number|null; metadata_bytes_read:number; source:string; limitations:string[];
 };
 type RuntimeProfileEstimate = {
@@ -1748,7 +1749,8 @@ function RuntimeProfilesPanel() {
     {inspection&&<div className="budget-recommendation">
       <strong>GGUF metadata found: {inspection.architecture} · version {inspection.version}</strong>
       <span>Layers: {inspection.layers??"unknown"} · KV heads: {inspection.kv_heads??"unknown"} · Head dimension: {inspection.head_dim??"unknown"}</span>
-      <small>Trained context length: {inspection.trained_context_length??"not present"} · {inspection.tensor_count.toLocaleString()} tensors · {inspection.metadata_bytes_read.toLocaleString()} header bytes read</small>
+      <small>Trained context length: {inspection.trained_context_length??"not present"} · {inspection.tensor_count.toLocaleString()} tensors · {(inspection.file_size_bytes/1073741824).toFixed(2)} GiB file · {(inspection.parameter_count/1e9).toFixed(2)}B parameters · {inspection.metadata_bytes_read.toLocaleString()} header bytes read</small>
+      <small>Tensor storage mix (parameter share): {inspection.tensor_types.map(item=>item.type+" "+(item.parameter_share_percent??0).toFixed(1)+"%").join(" · ")||"unavailable"}</small>
       <small>These are suggestions only. Applying them updates the editor; save the profile to persist. Active context size and KV cache types are never inferred.</small>
       <button type="button" className="quiet-button" disabled={busy} onClick={applyInspection}>Apply detected architecture to editor</button>
       {inspection.limitations.map((item,index)=><small key={index}>{item}</small>)}
