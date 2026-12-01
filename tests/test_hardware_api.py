@@ -60,9 +60,22 @@ class HardwareApiTests(unittest.TestCase):
         self.assertEqual(before, after)
 
     def _route(self, path, method):
-        return next(route.endpoint for route in self.app.routes
-                    if getattr(route, "path", None) == path
-                    and method in (getattr(route, "methods", None) or set()))
+        # FastAPI >=0.137 keeps included routers as lazy _IncludedRouter
+        # nodes instead of flattening their APIRoutes into app.routes.
+        # Walk that tree so tests can resolve endpoints across both layouts.
+        def iter_routes(routes):
+            for route in routes:
+                included = getattr(route, "original_router", None)
+                if included is not None:
+                    yield from iter_routes(included.routes)
+                else:
+                    yield route
+
+        return next(
+            route.endpoint for route in iter_routes(self.app.routes)
+            if getattr(route, "path", None) == path
+            and method in (getattr(route, "methods", None) or set())
+        )
 
     def test_hardware_current_defers_background_work_on_sustained_full_memory_stalls(self):
         sample = {
