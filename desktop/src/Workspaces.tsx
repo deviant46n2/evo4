@@ -1837,6 +1837,109 @@ function RuntimeProfilesPanel() {
   </section>;
 }
 
+type ManagedRuntimeRecord = {id:string;name:string;command:string;status:string;pid:number|null;updated_at:string;error:string};
+type ManagedRuntimeList = {items:ManagedRuntimeRecord[];resource_reservations:Array<{runtime_id:string;estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null}>};
+type ManagedRuntimeProposal = {proposal_id:string;expires_at:string;name:string;command:string;working_directory:string;profile:{name:string;model:string;runtime:string};resource_estimates:{estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null};kv_cache_estimate_mib:number;limitations:string[]};
+function ManagedRuntimePanel() {
+  const [profiles,setProfiles]=useState<RuntimeProfile[]>([]);
+  const [data,setData]=useState<ManagedRuntimeList|null>(null);
+  const [name,setName]=useState("");
+  const [profileId,setProfileId]=useState("");
+  const [workingDirectory,setWorkingDirectory]=useState("");
+  const [argvText,setArgvText]=useState("");
+  const [proposal,setProposal]=useState<ManagedRuntimeProposal|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const refresh=useCallback(async()=>{
+    try {
+      const [managed,saved]=await Promise.all([
+        api<ManagedRuntimeList>("/hardware/managed-runtimes"),
+        api<RuntimeProfile[]>("/hardware/profiles"),
+      ]);
+      setData(managed);setProfiles(saved);
+      if(!profileId&&saved.length)setProfileId(saved[0].id);
+      setError("");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+  },[profileId]);
+  useEffect(()=>{void refresh();const id=window.setInterval(()=>void refresh(),5000);return()=>window.clearInterval(id);},[refresh]);
+  async function propose(event:FormEvent) {
+    event.preventDefault();
+    if(busy)return;
+    const argv=argvText.split("\n").map(item=>item.trim()).filter(Boolean);
+    if(!argv.length){setError("Enter the executable and each argument on a separate line.");return;}
+    setBusy(true);setError("");setProposal(null);
+    try {
+      const result=await api<ManagedRuntimeProposal>("/hardware/managed-runtimes/proposals",json({
+        name,argv,working_directory:workingDirectory,profile_id:profileId,
+      }));
+      setProposal(result);
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  async function confirmProposal(approved:boolean) {
+    if(!proposal||busy)return;
+    if(approved&&!window.confirm(
+      "Start this Evo-managed runtime?\n\n"+proposal.name+" · "+proposal.command+
+      "\nVRAM estimate: "+mib(proposal.resource_estimates.estimated_vram_mib)+
+      "\nRAM estimate: "+mib(proposal.resource_estimates.estimated_ram_mib)+
+      "\n\nEvo will create and own a dedicated process group. It will not attach to an existing server."
+    ))return;
+    setBusy(true);setError("");
+    try {
+      await api("/hardware/managed-runtimes/confirm",json({proposal_id:proposal.proposal_id,approved}));
+      setProposal(null);await refresh();
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  async function stopRuntime(runtime:ManagedRuntimeRecord) {
+    if(!window.confirm("Stop Evo-managed runtime '"+runtime.name+"' and its verified process group?"))return;
+    setBusy(true);setError("");
+    try {await api("/hardware/managed-runtimes/"+encodeURIComponent(runtime.id)+"/stop",json({}));await refresh();}
+    catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  async function recover() {
+    setBusy(true);setError("");
+    try {await api("/hardware/managed-runtimes/recover",json({}));await refresh();}
+    catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  const reservations=new Map((data?.resource_reservations||[]).map(item=>[item.runtime_id,item]));
+  return <section className="workspace-panel">
+    <div className="panel-toolbar"><div><h2>Evo-managed inference runtimes</h2><p>Launch, monitor, and stop only processes created and owned by Evo.</p></div><span className="run-status">EXPLICIT APPROVAL</span></div>
+    <p className="policy-copy">This is separate from the active provider endpoint above. Externally started servers remain read-only and are never adopted or stopped here. A launch proposal does not start anything; confirmation rechecks resource admission using fresh telemetry.</p>
+    {error&&<div className="workspace-error" role="alert">{error}</div>}
+    <form className="scheduler-form" onSubmit={propose}>
+      <label>Runtime name<input value={name} onChange={e=>setName(e.target.value)} maxLength={120} required placeholder="e.g. Local Qwen server"/></label>
+      <label>Resource profile<select value={profileId} onChange={e=>setProfileId(e.target.value)} required><option value="">Select a saved profile</option>{profiles.map(item=><option key={item.id} value={item.id}>{item.name} · {item.model||"model unspecified"}</option>)}</select></label>
+      <label>Working directory<input value={workingDirectory} onChange={e=>setWorkingDirectory(e.target.value)} required placeholder="/absolute/path/to/model-or-runtime"/></label>
+      <label className="scheduler-command">Executable and arguments (one argv item per line)<textarea value={argvText} onChange={e=>setArgvText(e.target.value)} rows={5} required placeholder={"/absolute/path/to/llama-server\n--model\n/path/to/model.gguf\n--port\n19000"}/></label>
+      <small>Use an absolute executable path; shell interpreters and credential-shaped arguments are rejected. Evo does not invoke a shell or inherit arbitrary environment variables.</small>
+      <div className="inline-actions"><button className="quiet-button" type="submit" disabled={busy||!name.trim()||!profileId||!workingDirectory.trim()||!argvText.trim()}>{busy?"Working…":"Review launch proposal"}</button><button className="quiet-button" type="button" disabled={busy} onClick={()=>void recover()}>Check recovery state</button><button className="quiet-button" type="button" disabled={busy} onClick={()=>void refresh()}>Refresh</button></div>
+    </form>
+    {proposal&&<div className="budget-recommendation">
+      <strong>Review before starting: {proposal.name}</strong>
+      <span>{proposal.profile.name} · {proposal.profile.model} · {proposal.command}</span>
+      <span>VRAM reservation: {mib(proposal.resource_estimates.estimated_vram_mib)} · RAM reservation: {mib(proposal.resource_estimates.estimated_ram_mib)} · KV cache: {mib(proposal.kv_cache_estimate_mib)}</span>
+      <small>Working directory: {proposal.working_directory}</small>
+      <small>Proposal expires {new Date(proposal.expires_at).toLocaleTimeString()}. Fresh resource admission is checked again on confirmation.</small>
+      {proposal.limitations.map((item,index)=><small key={index}>{item}</small>)}
+      <div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void confirmProposal(true)}>Approve and start</button><button className="quiet-button danger" disabled={busy} onClick={()=>void confirmProposal(false)}>Decline</button></div>
+    </div>}
+    <div className="scheduler-jobs">{(data?.items||[]).map(runtime=>{
+      const reservation=reservations.get(runtime.id);
+      return <article className="scheduler-job" key={runtime.id}>
+        <div className="record-top"><span className={"run-status "+runtime.status}>{runtime.status.replaceAll("_"," ")}</span><span>{runtime.command}</span><span>Updated {new Date(runtime.updated_at).toLocaleTimeString()}</span></div>
+        <strong>{runtime.name}</strong>
+        {reservation&&<small>Durable reservation · VRAM {mib(reservation.estimated_vram_mib)} · RAM {mib(reservation.estimated_ram_mib)} · CPU {reservation.estimated_cpu_cores==null?"not budgeted":reservation.estimated_cpu_cores+" cores"}</small>}
+        {runtime.error&&<p className="failed-note">{runtime.error}</p>}
+        {["running","recovery_required","stopping","starting"].includes(runtime.status)&&<div className="inline-actions"><button className="quiet-button danger" disabled={busy} onClick={()=>void stopRuntime(runtime)}>Stop owned runtime</button></div>}
+      </article>;
+    })}{!data?.items.length&&<div className="empty-state">No Evo-managed inference runtimes. External processes are not listed as managed or controllable here.</div>}</div>
+    <small>Reservations remain held while a runtime is starting, running, stopping, or requires recovery. Evo releases capacity only after verifying that the managed process group is empty. A running status confirms process survival, not model-server readiness.</small>
+  </section>;
+}
+
 export function HardwareWorkspace() {
   const [data,setData]=useState<HardwareResponse|null>(null);
   const [history,setHistory]=useState<HardwareHistory[]>([]);
@@ -1884,6 +1987,7 @@ export function HardwareWorkspace() {
       <Metric label="Probe duration" value={s?.collection_duration_seconds==null?"—":fmt(s.collection_duration_seconds*1000,0)+" ms"} detail="Complete hardware snapshot collection time"/>
     </div>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Active inference runtime</h2><p>Provider identity from Evo configuration; endpoint shown without credentials.</p></div><span className="workspace-count">{data?.runtime.provider||"—"}</span></div><div className="runtime-details"><div><small>MODEL</small><strong>{data?.runtime.model||"—"}</strong></div><div><small>ENDPOINT</small><strong>{data?.runtime.endpoint||"—"}</strong></div></div></section>
+    <ManagedRuntimePanel/>
     <RuntimeProfilesPanel/>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Resource policy</h2><p>Observe-first guardrails. No process control is enabled in this milestone.</p></div><span className="run-status">ADVISORY ONLY</span></div><p className="policy-copy">{data?.policy.description||"Waiting for telemetry…"}</p><div className="budget-recommendation"><strong>{data?.budget.background_work==="defer"?"Defer background work":"Limited background work"}</strong><span>{data?.budget.reason||"Waiting for telemetry…"}</span><small>Free VRAM: {mib(data?.budget.vram_free_mib)} · Available RAM: {mib(data?.budget.ram_free_mib)}</small></div>{data?.warnings.length?<div className="warning-list">{data.warnings.map(w=><div className={"resource-warning "+w.level} key={w.code}><strong>{w.level.toUpperCase()}</strong><span>{w.message}</span></div>)}</div>:<div className="healthy-state">No resource pressure thresholds currently triggered.</div>}</section>
     <WorkloadSchedulerPanel/>\n    <div className="history-grid"><HistoryLine samples={history} field="gpu_utilization_percent" label="GPU utilization"/><HistoryLine samples={history} field="gpu_memory_used_mib" label="VRAM allocation"/><HistoryLine samples={history} field="ram_used_mib" label="System RAM"/><HistoryLine samples={history} field="cpu_utilization_percent" label="CPU utilization"/><HistoryLine samples={history} field="cpu_frequency_avg_mhz" label="CPU frequency average"/><HistoryLine samples={history} field="cpu_frequency_max_mhz" label="CPU frequency maximum"/><HistoryLine samples={history} field="gpu_temperature_c" label="GPU temperature"/><HistoryLine samples={history} field="memory_psi_some_10" label="Memory stall · some (10s)"/><HistoryLine samples={history} field="memory_psi_full_10" label="Memory stall · full (10s)"/><HistoryLine samples={history} field="swap_used_mib" label="Swap in use"/><HistoryLine samples={history} field="swap_in_mib_per_second" label="Swap-in rate"/><HistoryLine samples={history} field="swap_out_mib_per_second" label="Swap-out rate"/><HistoryLine samples={history} field="gpu_graphics_clock_mhz" label="GPU graphics clock"/><HistoryLine samples={history} field="gpu_sm_clock_mhz" label="GPU SM clock"/><HistoryLine samples={history} field="gpu_memory_clock_mhz" label="GPU memory clock"/><HistoryLine samples={history} field="gpu_memory_controller_utilization_percent" label="GPU memory activity"/><HistoryLine samples={history} field="gpu_fan_speed_percent" label="GPU fan speed"/></div>
