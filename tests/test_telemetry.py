@@ -66,7 +66,7 @@ class HardwareTelemetryTests(unittest.TestCase):
         gpu = Mock(stdout='"NVIDIA Test GPU", 75, 8192, 16384, 65, 220.5\n')
         processes = Mock(stdout='1234, /usr/bin/llama-server, 4096\n')
         with patch.object(monitor.shutil, "which", return_value="/usr/bin/nvidia-smi"), \
-             patch.object(monitor.subprocess, "run", side_effect=[gpu, processes, Mock(stdout="2400, 2350, 9000, 300, 72, 0x0\\n"), Mock(stdout="N/A\\n")]):
+             patch.object(monitor.subprocess, "run", side_effect=[gpu, processes, Mock(stdout="2400, 2350, 9000, 300, 72, 0x0\n"), Mock(stdout="N/A\n")]):
             sample = monitor.sample_nvidia_smi()
         self.assertTrue(sample["gpu_available"])
         self.assertEqual(sample["gpu_memory_used_percent"], 50.0)
