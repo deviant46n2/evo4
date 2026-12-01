@@ -46,8 +46,8 @@ class HardwareMonitorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             pressure = Path(root) / "memory"
             pressure.write_text(
-                "some avg10=2.50 avg60=1.25 avg300=0.50 total=123456\\n"
-                "full avg10=0.75 avg60=0.25 avg300=0.10 total=45678\\n"
+                "some avg10=2.50 avg60=1.25 avg300=0.50 total=123456\n"
+                "full avg10=0.75 avg60=0.25 avg300=0.10 total=45678\n"
             )
             result = _memory_pressure(pressure)
         self.assertEqual(result["memory_psi_some_10"], 2.5)
@@ -60,7 +60,7 @@ class HardwareMonitorTests(unittest.TestCase):
     def test_memory_pressure_keeps_missing_or_invalid_windows_unknown(self):
         with tempfile.TemporaryDirectory() as root:
             pressure = Path(root) / "memory"
-            pressure.write_text("some avg10=nan avg60=bad total=not-a-number\\n")
+            pressure.write_text("some avg10=nan avg60=bad total=not-a-number\n")
             result = _memory_pressure(pressure)
         self.assertIsNone(result["memory_psi_some_10"])
         self.assertIsNone(result["memory_psi_some_60"])
@@ -72,7 +72,7 @@ class HardwareMonitorTests(unittest.TestCase):
     def test_memory_pressure_rejects_out_of_range_percentages(self):
         with tempfile.TemporaryDirectory() as root:
             pressure = Path(root) / "memory"
-            pressure.write_text("some avg10=101 avg60=-1 avg300=0 total=10\\n")
+            pressure.write_text("some avg10=101 avg60=-1 avg300=0 total=10\n")
             result = _memory_pressure(pressure)
         self.assertIsNone(result["memory_psi_some_10"])
         self.assertIsNone(result["memory_psi_some_60"])
