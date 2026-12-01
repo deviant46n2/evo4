@@ -192,6 +192,7 @@ class ManagedRuntimeLifecycle:
             )
             self.connection.commit()
         guardian = None
+        child = None
         try:
             guardian = self.popen(
                 [sys.executable, "-c",
@@ -232,7 +233,7 @@ class ManagedRuntimeLifecycle:
             if guardian is not None:
                 try:
                     if guardian.poll() is None:
-                        os.kill(guardian.pid, signal.SIGKILL)
+                        os.killpg(guardian.pid, signal.SIGKILL)
                     guardian.wait(timeout=3)
                 except (OSError, subprocess.TimeoutExpired):
                     pass
