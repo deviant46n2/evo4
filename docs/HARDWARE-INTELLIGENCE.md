@@ -133,6 +133,6 @@ The tensor inventory is descriptive, not a weight-memory or VRAM estimator. It d
 
 ## Hardware Intelligence v12: KV cache context planner
 
-The Runtime Profiles workspace now projects KV-cache requirements across common context lengths using the profile's current layer count, KV-head count, head dimension, and K/V element sizes. The current custom context length is included when it differs from the preset values. Each projection uses the same 15% safety margin as the single-context estimate.
+The Runtime Profiles workspace now projects KV-cache requirements across common context lengths using the profile's current layer count, KV-head count, head dimension, and K/V element sizes. The current custom context length is included when it differs from the preset values. Each projection uses the same 15% safety margin as the single-context estimate. K/V bytes per element come from the profile; free-form KV type labels are not decoded for quantization-block overhead, so the configured sizes must account for any such overhead.
 
 These are KV-cache-only projections. They do not include model weights, runtime buffers, CUDA allocations, fragmentation, offload distribution, or other runtime overhead; they are not fit or VRAM-residency claims. Context lengths beyond a model's trained context may not be usable. The planner is local presentation logic and does not save profile changes or contact an inference runtime.
