@@ -58,7 +58,7 @@ class ManagedExecutionApiTests(unittest.TestCase):
                 job["id"], WorkloadExecuteInput(argv=["python", "-c", "print('ok')"]))
         self.assertEqual(raised.exception.status_code, 409)
         with patch("evo_core.api.sample_nvidia_smi", return_value={
-            "ram_available_bytes": 8 * 1024**3, "ram_used_percent": 40}):
+            "ram_available_bytes": 8 * 1024**3, "ram_used_percent": 40, "sampled_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}):
             self.routes[("/api/v1/hardware/scheduler/dispatch", "POST")](limit=5)
         completed_future = Future()
         completed_future.set_result(None)
