@@ -50,10 +50,10 @@ def _ram(meminfo_path="/proc/meminfo"):
 def _memory_pressure(pressure_path="/proc/pressure/memory"):
     """Read Linux PSI memory stall percentages; unavailable kernels remain unknown."""
     result = {
-        "memory_psi_some_avg10": None, "memory_psi_some_avg60": None,
-        "memory_psi_some_avg300": None, "memory_psi_some_total_us": None,
-        "memory_psi_full_avg10": None, "memory_psi_full_avg60": None,
-        "memory_psi_full_avg300": None, "memory_psi_full_total_us": None,
+        "memory_psi_some_10": None, "memory_psi_some_60": None,
+        "memory_psi_some_300": None, "memory_psi_some_total_us": None,
+        "memory_psi_full_10": None, "memory_psi_full_60": None,
+        "memory_psi_full_300": None, "memory_psi_full_total_us": None,
     }
     try:
         for line in Path(pressure_path).read_text(encoding="utf-8").splitlines():
