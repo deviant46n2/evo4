@@ -23,7 +23,7 @@ class HardwareTelemetryTests(unittest.TestCase):
     def test_sample_timestamp_is_recorded_after_collection(self):
         fixed = datetime(2026, 11, 25, 12, 0, 0, tzinfo=timezone.utc)
         with patch.object(monitor, "datetime") as clock, \
-             patch.object(monitor.time, "monotonic", side_effect=[10.0, 10.375]), \
+             patch.object(monitor.time, "monotonic", side_effect=[10.0, 10.1, 10.375]), \
              patch.object(monitor.shutil, "which", return_value=None):
             clock.now.return_value = fixed
             sample = monitor.sample_nvidia_smi()
@@ -37,7 +37,7 @@ class HardwareTelemetryTests(unittest.TestCase):
         processes = Mock(stdout="")
         events = []
         with patch.object(monitor, "datetime") as clock, \
-             patch.object(monitor.time, "monotonic", side_effect=[20.0, 20.5]), \
+             patch.object(monitor.time, "monotonic", side_effect=[20.0, 20.1, 20.5]), \
              patch.object(monitor.shutil, "which", return_value="/usr/bin/nvidia-smi"), \
              patch.object(
                  monitor.subprocess,
