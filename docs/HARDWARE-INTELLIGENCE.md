@@ -185,3 +185,6 @@ Live hardware telemetry now reports Linux swap total, available, used, and utili
 The live Hardware workspace now reads Linux Pressure Stall Information (PSI) from `/proc/pressure/memory`. It reports the `some` and `full` memory-stall percentages over 10-, 60-, and 300-second windows, plus cumulative stall time when available. This complements RAM and swap occupancy: PSI measures time tasks are actually stalled waiting on memory resources, rather than treating swap usage alone as proof of active pressure.
 
 PSI is optional and kernel-dependent. Missing or unreadable telemetry remains unknown; Evo does not infer zero pressure or alter swap configuration. Both the Hardware advisory budget and workload admission defer background work when the 10-second `full` stall average reaches 1%, while swap occupancy alone never triggers that decision. Evo does not automatically throttle processes.
+
+
+Historical PSI samples are now persisted with experiment resource measurements and exposed through the Hardware history endpoint. The Hardware workspace adds separate historical lines for `some` and `full` 10-second memory stalls. Existing ResultsDB files gain nullable columns in place; existing experiment and resource rows are retained, and older samples remain unknown rather than being backfilled as zero.

@@ -1205,6 +1205,8 @@ def create_app(config_path="config.toml", provider_name=None):
                        rs.gpu_memory_used_mib,rs.gpu_memory_total_mib,rs.gpu_memory_used_percent,
                        rs.gpu_temperature_c,rs.gpu_power_w,rs.ram_used_mib,rs.ram_used_percent,
                        rs.cpu_utilization_percent,rs.load_average_1m,
+                       rs.memory_psi_some_10,rs.memory_psi_some_60,rs.memory_psi_some_300,
+                       rs.memory_psi_full_10,rs.memory_psi_full_60,rs.memory_psi_full_300,
                        CASE WHEN json_extract(e.config_json,'$.demo_seed')=1 THEN 1 ELSE 0 END AS is_demo
                        FROM resource_samples rs LEFT JOIN experiments e ON e.id=rs.experiment_id
                        ORDER BY rs.id DESC LIMIT ?""", (bounded,)

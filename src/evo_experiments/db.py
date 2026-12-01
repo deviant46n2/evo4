@@ -22,7 +22,9 @@ CREATE TABLE IF NOT EXISTS resource_samples (
  gpu_memory_used_percent REAL, ram_total_bytes REAL, ram_available_bytes REAL,
  ram_used_bytes REAL, ram_used_percent REAL, cpu_utilization_percent REAL,
  cpu_logical_cores INTEGER, load_average_1m REAL, load_average_5m REAL,
- load_average_15m REAL, gpu_processes_json TEXT, gpu_available INTEGER
+ load_average_15m REAL, gpu_processes_json TEXT, gpu_available INTEGER,
+ memory_psi_some_10 REAL, memory_psi_some_60 REAL, memory_psi_some_300 REAL,
+ memory_psi_full_10 REAL, memory_psi_full_60 REAL, memory_psi_full_300 REAL
 );
 """
 class ResultsDB:
@@ -75,6 +77,9 @@ class ResultsDB:
             ("cpu_logical_cores", "INTEGER"), ("load_average_1m", "REAL"),
             ("load_average_5m", "REAL"), ("load_average_15m", "REAL"),
             ("gpu_processes_json", "TEXT"), ("gpu_available", "INTEGER"),
+            ("memory_psi_some_10", "REAL"), ("memory_psi_some_60", "REAL"),
+            ("memory_psi_some_300", "REAL"), ("memory_psi_full_10", "REAL"),
+            ("memory_psi_full_60", "REAL"), ("memory_psi_full_300", "REAL"),
         )
         for name, column_type in sample_migrations:
             if name not in sample_columns:

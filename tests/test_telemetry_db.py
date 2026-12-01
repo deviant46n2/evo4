@@ -28,12 +28,18 @@ class TelemetryPersistenceTests(unittest.TestCase):
                     "ram_used_bytes": 8 * 1024**3, "ram_used_percent": 25,
                     "load_average_1m": 1.2, "load_average_5m": 1.1,
                     "load_average_15m": 0.9,
+                    "memory_psi_some_10": 2.5, "memory_psi_some_60": 1.2,
+                    "memory_psi_some_300": 0.5, "memory_psi_full_10": 0.75,
+                    "memory_psi_full_60": 0.25, "memory_psi_full_300": 0.1,
                 })
                 row = db.connection.execute("SELECT * FROM resource_samples").fetchone()
                 self.assertEqual(row["cpu_utilization_percent"], 40)
                 self.assertEqual(row["gpu_memory_used_percent"], 25)
                 self.assertEqual(json.loads(row["gpu_processes_json"])[0]["pid"], 123)
                 self.assertEqual(row["gpu_available"], 1)
+                self.assertEqual(row["memory_psi_some_10"], 2.5)
+                self.assertEqual(row["memory_psi_full_10"], 0.75)
+                self.assertEqual(row["memory_psi_full_300"], 0.1)
             finally:
                 db.close()
 
@@ -64,6 +70,8 @@ class TelemetryPersistenceTests(unittest.TestCase):
                 self.assertIn("cpu_utilization_percent", columns)
                 self.assertIn("gpu_processes_json", columns)
                 self.assertIn("ram_used_percent", columns)
+                self.assertIn("memory_psi_some_10", columns)
+                self.assertIn("memory_psi_full_300", columns)
             finally:
                 db.close()
 
