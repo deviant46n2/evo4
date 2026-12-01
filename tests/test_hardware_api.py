@@ -191,7 +191,7 @@ class HardwareApiTests(unittest.TestCase):
         self.assertEqual(row["status"], "queued")
         self.assertEqual(row["last_decision"]["decision"], "unknown")
         self.assertIsNone(row["estimated_vram_mib"])
-        self.assertIn("GPU headroom or workload VRAM estimate is unknown",
+        self.assertIn("GPU headroom or workload VRAM estimate is unknown.",
                       row["last_decision"]["reasons"])
 
     def test_scheduler_job_level_estimate_overrides_profile_vram_estimate(self):
