@@ -178,3 +178,10 @@ References: [llama.cpp server cache-type options](https://github.com/ggml-org/ll
 ## Hardware Intelligence v19: swap telemetry
 
 Live hardware telemetry now reports Linux swap total, available, used, and utilization percentage from /proc/meminfo. The Hardware workspace displays swap use separately from physical RAM. Swap is observational only: it is not counted as available RAM for workload admission and does not trigger automatic process or scheduling actions.
+
+
+## Hardware Intelligence v20: Linux memory pressure stall telemetry
+
+The live Hardware workspace now reads Linux Pressure Stall Information (PSI) from `/proc/pressure/memory`. It reports the `some` and `full` memory-stall percentages over 10-, 60-, and 300-second windows, plus cumulative stall time when available. This complements RAM and swap occupancy: PSI measures time tasks are actually stalled waiting on memory resources, rather than treating swap usage alone as proof of active pressure.
+
+PSI is optional and kernel-dependent. Missing or unreadable telemetry remains unknown; Evo does not infer zero pressure, alter swap configuration, or automatically throttle processes from this signal.

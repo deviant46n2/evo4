@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from evo_experiments.monitor import _ram
+from evo_experiments.monitor import _memory_pressure, _ram
 
 
 class HardwareMonitorTests(unittest.TestCase):
@@ -40,6 +40,38 @@ class HardwareMonitorTests(unittest.TestCase):
         self.assertEqual(result["swap_total_bytes"], 2048 * 1024)
         self.assertIsNone(result["swap_available_bytes"])
         self.assertIsNone(result["swap_used_bytes"])
+
+
+    def test_memory_pressure_reads_some_and_full_windows(self):
+        with tempfile.TemporaryDirectory() as root:
+            pressure = Path(root) / "memory"
+            pressure.write_text(
+                "some avg10=2.50 avg60=1.25 avg300=0.50 total=123456\\n"
+                "full avg10=0.75 avg60=0.25 avg300=0.10 total=45678\\n"
+            )
+            result = _memory_pressure(pressure)
+        self.assertEqual(result["memory_psi_some_10"], 2.5)
+        self.assertEqual(result["memory_psi_some_60"], 1.25)
+        self.assertEqual(result["memory_psi_some_300"], 0.5)
+        self.assertEqual(result["memory_psi_some_total_us"], 123456)
+        self.assertEqual(result["memory_psi_full_10"], 0.75)
+        self.assertEqual(result["memory_psi_full_total_us"], 45678)
+
+    def test_memory_pressure_keeps_missing_or_invalid_windows_unknown(self):
+        with tempfile.TemporaryDirectory() as root:
+            pressure = Path(root) / "memory"
+            pressure.write_text("some avg10=nan avg60=bad total=not-a-number\\n")
+            result = _memory_pressure(pressure)
+        self.assertIsNone(result["memory_psi_some_10"])
+        self.assertIsNone(result["memory_psi_some_60"])
+        self.assertIsNone(result["memory_psi_some_300"])
+        self.assertIsNone(result["memory_psi_some_total_us"])
+        self.assertIsNone(result["memory_psi_full_10"])
+
+    def test_memory_pressure_missing_file_is_unknown(self):
+        with tempfile.TemporaryDirectory() as root:
+            result = _memory_pressure(Path(root) / "missing")
+        self.assertTrue(all(value is None for value in result.values()))
 
     def test_ram_probe_reports_zero_swap_without_division_by_zero(self):
         with tempfile.TemporaryDirectory() as root:

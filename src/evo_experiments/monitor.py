@@ -45,6 +45,40 @@ def _ram(meminfo_path="/proc/meminfo"):
                 "swap_used_mib": None, "swap_used_percent": None}
 
 
+
+def _memory_pressure(pressure_path="/proc/pressure/memory"):
+    """Read Linux PSI memory stall percentages; unavailable kernels remain unknown."""
+    result = {
+        "memory_psi_some_avg10": None, "memory_psi_some_avg60": None,
+        "memory_psi_some_avg300": None, "memory_psi_some_total_us": None,
+        "memory_psi_full_avg10": None, "memory_psi_full_avg60": None,
+        "memory_psi_full_avg300": None, "memory_psi_full_total_us": None,
+    }
+    try:
+        for line in Path(pressure_path).read_text(encoding="utf-8").splitlines():
+            fields = line.split()
+            if not fields or fields[0] not in {"some", "full"}:
+                continue
+            values = {}
+            for item in fields[1:]:
+                key, separator, raw = item.partition("=")
+                if not separator:
+                    continue
+                try:
+                    values[key] = float(raw)
+                except ValueError:
+                    continue
+            prefix = "memory_psi_" + fields[0]
+            for window in ("avg10", "avg60", "avg300"):
+                value = values.get(window)
+                result[prefix + "_" + window.removeprefix("avg")] = value if value is not None and math.isfinite(value) else None
+            total = values.get("total")
+            result[prefix + "_total_us"] = int(total) if total is not None and math.isfinite(total) and total >= 0 else None
+    except (OSError, UnicodeError):
+        pass
+    return result
+
+
 def _cpu():
     global _previous_cpu
     result = {"cpu_utilization_percent": None, "cpu_logical_cores": os.cpu_count(),
@@ -106,6 +140,7 @@ def sample_nvidia_smi():
         "gpu_power_w": None, "gpu_processes": [], "gpu_processes_available": False, "gpu_available": False,
     }
     sample.update(_ram())
+    sample.update(_memory_pressure())
     sample.update(_cpu())
     binary = shutil.which("nvidia-smi")
     if binary:
