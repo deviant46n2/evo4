@@ -89,10 +89,12 @@ class GgufInspectionTests(unittest.TestCase):
         default_result = inspect_gguf(default_path)
         self.assertEqual(default_result["alignment_bytes"], 32)
         self.assertEqual(default_result["tensor_data_offset_bytes"] % 32, 0)
+        self.assertEqual(default_result["tensor_data_section_bytes"], 64)
         custom_path = self.write(_gguf([("general.architecture", 8, _string("llama")), ("general.alignment", 4, _u32(64))], [("weight", (32,), 2, 64)]))
         custom_result = inspect_gguf(custom_path)
         self.assertEqual(custom_result["alignment_bytes"], 64)
         self.assertEqual(custom_result["tensor_data_offset_bytes"] % 64, 0)
+        self.assertEqual(custom_result["tensor_data_section_bytes"], 64)
 
     def test_rejects_invalid_gguf_alignment_and_unaligned_tensor_offsets(self):
         invalid_alignment = self.write(_gguf([("general.architecture", 8, _string("llama")), ("general.alignment", 4, _u32(24))], [("weight", (32,), 2, 0)]))

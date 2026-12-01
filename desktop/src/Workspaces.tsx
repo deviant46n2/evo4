@@ -1620,7 +1620,7 @@ type GgufInspection = {
   tensor_types:{type:string;tensor_count:number;parameter_count:number;payload_bytes:number|null;parameter_share_percent:number|null}[];
   architecture:string; layers:number|null; kv_heads:number|null; head_dim:number|null;
   trained_context_length:number|null; metadata_bytes_read:number; alignment_bytes:number;
-  tensor_data_offset_bytes:number|null; source:string; limitations:string[];
+  tensor_data_offset_bytes:number|null; tensor_data_section_bytes:number|null; source:string; limitations:string[];
 };
 type RuntimeProfileEstimate = {
   profile: {id:string;name:string;model:string;runtime:string};
@@ -1766,7 +1766,7 @@ function RuntimeProfilesPanel() {
     {inspection&&<div className="budget-recommendation">
       <strong>GGUF metadata found: {inspection.architecture} · version {inspection.version}</strong>
       <span>Layers: {inspection.layers??"unknown"} · KV heads: {inspection.kv_heads??"unknown"} · Head dimension: {inspection.head_dim??"unknown"}</span>
-      <small>Trained context length: {inspection.trained_context_length??"not present"} · {inspection.tensor_count.toLocaleString()} tensors · {(inspection.file_size_bytes/1073741824).toFixed(2)} GiB file · {(inspection.parameter_count/1e9).toFixed(2)}B parameters · {inspection.metadata_bytes_read.toLocaleString()} header bytes read · {inspection.alignment_bytes}-byte alignment · tensor data starts {inspection.tensor_data_offset_bytes==null?"not present":("at byte "+inspection.tensor_data_offset_bytes.toLocaleString())}</small>
+      <small>Trained context length: {inspection.trained_context_length??"not present"} · {inspection.tensor_count.toLocaleString()} tensors · {(inspection.file_size_bytes/1073741824).toFixed(2)} GiB file · {(inspection.parameter_count/1e9).toFixed(2)}B parameters · {inspection.metadata_bytes_read.toLocaleString()} header bytes read · {inspection.alignment_bytes}-byte alignment · tensor data starts {inspection.tensor_data_offset_bytes==null?"not present":("at byte "+inspection.tensor_data_offset_bytes.toLocaleString())} · data section {inspection.tensor_data_section_bytes==null?"—":(inspection.tensor_data_section_bytes/1048576).toFixed(1)+" MiB"}</small>
       <small>Tensor type mix (parameter share): {inspection.tensor_types.map(item=>item.type+" "+(item.parameter_share_percent??0).toFixed(1)+"%").join(" · ")||"unavailable"}</small>
       <small>{inspection.tensor_payload_complete?"Calculated GGUF tensor payload":"Known GGUF tensor payload (partial)"}: {(inspection.tensor_payload_bytes/1048576).toFixed(1)} MiB · {inspection.tensor_payload_parameter_coverage_percent==null?"coverage unknown":inspection.tensor_payload_parameter_coverage_percent.toFixed(1)+"% of parameters covered"}</small>
       {inspection.unsupported_tensor_types.length>0&&<small>Unestimated tensor encodings or block shapes: {inspection.unsupported_tensor_types.join(", ")}</small>}

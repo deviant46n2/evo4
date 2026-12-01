@@ -243,6 +243,7 @@ def inspect_gguf(path):
         "metadata_bytes_read": header_bytes_read,
         "alignment_bytes": alignment,
         "tensor_data_offset_bytes": tensor_data_offset,
+        "tensor_data_section_bytes": file_size - tensor_data_offset if tensor_data_offset is not None else None,
         "source": "GGUF header metadata",
         "limitations": [
             "Trained context length is model metadata, not the runtime's active context setting.",
