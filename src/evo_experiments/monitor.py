@@ -117,7 +117,7 @@ def _gpu_processes(binary):
         result = subprocess.run(
             [binary, "--query-compute-apps=pid,process_name,used_memory",
              "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=1.5, check=True)
+            capture_output=True, text=True, timeout=3, check=True)
         rows = []
         for row in csv.reader(io.StringIO(result.stdout)):
             if len(row) < 3:
