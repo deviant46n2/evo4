@@ -212,7 +212,8 @@ class ManagedRuntimeLifecycle:
             ).fetchone()
         return _decode(row) if row else None
 
-    def create(self, name, argv, working_directory, authorized=False,\n               resource_estimates=None, source_profile_id=None):
+    def create(self, name, argv, working_directory, authorized=False,
+               resource_estimates=None, source_profile_id=None):
         if authorized is not True:
             raise PermissionError("explicit user authorization is required to start a runtime")
         label = str(name).strip()
