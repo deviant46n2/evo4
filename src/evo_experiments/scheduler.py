@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS workload_jobs (
  gpu_heavy INTEGER,
  estimated_vram_mib REAL,
  estimated_ram_mib REAL,
+ estimated_cpu_cores REAL,
  runtime_profile_id TEXT,
  decision_json TEXT NOT NULL DEFAULT '{}',
  created_at TEXT NOT NULL,
@@ -121,6 +122,8 @@ def initialize_scheduler(connection):
     columns = {row[1] for row in connection.execute("PRAGMA table_info(workload_jobs)")}
     if "runtime_profile_id" not in columns:
         connection.execute("ALTER TABLE workload_jobs ADD COLUMN runtime_profile_id TEXT")
+    if "estimated_cpu_cores" not in columns:
+        connection.execute("ALTER TABLE workload_jobs ADD COLUMN estimated_cpu_cores REAL")
     connection.commit()
 
 def create_job(connection, payload, now=None):
@@ -145,6 +148,10 @@ def create_job(connection, payload, now=None):
         if value is not None and not _valid_mib(value):
             raise ValueError(key + " must be between 0 and 1000000 MiB")
         values[key] = float(value) if value is not None else None
+    cpu_demand = payload.get("estimated_cpu_cores")
+    if cpu_demand is not None and (isinstance(cpu_demand, bool) or not isinstance(cpu_demand, (int, float)) or not math.isfinite(cpu_demand) or not 0 <= cpu_demand <= 256):
+        raise ValueError("estimated_cpu_cores must be between 0 and 256")
+    values["estimated_cpu_cores"] = float(cpu_demand) if cpu_demand is not None else None
     runtime_profile_id = payload.get("runtime_profile_id")
     if runtime_profile_id is not None:
         if not isinstance(runtime_profile_id, str) or not runtime_profile_id.strip() or len(runtime_profile_id) > 128:
@@ -162,11 +169,11 @@ def create_job(connection, payload, now=None):
     connection.execute(
         """INSERT INTO workload_jobs
         (id,name,description,kind,status,priority,gpu_heavy,estimated_vram_mib,
-         estimated_ram_mib,runtime_profile_id,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+         estimated_ram_mib,estimated_cpu_cores,runtime_profile_id,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (job_id, name, description, kind, "queued", priority,
          None if gpu_heavy is None else int(gpu_heavy),
-         values["estimated_vram_mib"], values["estimated_ram_mib"], runtime_profile_id,
+         values["estimated_vram_mib"], values["estimated_ram_mib"], values["estimated_cpu_cores"], runtime_profile_id,
          now_text, now_text))
     connection.commit()
     return get_job(connection, job_id)
@@ -227,7 +234,8 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
         expired = _expire_reservations(connection, now_text)
         reserved = connection.execute(
             """SELECT COALESCE(SUM(estimated_vram_mib),0) AS vram,
-                      COALESCE(SUM(estimated_ram_mib),0) AS ram
+                      COALESCE(SUM(estimated_ram_mib),0) AS ram,
+                      COALESCE(SUM(estimated_cpu_cores),0) AS cpu
                FROM workload_jobs WHERE status='reserved'""").fetchone()
         total = sample.get("gpu_memory_total_mib")
         used = sample.get("gpu_memory_used_mib")
@@ -239,6 +247,7 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
                 0, sample["ram_available_bytes"] - reserved["ram"] * 1048576)
         effective["scheduler_reserved_vram_mib"] = reserved["vram"]
         effective["scheduler_reserved_ram_mib"] = reserved["ram"]
+        effective["scheduler_reserved_cpu_cores"] = reserved["cpu"]
         queued = connection.execute(
             """SELECT * FROM workload_jobs WHERE status='queued'
                ORDER BY priority DESC,created_at ASC LIMIT ?""", (bounded,)).fetchall()
@@ -247,6 +256,9 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
             gpu_heavy = None if row["gpu_heavy"] is None else bool(row["gpu_heavy"])
             estimated_vram = row["estimated_vram_mib"]
             estimated_ram = row["estimated_ram_mib"]
+            estimated_cpu = row["estimated_cpu_cores"]
+            if not _valid_mib(estimated_cpu) or estimated_cpu > 256:
+                estimated_cpu = None
             if not _valid_mib(estimated_vram):
                 estimated_vram = None
             if not _valid_mib(estimated_ram):
@@ -283,28 +295,28 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
                         profile_evidence["kv_cache_mib_estimate"] = kv_estimate
             workload = {"kind":row["kind"], "gpu_heavy":gpu_heavy,
                         "estimated_vram_mib":estimated_vram,
-                        "estimated_ram_mib":estimated_ram}
+                        "estimated_ram_mib":estimated_ram,"estimated_cpu_cores":estimated_cpu}
             decision = assess_workload(effective, workload)
             if profile_evidence is not None:
                 decision["runtime_profile"] = profile_evidence
             _record_decision(
                 connection, row["id"], now_text, decision,
                 {"gpu_heavy":gpu_heavy,"estimated_vram_mib":estimated_vram,
-                 "estimated_ram_mib":estimated_ram,
+                 "estimated_ram_mib":estimated_ram,"estimated_cpu_cores":estimated_cpu,
                  "source":"job_override_or_runtime_profile"},
                 _finite_snapshot(effective, (
                     "gpu_memory_total_mib","gpu_memory_used_mib",
                     "ram_available_bytes","ram_used_percent",
                     "gpu_temperature_c","gpu_utilization_percent",
-                    "cpu_utilization_percent","scheduler_reserved_vram_mib",
-                    "scheduler_reserved_ram_mib")),
+                    "cpu_utilization_percent","cpu_logical_cores","scheduler_reserved_vram_mib",
+                    "scheduler_reserved_ram_mib","scheduler_reserved_cpu_cores")),
                 profile_evidence,
             )
             # Persist the resolved resource snapshot so later dispatches account
             # for the exact reservation even if the source profile is edited.
             connection.execute(
-                "UPDATE workload_jobs SET estimated_vram_mib=?,estimated_ram_mib=? WHERE id=?",
-                (estimated_vram, estimated_ram, row["id"]))
+                "UPDATE workload_jobs SET estimated_vram_mib=?,estimated_ram_mib=?,estimated_cpu_cores=? WHERE id=?",
+                (estimated_vram, estimated_ram, estimated_cpu, row["id"]))
             if decision["decision"] == "allow":
                 connection.execute(
                     """UPDATE workload_jobs SET status='reserved',reserved_at=?,lease_expires_at=?,
@@ -315,6 +327,7 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
                     effective["gpu_memory_used_mib"] += workload["estimated_vram_mib"] or 0
                 if isinstance(effective.get("ram_available_bytes"),(int,float)):
                     effective["ram_available_bytes"] = max(0,effective["ram_available_bytes"] - (workload["estimated_ram_mib"] or 0)*1048576)
+                effective["scheduler_reserved_cpu_cores"] += workload["estimated_cpu_cores"] or 0
             else:
                 connection.execute(
                     "UPDATE workload_jobs SET updated_at=?,decision_json=? WHERE id=? AND status='queued'",

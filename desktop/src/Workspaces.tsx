@@ -1491,7 +1491,7 @@ function HistoryLine({samples,field,label}:{samples:HardwareHistory[];field:"gpu
 }
 
 
-type ScheduledJob = {id:string;name:string;description:string;kind:string;status:string;priority:number;gpu_heavy:boolean|null;estimated_vram_mib:number|null;estimated_ram_mib:number|null;runtime_profile_id:string|null;created_at:string;lease_expires_at:string|null;last_decision: {decision?:string;reasons?:string[]};outcome_note:string};
+type ScheduledJob = {id:string;name:string;description:string;kind:string;status:string;priority:number;gpu_heavy:boolean|null;estimated_vram_mib:number|null;estimated_ram_mib:number|null;estimated_cpu_cores:number|null;runtime_profile_id:string|null;created_at:string;lease_expires_at:string|null;last_decision: {decision?:string;reasons?:string[]};outcome_note:string};
 type SchedulerResponse = {jobs:ScheduledJob[];counts:Record<string,number>;lease_seconds:number;process_control:boolean};
 type SchedulerDecision = {id:number;job_id:string;decided_at:string;decision:string;reasons:string[];resource_estimates:Record<string,number|string|boolean|null>;capacity_snapshot:Record<string,number|string>;profile_evidence:Record<string,any>};
 type SchedulerProfile = {id:string;name:string;model:string;resident_vram_mib:number|null;estimated_ram_mib:number|null;context_size:number|null;layers:number|null;kv_heads:number|null;head_dim:number|null;key_bytes:number;value_bytes:number};
@@ -1504,6 +1504,7 @@ function WorkloadSchedulerPanel() {
   const [gpuHeavy,setGpuHeavy]=useState("auto");
   const [vram,setVram]=useState("");
   const [ram,setRam]=useState("");
+  const [cpuCores,setCpuCores]=useState("");
   const [runtimeProfileId,setRuntimeProfileId]=useState("");
   const [profiles,setProfiles]=useState<SchedulerProfile[]>([]);
   const [commandArgs,setCommandArgs]=useState("");
@@ -1521,6 +1522,7 @@ function WorkloadSchedulerPanel() {
         gpu_heavy:gpuHeavy==="auto"?null:gpuHeavy==="true",
         estimated_vram_mib:vram.trim()?Number(vram):null,
         estimated_ram_mib:ram.trim()?Number(ram):null,
+        estimated_cpu_cores:cpuCores.trim()?Number(cpuCores):null,
         runtime_profile_id:runtimeProfileId||null}));
       setName("");await refresh();
     } catch(e){setError(e instanceof Error?e.message:String(e));}
@@ -1554,6 +1556,8 @@ function WorkloadSchedulerPanel() {
       <label>GPU use<select value={gpuHeavy} onChange={e=>setGpuHeavy(e.target.value)}><option value="auto">Assume GPU-heavy</option><option value="true">GPU-heavy</option><option value="false">CPU-only (declared)</option></select></label>
       <label>Estimated VRAM (MiB)<input type="number" min="0" max="1000000" value={vram} onChange={e=>setVram(e.target.value)} placeholder="Required for GPU jobs"/></label>
       <label>Estimated RAM (MiB)<input type="number" min="0" max="1000000" value={ram} onChange={e=>setRam(e.target.value)} placeholder="Required for background jobs"/></label>
+      <label>Estimated CPU (cores)<input type="number" min="0" max="256" step="0.1" value={cpuCores} onChange={e=>setCpuCores(e.target.value)} placeholder="Optional; enables CPU-aware admission"/></label>
+      <small>Declared CPU demand is checked against live logical-core capacity, existing reservations, and a protected one-core desktop reserve. Unknown CPU telemetry leaves CPU-budgeted work queued.</small>
       <label>Runtime profile<select value={runtimeProfileId} disabled={busy} onChange={e=>setRuntimeProfileId(e.target.value)}><option value="">No saved profile</option>{profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.name} · {profile.model||"model unspecified"}</option>)}</select></label>
       <small>When selected, the profile supplies missing estimates: explicit resident VRAM plus architecture-derived KV cache, and explicit host RAM. Job-level estimates take precedence. Incomplete profile data remains unknown.</small>
       <label className="scheduler-command">Execution command (one argv item per line)<textarea value={commandArgs} onChange={e=>setCommandArgs(e.target.value)} rows={3} placeholder={"python\n-m\nunittest\ndiscover\n-s\ntests"}/></label>
@@ -1567,9 +1571,9 @@ function WorkloadSchedulerPanel() {
       <p className="policy-copy">Append-only record of why jobs were reserved, deferred, marked unknown, or expired. Capacity values are snapshots from dispatch time, not guarantees about current availability.</p>
       <div className="execution-list">{decisions.map(item=><article className="execution-card" key={item.id}>
         <div className="record-top"><span className={"run-status "+item.decision}>{item.decision}</span><span>{jobs.find(job=>job.id===item.job_id)?.name||("Job "+item.job_id.slice(0,8))}</span><span>{new Date(item.decided_at).toLocaleString()}</span></div>
-        <small>Demand snapshot: VRAM {item.resource_estimates.estimated_vram_mib==null?"unknown":mib(Number(item.resource_estimates.estimated_vram_mib))} · RAM {item.resource_estimates.estimated_ram_mib==null?"unknown":mib(Number(item.resource_estimates.estimated_ram_mib))}</small>
+        <small>Demand snapshot: VRAM {item.resource_estimates.estimated_vram_mib==null?"unknown":mib(Number(item.resource_estimates.estimated_vram_mib))} · RAM {item.resource_estimates.estimated_ram_mib==null?"unknown":mib(Number(item.resource_estimates.estimated_ram_mib))} · CPU {item.resource_estimates.estimated_cpu_cores==null?"not budgeted":Number(item.resource_estimates.estimated_cpu_cores).toFixed(1)+" cores"}</small>
         {item.reasons.map((reason,index)=><small key={index}>{reason}</small>)}
-        {Object.keys(item.capacity_snapshot).length>0&&<small>Capacity at decision: {item.capacity_snapshot.gpu_memory_used_mib==null?"GPU usage unknown":mib(Number(item.capacity_snapshot.gpu_memory_used_mib))+" GPU used"} · {item.capacity_snapshot.ram_available_bytes==null?"RAM availability unknown":mib(Number(item.capacity_snapshot.ram_available_bytes)/1048576)+" RAM available"} · existing reservations {mib(Number(item.capacity_snapshot.scheduler_reserved_vram_mib||0))} VRAM / {mib(Number(item.capacity_snapshot.scheduler_reserved_ram_mib||0))} RAM</small>}
+        {Object.keys(item.capacity_snapshot).length>0&&<small>Capacity at decision: CPU {item.capacity_snapshot.cpu_logical_cores==null?"unknown":item.capacity_snapshot.cpu_logical_cores+" logical cores, "+(item.capacity_snapshot.cpu_utilization_percent==null?"utilization unknown":Number(item.capacity_snapshot.cpu_utilization_percent).toFixed(1)+"% used")+", "+(item.capacity_snapshot.scheduler_reserved_cpu_cores==null?"0":Number(item.capacity_snapshot.scheduler_reserved_cpu_cores).toFixed(1))+" reserved"} · {item.capacity_snapshot.gpu_memory_used_mib==null?"GPU usage unknown":mib(Number(item.capacity_snapshot.gpu_memory_used_mib))+" GPU used"} · {item.capacity_snapshot.ram_available_bytes==null?"RAM availability unknown":mib(Number(item.capacity_snapshot.ram_available_bytes)/1048576)+" RAM available"} · existing reservations {mib(Number(item.capacity_snapshot.scheduler_reserved_vram_mib||0))} VRAM / {mib(Number(item.capacity_snapshot.scheduler_reserved_ram_mib||0))} RAM</small>}
         {item.profile_evidence?.profile_name&&<small>Profile evidence: {item.profile_evidence.profile_name} · updated {item.profile_evidence.profile_updated_at||"unknown"}</small>}
       </article>)}{!decisions.length&&<div className="empty-state">No admission decisions have been recorded yet. Evaluate the queue to create the first record.</div>}</div>
     </details>

@@ -301,6 +301,62 @@ class WorkloadSchedulerTests(unittest.TestCase):
         self.job("after rejected transitions")
         self.assertFalse(self.db.in_transaction)
 
+    def test_cpu_demand_uses_live_headroom_and_one_core_reserve(self):
+        job = self.job("cpu-budget", estimated_cpu_cores=2.0)
+        sample = dict(self.sample, cpu_logical_cores=16, cpu_utilization_percent=25)
+        result = dispatch_jobs(self.db, sample, now=self.now)
+        saved = next(item for item in result["jobs"] if item["id"] == job["id"])
+        self.assertEqual(saved["status"], "reserved")
+        history = list_decision_history(self.db, job_id=job["id"])[0]
+        self.assertEqual(history["resource_estimates"]["estimated_cpu_cores"], 2.0)
+        self.assertEqual(history["capacity_snapshot"]["cpu_logical_cores"], 16)
+        self.assertEqual(history["capacity_snapshot"]["scheduler_reserved_cpu_cores"], 0)
+
+    def test_cpu_demand_defers_when_it_would_consume_desktop_reserve(self):
+        job = self.job("cpu-over-budget", estimated_cpu_cores=12.0)
+        sample = dict(self.sample, cpu_logical_cores=16, cpu_utilization_percent=25)
+        result = dispatch_jobs(self.db, sample, now=self.now)
+        saved = next(item for item in result["jobs"] if item["id"] == job["id"])
+        self.assertEqual(saved["status"], "queued")
+        self.assertEqual(saved["last_decision"]["decision"], "defer")
+
+    def test_cpu_demand_fails_closed_when_cpu_telemetry_is_missing(self):
+        job = self.job("cpu-unknown", estimated_cpu_cores=1.0)
+        result = dispatch_jobs(self.db, self.sample, now=self.now)
+        saved = next(item for item in result["jobs"] if item["id"] == job["id"])
+        self.assertEqual(saved["status"], "queued")
+        self.assertEqual(saved["last_decision"]["decision"], "unknown")
+
+    def test_cpu_reservations_reduce_headroom_for_later_jobs(self):
+        first = self.job("first-cpu", priority=20, estimated_cpu_cores=4.0)
+        second = self.job("second-cpu", priority=10, estimated_cpu_cores=8.0)
+        sample = dict(self.sample, cpu_logical_cores=16, cpu_utilization_percent=25)
+        result = dispatch_jobs(self.db, sample, limit=5, now=self.now)
+        by_id = {item["id"]: item for item in result["jobs"]}
+        self.assertEqual(by_id[first["id"]]["status"], "reserved")
+        self.assertEqual(by_id[second["id"]]["status"], "queued")
+        history = list_decision_history(self.db, job_id=second["id"])[0]
+        self.assertEqual(history["capacity_snapshot"]["scheduler_reserved_cpu_cores"], 4.0)
+
+    def test_cpu_estimates_reject_nonfinite_and_out_of_range_values(self):
+        for bad in (float("nan"), float("inf"), -1, 257):
+            with self.subTest(value=bad):
+                with self.assertRaises(ValueError):
+                    create_job(self.db, {"name": "bad CPU", "estimated_cpu_cores": bad})
+
+    def test_existing_scheduler_schema_migrates_cpu_estimate_column(self):
+        legacy_schema = SCHEMA.replace(" estimated_cpu_cores REAL,\n", "").replace(" runtime_profile_id TEXT,\n", "")
+        legacy = sqlite3.connect(":memory:")
+        legacy.row_factory = sqlite3.Row
+        legacy.executescript(legacy_schema)
+        legacy.execute("INSERT INTO workload_jobs (id,name,created_at,updated_at) VALUES ('legacy-cpu','Legacy CPU','2026-11-21T12:00:00+00:00','2026-11-21T12:00:00+00:00')")
+        legacy.commit()
+        initialize_scheduler(legacy)
+        columns = {row[1] for row in legacy.execute("PRAGMA table_info(workload_jobs)")}
+        self.assertIn("estimated_cpu_cores", columns)
+        self.assertIsNone(next(item for item in list_jobs(legacy)["jobs"] if item["id"] == "legacy-cpu")["estimated_cpu_cores"])
+        legacy.close()
+
     def test_running_jobs_cannot_be_marked_cancelled(self):
         job = self.job()
         dispatch_jobs(self.db, self.sample, now=self.now)

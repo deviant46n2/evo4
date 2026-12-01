@@ -238,6 +238,7 @@ class WorkloadAssessment(BaseModel):
     gpu_heavy: bool | None = None
     estimated_vram_mib: float | None = Field(default=None, ge=0, le=1000000)
     estimated_ram_mib: float | None = Field(default=None, ge=0, le=1000000)
+    estimated_cpu_cores: float | None = Field(default=None, ge=0, le=256)
 
 
 class SchedulerJobInput(BaseModel):
@@ -248,6 +249,7 @@ class SchedulerJobInput(BaseModel):
     gpu_heavy: bool | None = None
     estimated_vram_mib: float | None = Field(default=None, ge=0, le=1000000)
     estimated_ram_mib: float | None = Field(default=None, ge=0, le=1000000)
+    estimated_cpu_cores: float | None = Field(default=None, ge=0, le=256)
     runtime_profile_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 

@@ -86,6 +86,26 @@ def assess_workload(sample,workload,reserve_vram_mib=1024,reserve_ram_mib=2048):
     free_ram=(ram_bytes/1048576 if _finite_number(ram_bytes) and ram_bytes >= 0 else None)
     reasons=[]
     decision="allow"
+    cpu_demand = workload.get("estimated_cpu_cores")
+    observed_cpu_available = None
+    cpu_reserve_cores = 1.0
+    if not interactive and cpu_demand is not None:
+        logical_cores = sample.get("cpu_logical_cores")
+        cpu_percent = sample.get("cpu_utilization_percent")
+        reserved_cpu = sample.get("scheduler_reserved_cpu_cores", 0.0)
+        if (not isinstance(logical_cores, int) or isinstance(logical_cores, bool) or logical_cores <= 0
+                or not _finite_number(cpu_percent) or not 0 <= cpu_percent <= 100
+                or not _finite_number(reserved_cpu) or reserved_cpu < 0
+                or not _finite_number(cpu_demand) or cpu_demand < 0):
+            decision="unknown"
+            reasons.append("CPU demand or host CPU capacity telemetry is unknown or invalid.")
+        else:
+            observed_cpu_available = max(0.0, logical_cores * (1.0 - cpu_percent / 100.0) - reserved_cpu)
+            if observed_cpu_available - cpu_reserve_cores < cpu_demand:
+                decision="defer"
+                reasons.append("Estimated CPU demand would consume the protected CPU reserve.")
+            else:
+                reasons.append("Estimated CPU demand fits observed headroom after reservations and the one-core desktop reserve.")
     if not interactive and (not _finite_number(reserve_vram_mib) or reserve_vram_mib < 0
                             or not _finite_number(reserve_ram_mib) or reserve_ram_mib < 0):
         decision="unknown"
@@ -120,7 +140,7 @@ def assess_workload(sample,workload,reserve_vram_mib=1024,reserve_ram_mib=2048):
                 reasons.append("Observed headroom clears configured reserves; this remains advisory, not a guarantee.")
     return {"decision":decision,"priority":100 if interactive else 10,
       "preemption":False,"process_actions":False,"reasons":reasons,
-      "observed_vram_free_mib":free_vram,"observed_ram_free_mib":free_ram}
+      "observed_vram_free_mib":free_vram,"observed_ram_free_mib":free_ram,"observed_cpu_available_cores":observed_cpu_available,"protected_cpu_reserve_cores":cpu_reserve_cores,"estimated_cpu_cores":cpu_demand}
 
 PROFILE_SCHEMA="""CREATE TABLE IF NOT EXISTS runtime_profiles (
  id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, model TEXT NOT NULL DEFAULT '',

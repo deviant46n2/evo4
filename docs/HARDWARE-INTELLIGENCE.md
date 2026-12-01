@@ -98,3 +98,10 @@ Managed execution telemetry now estimates CPU consumed by processes verified in 
 - Process-group CPU is reported separately from host-wide CPU utilization. It is not inferred from host load or total CPU usage.
 - Newly observed processes are measured from the next sample onward. Processes that exit between samples may have final CPU time omitted; short-lived children and detached process groups can therefore be undercounted.
 - This is observational only. Evo does not inspect process arguments, signal processes, change scheduling priority, or enforce CPU limits.
+
+
+## Hardware Intelligence v7: CPU-aware workload admission
+
+Scheduler jobs may declare expected CPU demand in core equivalents. For jobs with a CPU estimate, admission uses the latest host logical-core count and CPU utilization, subtracts CPU already reserved by other queued reservations, and preserves one logical core of headroom for the desktop and interactive work. Missing or invalid CPU telemetry leaves CPU-budgeted work queued as unknown; insufficient headroom defers it.
+
+CPU demand is optional for backward compatibility. Jobs without a declared estimate continue to use existing RAM/VRAM admission and are explicitly not CPU-budgeted. This is advisory capacity accounting, not CPU affinity, quotas, preemption, or hard isolation. Estimates are user-supplied and actual CPU consumption can differ.
