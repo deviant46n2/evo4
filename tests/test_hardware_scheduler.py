@@ -36,6 +36,14 @@ class WorkloadSchedulerTests(unittest.TestCase):
         values.update(overrides)
         return create_job(self.db, values, now=self.now)
 
+    def test_non_finite_job_estimates_are_rejected(self):
+        for bad in (float("nan"),float("inf"),float("-inf")):
+            with self.subTest(value=bad):
+                with self.assertRaises(ValueError):
+                    create_job(self.db,{"name":"bad VRAM","estimated_vram_mib":bad})
+                with self.assertRaises(ValueError):
+                    create_job(self.db,{"name":"bad RAM","estimated_ram_mib":bad})
+
     def test_jobs_persist_and_are_ordered_by_priority(self):
         low = self.job("low", priority=5)
         high = self.job("high", priority=80)
