@@ -78,6 +78,14 @@ CREATE TABLE IF NOT EXISTS scheduler_decision_history (
 );
 CREATE INDEX IF NOT EXISTS idx_scheduler_decision_history_job
  ON scheduler_decision_history(job_id, id DESC);
+CREATE TABLE IF NOT EXISTS managed_runtime_reservations (
+ runtime_id TEXT PRIMARY KEY, estimated_vram_mib REAL NOT NULL,
+ estimated_ram_mib REAL NOT NULL, estimated_cpu_cores REAL,
+ source_profile_id TEXT, decision_json TEXT NOT NULL DEFAULT '{}',
+ status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL, released_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_runtime_reservations_status
+ ON managed_runtime_reservations(status, created_at);
 """
 
 def _now():
@@ -251,6 +259,80 @@ def _expire_reservations(connection, now_text):
             (now_text, json.dumps(expired_decision), row["id"]))
     return len(rows)
 
+def reserve_runtime_resources(connection, runtime_id, estimates, sample, *, source_profile_id=None, now=None):
+    """Durably reserve capacity for a persistent runtime; there is no lease."""
+    if not isinstance(runtime_id, str) or not runtime_id.strip() or len(runtime_id) > 128:
+        raise ValueError("runtime_id must be a non-empty id of at most 128 characters")
+    if not isinstance(estimates, dict):
+        raise ValueError("runtime resource estimates must be an object")
+    vram, ram, cpu = (estimates.get("estimated_vram_mib"), estimates.get("estimated_ram_mib"),
+                      estimates.get("estimated_cpu_cores"))
+    if not _valid_mib(vram) or not _valid_mib(ram):
+        raise ValueError("persistent runtimes require finite VRAM and RAM estimates")
+    if cpu is not None and (not _valid_mib(cpu) or cpu > 256):
+        raise ValueError("estimated_cpu_cores must be between 0 and 256")
+    now_dt = now or _now()
+    fresh, age, reason = _telemetry_freshness(sample, now_dt if now_dt.tzinfo else now_dt.replace(tzinfo=timezone.utc))
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        if connection.execute("SELECT 1 FROM managed_runtime_reservations WHERE runtime_id=?", (runtime_id,)).fetchone():
+            raise ValueError("runtime already has a durable resource reservation")
+        totals = connection.execute(
+            "SELECT COALESCE(SUM(estimated_vram_mib),0) vram, COALESCE(SUM(estimated_ram_mib),0) ram, COALESCE(SUM(estimated_cpu_cores),0) cpu FROM managed_runtime_reservations WHERE status='active'").fetchone()
+        jobs = connection.execute(
+            "SELECT COALESCE(SUM(estimated_vram_mib),0) vram, COALESCE(SUM(estimated_ram_mib),0) ram, COALESCE(SUM(estimated_cpu_cores),0) cpu FROM workload_jobs WHERE status='reserved'").fetchone()
+        effective = dict(sample)
+        if isinstance(sample.get("gpu_memory_total_mib"), (int,float)) and isinstance(sample.get("gpu_memory_used_mib"), (int,float)):
+            effective["gpu_memory_used_mib"] = min(sample["gpu_memory_total_mib"], sample["gpu_memory_used_mib"] + totals["vram"] + jobs["vram"])
+        if isinstance(sample.get("ram_available_bytes"), (int,float)):
+            effective["ram_available_bytes"] = max(0, sample["ram_available_bytes"] - (totals["ram"] + jobs["ram"]) * 1048576)
+        effective["scheduler_reserved_cpu_cores"] = totals["cpu"] + jobs["cpu"]
+        decision = assess_workload(effective, {"kind":"background", "gpu_heavy":True,
+            "estimated_vram_mib":float(vram), "estimated_ram_mib":float(ram),
+            "estimated_cpu_cores":float(cpu) if cpu is not None else None})
+        decision["telemetry_fresh"], decision["telemetry_age_seconds"] = fresh, age
+        if not fresh:
+            decision["decision"], decision["reasons"] = "unknown", [reason]
+        if decision["decision"] != "allow":
+            connection.rollback()
+            return {"reserved":False, "decision":decision}
+        stamp = _stamp(now_dt)
+        connection.execute(
+            """INSERT INTO managed_runtime_reservations
+               (runtime_id,estimated_vram_mib,estimated_ram_mib,estimated_cpu_cores,
+                source_profile_id,decision_json,status,created_at)
+               VALUES (?,?,?,?,?,?,?,?)""",
+            (runtime_id,float(vram),float(ram),float(cpu) if cpu is not None else None,
+             source_profile_id,json.dumps(decision,ensure_ascii=False,allow_nan=False),"active",stamp))
+        connection.commit()
+        return {"reserved":True,"runtime_id":runtime_id,"decision":decision}
+    except Exception:
+        if connection.in_transaction: connection.rollback()
+        raise
+
+
+def release_runtime_resources(connection, runtime_id, *, verified_stopped=False, now=None):
+    """Release capacity only after verified process-group termination."""
+    if verified_stopped is not True:
+        raise PermissionError("verified process-group termination is required to release resources")
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        cur = connection.execute(
+            "UPDATE managed_runtime_reservations SET status='released',released_at=? WHERE runtime_id=? AND status='active'",
+            (_stamp(now),runtime_id))
+        connection.commit()
+        return cur.rowcount == 1
+    except Exception:
+        if connection.in_transaction: connection.rollback()
+        raise
+
+
+def list_runtime_reservations(connection, include_released=False):
+    query = "SELECT * FROM managed_runtime_reservations"
+    if not include_released: query += " WHERE status='active'"
+    return [dict(row) for row in connection.execute(query + " ORDER BY created_at DESC").fetchall()]
+
+
 def dispatch_jobs(connection, sample, limit=5, now=None):
     """Reserve the highest-priority queued jobs that fit current headroom."""
     bounded = min(max(int(limit), 1), 20)
@@ -265,17 +347,25 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
                       COALESCE(SUM(estimated_ram_mib),0) AS ram,
                       COALESCE(SUM(estimated_cpu_cores),0) AS cpu
                FROM workload_jobs WHERE status='reserved'""").fetchone()
+        runtime_reserved = connection.execute(
+            """SELECT COALESCE(SUM(estimated_vram_mib),0) AS vram,
+                      COALESCE(SUM(estimated_ram_mib),0) AS ram,
+                      COALESCE(SUM(estimated_cpu_cores),0) AS cpu
+               FROM managed_runtime_reservations WHERE status='active'""").fetchone()
         total = sample.get("gpu_memory_total_mib")
         used = sample.get("gpu_memory_used_mib")
         effective = dict(sample)
+        total_reserved_vram = reserved["vram"] + runtime_reserved["vram"]
+        total_reserved_ram = reserved["ram"] + runtime_reserved["ram"]
+        total_reserved_cpu = reserved["cpu"] + runtime_reserved["cpu"]
         if isinstance(total, (int,float)) and isinstance(used, (int,float)):
-            effective["gpu_memory_used_mib"] = min(total, used + reserved["vram"])
+            effective["gpu_memory_used_mib"] = min(total, used + total_reserved_vram)
         if isinstance(sample.get("ram_available_bytes"), (int,float)):
             effective["ram_available_bytes"] = max(
-                0, sample["ram_available_bytes"] - reserved["ram"] * 1048576)
-        effective["scheduler_reserved_vram_mib"] = reserved["vram"]
-        effective["scheduler_reserved_ram_mib"] = reserved["ram"]
-        effective["scheduler_reserved_cpu_cores"] = reserved["cpu"]
+                0, sample["ram_available_bytes"] - total_reserved_ram * 1048576)
+        effective["scheduler_reserved_vram_mib"] = total_reserved_vram
+        effective["scheduler_reserved_ram_mib"] = total_reserved_ram
+        effective["scheduler_reserved_cpu_cores"] = total_reserved_cpu
         queued = connection.execute(
             """SELECT * FROM workload_jobs WHERE status='queued'
                ORDER BY priority DESC,created_at ASC LIMIT ?""", (bounded,)).fetchall()
