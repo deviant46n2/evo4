@@ -86,6 +86,10 @@ def assess_workload(sample,workload,reserve_vram_mib=1024,reserve_ram_mib=2048):
     free_ram=(ram_bytes/1048576 if _finite_number(ram_bytes) and ram_bytes >= 0 else None)
     reasons=[]
     decision="allow"
+    if not interactive and (not _finite_number(reserve_vram_mib) or reserve_vram_mib < 0
+                            or not _finite_number(reserve_ram_mib) or reserve_ram_mib < 0):
+        decision="unknown"
+        reasons.append("Protected resource reserves are invalid or unknown.")
     if interactive:
         reasons.append("Interactive work is prioritized; this advisory check never preempts other processes.")
     else:
