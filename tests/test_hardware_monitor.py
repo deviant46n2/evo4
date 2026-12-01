@@ -102,13 +102,27 @@ class HardwareMonitorTests(unittest.TestCase):
         self.assertEqual(result["gpu_throttle_reasons"], "SW Power Cap")
         self.assertEqual(result["gpu_processes"][0]["pid"], 123)
 
+    def test_gpu_operating_state_falls_back_to_legacy_throttle_field(self):
+        responses = [
+            SimpleNamespace(stdout="NVIDIA Test, 50, 4096, 16384, 65, 180\\n"),
+            SimpleNamespace(stdout="123, llama-server, 3000\\n"),
+            __import__("subprocess").CalledProcessError(1, "nvidia-smi"),
+            SimpleNamespace(stdout="2400, 9000, 300, HW Thermal Slowdown\\n"),
+        ]
+        with patch("evo_experiments.monitor.shutil.which", return_value="/usr/bin/nvidia-smi"), \\
+             patch("evo_experiments.monitor.subprocess.run", side_effect=responses) as run:
+            result = sample_nvidia_smi()
+        self.assertEqual(result["gpu_throttle_reasons"], "HW Thermal Slowdown")
+        self.assertIn("clocks_event_reasons.active", run.call_args_list[2].args[0][1])
+        self.assertIn("clocks_throttle_reasons.active", run.call_args_list[3].args[0][1])
+
     def test_gpu_operating_state_failure_keeps_primary_gpu_sample(self):
         responses = [
             SimpleNamespace(stdout="NVIDIA Test, 50, 4096, 16384, 65, 180\n"),
             SimpleNamespace(stdout=""),
         ]
         with patch("evo_experiments.monitor.shutil.which", return_value="/usr/bin/nvidia-smi"), \\
-             patch("evo_experiments.monitor.subprocess.run", side_effect=responses + [__import__("subprocess").CalledProcessError(1, "nvidia-smi")]):
+             patch("evo_experiments.monitor.subprocess.run", side_effect=responses + [__import__("subprocess").CalledProcessError(1, "nvidia-smi"), __import__("subprocess").CalledProcessError(1, "nvidia-smi")]):
             result = sample_nvidia_smi()
         self.assertTrue(result["gpu_available"])
         self.assertIsNone(result["gpu_graphics_clock_mhz"])
