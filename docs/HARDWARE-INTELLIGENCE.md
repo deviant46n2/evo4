@@ -129,3 +129,10 @@ The GGUF trained context length is displayed as reference metadata and is never 
 GGUF inspection now includes a bounded read of the tensor directory (not tensor payloads). It reports the model file size, exact parameter count derived from tensor shapes, and per-tensor-type counts and parameter shares for the largest 16 type groups. Known GGML type identifiers are given readable names; unknown identifiers remain explicit numeric labels.
 
 The tensor inventory is descriptive, not a weight-memory or VRAM estimator. It does not decode quantized blocks, calculate packed tensor byte sizes, infer GPU offload, or claim a runtime memory footprint. Tensor names and offsets are parsed only as structural fields and are not returned. The existing 16 MiB header limit and 100,000-tensor limit bound inspection work. Inspection remains read-only and requires explicit user review before any profile editor fields are applied.
+
+
+## Hardware Intelligence v12: KV cache context planner
+
+The Runtime Profiles workspace now projects KV-cache requirements across common context lengths using the profile's current layer count, KV-head count, head dimension, and K/V element sizes. The current custom context length is included when it differs from the preset values. Each projection uses the same 15% safety margin as the single-context estimate.
+
+These are KV-cache-only projections. They do not include model weights, runtime buffers, CUDA allocations, fragmentation, offload distribution, or other runtime overhead; they are not fit or VRAM-residency claims. Context lengths beyond a model's trained context may not be usable. The planner is local presentation logic and does not save profile changes or contact an inference runtime.
