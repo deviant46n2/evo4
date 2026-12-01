@@ -121,6 +121,29 @@ class HardwareIntelligenceTests(unittest.TestCase):
         sample={"ram_available_bytes":8*1024**3,"ram_used_percent":91,"gpu_memory_total_mib":16384,"gpu_memory_used_mib":1000}
         result=assess_workload(sample,{"kind":"benchmark","estimated_vram_mib":2048,"estimated_ram_mib":512})
         self.assertEqual(result["decision"],"defer")
+    def test_full_memory_stall_pressure_defers_background_admission(self):
+        sample = {
+            "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 1000,
+            "ram_available_bytes": 8 * 1024**3, "ram_used_percent": 55,
+            "memory_psi_full_10": 1.2,
+        }
+        result = assess_workload(sample, {
+            "kind": "background", "gpu_heavy": False, "estimated_ram_mib": 512,
+        })
+        self.assertEqual(result["decision"], "defer")
+        self.assertIn("Linux PSI reports at least 1% full memory stalls over 10 seconds.",
+                      result["reasons"])
+
+    def test_swap_occupancy_without_memory_stalls_does_not_defer_admission(self):
+        sample = {
+            "ram_available_bytes": 8 * 1024**3, "ram_used_percent": 55,
+            "swap_used_percent": 80, "memory_psi_full_10": 0.0,
+        }
+        result = assess_workload(sample, {
+            "kind": "background", "gpu_heavy": False, "estimated_ram_mib": 512,
+        })
+        self.assertEqual(result["decision"], "allow")
+
     def test_interactive_priority_does_not_preempt(self):
         result=assess_workload({},{"kind":"chat"})
         self.assertEqual(result["priority"],100); self.assertFalse(result["preemption"])

@@ -166,9 +166,13 @@ def assess_workload(sample,workload,reserve_vram_mib=1024,reserve_ram_mib=2048):
         if decision=="allow":
             temperature=sample.get("gpu_temperature_c")
             ram_percent=sample.get("ram_used_percent")
+            memory_full_stall=sample.get("memory_psi_full_10")
             if _finite_number(temperature) and temperature>=85:
                 decision="defer"
                 reasons.append("GPU temperature is at or above 85°C.")
+            elif _finite_number(memory_full_stall) and 1 <= memory_full_stall <= 100:
+                decision="defer"
+                reasons.append("Linux PSI reports at least 1% full memory stalls over 10 seconds.")
             elif _finite_number(ram_percent) and ram_percent>=90:
                 decision="defer"
                 reasons.append("System RAM usage is at or above 90%.")
