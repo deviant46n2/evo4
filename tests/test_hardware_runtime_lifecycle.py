@@ -62,7 +62,7 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
             str(Path.cwd().resolve()), authorized=True,
         )
         self.created.append(record["id"])
-        self.assertEqual(events, [("reserve", record["id"])])
+        self.assertEqual(events, [("reserve", record["id"], None, None)])
         service.stop(record["id"], grace_seconds=0.1)
         self.assertEqual(events[-1], ("release", record["id"], True))
 
