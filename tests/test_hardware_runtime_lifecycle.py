@@ -73,6 +73,10 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         recovered_service = ManagedRuntimeLifecycle(self.db)
         stopped = recovered_service.stop(record["id"], grace_seconds=0.1)
         self.assertEqual(stopped["status"], "stopped")
+        # The original API process owns these Popen handles in this in-process test;
+        # after a real API restart, the OS reaps its former children automatically.
+        self.service._children[record["id"]].wait(timeout=3)
+        self.service._guardians[record["id"]].wait(timeout=3)
         with self.assertRaises(ProcessLookupError):
             os.kill(record["process_group_id"], 0)
 
