@@ -1489,7 +1489,7 @@ function Metric({label,value,detail,percent}:{label:string;value:string;detail?:
 }
 function fmt(value:number|null|undefined,digits=1) { return value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits); }
 function mib(value:number|null|undefined) { return value == null ? "—" : value >= 1024 ? (value/1024).toFixed(1)+" GiB" : Math.round(value)+" MiB"; }
-function HistoryLine({samples,field,label}:{samples:HardwareHistory[];field:"gpu_utilization_percent"|"gpu_memory_used_mib"|"gpu_temperature_c"|"ram_used_mib"|"cpu_utilization_percent"|"memory_psi_some_10"|"memory_psi_full_10"|"swap_used_mib"|"swap_used_percent"|"gpu_graphics_clock_mhz"|"gpu_sm_clock_mhz"|"gpu_memory_clock_mhz"|"gpu_power_limit_w"|"gpu_memory_controller_utilization_percent"|"gpu_fan_speed_percent";label:string}) {
+function HistoryLine({samples,field,label}:{samples:HardwareHistory[];field:"gpu_utilization_percent"|"gpu_memory_used_mib"|"gpu_temperature_c"|"ram_used_mib"|"cpu_utilization_percent"|"cpu_frequency_avg_mhz"|"cpu_frequency_max_mhz"|"memory_psi_some_10"|"memory_psi_full_10"|"swap_used_mib"|"swap_used_percent"|"swap_in_mib_per_second"|"swap_out_mib_per_second"|"gpu_graphics_clock_mhz"|"gpu_sm_clock_mhz"|"gpu_memory_clock_mhz"|"gpu_power_limit_w"|"gpu_memory_controller_utilization_percent"|"gpu_fan_speed_percent";label:string}) {
   const values=samples.map(item=>item[field]).filter((value):value is number=>value!=null&&Number.isFinite(value));
   const max=Math.max(1,...values);
   const points=values.map((value,index)=>`${values.length<2?0:index/(values.length-1)*600},${92-value/max*82}`).join(" ");
