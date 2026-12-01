@@ -56,6 +56,55 @@ class HardwareIntelligenceApiTests(unittest.TestCase):
         self.assertIsNone(legacy.execute("SELECT estimated_cpu_cores FROM runtime_profiles WHERE id='legacy'").fetchone()[0])
         legacy.close()
 
+
+    def test_profile_inspect_reads_gguf_header_without_applying_values(self):
+        import struct
+        model = Path(self.temp.name) / "tiny.gguf"
+        def string(value):
+            raw = value.encode()
+            return struct.pack("<Q", len(raw)) + raw
+        entries = []
+        for key, value_type, value in [
+            ("general.architecture", 8, string("llama")),
+            ("llama.block_count", 4, struct.pack("<I", 32)),
+            ("llama.embedding_length", 4, struct.pack("<I", 4096)),
+            ("llama.attention.head_count", 4, struct.pack("<I", 32)),
+            ("llama.attention.head_count_kv", 4, struct.pack("<I", 8)),
+            ("llama.context_length", 4, struct.pack("<I", 8192)),
+        ]:
+            entries.append(string(key) + struct.pack("<I", value_type) + value)
+        model.write_bytes(b"GGUF" + struct.pack("<IQQ", 3, 0, len(entries)) + b"".join(entries))
+        saved = self.routes[("/api/v1/hardware/profiles", "POST")](
+            RuntimeProfileInput(name="GGUF inspection", model_file=str(model))
+        )
+        inspected = self.routes[("/api/v1/hardware/profiles/{profile_id}/inspect", "GET")](saved["id"])
+        self.assertEqual(inspected["architecture"], "llama")
+        self.assertEqual(inspected["layers"], 32)
+        self.assertEqual(inspected["kv_heads"], 8)
+        self.assertEqual(inspected["head_dim"], 128)
+        self.assertEqual(inspected["trained_context_length"], 8192)
+        persisted = self.app.state.lab_db.connection.execute(
+            "SELECT layers,kv_heads,head_dim,context_size FROM runtime_profiles WHERE id=?",
+            (saved["id"],),
+        ).fetchone()
+        self.assertEqual(tuple(persisted), (None, None, None, None))
+
+    def test_profile_inspect_rejects_missing_and_non_gguf_files(self):
+        saved = self.routes[("/api/v1/hardware/profiles", "POST")](
+            RuntimeProfileInput(name="No model file")
+        )
+        with self.assertRaises(HTTPException) as missing:
+            self.routes[("/api/v1/hardware/profiles/{profile_id}/inspect", "GET")](saved["id"])
+        self.assertEqual(missing.exception.status_code, 422)
+        bad = Path(self.temp.name) / "not-a-model.gguf"
+        bad.write_bytes(b"not gguf")
+        saved = self.routes[("/api/v1/hardware/profiles", "POST")](
+            RuntimeProfileInput(name="Bad model file", model_file=str(bad))
+        )
+        with self.assertRaises(HTTPException) as invalid:
+            self.routes[("/api/v1/hardware/profiles/{profile_id}/inspect", "GET")](saved["id"])
+        self.assertEqual(invalid.exception.status_code, 422)
+
     def test_estimate_api_accepts_architecture_and_reports_unknown_fit(self):
         payload=RuntimeProfileInput(name="estimate",context_size=4096,layers=32,kv_heads=8,head_dim=128)
         sample={"gpu_memory_total_mib":16384,"gpu_memory_used_mib":4096,"ram_available_bytes":8*1024**3}

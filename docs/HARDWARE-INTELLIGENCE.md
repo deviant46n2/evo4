@@ -115,3 +115,10 @@ Scheduler dispatch now requires a timezone-aware host telemetry timestamp no mor
 ## Hardware Intelligence v9: CPU-aware runtime profiles
 
 Runtime profiles may now store an optional expected CPU demand in core equivalents. A scheduler job linked to a profile inherits that CPU estimate when the job does not provide its own; an explicit job estimate always takes precedence. The resolved demand is persisted with the reservation and included in the decision evidence, so later profile edits do not silently rewrite an existing job's resource budget. Older profiles migrate additively with an unknown CPU estimate and remain backward-compatible. This remains advisory accounting: profile values are user-supplied, no CPU limits or affinity are applied, and missing CPU telemetry still fails closed for CPU-budgeted jobs.
+
+
+## Hardware Intelligence v10: read-only GGUF architecture inspection
+
+Saved runtime profiles can inspect a user-specified local GGUF file. The inspector reads a bounded header only (maximum 16 MiB), validates the GGUF magic/version and metadata structure, and extracts architecture, layer count, KV-head count, and head dimension when present or safely derivable. It does not read tensor payloads, modify the file, or persist profile changes. The Hardware UI presents results for explicit review; applying them changes only the unsaved editor fields, and the user must save the profile separately.
+
+The GGUF trained context length is displayed as reference metadata and is never substituted for the runtime's active context setting. KV cache element types, resident VRAM, host RAM, CPU demand, offload distribution, and actual fit are not inferred. Missing architecture values remain unknown. Inspection is read-only and does not start, stop, attach to, or reconfigure any inference process.

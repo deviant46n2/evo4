@@ -1613,6 +1613,11 @@ type RuntimeProfile = {
   gpu_layers: string; kv_cache_k: string; kv_cache_v: string;
   batch_size: number | null; ubatch_size: number | null; notes: string;
 };
+type GgufInspection = {
+  format:string; version:number; tensor_count:number; architecture:string;
+  layers:number|null; kv_heads:number|null; head_dim:number|null;
+  trained_context_length:number|null; metadata_bytes_read:number; source:string; limitations:string[];
+};
 type RuntimeProfileEstimate = {
   profile: {id:string;name:string;model:string;runtime:string};
   estimate: {model_file_mib:number|null;model_weights_mib:number|null;kv_cache_mib_estimate:number|null;kv_cache_method:string;vram_free_mib:number|null;ram_free_mib:number|null;fit_assessment:string;warnings:string[]};
@@ -1629,7 +1634,7 @@ function RuntimeProfilesPanel() {
     kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",
     kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",notes:"",
   });
-  const [estimate,setEstimate]=useState<RuntimeProfileEstimate|null>(null);
+  const [estimate,setEstimate]=useState<RuntimeProfileEstimate|null>(null);\n  const [inspection,setInspection]=useState<GgufInspection|null>(null);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
   const refresh=useCallback(async()=>{
@@ -1641,7 +1646,7 @@ function RuntimeProfilesPanel() {
   },[selectedId]);
   useEffect(()=>{void refresh();},[refresh]);
   function selectProfile(id:string) {
-    setSelectedId(id);setEstimate(null);setError("");
+    setSelectedId(id);setEstimate(null);setInspection(null);setError("");
     const profile=profiles.find(item=>item.id===id);
     if(!profile){setForm({name:"",model:"",model_file:"",runtime:"llama.cpp",context_size:"",layers:"",kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",notes:""});return;}
     setForm({
@@ -1658,7 +1663,7 @@ function RuntimeProfilesPanel() {
     });
   }
   function update<K extends keyof typeof form>(key:K,value:string) {
-    setForm(current=>({...current,[key]:value}));setEstimate(null);
+    setForm(current=>({...current,[key]:value}));setEstimate(null);setInspection(null);
   }
   async function save(event:FormEvent) {
     event.preventDefault();if(busy||!form.name.trim())return;
@@ -1679,7 +1684,7 @@ function RuntimeProfilesPanel() {
     try {
       const saved=await api<RuntimeProfile>(selectedId?"/hardware/profiles/"+encodeURIComponent(selectedId):"/hardware/profiles",
         {...json(payload),method:selectedId?"PUT":"POST"});
-      await refresh();setSelectedId(saved.id);setEstimate(null);
+      await refresh();setSelectedId(saved.id);setEstimate(null);setInspection(null);
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   }
@@ -1690,6 +1695,23 @@ function RuntimeProfilesPanel() {
     catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   }
+  async function inspectModel() {
+    if(!selectedId||busy)return;
+    setBusy(true);setError("");setInspection(null);
+    try {setInspection(await api<GgufInspection>("/hardware/profiles/"+encodeURIComponent(selectedId)+"/inspect"));}
+    catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  function applyInspection() {
+    if(!inspection)return;
+    setForm(current=>({...current,
+      model:current.model.trim()||inspection.architecture,
+      layers:inspection.layers==null?current.layers:String(inspection.layers),
+      kv_heads:inspection.kv_heads==null?current.kv_heads:String(inspection.kv_heads),
+      head_dim:inspection.head_dim==null?current.head_dim:String(inspection.head_dim),
+    }));
+    setEstimate(null);
+  }
   const numeric=(key:keyof typeof form,label:string,step="1")=><label>{label}<input type="number" min="1" step={step} value={form[key]} disabled={busy} onChange={event=>update(key,event.target.value)}/></label>;
   const budget=(key:"resident_vram_mib"|"estimated_ram_mib",label:string)=><label>{label}<input type="number" min="0" max="1000000" step="1" value={form[key]} disabled={busy} onChange={event=>update(key,event.target.value)} placeholder="Required for admission"/></label>;
   return <section className="workspace-panel">
@@ -1697,7 +1719,7 @@ function RuntimeProfilesPanel() {
     {error&&<div className="workspace-error" role="alert">{error}</div>}
     <div className="inline-actions">
       <label>Saved profile<select value={selectedId} disabled={busy} onChange={event=>selectProfile(event.target.value)}><option value="">New profile…</option>{profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.name} · {profile.model||"model unspecified"}</option>)}</select></label>
-      {selectedId&&<button className="quiet-button" type="button" disabled={busy} onClick={runEstimate}>Estimate current fit</button>}
+      {selectedId&&<><button className="quiet-button" type="button" disabled={busy} onClick={inspectModel}>Inspect GGUF metadata</button><button className="quiet-button" type="button" disabled={busy} onClick={runEstimate}>Estimate current fit</button></>}
       <button className="quiet-button" type="button" disabled={busy} onClick={()=>selectProfile("")}>New profile</button>
     </div>
     <form className="scheduler-form" onSubmit={save}>
@@ -1722,6 +1744,14 @@ function RuntimeProfilesPanel() {
       <label className="scheduler-command">Notes<textarea value={form.notes} disabled={busy} onChange={event=>update("notes",event.target.value)} rows={2} maxLength={4000}/></label>
       <div className="inline-actions"><button type="submit" disabled={busy||!form.name.trim()}>{busy?"Saving…":selectedId?"Save profile":"Save new profile"}</button></div>
     </form>
+    {inspection&&<div className="budget-recommendation">
+      <strong>GGUF metadata found: {inspection.architecture} · version {inspection.version}</strong>
+      <span>Layers: {inspection.layers??"unknown"} · KV heads: {inspection.kv_heads??"unknown"} · Head dimension: {inspection.head_dim??"unknown"}</span>
+      <small>Trained context length: {inspection.trained_context_length??"not present"} · {inspection.tensor_count.toLocaleString()} tensors · {inspection.metadata_bytes_read.toLocaleString()} header bytes read</small>
+      <small>These are suggestions only. Applying them updates the editor; save the profile to persist. Active context size and KV cache types are never inferred.</small>
+      <button type="button" className="quiet-button" disabled={busy} onClick={applyInspection}>Apply detected architecture to editor</button>
+      {inspection.limitations.map((item,index)=><small key={index}>{item}</small>)}
+    </div>}
     {estimate&&<div className="budget-recommendation">
       <strong>Fit assessment: {estimate.assessment}</strong>
       <span>KV cache estimate: {mib(estimate.estimate.kv_cache_mib_estimate)} · Model file: {mib(estimate.estimate.model_file_mib)}</span>

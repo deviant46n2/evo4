@@ -54,6 +54,7 @@ from .demo_data import seed_demo_data, demo_data_status, clear_demo_data
 from evo_experiments.monitor import sample_nvidia_smi
 from evo_experiments.db import ResultsDB
 from evo_experiments.intelligence import assess_workload, discover_runtimes, estimate_runtime, initialize_profiles, list_profiles, save_profile
+from evo_experiments.gguf import inspect_gguf
 from evo_experiments.scheduler import initialize_scheduler, create_job, list_jobs, list_decision_history, dispatch_jobs, start_job, finish_job, cancel_job
 from evo_experiments.execution import initialize_execution, register_execution, list_executions, run_execution, recover_interrupted_executions
 from evo_experiments.execution import save_execution_measurements
@@ -995,6 +996,22 @@ def create_app(config_path="config.toml", provider_name=None):
                 values["id"] = profile_id
                 return save_profile(lab_db.connection, values)
         except (ValueError, sqlite3.IntegrityError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/api/v1/hardware/profiles/{profile_id}/inspect")
+    def hardware_profile_inspect(profile_id: str):
+        with lab_db.lock:
+            row = lab_db.connection.execute(
+                "SELECT model_file FROM runtime_profiles WHERE id=?", (profile_id,)
+            ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Runtime profile not found")
+        model_file = row["model_file"]
+        if not model_file:
+            raise HTTPException(status_code=422, detail="Save a local model file path in this profile before inspection")
+        try:
+            return inspect_gguf(model_file)
+        except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/api/v1/hardware/profiles/{profile_id}/estimate")
