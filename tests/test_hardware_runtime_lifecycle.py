@@ -60,7 +60,7 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
     def test_start_persists_only_bounded_runtime_metadata(self):
         record = self.start_sleep()
         self.assertEqual(record["status"], "running")
-        self.assertEqual(record["command"], Path(sys.executable).name)
+        self.assertEqual(record["command"], Path(sys.executable).resolve().name)
         self.assertNotIn("argv", record)
         self.assertIsInstance(record["guardian_start_ticks"], int)
         self.assertIsNotNone(record["process_group_id"])
