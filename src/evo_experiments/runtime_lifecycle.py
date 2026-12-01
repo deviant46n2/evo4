@@ -185,12 +185,15 @@ class ManagedRuntimeLifecycle:
     """Owns persistent long-running child process groups on Linux."""
 
     def __init__(self, connection, lock=None, popen=subprocess.Popen,
-                 proc_root="/proc", startup_grace_seconds=0.25):
+                 proc_root="/proc", startup_grace_seconds=0.25,
+                 reserve_resources=None, release_resources=None):
         self.connection = connection
         self.lock = lock or threading.RLock()
         self.popen = popen
         self.proc_root = proc_root
         self.startup_grace_seconds = max(0.05, min(float(startup_grace_seconds), 2.0))
+        self.reserve_resources = reserve_resources
+        self.release_resources = release_resources
         self._guardians = {}
         self._children = {}
 
@@ -220,6 +223,13 @@ class ManagedRuntimeLifecycle:
         if not directory.is_absolute() or not directory.is_dir():
             raise ValueError("working directory must be an existing absolute directory")
         runtime_id = uuid.uuid4().hex
+        if self.reserve_resources is not None:
+            admission = self.reserve_resources(runtime_id)
+            if not isinstance(admission, dict) or admission.get("reserved") is not True:
+                decision = admission.get("decision", {}) if isinstance(admission, dict) else {}
+                reasons = decision.get("reasons", []) if isinstance(decision, dict) else []
+                detail = "; ".join(str(item) for item in reasons[:4])
+                raise RuntimeError("runtime resource admission denied" + (": " + detail if detail else ""))
         stamp = _now()
         with self.lock:
             self.connection.execute(
@@ -425,4 +435,17 @@ class ManagedRuntimeLifecycle:
                 (stamp, stamp, runtime_id),
             )
             self.connection.commit()
+        if self.release_resources is not None:
+            try:
+                self.release_resources(runtime_id, verified_stopped=True)
+            except Exception as exc:
+                # The process group is confirmed empty; retaining an unreleased
+                # reservation is conservative and can be reconciled separately.
+                with self.lock:
+                    self.connection.execute(
+                        "UPDATE managed_runtimes SET error=? WHERE id=? AND status='stopped'",
+                        ("Process group stopped; resource reservation release pending: " +
+                         f"{type(exc).__name__}: {str(exc)[:300]}", runtime_id),
+                    )
+                    self.connection.commit()
         return self.get(runtime_id)
