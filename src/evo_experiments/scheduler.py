@@ -47,7 +47,7 @@ def _stamp(value=None):
 
 def _valid_mib(value):
     return (isinstance(value, (int, float)) and not isinstance(value, bool)
-            and math.isfinite(value) and 0 <= value <= 1000000)
+            and 0 <= value <= 1000000 and math.isfinite(value))
 
 def initialize_scheduler(connection):
     connection.executescript(SCHEMA)
@@ -75,7 +75,7 @@ def create_job(connection, payload, now=None):
     values = {}
     for key in ("estimated_vram_mib", "estimated_ram_mib"):
         value = payload.get(key)
-        if value is not None and (not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0 or value > 1000000):
+        if value is not None and not _valid_mib(value):
             raise ValueError(key + " must be between 0 and 1000000 MiB")
         values[key] = float(value) if value is not None else None
     runtime_profile_id = payload.get("runtime_profile_id")
