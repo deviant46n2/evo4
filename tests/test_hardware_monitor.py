@@ -103,6 +103,7 @@ class HardwareMonitorTests(unittest.TestCase):
             SimpleNamespace(stdout="NVIDIA Test, 50, 4096, 16384, 65, 180\n"),
             SimpleNamespace(stdout="123, llama-server, 3000\n"),
             SimpleNamespace(stdout="2400, 2350, 9000, 300, 72, 0x0000000000000004\n"),
+            SimpleNamespace(stdout="65\n"),
         ]
         with patch("evo_experiments.monitor.shutil.which", return_value="/usr/bin/nvidia-smi"), \\
              patch("evo_experiments.monitor.subprocess.run", side_effect=responses):
@@ -114,8 +115,22 @@ class HardwareMonitorTests(unittest.TestCase):
         self.assertEqual(result["gpu_memory_clock_mhz"], 9000)
         self.assertEqual(result["gpu_power_limit_w"], 300)
         self.assertEqual(result["gpu_memory_controller_utilization_percent"], 72)
+        self.assertEqual(result["gpu_fan_speed_percent"], 65)
         self.assertEqual(result["gpu_clock_event_reasons"], "Software power cap")
         self.assertEqual(result["gpu_processes"][0]["pid"], 123)
+
+    def test_gpu_fan_probe_failure_does_not_hide_clock_telemetry(self):
+        responses = [
+            SimpleNamespace(stdout="NVIDIA Test, 50, 4096, 16384, 65, 180\\n"),
+            SimpleNamespace(stdout="123, llama-server, 3000\\n"),
+            SimpleNamespace(stdout="2400, 2350, 9000, 300, 72, 0x0000000000000004\\n"),
+            __import__("subprocess").CalledProcessError(1, "nvidia-smi"),
+        ]
+        with patch("evo_experiments.monitor.shutil.which", return_value="/usr/bin/nvidia-smi"), \\
+             patch("evo_experiments.monitor.subprocess.run", side_effect=responses):
+            result = sample_nvidia_smi()
+        self.assertEqual(result["gpu_graphics_clock_mhz"], 2400)
+        self.assertIsNone(result["gpu_fan_speed_percent"])
 
     def test_gpu_operating_state_falls_back_to_legacy_throttle_field(self):
         responses = [
@@ -123,6 +138,7 @@ class HardwareMonitorTests(unittest.TestCase):
             SimpleNamespace(stdout="123, llama-server, 3000\n"),
             __import__("subprocess").CalledProcessError(1, "nvidia-smi"),
             SimpleNamespace(stdout="2400, 2350, 9000, 300, 72, 0x0000000000000040\n"),
+            SimpleNamespace(stdout="N/A\n"),
         ]
         with patch("evo_experiments.monitor.shutil.which", return_value="/usr/bin/nvidia-smi"), \\
              patch("evo_experiments.monitor.subprocess.run", side_effect=responses) as run:
@@ -137,11 +153,12 @@ class HardwareMonitorTests(unittest.TestCase):
             SimpleNamespace(stdout=""),
         ]
         with patch("evo_experiments.monitor.shutil.which", return_value="/usr/bin/nvidia-smi"), \\
-             patch("evo_experiments.monitor.subprocess.run", side_effect=responses + [__import__("subprocess").CalledProcessError(1, "nvidia-smi"), __import__("subprocess").CalledProcessError(1, "nvidia-smi")]):
+             patch("evo_experiments.monitor.subprocess.run", side_effect=responses + [__import__("subprocess").CalledProcessError(1, "nvidia-smi"), __import__("subprocess").CalledProcessError(1, "nvidia-smi"), __import__("subprocess").CalledProcessError(1, "nvidia-smi")]):
             result = sample_nvidia_smi()
         self.assertTrue(result["gpu_available"])
         self.assertIsNone(result["gpu_graphics_clock_mhz"])
         self.assertIsNone(result["gpu_power_limit_w"])
+        self.assertIsNone(result["gpu_fan_speed_percent"])
 
     def test_cpu_ram_and_psi_telemetry_remain_available_without_nvidia_smi(self):
         with patch("evo_experiments.monitor.shutil.which", return_value=None), \\

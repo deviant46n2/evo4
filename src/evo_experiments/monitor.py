@@ -178,7 +178,7 @@ def sample_nvidia_smi():
         "gpu_memory_used_mib": None, "gpu_memory_total_mib": None,
         "gpu_memory_used_percent": None, "gpu_temperature_c": None,
         "gpu_power_w": None, "gpu_graphics_clock_mhz": None, "gpu_sm_clock_mhz": None, "gpu_memory_clock_mhz": None,
-        "gpu_power_limit_w": None, "gpu_memory_controller_utilization_percent": None, "gpu_clock_event_reasons": None,
+        "gpu_power_limit_w": None, "gpu_memory_controller_utilization_percent": None, "gpu_fan_speed_percent": None, "gpu_clock_event_reasons": None,
         "gpu_processes": [], "gpu_processes_available": False, "gpu_available": False,
     }
     sample.update(_ram())
@@ -243,6 +243,22 @@ def sample_nvidia_smi():
                         memory_utilization = optional_number(values[4])
                         sample["gpu_memory_controller_utilization_percent"] = memory_utilization if memory_utilization is not None and memory_utilization <= 100 else None
                         sample["gpu_clock_event_reasons"] = _decode_gpu_clock_events(values[5])
+                except (subprocess.SubprocessError, OSError, IndexError):
+                    pass
+                # Fan telemetry is independent: unsupported fan queries must not
+                # hide clocks, power, or memory activity from otherwise capable drivers.
+                try:
+                    fan = subprocess.run(
+                        [binary, "--query-gpu=fan.speed", "--format=csv,noheader,nounits"],
+                        capture_output=True, text=True, timeout=1.5, check=True)
+                    fan_rows = list(csv.reader(io.StringIO(fan.stdout)))
+                    if fan_rows and fan_rows[0]:
+                        try:
+                            speed = float(fan_rows[0][0].strip())
+                            if math.isfinite(speed) and 0 <= speed <= 100:
+                                sample["gpu_fan_speed_percent"] = speed
+                        except (ValueError, TypeError):
+                            pass
                 except (subprocess.SubprocessError, OSError, IndexError):
                     pass
         except (subprocess.SubprocessError, OSError, IndexError):
