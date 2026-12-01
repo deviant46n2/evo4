@@ -63,6 +63,9 @@ class TelemetryPersistenceTests(unittest.TestCase):
                     gpu_power_w REAL, ram_used_mib REAL
                 );
             """)
+            connection.execute("INSERT INTO experiments (id,started_at,task_id,category,repetition,model,base_url,config_json,prompt,status) VALUES (1,'2026-11-21T12:00:00Z','legacy','test',1,'model','http://localhost','{}','hello','completed')")
+            connection.execute("INSERT INTO resource_samples (id,experiment_id,sampled_at,gpu_name,gpu_memory_used_mib) VALUES (7,1,'2026-11-21T12:00:01Z','Legacy GPU',1234)")
+            connection.commit()
             connection.close()
             db = ResultsDB(path)
             try:
