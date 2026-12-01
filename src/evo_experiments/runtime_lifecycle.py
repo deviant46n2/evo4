@@ -1,0 +1,312 @@
+"""Explicitly authorized, Evo-owned long-running process lifecycle.
+
+This module is intentionally separate from finite workload execution. A guardian
+process owns a dedicated process group so ownership can be re-verified after an
+Evo restart. If guardian identity cannot be proven, control fails closed.
+"""
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import signal
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+import uuid
+
+TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS managed_runtimes (
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL,
+ argv_json TEXT NOT NULL,
+ working_directory TEXT NOT NULL,
+ status TEXT NOT NULL,
+ pid INTEGER,
+ process_group_id INTEGER,
+ guardian_pid INTEGER,
+ guardian_start_ticks INTEGER,
+ guardian_exe_device INTEGER,
+ guardian_exe_inode INTEGER,
+ created_at TEXT NOT NULL,
+ started_at TEXT,
+ updated_at TEXT NOT NULL,
+ stopped_at TEXT,
+ error TEXT NOT NULL DEFAULT ''
+)
+"""
+TERMINAL = {"stopped", "failed"}
+ACTIVE = {"starting", "running", "stopping", "recovery_required"}
+_SENSITIVE_ARG_MARKERS = ("token", "secret", "password", "passwd", "api-key", "apikey", "credential")
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _proc_stat(pid, proc_root="/proc"):
+    """Return Linux proc stat identity fields without parsing the comm field."""
+    raw = (Path(proc_root) / str(int(pid)) / "stat").read_text(encoding="ascii")
+    close = raw.rfind(")")
+    if close < 0:
+        raise ValueError("malformed proc stat")
+    fields = raw[close + 2:].split()
+    if len(fields) < 20:
+        raise ValueError("incomplete proc stat")
+    return {
+        "state": fields[0],
+        "ppid": int(fields[1]),
+        "pgrp": int(fields[2]),
+        "session": int(fields[3]),
+        "start_ticks": int(fields[19]),
+    }
+
+
+def _executable_identity(pid, proc_root="/proc"):
+    info = os.stat(Path(proc_root) / str(int(pid)) / "exe")
+    return int(info.st_dev), int(info.st_ino)
+
+
+def _guardian_identity(pid, proc_root="/proc"):
+    stat = _proc_stat(pid, proc_root)
+    device, inode = _executable_identity(pid, proc_root)
+    if stat["state"] == "Z" or stat["pgrp"] != int(pid):
+        raise ValueError("guardian process group identity mismatch")
+    return {
+        "guardian_pid": int(pid),
+        "guardian_start_ticks": stat["start_ticks"],
+        "guardian_exe_device": device,
+        "guardian_exe_inode": inode,
+    }
+
+
+def _verify_guardian(record, proc_root="/proc"):
+    try:
+        current = _guardian_identity(record["guardian_pid"], proc_root)
+    except (OSError, ValueError, TypeError):
+        return False
+    return all(current.get(key) == record.get(key) for key in (
+        "guardian_pid", "guardian_start_ticks",
+        "guardian_exe_device", "guardian_exe_inode",
+    ))
+
+
+def _safe_argv(argv):
+    if not isinstance(argv, (list, tuple)) or not 1 <= len(argv) <= 128:
+        raise ValueError("argv must contain 1-128 arguments")
+    values = []
+    for index, item in enumerate(argv):
+        if not isinstance(item, str) or not item or len(item) > 4096 or "\x00" in item:
+            raise ValueError("argv entries must be non-empty strings of at most 4096 characters")
+        if index and any(marker in item.casefold() for marker in _SENSITIVE_ARG_MARKERS):
+            raise ValueError("credential-shaped command-line arguments are not permitted")
+        values.append(item)
+    executable = Path(values[0]).expanduser()
+    if not executable.is_absolute() or not executable.is_file() or not os.access(executable, os.X_OK):
+        raise ValueError("runtime executable must be an existing absolute executable path")
+    if executable.name.casefold() in {"sh", "bash", "zsh", "fish", "dash", "ash", "cmd", "powershell"}:
+        raise ValueError("shell interpreters cannot be launched as managed runtimes")
+    return [str(executable.resolve()), *values[1:]]
+
+
+def _safe_environment():
+    # Do not pass credentials or arbitrary application secrets to long-lived children.
+    result = {}
+    for key in ("PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "CUDA_VISIBLE_DEVICES",
+                "LD_LIBRARY_PATH", "XDG_RUNTIME_DIR"):
+        value = os.environ.get(key)
+        if value is not None:
+            result[key] = value
+    return result
+
+
+def initialize_runtime_lifecycle(connection):
+    connection.execute(TABLE_SQL)
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_managed_runtimes_status ON managed_runtimes(status, updated_at)"
+    )
+    # A process may have survived an Evo restart. Never assume it is stopped;
+    # recovery verifies the persistent guardian identity before allowing control.
+    connection.execute(
+        """UPDATE managed_runtimes SET status='recovery_required',updated_at=?,error=?
+           WHERE status IN ('starting','running','stopping')""",
+        (_now(), "Evo restarted; guardian ownership must be re-verified."),
+    )
+    connection.commit()
+
+
+def _decode(row):
+    item = dict(row)
+    item["command"] = Path(json.loads(item.pop("argv_json"))[0]).name
+    # Do not return full argv: it can disclose local paths or operational details.
+    return item
+
+
+class ManagedRuntimeLifecycle:
+    """Owns persistent long-running child process groups on Linux."""
+
+    def __init__(self, connection, lock=None, popen=subprocess.Popen,
+                 proc_root="/proc", startup_grace_seconds=0.25):
+        self.connection = connection
+        self.lock = lock or threading.RLock()
+        self.popen = popen
+        self.proc_root = proc_root
+        self.startup_grace_seconds = max(0.05, min(float(startup_grace_seconds), 2.0))
+        self._guardians = {}
+
+    def list(self, limit=100):
+        bounded = min(max(int(limit), 1), 200)
+        with self.lock:
+            rows = self.connection.execute(
+                "SELECT * FROM managed_runtimes ORDER BY created_at DESC LIMIT ?", (bounded,)
+            ).fetchall()
+        return [_decode(row) for row in rows]
+
+    def get(self, runtime_id):
+        with self.lock:
+            row = self.connection.execute(
+                "SELECT * FROM managed_runtimes WHERE id=?", (runtime_id,)
+            ).fetchone()
+        return _decode(row) if row else None
+
+    def create(self, name, argv, working_directory, authorized=False):
+        if authorized is not True:
+            raise PermissionError("explicit user authorization is required to start a runtime")
+        label = str(name).strip()
+        if not label or len(label) > 120:
+            raise ValueError("runtime name must contain 1-120 characters")
+        command = _safe_argv(argv)
+        directory = Path(working_directory).expanduser()
+        if not directory.is_absolute() or not directory.is_dir():
+            raise ValueError("working directory must be an existing absolute directory")
+        runtime_id = uuid.uuid4().hex
+        stamp = _now()
+        with self.lock:
+            self.connection.execute(
+                """INSERT INTO managed_runtimes
+                   (id,name,argv_json,working_directory,status,created_at,updated_at)
+                   VALUES (?,?,?,?,?,?,?)""",
+                (runtime_id, label, json.dumps(command), str(directory.resolve()),
+                 "starting", stamp, stamp),
+            )
+            self.connection.commit()
+        try:
+            guardian = self.popen(
+                [sys.executable, "-c",
+                 "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(1000000)"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, close_fds=True, process_group=0,
+                env=_safe_environment(),
+            )
+            identity = _guardian_identity(guardian.pid, self.proc_root)
+            child = self.popen(
+                command, cwd=str(directory.resolve()), shell=False,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, close_fds=True,
+                process_group=guardian.pid, env=_safe_environment(),
+            )
+            time.sleep(self.startup_grace_seconds)
+            if child.poll() is not None:
+                try:
+                    os.killpg(guardian.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                guardian.wait(timeout=3)
+                raise RuntimeError("runtime exited before startup grace period elapsed")
+            stamp = _now()
+            with self.lock:
+                self.connection.execute(
+                    """UPDATE managed_runtimes SET status='running',pid=?,process_group_id=?,
+                       guardian_pid=?,guardian_start_ticks=?,guardian_exe_device=?,guardian_exe_inode=?,
+                       started_at=?,updated_at=?,error='' WHERE id=? AND status='starting'""",
+                    (child.pid, guardian.pid, identity["guardian_pid"],
+                     identity["guardian_start_ticks"], identity["guardian_exe_device"],
+                     identity["guardian_exe_inode"], stamp, stamp, runtime_id),
+                )
+                self.connection.commit()
+            self._guardians[runtime_id] = guardian
+            return self.get(runtime_id)
+        except Exception as exc:
+            stamp = _now()
+            with self.lock:
+                self.connection.execute(
+                    "UPDATE managed_runtimes SET status='failed',updated_at=?,stopped_at=?,error=? WHERE id=?",
+                    (stamp, stamp, f"{type(exc).__name__}: {str(exc)[:500]}", runtime_id),
+                )
+                self.connection.commit()
+            raise
+
+    def recover(self):
+        results = []
+        with self.lock:
+            rows = self.connection.execute(
+                "SELECT * FROM managed_runtimes WHERE status='recovery_required'"
+            ).fetchall()
+        for row in rows:
+            record = dict(row)
+            if _verify_guardian(record, self.proc_root):
+                with self.lock:
+                    self.connection.execute(
+                        "UPDATE managed_runtimes SET status='running',updated_at=?,error='' WHERE id=? AND status='recovery_required'",
+                        (_now(), record["id"]),
+                    )
+                    self.connection.commit()
+                result = "running"
+            else:
+                # No signal, attach, retry, or relaunch when guardian identity is uncertain.
+                result = "recovery_required"
+            results.append({"id": record["id"], "status": result})
+        return results
+
+    def stop(self, runtime_id, grace_seconds=2.0):
+        with self.lock:
+            row = self.connection.execute(
+                "SELECT * FROM managed_runtimes WHERE id=?", (runtime_id,)
+            ).fetchone()
+        if row is None:
+            raise KeyError("managed runtime not found")
+        record = dict(row)
+        if record["status"] in TERMINAL:
+            return _decode(row)
+        if not _verify_guardian(record, self.proc_root):
+            with self.lock:
+                self.connection.execute(
+                    "UPDATE managed_runtimes SET status='recovery_required',updated_at=?,error=? WHERE id=?",
+                    (_now(), "Guardian identity could not be verified; no process signal was sent.", runtime_id),
+                )
+                self.connection.commit()
+            raise RuntimeError("runtime ownership is uncertain; no process signal was sent")
+        group_id = int(record["process_group_id"] or record["guardian_pid"])
+        with self.lock:
+            self.connection.execute(
+                "UPDATE managed_runtimes SET status='stopping',updated_at=? WHERE id=?",
+                (_now(), runtime_id),
+            )
+            self.connection.commit()
+        try:
+            os.killpg(group_id, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        deadline = time.monotonic() + max(0.1, min(float(grace_seconds), 10.0))
+        while time.monotonic() < deadline:
+            if not _verify_guardian(record, self.proc_root):
+                break
+            time.sleep(0.05)
+        # The guardian identity is checked again immediately before SIGKILL.
+        if _verify_guardian(record, self.proc_root):
+            os.killpg(group_id, signal.SIGKILL)
+        guardian = self._guardians.pop(runtime_id, None)
+        if guardian is not None:
+            try:
+                guardian.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                pass
+        stamp = _now()
+        with self.lock:
+            self.connection.execute(
+                "UPDATE managed_runtimes SET status='stopped',updated_at=?,stopped_at=?,error='' WHERE id=?",
+                (stamp, stamp, runtime_id),
+            )
+            self.connection.commit()
+        return self.get(runtime_id)
