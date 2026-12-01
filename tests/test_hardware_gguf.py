@@ -18,8 +18,15 @@ def _gguf(metadata, tensors=()):
             + b"".join(struct.pack("<Q", dimension) for dimension in shape)
             + struct.pack("<IQ", tensor_type, offset)
         )
-    return (b"GGUF" + struct.pack("<IQQ", 3, len(tensors), len(entries))
-            + b"".join(entries) + b"".join(tensor_entries))
+    header = (b"GGUF" + struct.pack("<IQQ", 3, len(tensors), len(entries))
+              + b"".join(entries) + b"".join(tensor_entries))
+    alignment = 32
+    for key, value_type, value in metadata:
+        if key == "general.alignment" and value_type == 4 and len(value) == 4:
+            alignment = struct.unpack("<I", value)[0]
+    if alignment > 0:
+        header += bytes((-len(header)) % alignment)
+    return header + bytes(64)
 
 
 def _u32(value):
@@ -60,7 +67,7 @@ class GgufInspectionTests(unittest.TestCase):
             ("general.architecture", 8, _string("llama")),
         ], [
             ("blk.0.weight", (4096, 4096), 2, 0),
-            ("output.weight", (4096,), 1, 100),
+            ("output.weight", (4096,), 1, 128),
         ]))
         result = inspect_gguf(path)
         self.assertEqual(result["parameter_count"], 4096 * 4096 + 4096)
@@ -76,6 +83,24 @@ class GgufInspectionTests(unittest.TestCase):
         self.assertEqual(result["tensor_payload_parameter_coverage_percent"], 100.0)
         self.assertEqual(result["tensor_types"][0]["payload_bytes"], (4096 * 4096 // 32) * 18)
 
+
+    def test_reports_default_and_explicit_gguf_alignment_and_data_offset(self):
+        default_path = self.write(_gguf([("general.architecture", 8, _string("llama"))], [("weight", (32,), 2, 0)]))
+        default_result = inspect_gguf(default_path)
+        self.assertEqual(default_result["alignment_bytes"], 32)
+        self.assertEqual(default_result["tensor_data_offset_bytes"] % 32, 0)
+        custom_path = self.write(_gguf([("general.architecture", 8, _string("llama")), ("general.alignment", 4, _u32(64))], [("weight", (32,), 2, 64)]))
+        custom_result = inspect_gguf(custom_path)
+        self.assertEqual(custom_result["alignment_bytes"], 64)
+        self.assertEqual(custom_result["tensor_data_offset_bytes"] % 64, 0)
+
+    def test_rejects_invalid_gguf_alignment_and_unaligned_tensor_offsets(self):
+        invalid_alignment = self.write(_gguf([("general.architecture", 8, _string("llama")), ("general.alignment", 4, _u32(24))], [("weight", (32,), 2, 0)]))
+        with self.assertRaisesRegex(ValueError, "general.alignment"):
+            inspect_gguf(invalid_alignment)
+        unaligned_offset = self.write(_gguf([("general.architecture", 8, _string("llama"))], [("weight", (32,), 2, 8)]))
+        with self.assertRaisesRegex(ValueError, "not aligned"):
+            inspect_gguf(unaligned_offset)
 
     def test_iq4_xs_layout_used_by_local_model_is_256_elements_and_136_bytes(self):
         path = self.write(_gguf([

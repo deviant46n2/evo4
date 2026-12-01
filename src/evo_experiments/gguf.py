@@ -133,10 +133,13 @@ def inspect_gguf(path):
                 value_type = reader.unpack("I")
                 suffix = key.split(".", 1)[-1]
                 value = reader.value(value_type)
-                if key == "general.architecture" or suffix in wanted_suffixes:
+                if key in {"general.architecture", "general.alignment"} or suffix in wanted_suffixes:
                     metadata[key] = value
             if tensor_count > MAX_TENSORS:
                 raise ValueError("GGUF tensor count exceeds the inspection limit")
+            alignment = metadata.get("general.alignment", 32)
+            if type(alignment) is not int or alignment < 8 or alignment % 8 != 0 or alignment & (alignment - 1):
+                raise ValueError("GGUF general.alignment must be a power of two and a multiple of 8")
             tensor_types = {}
             parameter_count = 0
             tensor_payload_bytes = 0
@@ -151,7 +154,9 @@ def inspect_gguf(path):
                 if any(dimension <= 0 for dimension in shape):
                     raise ValueError("GGUF tensor has an invalid dimension")
                 tensor_type = reader.unpack("I")
-                reader.unpack("Q")  # Offset into the tensor data section.
+                tensor_offset = reader.unpack("Q")  # Relative to the aligned tensor data section.
+                if tensor_offset % alignment:
+                    raise ValueError("GGUF tensor data offset is not aligned to general.alignment")
                 parameters = 1
                 for dimension in shape:
                     parameters *= dimension
@@ -180,6 +185,9 @@ def inspect_gguf(path):
                     tensor_payload_bytes += payload_bytes
                     tensor_payload_parameter_count += parameters
             header_bytes_read = stream.tell()
+            tensor_data_offset = ((header_bytes_read + alignment - 1) // alignment) * alignment
+            if tensor_count and tensor_data_offset > file_size:
+                raise ValueError("GGUF tensor data section begins beyond the end of the file")
     except FileNotFoundError as exc:
         raise ValueError("The model file does not exist") from exc
     except OSError as exc:
@@ -231,6 +239,8 @@ def inspect_gguf(path):
         "architecture": architecture, "layers": layers, "kv_heads": kv_heads,
         "head_dim": head_dim, "trained_context_length": positive_int("context_length"),
         "metadata_bytes_read": header_bytes_read,
+        "alignment_bytes": alignment,
+        "tensor_data_offset_bytes": tensor_data_offset,
         "source": "GGUF header metadata",
         "limitations": [
             "Trained context length is model metadata, not the runtime's active context setting.",

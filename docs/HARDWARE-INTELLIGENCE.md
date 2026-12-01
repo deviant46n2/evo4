@@ -160,3 +160,9 @@ The GGUF inspection panel can expand a per-encoding breakdown for the 16 largest
 The supported GGML block-layout table was cross-checked against the upstream GGML type definitions and GGUF specification. This corrects Q8_1 from 40 to 36 bytes per 32-element block, adds Q2_0 (64 elements / 18 bytes) and F8_E4M3 (1 element / 1 byte), and marks legacy Q4_2/Q4_3 identifiers as removed rather than assigning them a storage layout. New or unknown identifiers remain unestimated until their upstream block size and type size are explicitly supported.
 
 Reference: [GGML type definitions](https://github.com/ggml-org/ggml/blob/master/include/ggml.h), [GGML block structures](https://github.com/ggml-org/llama.cpp/blob/master/ggml/src/ggml-common.h), and [GGUF specification](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md). The upstream type enum is explicitly expected to evolve; this table therefore remains a deliberately bounded snapshot, not automatic compatibility with every future GGML type.
+
+## Hardware Intelligence v17: GGUF tensor-data alignment validation
+
+GGUF inspection now reads the optional general.alignment metadata (default 32 bytes), validates that configured alignment is a power of two and a multiple of 8, and rejects tensor offsets that are not aligned to that boundary. The result reports the effective alignment and the calculated absolute start of the tensor-data section. This improves structural validation without reading tensor payloads or claiming that payload bytes are resident in RAM or VRAM. Zero-tensor metadata-only GGUF files remain valid.
+
+Reference: [GGUF file structure and alignment rules](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md) and [llama.cpp GGUF reader](https://github.com/ggml-org/llama.cpp/blob/master/gguf-py/gguf/gguf_reader.py).
