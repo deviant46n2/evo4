@@ -166,3 +166,11 @@ Reference: [GGML type definitions](https://github.com/ggml-org/ggml/blob/master/
 GGUF inspection now reads the optional UINT32 general.alignment metadata (default 32 bytes), validates that configured alignment is a power of two and a multiple of 8, and rejects tensor offsets that are not aligned to that boundary. The result reports the effective alignment, calculated absolute start, and on-disk byte span remaining from the tensor-data section start to end-of-file. The byte span includes inter-tensor padding and is not a decoded tensor-payload sum. This improves structural validation without reading tensor payloads or claiming that payload bytes are resident in RAM or VRAM. Zero-tensor metadata-only GGUF files remain valid.
 
 Reference: [GGUF file structure and alignment rules](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md) and [llama.cpp GGUF reader](https://github.com/ggml-org/llama.cpp/blob/master/gguf-py/gguf/gguf_reader.py).
+
+## Hardware Intelligence v18: quantization-aware KV cache planning
+
+Runtime profile estimates and the context planner now account for the storage overhead of recognized llama.cpp KV cache types: F32, F16, BF16, F8_E4M3, Q8_0, Q4_0, Q4_1, Q5_0, Q5_1, and IQ4_NL. Quantized layouts are calculated per head using their actual GGML block element and byte counts; a head dimension that cannot form whole blocks remains unknown. Unrecognized labels retain the backward-compatible user-configured bytes-per-element fallback.
+
+This is storage arithmetic only. Runtime/backend support varies by build, device, flash-attention path, and K/V pairing; a calculated memory requirement does not establish that a selected combination will execute efficiently or at all. The estimate retains the existing 15% safety margin.
+
+References: [llama.cpp server cache-type options](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) and [GGML block layouts](https://github.com/ggml-org/llama.cpp/blob/master/ggml/src/ggml-common.h).

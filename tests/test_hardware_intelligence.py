@@ -9,6 +9,30 @@ class HardwareIntelligenceTests(unittest.TestCase):
         self.assertEqual(kv_cache_estimate_mib(4096,32,8,128,2,2),round(4096*32*8*128*4/1048576*1.15,1))
     def test_invalid_kv_dimensions_rejected(self):
         with self.assertRaises(ValueError): kv_cache_estimate_mib(4096,0,8,128)
+    def test_quantized_kv_types_include_exact_ggml_block_overhead(self):
+        profile={"context_size":32768,"layers":32,"kv_heads":8,"head_dim":128,
+                 "key_bytes":2,"value_bytes":2,"kv_cache_k":"q8_0","kv_cache_v":"q4_0"}
+        result=estimate_runtime(profile,{})
+        expected=round(32768*32*8*((128//32*34)+(128//32*18))/1048576*1.15,1)
+        self.assertEqual(result["kv_cache_mib_estimate"],expected)
+        self.assertIn("Q8_0 block layout",result["kv_cache_method"])
+        self.assertIn("Q4_0 block layout",result["kv_cache_method"])
+
+    def test_quantized_kv_type_with_incompatible_head_dimension_stays_unknown(self):
+        profile={"context_size":8192,"layers":32,"kv_heads":8,"head_dim":100,
+                 "key_bytes":2,"value_bytes":2,"kv_cache_k":"q8_0","kv_cache_v":"f16"}
+        result=estimate_runtime(profile,{})
+        self.assertIsNone(result["kv_cache_mib_estimate"])
+        self.assertIn("divisible by 32",result["kv_cache_method"])
+
+    def test_unknown_kv_type_label_uses_explicit_legacy_byte_fallback(self):
+        profile={"context_size":8192,"layers":32,"kv_heads":8,"head_dim":128,
+                 "key_bytes":1,"value_bytes":2,"kv_cache_k":"custom-k","kv_cache_v":"custom-v"}
+        result=estimate_runtime(profile,{})
+        expected=kv_cache_estimate_mib(8192,32,8,128,1,2)
+        self.assertEqual(result["kv_cache_mib_estimate"],expected)
+        self.assertIn("unrecognized type label",result["kv_cache_method"])
+
     def test_missing_architecture_stays_unknown(self):
         result=estimate_runtime({"context_size":65536},{"gpu_memory_total_mib":16384,"gpu_memory_used_mib":8000})
         self.assertIsNone(result["kv_cache_mib_estimate"]); self.assertEqual(result["fit_assessment"],"unknown")

@@ -49,10 +49,46 @@ def kv_cache_estimate_mib(context_size,layers,kv_heads,head_dim,key_bytes=2,valu
         raise ValueError("safety_factor must be between 1 and 2")
     return round(context_size*layers*kv_heads*head_dim*(key_bytes+value_bytes)/1048576*safety_factor,1)
 
+_KV_CACHE_BLOCK_LAYOUTS = {
+    # (elements per block, bytes per block), from GGML's storage layouts.
+    "f32": (1, 4), "f16": (1, 2), "bf16": (1, 2), "f8_e4m3": (1, 1),
+    "q8_0": (32, 34), "q4_0": (32, 18), "q4_1": (32, 20),
+    "q5_0": (32, 22), "q5_1": (32, 24), "iq4_nl": (32, 18),
+}
+
+def kv_cache_estimate_for_profile(profile):
+    """Estimate KV storage using known GGML blocks, with legacy byte-size fallback."""
+    context, layers, heads, head_dim = (profile.get("context_size"), profile.get("layers"),
+                                        profile.get("kv_heads"), profile.get("head_dim"))
+    key_fallback, value_fallback = profile.get("key_bytes", 2), profile.get("value_bytes", 2)
+    values = (context, layers, heads, head_dim, key_fallback, value_fallback)
+    if any(not isinstance(value, int) or isinstance(value, bool) or value <= 0 for value in values):
+        return None, "unknown: supply positive integer context, architecture dimensions, and fallback KV byte sizes"
+
+    def bytes_per_head(cache_type, fallback):
+        label = str(cache_type or "").strip().casefold()
+        layout = _KV_CACHE_BLOCK_LAYOUTS.get(label) if label else None
+        if not label:
+            return head_dim * fallback, "configured bytes per element"
+        if layout is None:
+            return head_dim * fallback, "configured bytes per element (unrecognized type label: " + label + ")"
+        block_elements, block_bytes = layout
+        if head_dim % block_elements:
+            return None, "unknown: " + label + " requires head dimension divisible by " + str(block_elements)
+        return (head_dim // block_elements) * block_bytes, label.upper() + " block layout"
+
+    key_head_bytes, key_method = bytes_per_head(profile.get("kv_cache_k"), key_fallback)
+    value_head_bytes, value_method = bytes_per_head(profile.get("kv_cache_v"), value_fallback)
+    if key_head_bytes is None:
+        return None, key_method
+    if value_head_bytes is None:
+        return None, value_method
+    total_bytes = context * layers * heads * (key_head_bytes + value_head_bytes)
+    method = "GGML block-layout-aware K/V estimate (" + key_method + "; " + value_method + ") with 15% margin"
+    return round(total_bytes / 1048576 * 1.15, 1), method
+
 def estimate_runtime(profile,sample):
-    dims=(profile.get("context_size"),profile.get("layers"),profile.get("kv_heads"),
-          profile.get("head_dim"),profile.get("key_bytes",2),profile.get("value_bytes",2))
-    kv=kv_cache_estimate_mib(*dims) if all(isinstance(v,int) and not isinstance(v,bool) and v>0 for v in dims) else None
+    kv, kv_method = kv_cache_estimate_for_profile(profile)
     size=profile.get("model_file_bytes")
     weights=round(size/1048576,1) if isinstance(size,int) and size>0 else None
     vram=None
@@ -63,7 +99,7 @@ def estimate_runtime(profile,sample):
         ram = None
     return {"model_file_mib":weights,"model_weights_mib":weights,
       "kv_cache_mib_estimate":kv,
-      "kv_cache_method":"architecture-derived K+V estimate with 15% margin" if kv is not None else "unknown: supply architecture dimensions and KV element sizes",
+      "kv_cache_method":kv_method,
       "vram_free_mib":vram,"ram_free_mib":round(ram/1048576,1) if isinstance(ram,(int,float)) else None,
       "fit_assessment":"unknown",
       "warnings":["Weights are not equivalent to GPU residency; runtime buffers, CUDA allocations, fragmentation, offload distribution and overhead are excluded."]}

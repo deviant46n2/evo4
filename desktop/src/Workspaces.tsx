@@ -1628,6 +1628,18 @@ type RuntimeProfileEstimate = {
   admission_estimate: {estimated_vram_mib:number|null;estimated_ram_mib:number|null;estimated_cpu_cores:number|null;resource_estimates_complete:boolean;ready_for_cpu_admission:boolean;basis:string};
   telemetry_error: string|null; assessment: string; limitations: string[];
 };
+const KV_CACHE_BLOCK_LAYOUTS: Record<string, [number, number]> = {
+  f32:[1,4], f16:[1,2], bf16:[1,2], f8_e4m3:[1,1],
+  q8_0:[32,34], q4_0:[32,18], q4_1:[32,20], q5_0:[32,22], q5_1:[32,24], iq4_nl:[32,18],
+};
+function kvCacheBytesPerHead(type:string,headDim:number,fallbackBytes:number):number|null {
+  const label=type.trim().toLowerCase();
+  const layout=label?KV_CACHE_BLOCK_LAYOUTS[label]:undefined;
+  if(label&&!layout)return headDim*fallbackBytes;
+  if(!layout)return headDim*fallbackBytes;
+  if(headDim%layout[0]!==0)return null;
+  return headDim/layout[0]*layout[1];
+}
 const optionalNumber = (value: string): number | null => value.trim() ? Number(value) : null;
 
 function RuntimeProfilesPanel() {
@@ -1719,14 +1731,16 @@ function RuntimeProfilesPanel() {
   }
   const numeric=(key:keyof typeof form,label:string,step="1")=><label>{label}<input type="number" min="1" step={step} value={form[key]} disabled={busy} onChange={event=>update(key,event.target.value)}/></label>;
   const projectionInputs=[form.layers,form.kv_heads,form.head_dim,form.key_bytes,form.value_bytes].map(value=>Number(value));
-  const projectionValid=projectionInputs.every(value=>Number.isSafeInteger(value)&&value>0)&&Number.isSafeInteger(projectionInputs[3]+projectionInputs[4]);
+  const keyHeadBytes=kvCacheBytesPerHead(form.kv_cache_k,projectionInputs[2],projectionInputs[3]);
+  const valueHeadBytes=kvCacheBytesPerHead(form.kv_cache_v,projectionInputs[2],projectionInputs[4]);
+  const projectionValid=projectionInputs.every(value=>Number.isSafeInteger(value)&&value>0)&&keyHeadBytes!==null&&valueHeadBytes!==null&&Number.isSafeInteger(keyHeadBytes+valueHeadBytes);
   const projectionContexts=[8192,16384,32768,65536,102400,131072];
   const currentContext=Number(form.context_size);
   if(Number.isSafeInteger(currentContext)&&currentContext>0&&!projectionContexts.includes(currentContext))projectionContexts.push(currentContext);
   const residentVramMib=Number(form.resident_vram_mib);
   const residentVramValid=form.resident_vram_mib.trim()!==""&&Number.isSafeInteger(residentVramMib)&&residentVramMib>=0;
   const kvProjections=projectionValid?projectionContexts.sort((a,b)=>a-b).map(context=>{
-    const bytes=BigInt(context)*BigInt(projectionInputs[0])*BigInt(projectionInputs[1])*BigInt(projectionInputs[2])*BigInt(projectionInputs[3]+projectionInputs[4]);
+    const bytes=BigInt(context)*BigInt(projectionInputs[0])*BigInt(projectionInputs[1])*BigInt(keyHeadBytes+valueHeadBytes);
     const mibValue=Number(bytes)/1048576*1.15;
     const kvMib=Number.isFinite(mibValue)?mibValue:null;
     const combinedMib=residentVramValid&&kvMib!=null?residentVramMib+kvMib:null;
@@ -1756,8 +1770,9 @@ function RuntimeProfilesPanel() {
       {budget("estimated_ram_mib","Estimated total host RAM (MiB)")}
       <label>Estimated CPU demand (core equivalents)<input type="number" min="0" max="256" step="0.1" value={form.estimated_cpu_cores} disabled={busy} onChange={event=>update("estimated_cpu_cores",event.target.value)} placeholder="Optional; reused by scheduler"/></label>
       <label>GPU layers<input value={form.gpu_layers} disabled={busy} onChange={event=>update("gpu_layers",event.target.value)} maxLength={40} placeholder="e.g. all or 40"/></label>
-      <label>KV cache K type<input value={form.kv_cache_k} disabled={busy} onChange={event=>update("kv_cache_k",event.target.value)} maxLength={40}/></label>
-      <label>KV cache V type<input value={form.kv_cache_v} disabled={busy} onChange={event=>update("kv_cache_v",event.target.value)} maxLength={40}/></label>
+      <label>KV cache K type<input value={form.kv_cache_k} disabled={busy} onChange={event=>update("kv_cache_k",event.target.value)} maxLength={40} placeholder="e.g. q8_0 or f16"/></label>
+      <label>KV cache V type<input value={form.kv_cache_v} disabled={busy} onChange={event=>update("kv_cache_v",event.target.value)} maxLength={40} placeholder="e.g. q8_0 or f16"/></label>
+      <small>Known llama.cpp cache types use their actual quantization-block overhead in projections. Unknown labels fall back to the configured bytes per element. Storage estimates do not guarantee backend/kernel support for a K/V combination.</small>
       {numeric("batch_size","Batch size")}
       {numeric("ubatch_size","Micro-batch size")}
       <label className="scheduler-command">Notes<textarea value={form.notes} disabled={busy} onChange={event=>update("notes",event.target.value)} rows={2} maxLength={4000}/></label>
