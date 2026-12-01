@@ -1904,7 +1904,7 @@ function ManagedRuntimePanel() {
     catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   }
-  const reservations=new Map<string, ManagedRuntimeList[\"resource_reservations\"][number]>((data?.resource_reservations||[]).map(item=>[item.runtime_id,item] as const));
+  const reservations=new Map<string, ManagedRuntimeList["resource_reservations"][number]>((data?.resource_reservations||[]).map(item=>[item.runtime_id,item] as const));
   return <section className="workspace-panel">
     <div className="panel-toolbar"><div><h2>Evo-managed inference runtimes</h2><p>Launch, monitor, and stop only processes created and owned by Evo.</p></div><span className="run-status">EXPLICIT APPROVAL</span></div>
     <p className="policy-copy">This is separate from the active provider endpoint above. Externally started servers remain read-only and are never adopted or stopped here. A launch proposal does not start anything; confirmation rechecks resource admission using fresh telemetry.</p>
