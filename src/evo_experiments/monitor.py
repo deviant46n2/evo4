@@ -177,7 +177,7 @@ def sample_nvidia_smi():
         "gpu_name": None, "gpu_utilization_percent": None,
         "gpu_memory_used_mib": None, "gpu_memory_total_mib": None,
         "gpu_memory_used_percent": None, "gpu_temperature_c": None,
-        "gpu_power_w": None, "gpu_graphics_clock_mhz": None, "gpu_memory_clock_mhz": None,
+        "gpu_power_w": None, "gpu_graphics_clock_mhz": None, "gpu_sm_clock_mhz": None, "gpu_memory_clock_mhz": None,
         "gpu_power_limit_w": None, "gpu_clock_event_reasons": None,
         "gpu_processes": [], "gpu_processes_available": False, "gpu_available": False,
     }
@@ -215,7 +215,7 @@ def sample_nvidia_smi():
                 sample["gpu_processes"] = processes or []
                 # Optional operating-state fields must never make core telemetry fail.
                 try:
-                    clock_fields = "clocks.current.graphics,clocks.current.memory,power.limit"
+                    clock_fields = "clocks.current.graphics,clocks.current.sm,clocks.current.memory,power.limit"
                     try:
                         clocks = subprocess.run(
                             [binary, f"--query-gpu={clock_fields},clocks_event_reasons.active",
@@ -228,7 +228,7 @@ def sample_nvidia_smi():
                              "--format=csv,noheader,nounits"],
                             capture_output=True, text=True, timeout=1.5, check=True)
                     clock_rows = list(csv.reader(io.StringIO(clocks.stdout)))
-                    if clock_rows and len(clock_rows[0]) >= 4:
+                    if clock_rows and len(clock_rows[0]) >= 5:
                         values = [value.strip() for value in clock_rows[0]]
                         def optional_number(value):
                             try:
@@ -237,9 +237,10 @@ def sample_nvidia_smi():
                             except (ValueError, TypeError):
                                 return None
                         sample["gpu_graphics_clock_mhz"] = optional_number(values[0])
-                        sample["gpu_memory_clock_mhz"] = optional_number(values[1])
-                        sample["gpu_power_limit_w"] = optional_number(values[2])
-                        sample["gpu_clock_event_reasons"] = _decode_gpu_clock_events(values[3])
+                        sample["gpu_sm_clock_mhz"] = optional_number(values[1])
+                        sample["gpu_memory_clock_mhz"] = optional_number(values[2])
+                        sample["gpu_power_limit_w"] = optional_number(values[3])
+                        sample["gpu_clock_event_reasons"] = _decode_gpu_clock_events(values[4])
                 except (subprocess.SubprocessError, OSError, IndexError):
                     pass
         except (subprocess.SubprocessError, OSError, IndexError):

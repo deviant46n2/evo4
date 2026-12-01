@@ -102,7 +102,7 @@ class HardwareMonitorTests(unittest.TestCase):
         responses = [
             SimpleNamespace(stdout="NVIDIA Test, 50, 4096, 16384, 65, 180\n"),
             SimpleNamespace(stdout="123, llama-server, 3000\n"),
-            SimpleNamespace(stdout="2400, 9000, 300, 0x0000000000000004\n"),
+            SimpleNamespace(stdout="2400, 2350, 9000, 300, 0x0000000000000004\n"),
         ]
         with patch("evo_experiments.monitor.shutil.which", return_value="/usr/bin/nvidia-smi"), \\
              patch("evo_experiments.monitor.subprocess.run", side_effect=responses):
@@ -110,6 +110,7 @@ class HardwareMonitorTests(unittest.TestCase):
         self.assertTrue(result["gpu_available"])
         self.assertGreaterEqual(result["collection_duration_seconds"], 0)
         self.assertEqual(result["gpu_graphics_clock_mhz"], 2400)
+        self.assertEqual(result["gpu_sm_clock_mhz"], 2350)
         self.assertEqual(result["gpu_memory_clock_mhz"], 9000)
         self.assertEqual(result["gpu_power_limit_w"], 300)
         self.assertEqual(result["gpu_clock_event_reasons"], "Software power cap")
@@ -120,7 +121,7 @@ class HardwareMonitorTests(unittest.TestCase):
             SimpleNamespace(stdout="NVIDIA Test, 50, 4096, 16384, 65, 180\n"),
             SimpleNamespace(stdout="123, llama-server, 3000\n"),
             __import__("subprocess").CalledProcessError(1, "nvidia-smi"),
-            SimpleNamespace(stdout="2400, 9000, 300, 0x0000000000000040\n"),
+            SimpleNamespace(stdout="2400, 2350, 9000, 300, 0x0000000000000040\n"),
         ]
         with patch("evo_experiments.monitor.shutil.which", return_value="/usr/bin/nvidia-smi"), \\
              patch("evo_experiments.monitor.subprocess.run", side_effect=responses) as run:
