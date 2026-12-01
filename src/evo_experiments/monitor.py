@@ -50,22 +50,24 @@ def _ram(meminfo_path="/proc/meminfo"):
 
 def _swap_activity(vmstat_path="/proc/vmstat"):
     """Return observed swap-in/out rates from Linux cumulative page counters."""
+    global _previous_swap_activity
     result = {"swap_in_mib_per_second": None, "swap_out_mib_per_second": None}
     try:
-        counters = {}
-        for line in Path(vmstat_path).read_text(encoding="ascii").splitlines():
-            parts = line.split()
-            if len(parts) == 2 and parts[0] in {"pswpin", "pswpout"}:
-                counters[parts[0]] = int(parts[1])
-        if not {"pswpin", "pswpout"}.issubset(counters):
-            return result
-        page_size = int(os.sysconf("SC_PAGE_SIZE"))
-        if page_size <= 0:
-            return result
-        now = time.monotonic()
-        current = (counters["pswpin"], counters["pswpout"], now, page_size)
-        global _previous_swap_activity
+        # Serialize counter reads and baseline updates so concurrent API and
+        # monitor samples cannot move the rate baseline backwards in time.
         with _swap_activity_lock:
+            counters = {}
+            for line in Path(vmstat_path).read_text(encoding="ascii").splitlines():
+                parts = line.split()
+                if len(parts) == 2 and parts[0] in {"pswpin", "pswpout"}:
+                    counters[parts[0]] = int(parts[1])
+            if not {"pswpin", "pswpout"}.issubset(counters):
+                return result
+            page_size = int(os.sysconf("SC_PAGE_SIZE"))
+            if page_size <= 0:
+                return result
+            now = time.monotonic()
+            current = (counters["pswpin"], counters["pswpout"], now, page_size)
             previous = _previous_swap_activity
             _previous_swap_activity = current
         if previous is None:
@@ -82,7 +84,6 @@ def _swap_activity(vmstat_path="/proc/vmstat"):
     except (OSError, ValueError, TypeError, AttributeError):
         pass
     return result
-
 
 def _memory_pressure(pressure_path="/proc/pressure/memory"):
     """Read Linux PSI memory stall percentages; unavailable kernels remain unknown."""
