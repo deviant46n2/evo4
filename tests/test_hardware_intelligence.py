@@ -24,6 +24,30 @@ class HardwareIntelligenceTests(unittest.TestCase):
     def test_default_background_is_gpu_heavy_and_unknown_fails_closed(self):
         result=assess_workload({},{"kind":"benchmark","estimated_vram_mib":2048,"estimated_ram_mib":512})
         self.assertEqual(result["decision"],"unknown")
+    def test_non_finite_telemetry_and_demands_fail_closed(self):
+        base={"gpu_memory_total_mib":16384,"gpu_memory_used_mib":1000,
+              "ram_available_bytes":8*1024**3,"ram_used_percent":50}
+        for bad in (float("nan"),float("inf"),float("-inf")):
+            with self.subTest(value=bad):
+                result=assess_workload({**base,"gpu_memory_used_mib":bad},
+                    {"kind":"benchmark","gpu_heavy":True,"estimated_vram_mib":512,"estimated_ram_mib":512})
+                self.assertEqual(result["decision"],"unknown")
+                result=assess_workload(base,
+                    {"kind":"benchmark","gpu_heavy":True,"estimated_vram_mib":bad,"estimated_ram_mib":512})
+                self.assertEqual(result["decision"],"unknown")
+                result=assess_workload({**base,"ram_available_bytes":bad},
+                    {"kind":"cpu","gpu_heavy":False,"estimated_ram_mib":512})
+                self.assertEqual(result["decision"],"unknown")
+
+    def test_non_finite_profile_budgets_are_rejected(self):
+        db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)
+        for bad in (float("nan"),float("inf"),float("-inf")):
+            with self.subTest(value=bad):
+                with self.assertRaises(ValueError):
+                    save_profile(db,{"name":"Invalid budget","resident_vram_mib":bad})
+                with self.assertRaises(ValueError):
+                    save_profile(db,{"name":"Invalid RAM budget","estimated_ram_mib":bad})
+
     def test_background_without_resource_estimates_is_unknown(self):
         self.assertEqual(assess_workload({},{"kind":"background"})["decision"],"unknown")
     def test_cpu_only_background_still_requires_ram_headroom_and_estimate(self):
