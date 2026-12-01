@@ -85,17 +85,22 @@ def _guardian_identity(pid, proc_root="/proc"):
 def _verify_runtime_process(record, proc_root="/proc"):
     try:
         stat = _proc_stat(record["pid"], proc_root)
+        group_id = int(record["process_group_id"])
+        start_ticks = int(record["process_start_ticks"])
     except (OSError, ValueError, TypeError, KeyError):
         return False
-    return (stat["state"] != "Z"
-            and stat["pgrp"] == int(record["process_group_id"])
-            and stat["start_ticks"] == int(record["process_start_ticks"]))
+    return stat["state"] != "Z" and stat["pgrp"] == group_id and stat["start_ticks"] == start_ticks
 
 
 def _verify_guardian(record, proc_root="/proc"):
     try:
         current = _guardian_identity(record["guardian_pid"], proc_root)
     except (OSError, ValueError, TypeError):
+        return False
+    try:
+        if int(record["process_group_id"]) != int(record["guardian_pid"]):
+            return False
+    except (TypeError, ValueError, KeyError):
         return False
     return all(current.get(key) == record.get(key) for key in (
         "guardian_pid", "guardian_start_ticks",
@@ -329,6 +334,10 @@ class ManagedRuntimeLifecycle:
                 (_now(), runtime_id),
             )
             self.connection.commit()
+        # Re-verify immediately before each group signal. The persistent guardian
+        # keeps the PGID allocated while this identity remains valid.
+        if not _verify_guardian(record, self.proc_root):
+            raise RuntimeError("runtime guardian identity changed before stop; no signal was sent")
         try:
             os.killpg(group_id, signal.SIGTERM)
         except ProcessLookupError:
@@ -340,7 +349,18 @@ class ManagedRuntimeLifecycle:
             time.sleep(0.05)
         # The guardian identity is checked again immediately before SIGKILL.
         if _verify_guardian(record, self.proc_root):
-            os.killpg(group_id, signal.SIGKILL)
+            try:
+                os.killpg(group_id, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        else:
+            with self.lock:
+                self.connection.execute(
+                    "UPDATE managed_runtimes SET status='recovery_required',updated_at=?,error=? WHERE id=?",
+                    (_now(), "Guardian identity changed during stop; remaining processes were not signalled.", runtime_id),
+                )
+                self.connection.commit()
+            raise RuntimeError("guardian identity changed during stop; ownership is uncertain")
         guardian = self._guardians.pop(runtime_id, None)
         child = self._children.pop(runtime_id, None)
         if child is not None:
