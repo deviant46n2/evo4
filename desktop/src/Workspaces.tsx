@@ -1634,7 +1634,8 @@ function RuntimeProfilesPanel() {
     kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",
     kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",notes:"",
   });
-  const [estimate,setEstimate]=useState<RuntimeProfileEstimate|null>(null);\n  const [inspection,setInspection]=useState<GgufInspection|null>(null);
+  const [estimate,setEstimate]=useState<RuntimeProfileEstimate|null>(null);
+  const [inspection,setInspection]=useState<GgufInspection|null>(null);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
   const refresh=useCallback(async()=>{
