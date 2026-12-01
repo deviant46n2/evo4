@@ -130,6 +130,90 @@ def attribute_process_group_memory(process_group_id, proc_root="/proc", *,
     }
 
 
+class ProcessGroupCPUMeter:
+    """Estimate CPU consumed by processes verified in one owned process group."""
+    def __init__(self, process_group_id, proc_root="/proc", *, clock=None,
+                 clock_ticks=None, logical_cores=None):
+        self.process_group_id = process_group_id
+        self.proc_root = Path(proc_root)
+        self.clock = clock or __import__("time").monotonic
+        self.clock_ticks = clock_ticks
+        self.logical_cores = logical_cores
+        self._previous = None
+
+    def _read_snapshot(self):
+        if isinstance(self.process_group_id, bool) or not isinstance(self.process_group_id, int) or self.process_group_id <= 0:
+            return None, "process_group_unavailable"
+        try:
+            ticks = int(self.clock_ticks or os.sysconf("SC_CLK_TCK"))
+            cores = int(self.logical_cores or os.cpu_count() or 0)
+        except (OSError, ValueError, TypeError, AttributeError):
+            return None, "procfs_unavailable"
+        if ticks <= 0 or cores <= 0:
+            return None, "procfs_unavailable"
+        try:
+            entries = list(self.proc_root.iterdir())
+        except OSError:
+            return None, "procfs_unavailable"
+        snapshot, errors = {}, 0
+        for entry in entries:
+            if not entry.name.isdecimal():
+                continue
+            try:
+                stat = (entry / "stat").read_text(encoding="utf-8")
+                fields = stat.rsplit(")", 1)[1].split()
+                if len(fields) <= 12:
+                    errors += 1
+                    continue
+                if int(fields[2]) != self.process_group_id:
+                    continue
+                user_ticks, system_ticks = int(fields[11]), int(fields[12])
+                if user_ticks < 0 or system_ticks < 0:
+                    errors += 1
+                    continue
+                snapshot[int(entry.name)] = user_ticks + system_ticks
+            except FileNotFoundError:
+                continue
+            except PermissionError:
+                try:
+                    if entry.stat().st_uid == os.getuid():
+                        errors += 1
+                except OSError:
+                    errors += 1
+            except (OSError, UnicodeError, ValueError, IndexError):
+                try:
+                    if entry.stat().st_uid == os.getuid():
+                        errors += 1
+                except OSError:
+                    errors += 1
+        if errors:
+            return None, "partial_procfs_read"
+        return (snapshot, ticks, cores, self.clock()), "complete"
+
+    def sample(self):
+        current, status = self._read_snapshot()
+        if current is None:
+            self._previous = None
+            return {"status": status, "cpu_percent": None, "core_equivalents": None}
+        snapshot, ticks, cores, now = current
+        previous = self._previous
+        self._previous = current
+        if previous is None:
+            return {"status": "baseline_established", "cpu_percent": None,
+                    "core_equivalents": None}
+        old_snapshot, old_ticks, old_cores, old_now = previous
+        elapsed = now - old_now
+        if elapsed <= 0 or ticks != old_ticks or cores != old_cores:
+            return {"status": "baseline_established", "cpu_percent": None,
+                    "core_equivalents": None}
+        cpu_ticks = sum(max(0, snapshot[pid] - old_snapshot[pid])
+                        for pid in snapshot.keys() & old_snapshot.keys())
+        core_equivalents = (cpu_ticks / ticks) / elapsed
+        return {"status": "attributed" if snapshot else "no_processes_observed",
+                "cpu_percent": round(core_equivalents / cores * 100, 2),
+                "core_equivalents": round(core_equivalents, 3)}
+
+
 def summarize_resource_samples(samples, *, errors=0, interval_seconds=1.0):
     """Return compact host peaks plus separately qualified process-group GPU attribution."""
     peaks = {key: None for key in _METRICS}
@@ -142,6 +226,10 @@ def summarize_resource_samples(samples, *, errors=0, interval_seconds=1.0):
     process_memory_sample_count = 0
     process_memory_peak = None
     process_count_peak = None
+    process_cpu_status_counts = {}
+    process_cpu_sample_count = 0
+    process_cpu_peak_percent = None
+    process_cpu_peak_cores = None
     first = last = None
     count = 0
     for sample in samples:
@@ -176,6 +264,17 @@ def summarize_resource_samples(samples, *, errors=0, interval_seconds=1.0):
                 process_memory_peak = memory if process_memory_peak is None else max(process_memory_peak, memory)
             if isinstance(processes, int) and not isinstance(processes, bool) and processes >= 0:
                 process_count_peak = processes if process_count_peak is None else max(process_count_peak, processes)
+        cpu_status = sample.get("execution_process_cpu_status")
+        if isinstance(cpu_status, str):
+            process_cpu_status_counts[cpu_status] = process_cpu_status_counts.get(cpu_status, 0) + 1
+        if cpu_status in {"attributed", "no_processes_observed"}:
+            cpu_percent = sample.get("execution_process_cpu_percent")
+            cpu_cores = sample.get("execution_process_cpu_core_equivalents")
+            if isinstance(cpu_percent, (int, float)) and not isinstance(cpu_percent, bool) and math.isfinite(cpu_percent) and cpu_percent >= 0:
+                process_cpu_sample_count += 1
+                process_cpu_peak_percent = cpu_percent if process_cpu_peak_percent is None else max(process_cpu_peak_percent, cpu_percent)
+            if isinstance(cpu_cores, (int, float)) and not isinstance(cpu_cores, bool) and math.isfinite(cpu_cores) and cpu_cores >= 0:
+                process_cpu_peak_cores = cpu_cores if process_cpu_peak_cores is None else max(process_cpu_peak_cores, cpu_cores)
         if status in {"attributed", "no_gpu_processes_observed"}:
             memory = sample.get("execution_gpu_memory_used_mib")
             processes = sample.get("execution_gpu_process_count")
@@ -219,6 +318,20 @@ def summarize_resource_samples(samples, *, errors=0, interval_seconds=1.0):
                 "RSS can double-count shared pages mapped by multiple processes.",
                 "Processes that detach into another process group are not attributed.",
                 "Incomplete procfs reads leave the sample unknown rather than reporting a partial sum.",
+            ],
+        },
+        "process_cpu_attribution": {
+            "scope": "Evo-owned process group",
+            "method": "per-process user+system CPU tick deltas normalized by elapsed wall time and logical CPU count",
+            "sample_count": process_cpu_sample_count,
+            "peak_cpu_percent_of_host_capacity": process_cpu_peak_percent,
+            "peak_core_equivalents": process_cpu_peak_cores,
+            "status_counts": process_cpu_status_counts,
+            "limitations": [
+                "The first sample establishes a baseline and is not a CPU measurement.",
+                "New processes are measured after their first observed sample; earlier CPU use is omitted.",
+                "Processes that exit between samples can have final CPU time missed.",
+                "Detached process groups are not attributed; host CPU remains shown separately.",
             ],
         },
         "gpu_process_attribution": {
@@ -268,7 +381,8 @@ class ResourceMeasurementCollector:
                 retained = (*_METRICS, "sampled_at", "execution_gpu_memory_used_mib",
                             "execution_gpu_process_count", "execution_gpu_attribution_status",
                             "execution_process_memory_used_mib", "execution_process_count",
-                            "execution_process_memory_status")
+                            "execution_process_memory_status", "execution_process_cpu_percent",
+                            "execution_process_cpu_core_equivalents", "execution_process_cpu_status")
                 self._samples.append({key: value.get(key) for key in retained})
                 if len(self._samples) > 3600:
                     self._samples.pop(0)

@@ -87,3 +87,14 @@ Managed execution telemetry now also samples resident memory for processes verif
 - Processes that detach into a different process group are not included. Very short-lived processes between samples can be missed.
 
 This remains observational only. Evo reads Linux procfs metadata for process-group membership and resident pages; it does not inspect command arguments or environments, signal processes, or change runtime settings. GPU process memory remains separately attributed using NVIDIA process telemetry. CPU utilization, GPU utilization, temperature, and power remain host-wide.
+
+
+## Hardware Intelligence v6: managed process-group CPU attribution
+
+Managed execution telemetry now estimates CPU consumed by processes verified in the Evo-owned process group:
+
+- Per-process user and system CPU tick counters are sampled from Linux procfs. Deltas are divided by elapsed monotonic wall time to estimate consumed CPU cores; the percentage is normalized against the host's logical CPU count.
+- The first complete sample establishes a baseline and is not counted as a CPU measurement. Partial procfs reads reset the baseline and remain unknown.
+- Process-group CPU is reported separately from host-wide CPU utilization. It is not inferred from host load or total CPU usage.
+- Newly observed processes are measured from the next sample onward. Processes that exit between samples may have final CPU time omitted; short-lived children and detached process groups can therefore be undercounted.
+- This is observational only. Evo does not inspect process arguments, signal processes, change scheduling priority, or enforce CPU limits.

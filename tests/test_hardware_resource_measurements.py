@@ -9,12 +9,57 @@ from evo_experiments.execution import (
     TABLE_SQL, get_execution, initialize_execution, save_execution_measurements,
 )
 from evo_experiments.resource_measurements import (
-    ResourceMeasurementCollector, attribute_gpu_processes_to_group, attribute_process_group_memory,
+    ResourceMeasurementCollector, ProcessGroupCPUMeter, attribute_gpu_processes_to_group, attribute_process_group_memory,
     summarize_resource_samples,
 )
 
 
 class ResourceMeasurementTests(unittest.TestCase):
+    def test_process_group_cpu_meter_uses_tick_deltas_and_host_normalization(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root) / "123"
+            directory.mkdir()
+            def write_stat(user_ticks, system_ticks):
+                fields = ["S", "1", "77"] + ["0"] * 8 + [str(user_ticks), str(system_ticks)] + ["0"] * 9
+                (directory / "stat").write_text(f"123 (worker) " + " ".join(fields))
+            now = [10.0]
+            write_stat(100, 50)
+            meter = ProcessGroupCPUMeter(77, root, clock=lambda: now[0],
+                                         clock_ticks=100, logical_cores=8)
+            first = meter.sample()
+            self.assertEqual(first["status"], "baseline_established")
+            self.assertIsNone(first["cpu_percent"])
+            now[0] = 11.0
+            write_stat(150, 100)
+            second = meter.sample()
+        self.assertEqual(second["status"], "attributed")
+        self.assertEqual(second["core_equivalents"], 1.0)
+        self.assertEqual(second["cpu_percent"], 12.5)
+
+    def test_process_group_cpu_meter_marks_partial_reads_unknown(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root) / "123"
+            directory.mkdir()
+            (directory / "stat").write_text("malformed")
+            meter = ProcessGroupCPUMeter(77, root, clock=lambda: 1.0,
+                                         clock_ticks=100, logical_cores=4)
+            result = meter.sample()
+        self.assertEqual(result["status"], "partial_procfs_read")
+        self.assertIsNone(result["cpu_percent"])
+
+    def test_summary_separates_process_cpu_from_host_cpu(self):
+        result = summarize_resource_samples([
+            {"cpu_utilization_percent": 70, "execution_process_cpu_status": "attributed",
+             "execution_process_cpu_percent": 12.5, "execution_process_cpu_core_equivalents": 1.0},
+            {"cpu_utilization_percent": 90, "execution_process_cpu_status": "baseline_established"},
+        ])
+        attribution = result["process_cpu_attribution"]
+        self.assertEqual(result["peaks"]["cpu_utilization_percent"], 90)
+        self.assertEqual(attribution["peak_cpu_percent_of_host_capacity"], 12.5)
+        self.assertEqual(attribution["peak_core_equivalents"], 1.0)
+        self.assertEqual(attribution["sample_count"], 1)
+        self.assertEqual(attribution["status_counts"]["baseline_established"], 1)
+
     def test_process_group_memory_sums_only_verified_group_rss(self):
         with tempfile.TemporaryDirectory() as root:
             for pid, group, rss_pages in ((123, 77, 256), (124, 88, 512), (125, 77, 128)):
