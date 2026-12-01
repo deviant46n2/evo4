@@ -142,7 +142,9 @@ def sample_nvidia_smi():
         "gpu_name": None, "gpu_utilization_percent": None,
         "gpu_memory_used_mib": None, "gpu_memory_total_mib": None,
         "gpu_memory_used_percent": None, "gpu_temperature_c": None,
-        "gpu_power_w": None, "gpu_processes": [], "gpu_processes_available": False, "gpu_available": False,
+        "gpu_power_w": None, "gpu_graphics_clock_mhz": None, "gpu_memory_clock_mhz": None,
+        "gpu_power_limit_w": None, "gpu_throttle_reasons": None,
+        "gpu_processes": [], "gpu_processes_available": False, "gpu_available": False,
     }
     sample.update(_ram())
     sample.update(_memory_pressure())
@@ -176,6 +178,27 @@ def sample_nvidia_smi():
                 processes = _gpu_processes(binary)
                 sample["gpu_processes_available"] = processes is not None
                 sample["gpu_processes"] = processes or []
+                # Optional operating-state fields must never make core telemetry fail.
+                try:
+                    clocks = subprocess.run(
+                        [binary, "--query-gpu=clocks.current.graphics,clocks.current.memory,power.limit,clocks_throttle_reasons.active",
+                         "--format=csv,noheader,nounits"],
+                        capture_output=True, text=True, timeout=3, check=True)
+                    clock_rows = list(csv.reader(io.StringIO(clocks.stdout)))
+                    if clock_rows and len(clock_rows[0]) >= 4:
+                        values = [value.strip() for value in clock_rows[0]]
+                        def optional_number(value):
+                            try:
+                                number = float(value)
+                                return number if math.isfinite(number) and number >= 0 else None
+                            except (ValueError, TypeError):
+                                return None
+                        sample["gpu_graphics_clock_mhz"] = optional_number(values[0])
+                        sample["gpu_memory_clock_mhz"] = optional_number(values[1])
+                        sample["gpu_power_limit_w"] = optional_number(values[2])
+                        sample["gpu_throttle_reasons"] = values[3] if values[3] and values[3].casefold() not in {"n/a", "[not supported]"} else None
+                except (subprocess.SubprocessError, OSError, IndexError):
+                    pass
         except (subprocess.SubprocessError, OSError, IndexError):
             pass
     # Timestamp only after every bounded probe has completed. Admission freshness

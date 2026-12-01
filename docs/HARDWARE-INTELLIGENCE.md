@@ -188,3 +188,8 @@ PSI is optional and kernel-dependent. Missing or unreadable telemetry remains un
 
 
 Historical PSI samples are now persisted with experiment resource measurements and exposed through the Hardware history endpoint. The Hardware workspace adds separate historical lines for `some` and `full` 10-second memory stalls, plus swap occupancy for comparison. Existing ResultsDB files gain nullable columns in place; existing experiment and resource rows are retained, and older samples remain unknown rather than being backfilled as zero.
+
+
+## Hardware Intelligence v21: GPU operating-state telemetry
+
+When supported by the installed NVIDIA driver, the Hardware workspace now reports current graphics and memory clocks, configured power limit, and active clock-throttle reason. These fields use a separate optional `nvidia-smi` query: unsupported driver fields remain unknown and cannot suppress the primary GPU utilization, memory, temperature, or process readings. The data is observational; Evo does not change clocks, power limits, or fan settings.

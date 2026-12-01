@@ -1,8 +1,10 @@
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from evo_experiments.monitor import _memory_pressure, _ram
+from evo_experiments.monitor import _memory_pressure, _ram, sample_nvidia_smi
 
 
 class HardwareMonitorTests(unittest.TestCase):
@@ -82,6 +84,34 @@ class HardwareMonitorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             result = _memory_pressure(Path(root) / "missing")
         self.assertTrue(all(value is None for value in result.values()))
+
+    def test_gpu_operating_state_is_optional_and_does_not_hide_core_telemetry(self):
+        responses = [
+            SimpleNamespace(stdout="NVIDIA Test, 50, 4096, 16384, 65, 180\\n"),
+            SimpleNamespace(stdout="123, llama-server, 3000\\n"),
+            SimpleNamespace(stdout="2400, 9000, 300, SW Power Cap\\n"),
+        ]
+        with patch("evo_experiments.monitor.shutil.which", return_value="/usr/bin/nvidia-smi"), \\
+             patch("evo_experiments.monitor.subprocess.run", side_effect=responses):
+            result = sample_nvidia_smi()
+        self.assertTrue(result["gpu_available"])
+        self.assertEqual(result["gpu_graphics_clock_mhz"], 2400)
+        self.assertEqual(result["gpu_memory_clock_mhz"], 9000)
+        self.assertEqual(result["gpu_power_limit_w"], 300)
+        self.assertEqual(result["gpu_throttle_reasons"], "SW Power Cap")
+        self.assertEqual(result["gpu_processes"][0]["pid"], 123)
+
+    def test_gpu_operating_state_failure_keeps_primary_gpu_sample(self):
+        responses = [
+            SimpleNamespace(stdout="NVIDIA Test, 50, 4096, 16384, 65, 180\\n"),
+            SimpleNamespace(stdout=""),
+        ]
+        with patch("evo_experiments.monitor.shutil.which", return_value="/usr/bin/nvidia-smi"), \\
+             patch("evo_experiments.monitor.subprocess.run", side_effect=responses + [__import__("subprocess").CalledProcessError(1, "nvidia-smi")]):
+            result = sample_nvidia_smi()
+        self.assertTrue(result["gpu_available"])
+        self.assertIsNone(result["gpu_graphics_clock_mhz"])
+        self.assertIsNone(result["gpu_power_limit_w"])
 
     def test_ram_probe_reports_zero_swap_without_division_by_zero(self):
         with tempfile.TemporaryDirectory() as root:
