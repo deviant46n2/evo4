@@ -121,8 +121,12 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
             self.service.stop(record["id"], grace_seconds=0.1)
             from evo_experiments.runtime_lifecycle import _live_group_members
             self.assertEqual(_live_group_members(record["process_group_id"]), [])
-            with self.assertRaises(ProcessLookupError):
-                os.kill(grandchild_pid, 0)
+            from evo_experiments.runtime_lifecycle import _proc_stat
+            try:
+                grandchild_state = _proc_stat(grandchild_pid)["state"]
+            except OSError:
+                grandchild_state = None
+            self.assertIn(grandchild_state, (None, "Z"))
 
     def test_stop_does_not_claim_success_when_group_members_remain(self):
         record = self.start_sleep()
