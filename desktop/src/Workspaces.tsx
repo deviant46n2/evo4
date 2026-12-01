@@ -1822,7 +1822,7 @@ function RuntimeProfilesPanel() {
       <small>KV cache uses the existing 15% safety margin. Recognized llama.cpp cache types include quantization-block overhead; unrecognized labels use the configured bytes-per-element fallback. “Profile budget + KV” adds the user-entered resident model VRAM estimate (excluding KV) to that projection; it is a planning sum, not a measured allocation or fit guarantee. Runtime buffers, CUDA allocations, fragmentation, and offload effects are excluded. Context lengths above the model's trained context may not be usable.</small>
     </div>}
     {estimate&&<div className="budget-recommendation">
-      <strong>Fit assessment: {estimate.assessment==="fits_estimates"?"Fits configured estimates":estimate.assessment==="insufficient_headroom"?"Insufficient resource headroom":"Unknown"}</strong>
+      <strong>Memory fit assessment: {estimate.assessment==="fits_estimates"?"Fits configured memory estimates":estimate.assessment==="insufficient_headroom"?"Insufficient memory headroom":"Unknown"}</strong>
       <small>{estimate.estimate.fit_assessment_reason}</small>
       <span>KV cache estimate: {mib(estimate.estimate.kv_cache_mib_estimate)} · Model file: {mib(estimate.estimate.model_file_mib)}</span>
       <small>Observed free VRAM: {mib(estimate.estimate.vram_free_mib)} · Available RAM: {mib(estimate.estimate.ram_free_mib)}</small>
