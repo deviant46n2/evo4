@@ -280,7 +280,7 @@ def reserve_runtime_resources(connection, runtime_id, estimates, sample, *, sour
         totals = connection.execute(
             "SELECT COALESCE(SUM(estimated_vram_mib),0) vram, COALESCE(SUM(estimated_ram_mib),0) ram, COALESCE(SUM(estimated_cpu_cores),0) cpu FROM managed_runtime_reservations WHERE status='active'").fetchone()
         jobs = connection.execute(
-            "SELECT COALESCE(SUM(estimated_vram_mib),0) vram, COALESCE(SUM(estimated_ram_mib),0) ram, COALESCE(SUM(estimated_cpu_cores),0) cpu FROM workload_jobs WHERE status='reserved'").fetchone()
+            "SELECT COALESCE(SUM(estimated_vram_mib),0) vram, COALESCE(SUM(estimated_ram_mib),0) ram, COALESCE(SUM(estimated_cpu_cores),0) cpu FROM workload_jobs WHERE status IN ('reserved','running')").fetchone()
         effective = dict(sample)
         if isinstance(sample.get("gpu_memory_total_mib"), (int,float)) and isinstance(sample.get("gpu_memory_used_mib"), (int,float)):
             effective["gpu_memory_used_mib"] = min(sample["gpu_memory_total_mib"], sample["gpu_memory_used_mib"] + totals["vram"] + jobs["vram"])
@@ -346,7 +346,7 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
             """SELECT COALESCE(SUM(estimated_vram_mib),0) AS vram,
                       COALESCE(SUM(estimated_ram_mib),0) AS ram,
                       COALESCE(SUM(estimated_cpu_cores),0) AS cpu
-               FROM workload_jobs WHERE status='reserved'""").fetchone()
+               FROM workload_jobs WHERE status IN ('reserved','running')""").fetchone()
         runtime_reserved = connection.execute(
             """SELECT COALESCE(SUM(estimated_vram_mib),0) AS vram,
                       COALESCE(SUM(estimated_ram_mib),0) AS ram,
