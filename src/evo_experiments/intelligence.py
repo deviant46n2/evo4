@@ -84,7 +84,7 @@ def kv_cache_estimate_for_profile(profile):
     if value_head_bytes is None:
         return None, value_method
     total_bytes = context * layers * heads * (key_head_bytes + value_head_bytes)
-    method = "GGML block-layout-aware K/V estimate (" + key_method + "; " + value_method + ") with 15% margin"
+    method = "KV storage estimate (" + key_method + "; " + value_method + ") with 15% margin"
     return round(total_bytes / 1048576 * 1.15, 1), method
 
 def estimate_runtime(profile,sample):

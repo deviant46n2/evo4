@@ -9,6 +9,17 @@ class HardwareIntelligenceTests(unittest.TestCase):
         self.assertEqual(kv_cache_estimate_mib(4096,32,8,128,2,2),round(4096*32*8*128*4/1048576*1.15,1))
     def test_invalid_kv_dimensions_rejected(self):
         with self.assertRaises(ValueError): kv_cache_estimate_mib(4096,0,8,128)
+    def test_supported_kv_type_layouts_cover_element_and_quantized_blocks(self):
+        head_bytes={"f32":512,"f16":256,"bf16":256,"f8_e4m3":128,
+                    "q8_0":136,"q4_0":72,"q4_1":80,"q5_0":88,"q5_1":96,"iq4_nl":72}
+        for cache_type,per_head in head_bytes.items():
+            with self.subTest(cache_type=cache_type):
+                profile={"context_size":8192,"layers":1,"kv_heads":1,"head_dim":128,
+                         "key_bytes":2,"value_bytes":2,"kv_cache_k":cache_type,"kv_cache_v":cache_type}
+                result=estimate_runtime(profile,{})
+                expected=round(8192*(per_head*2)/1048576*1.15,1)
+                self.assertEqual(result["kv_cache_mib_estimate"],expected)
+
     def test_quantized_kv_types_include_exact_ggml_block_overhead(self):
         profile={"context_size":32768,"layers":32,"kv_heads":8,"head_dim":128,
                  "key_bytes":2,"value_bytes":2,"kv_cache_k":"q8_0","kv_cache_v":"q4_0"}
