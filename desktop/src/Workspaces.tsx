@@ -1462,7 +1462,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
 
 
 type HardwareSample = {
-  sampled_at: string; gpu_name: string | null; gpu_available: boolean;
+  sampled_at: string; collection_duration_seconds: number | null; gpu_name: string | null; gpu_available: boolean;
   gpu_utilization_percent: number | null; gpu_memory_used_mib: number | null;
   gpu_memory_total_mib: number | null; gpu_memory_used_percent: number | null;
   gpu_temperature_c: number | null; gpu_power_w: number | null;
@@ -1876,6 +1876,7 @@ export function HardwareWorkspace() {
       <Metric label="Swap in use" value={s?.swap_used_mib==null?"—":mib(s.swap_used_mib)} detail={s?.swap_total_bytes==null?"Swap telemetry unavailable":mib(s.swap_total_bytes/1048576)+" total · "+(s.swap_available_bytes==null?"available unknown":mib(s.swap_available_bytes/1048576)+" available")} percent={s?.swap_used_percent}/>
       <Metric label="Memory stall (10s)" value={s?.memory_psi_some_10==null?"—":fmt(s.memory_psi_some_10,2)+"%"} detail={s?.memory_psi_full_10==null?"Full stall unavailable":"Full stall "+fmt(s.memory_psi_full_10,2)+"% · 60s some "+fmt(s.memory_psi_some_60,2)+"%"}/>
       <Metric label="Load average" value={fmt(s?.load_average_1m,2)} detail={"5m "+fmt(s?.load_average_5m,2)+" · 15m "+fmt(s?.load_average_15m,2)}/>
+      <Metric label="Probe duration" value={s?.collection_duration_seconds==null?"—":fmt(s.collection_duration_seconds*1000,0)+" ms"} detail="Complete hardware snapshot collection time"/>
     </div>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Active inference runtime</h2><p>Provider identity from Evo configuration; endpoint shown without credentials.</p></div><span className="workspace-count">{data?.runtime.provider||"—"}</span></div><div className="runtime-details"><div><small>MODEL</small><strong>{data?.runtime.model||"—"}</strong></div><div><small>ENDPOINT</small><strong>{data?.runtime.endpoint||"—"}</strong></div></div></section>
     <RuntimeProfilesPanel/>
