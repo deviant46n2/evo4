@@ -312,6 +312,7 @@ class HardwareApiTests(unittest.TestCase):
             "memory_psi_some_10": 3.5, "memory_psi_some_60": 2.0,
             "memory_psi_some_300": 1.0, "memory_psi_full_10": 0.25,
             "memory_psi_full_60": 0.1, "memory_psi_full_300": 0.05,
+            "swap_used_mib": 4096, "swap_used_percent": 12.5,
         })
         experiments = self.routes["/api/v1/experiments"](limit=30)
         self.assertTrue(experiments["available"])
@@ -322,6 +323,8 @@ class HardwareApiTests(unittest.TestCase):
         self.assertEqual(history[0]["cpu_utilization_percent"], 35)
         self.assertEqual(history[0]["memory_psi_some_10"], 3.5)
         self.assertEqual(history[0]["memory_psi_full_10"], 0.25)
+        self.assertEqual(history[0]["swap_used_mib"], 4096)
+        self.assertEqual(history[0]["swap_used_percent"], 12.5)
 
     def test_hardware_history_is_empty_before_first_experiment(self):
         payload = self.routes["/api/v1/hardware/history"](limit=180)
