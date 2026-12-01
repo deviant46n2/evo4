@@ -6,7 +6,7 @@ from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 
 from evo_experiments.scheduler import (
-    LEASE_SECONDS, cancel_job, create_job, dispatch_jobs, finish_job, list_decision_history,
+    LEASE_SECONDS, TELEMETRY_MAX_AGE_SECONDS, cancel_job, create_job, dispatch_jobs, finish_job, list_decision_history,
     initialize_scheduler, list_jobs, start_job, SCHEMA,
 )
 from evo_experiments.intelligence import initialize_profiles, save_profile, kv_cache_estimate_mib
@@ -25,6 +25,7 @@ class WorkloadSchedulerTests(unittest.TestCase):
             "ram_available_bytes": 12 * 1024**3,
             "ram_used_percent": 55,
             "gpu_temperature_c": 60,
+            "sampled_at": self.now.isoformat().replace("+00:00", "Z"),
         }
 
     def tearDown(self):
@@ -35,6 +36,46 @@ class WorkloadSchedulerTests(unittest.TestCase):
                   "estimated_vram_mib": 1500, "estimated_ram_mib": 512}
         values.update(overrides)
         return create_job(self.db, values, now=self.now)
+
+    def test_dispatch_fails_closed_when_sample_timestamp_is_missing(self):
+        job = self.job("missing-sample-time")
+        sample = dict(self.sample)
+        sample.pop("sampled_at")
+        result = dispatch_jobs(self.db, sample, now=self.now)
+        saved = next(item for item in result["jobs"] if item["id"] == job["id"])
+        self.assertEqual(saved["status"], "queued")
+        self.assertEqual(saved["last_decision"]["decision"], "unknown")
+        self.assertFalse(saved["last_decision"]["telemetry_fresh"])
+
+    def test_dispatch_fails_closed_when_telemetry_is_stale(self):
+        job = self.job("stale-sample")
+        stale = self.now - timedelta(seconds=TELEMETRY_MAX_AGE_SECONDS + 1)
+        result = dispatch_jobs(
+            self.db, dict(self.sample, sampled_at=stale.isoformat().replace("+00:00", "Z")),
+            now=self.now)
+        saved = next(item for item in result["jobs"] if item["id"] == job["id"])
+        self.assertEqual(saved["status"], "queued")
+        self.assertEqual(saved["last_decision"]["decision"], "unknown")
+        self.assertIn("stale", saved["last_decision"]["reasons"][0].lower())
+
+    def test_dispatch_rejects_timezone_free_and_far_future_timestamps(self):
+        for stamp in ("2026-11-21T12:00:00", "2026-11-21T12:00:06Z"):
+            with self.subTest(stamp=stamp):
+                job = self.job("invalid-time-" + str(len(stamp)) + "-" + stamp[-1])
+                result = dispatch_jobs(self.db, dict(self.sample, sampled_at=stamp), now=self.now)
+                saved = next(item for item in result["jobs"] if item["id"] == job["id"])
+                self.assertEqual(saved["status"], "queued")
+                self.assertEqual(saved["last_decision"]["decision"], "unknown")
+
+    def test_dispatch_records_freshness_age_in_audit_history(self):
+        job = self.job("freshness-audit")
+        sample = dict(self.sample, sampled_at=(self.now - timedelta(seconds=3)).isoformat().replace("+00:00", "Z"))
+        dispatch_jobs(self.db, sample, now=self.now)
+        history = list_decision_history(self.db, job_id=job["id"])
+        self.assertTrue(history[0]["capacity_snapshot"]["sampled_at"])
+        saved = next(item for item in list_jobs(self.db)["jobs"] if item["id"] == job["id"])
+        self.assertTrue(saved["last_decision"]["telemetry_fresh"])
+        self.assertEqual(saved["last_decision"]["telemetry_age_seconds"], 3.0)
 
     def test_non_finite_job_estimates_are_rejected(self):
         for bad in (float("nan"),float("inf"),float("-inf")):
@@ -116,6 +157,7 @@ class WorkloadSchedulerTests(unittest.TestCase):
             "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 1000,
             "ram_available_bytes": 12 * 1024**3, "ram_used_percent": 40,
             "gpu_temperature_c": 55,
+            "sampled_at": self.now.isoformat().replace("+00:00", "Z"),
         }, now=self.now)
         saved = next(item for item in result["jobs"] if item["id"] == job["id"])
         expected_kv = kv_cache_estimate_mib(32768,32,8,128,2,2)
@@ -148,6 +190,7 @@ class WorkloadSchedulerTests(unittest.TestCase):
         result = dispatch_jobs(self.db, {
             "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 1000,
             "ram_available_bytes": 16 * 1024**3, "ram_used_percent": 40,
+            "sampled_at": self.now.isoformat().replace("+00:00", "Z"),
         }, now=self.now)
         by_id = {item["id"]: item for item in result["jobs"]}
         self.assertEqual(by_id[first["id"]]["status"], "reserved")
@@ -161,6 +204,7 @@ class WorkloadSchedulerTests(unittest.TestCase):
         result = dispatch_jobs(self.db, {
             "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 1000,
             "ram_available_bytes": 12 * 1024**3, "ram_used_percent": 40,
+            "sampled_at": self.now.isoformat().replace("+00:00", "Z"),
         }, now=self.now)
         saved = next(item for item in result["jobs"] if item["id"] == job["id"])
         self.assertEqual(saved["status"], "reserved")
@@ -212,7 +256,7 @@ class WorkloadSchedulerTests(unittest.TestCase):
 
     def test_cpu_only_jobs_reserve_ram_without_gpu_demand(self):
         job = self.job("cpu", kind="cpu", gpu_heavy=False, estimated_vram_mib=None)
-        result = dispatch_jobs(self.db, {"ram_available_bytes": 12*1024**3, "ram_used_percent":50}, now=self.now)
+        result = dispatch_jobs(self.db, {"ram_available_bytes": 12*1024**3, "ram_used_percent":50, "sampled_at": self.now.isoformat().replace("+00:00", "Z")}, now=self.now)
         saved = next(item for item in result["jobs"] if item["id"] == job["id"])
         self.assertEqual(saved["status"], "reserved")
 
@@ -227,7 +271,7 @@ class WorkloadSchedulerTests(unittest.TestCase):
         job = self.job()
         dispatch_jobs(self.db, self.sample, now=self.now)
         later = self.now + timedelta(seconds=LEASE_SECONDS + 1)
-        result = dispatch_jobs(self.db, self.sample, now=later)
+        result = dispatch_jobs(self.db, dict(self.sample, sampled_at=later.isoformat().replace("+00:00", "Z")), now=later)
         saved = next(item for item in result["jobs"] if item["id"] == job["id"])
         self.assertEqual(result["expired_reservations"], 1)
         self.assertEqual(saved["status"], "reserved")
@@ -280,7 +324,7 @@ class WorkloadSchedulerTests(unittest.TestCase):
             path=Path(tmp)/"scheduler.sqlite3"
             db=sqlite3.connect(path);db.row_factory=sqlite3.Row;initialize_scheduler(db)
             job=create_job(db,{"name":"persistent","kind":"cpu","estimated_ram_mib":256},now=self.now)
-            dispatch_jobs(db,{"ram_available_bytes":8*1024**3,"ram_used_percent":40},now=self.now)
+            dispatch_jobs(db,{"ram_available_bytes":8*1024**3,"ram_used_percent":40,"sampled_at":self.now.isoformat().replace("+00:00","Z")},now=self.now)
             start_job(db,job["id"],now=self.now)
             db.close()
             reopened=sqlite3.connect(path);reopened.row_factory=sqlite3.Row

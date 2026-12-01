@@ -13,6 +13,34 @@ import uuid
 from .intelligence import assess_workload, kv_cache_estimate_mib
 
 LEASE_SECONDS = 300
+TELEMETRY_MAX_AGE_SECONDS = 15.0
+TELEMETRY_FUTURE_SKEW_SECONDS = 5.0
+
+
+def _telemetry_freshness(sample, now):
+    """Require a recent, timezone-aware host snapshot before reserving work."""
+    stamp = sample.get("sampled_at")
+    if not isinstance(stamp, str) or not stamp.strip():
+        return False, None, "Hardware telemetry has no valid sample timestamp."
+    try:
+        parsed = datetime.fromisoformat(stamp.strip().replace("Z", "+00:00"))
+    except (TypeError, ValueError, OverflowError):
+        return False, None, "Hardware telemetry sample timestamp is invalid."
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return False, None, "Hardware telemetry sample timestamp has no timezone."
+    age = (now.astimezone(timezone.utc) - parsed.astimezone(timezone.utc)).total_seconds()
+    if not math.isfinite(age):
+        return False, None, "Hardware telemetry sample age is invalid."
+    if age < -TELEMETRY_FUTURE_SKEW_SECONDS:
+        return False, round(age, 3), "Hardware telemetry timestamp is unexpectedly in the future."
+    if age > TELEMETRY_MAX_AGE_SECONDS:
+        return False, round(age, 3), (
+            f"Hardware telemetry is stale ({age:.1f}s old; maximum age is "
+            f"{TELEMETRY_MAX_AGE_SECONDS:.0f}s). Refresh telemetry before dispatch."
+        )
+    return True, round(max(0.0, age), 3), "Hardware telemetry is fresh."
+
+
 FINAL_STATES = {"completed", "failed", "cancelled"}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS workload_jobs (
@@ -296,7 +324,23 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
             workload = {"kind":row["kind"], "gpu_heavy":gpu_heavy,
                         "estimated_vram_mib":estimated_vram,
                         "estimated_ram_mib":estimated_ram,"estimated_cpu_cores":estimated_cpu}
-            decision = assess_workload(effective, workload)
+            telemetry_fresh, telemetry_age, freshness_reason = _telemetry_freshness(
+                sample, now_dt if now_dt.tzinfo is not None else now_dt.replace(tzinfo=timezone.utc))
+            if telemetry_fresh:
+                decision = assess_workload(effective, workload)
+            else:
+                decision = {
+                    "decision": "unknown", "priority": 10,
+                    "preemption": False, "process_actions": False,
+                    "reasons": [freshness_reason],
+                    "observed_vram_free_mib": None,
+                    "observed_ram_free_mib": None,
+                    "observed_cpu_available_cores": None,
+                    "protected_cpu_reserve_cores": 1.0,
+                    "estimated_cpu_cores": estimated_cpu,
+                }
+            decision["telemetry_fresh"] = telemetry_fresh
+            decision["telemetry_age_seconds"] = telemetry_age
             if profile_evidence is not None:
                 decision["runtime_profile"] = profile_evidence
             _record_decision(

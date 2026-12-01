@@ -105,3 +105,8 @@ Managed execution telemetry now estimates CPU consumed by processes verified in 
 Scheduler jobs may declare expected CPU demand in core equivalents. For jobs with a CPU estimate, admission uses the latest host logical-core count and CPU utilization, subtracts CPU already reserved by other queued reservations, and preserves one logical core of headroom for the desktop and interactive work. Missing or invalid CPU telemetry leaves CPU-budgeted work queued as unknown; insufficient headroom defers it.
 
 CPU demand is optional for backward compatibility. Jobs without a declared estimate continue to use existing RAM/VRAM admission and are explicitly not CPU-budgeted. This is advisory capacity accounting, not CPU affinity, quotas, preemption, or hard isolation. Estimates are user-supplied and actual CPU consumption can differ.
+
+
+## Hardware Intelligence v8: telemetry freshness gate
+
+Scheduler dispatch now requires a timezone-aware host telemetry timestamp no more than 15 seconds old (with at most five seconds of clock skew into the future). Missing, malformed, timezone-free, stale, or implausibly future-dated snapshots produce an explicit `unknown` decision and leave jobs queued. The decision records the freshness result and observed age for audit. This prevents a previously valid but obsolete capacity snapshot from authorizing a new reservation; refresh telemetry and dispatch again. The gate is conservative and does not change the advisory nature of resource estimates or create process isolation.
