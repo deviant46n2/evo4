@@ -153,3 +153,10 @@ The payload total excludes inter-tensor alignment padding, metadata, runtime buf
 ## Hardware Intelligence v15: GGUF tensor storage breakdown
 
 The GGUF inspection panel can expand a per-encoding breakdown for the 16 largest tensor-type groups. Each row shows tensor count, parameter count/share, and calculated packed payload bytes where the entire group is supported. A group remains unestimated if any tensor in it has an unknown encoding or an invalid block-aligned shape. This breakdown is explanatory and does not change runtime profiles or convert file payload size into resident memory.
+
+
+## Hardware Intelligence v16: current GGML type-table correction
+
+The supported GGML block-layout table was cross-checked against the upstream GGML type definitions and GGUF specification. This corrects Q8_1 from 40 to 36 bytes per 32-element block, adds Q2_0 (64 elements / 18 bytes) and F8_E4M3 (1 element / 1 byte), and marks legacy Q4_2/Q4_3 identifiers as removed rather than assigning them a storage layout. New or unknown identifiers remain unestimated until their upstream block size and type size are explicitly supported.
+
+Reference: [GGML type definitions](https://github.com/ggml-org/ggml/blob/master/include/ggml.h), [GGML block structures](https://github.com/ggml-org/llama.cpp/blob/master/ggml/src/ggml-common.h), and [GGUF specification](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md). The upstream type enum is explicitly expected to evolve; this table therefore remains a deliberately bounded snapshot, not automatic compatibility with every future GGML type.

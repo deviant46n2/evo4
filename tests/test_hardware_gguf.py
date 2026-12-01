@@ -77,6 +77,29 @@ class GgufInspectionTests(unittest.TestCase):
         self.assertEqual(result["tensor_types"][0]["payload_bytes"], (4096 * 4096 // 32) * 18)
 
 
+    def test_current_ggml_q8_1_q2_0_and_f8_layouts(self):
+        path = self.write(_gguf([
+            ("general.architecture", 8, _string("llama")),
+        ], [
+            ("q8_1.weight", (32,), 9, 0),
+            ("q2_0.weight", (64,), 42, 0),
+            ("f8.weight", (3, 2), 43, 0),
+        ]))
+        result = inspect_gguf(path)
+        by_type = {item["type"]: item for item in result["tensor_types"]}
+        self.assertEqual(by_type["Q8_1"]["payload_bytes"], 36)
+        self.assertEqual(by_type["Q2_0"]["payload_bytes"], 18)
+        self.assertEqual(by_type["F8_E4M3"]["payload_bytes"], 6)
+        self.assertTrue(result["tensor_payload_complete"])
+
+    def test_removed_legacy_ggml_types_are_named_but_not_estimated(self):
+        path = self.write(_gguf([
+            ("general.architecture", 8, _string("llama")),
+        ], [("legacy.weight", (32,), 4, 0)]))
+        result = inspect_gguf(path)
+        self.assertEqual(result["unsupported_tensor_types"], ["Q4_2_REMOVED"])
+        self.assertIsNone(result["tensor_types"][0]["payload_bytes"])
+
     def test_unknown_tensor_encoding_is_reported_as_partial_not_guessed(self):
         path = self.write(_gguf([
             ("general.architecture", 8, _string("llama")),
