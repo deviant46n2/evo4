@@ -23,7 +23,7 @@ class TelemetryPersistenceTests(unittest.TestCase):
                     "gpu_memory_used_mib": 4096, "gpu_memory_used_percent": 25,
                     "gpu_processes": [{"pid": 123, "process_name": "llama-server"}],
                     "gpu_available": True, "cpu_utilization_percent": 40,
-                    "cpu_logical_cores": 16, "ram_used_mib": 8192,
+                    "cpu_logical_cores": 16, "cpu_frequency_avg_mhz": 4200, "cpu_frequency_max_mhz": 5100, "ram_used_mib": 8192,
                     "ram_total_bytes": 32 * 1024**3, "ram_available_bytes": 24 * 1024**3,
                     "ram_used_bytes": 8 * 1024**3, "ram_used_percent": 25,
                     "load_average_1m": 1.2, "load_average_5m": 1.1,

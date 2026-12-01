@@ -309,6 +309,7 @@ class HardwareApiTests(unittest.TestCase):
             "sampled_at": "2026-11-21T12:00:01+00:00",
             "gpu_memory_used_mib": 4096, "gpu_memory_total_mib": 16384,
             "ram_used_mib": 8192, "cpu_utilization_percent": 35,
+            "cpu_frequency_avg_mhz": 4300, "cpu_frequency_max_mhz": 5200,
             "memory_psi_some_10": 3.5, "memory_psi_some_60": 2.0,
             "memory_psi_some_300": 1.0, "memory_psi_full_10": 0.25,
             "memory_psi_full_60": 0.1, "memory_psi_full_300": 0.05,
