@@ -894,7 +894,10 @@ def create_app(config_path="config.toml", provider_name=None):
             sample = {"sampled_at": None, "gpu_name": None, "gpu_available": False,
                       "gpu_utilization_percent": None, "gpu_memory_used_mib": None,
                       "gpu_memory_total_mib": None, "gpu_memory_used_percent": None,
-                      "gpu_temperature_c": None, "gpu_power_w": None, "gpu_processes": [],
+                      "gpu_temperature_c": None, "gpu_power_w": None, "gpu_graphics_clock_mhz": None,
+                      "gpu_sm_clock_mhz": None, "gpu_memory_clock_mhz": None,
+                      "gpu_power_limit_w": None, "gpu_memory_controller_utilization_percent": None,
+                      "gpu_clock_event_reasons": None, "gpu_processes": [], "gpu_processes_available": False,
                       "cpu_utilization_percent": None, "cpu_logical_cores": None,
                       "load_average_1m": None, "load_average_5m": None, "load_average_15m": None,
                       "ram_used_mib": None, "ram_used_percent": None,
@@ -902,7 +905,8 @@ def create_app(config_path="config.toml", provider_name=None):
                       "swap_total_bytes": None, "swap_available_bytes": None,
                       "swap_used_bytes": None, "swap_used_mib": None, "swap_used_percent": None,
                       "memory_psi_some_10": None, "memory_psi_some_60": None, "memory_psi_some_300": None,
-                      "memory_psi_full_10": None, "memory_psi_full_60": None, "memory_psi_full_300": None}
+                      "memory_psi_full_10": None, "memory_psi_full_60": None, "memory_psi_full_300": None,
+                      "collection_duration_seconds": None}
             telemetry_error = f"{type(exc).__name__}: {str(exc)[:240]}"
         warnings = []
         if sample.get("gpu_available"):

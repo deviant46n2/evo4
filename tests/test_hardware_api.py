@@ -341,6 +341,9 @@ class HardwareApiTests(unittest.TestCase):
         with patch("evo_core.api.sample_nvidia_smi", side_effect=RuntimeError("probe unavailable")):
             payload = self.routes["/api/v1/hardware/current"]()
         self.assertFalse(payload["sample"]["gpu_available"])
+        self.assertIsNone(payload["sample"]["gpu_clock_event_reasons"])
+        self.assertIsNone(payload["sample"]["gpu_sm_clock_mhz"])
+        self.assertIsNone(payload["sample"]["collection_duration_seconds"])
         self.assertIn("RuntimeError", payload["telemetry_error"])
         self.assertEqual(payload["budget"]["background_work"], "unknown")
 
