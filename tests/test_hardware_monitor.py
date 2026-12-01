@@ -87,9 +87,9 @@ class HardwareMonitorTests(unittest.TestCase):
 
     def test_gpu_operating_state_is_optional_and_does_not_hide_core_telemetry(self):
         responses = [
-            SimpleNamespace(stdout="NVIDIA Test, 50, 4096, 16384, 65, 180\\n"),
-            SimpleNamespace(stdout="123, llama-server, 3000\\n"),
-            SimpleNamespace(stdout="2400, 9000, 300, SW Power Cap\\n"),
+            SimpleNamespace(stdout="NVIDIA Test, 50, 4096, 16384, 65, 180\n"),
+            SimpleNamespace(stdout="123, llama-server, 3000\n"),
+            SimpleNamespace(stdout="2400, 9000, 300, SW Power Cap\n"),
         ]
         with patch("evo_experiments.monitor.shutil.which", return_value="/usr/bin/nvidia-smi"), \\
              patch("evo_experiments.monitor.subprocess.run", side_effect=responses):
@@ -103,7 +103,7 @@ class HardwareMonitorTests(unittest.TestCase):
 
     def test_gpu_operating_state_failure_keeps_primary_gpu_sample(self):
         responses = [
-            SimpleNamespace(stdout="NVIDIA Test, 50, 4096, 16384, 65, 180\\n"),
+            SimpleNamespace(stdout="NVIDIA Test, 50, 4096, 16384, 65, 180\n"),
             SimpleNamespace(stdout=""),
         ]
         with patch("evo_experiments.monitor.shutil.which", return_value="/usr/bin/nvidia-smi"), \\
