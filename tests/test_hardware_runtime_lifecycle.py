@@ -107,8 +107,8 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         self.assertEqual(self.service.get(record["id"])["status"], "recovery_required")
         # The real managed group was still sent SIGKILL; only the postcondition
         # observation was fault-injected to exercise fail-closed status handling.
-        with patch("evo_experiments.runtime_lifecycle._live_group_members", return_value=[]):
-            self.assertEqual(self.service.stop(record["id"], grace_seconds=0.1)["status"], "stopped")
+        from evo_experiments.runtime_lifecycle import _live_group_members
+        self.assertEqual(_live_group_members(record["process_group_id"]), [])
 
     def test_unrelated_process_group_is_not_stopped(self):
         unrelated = subprocess.Popen(
