@@ -32,6 +32,15 @@ class HardwareMonitorTests(unittest.TestCase):
         self.assertIsNone(result["swap_used_mib"])
         self.assertIsNone(result["swap_used_percent"])
 
+    def test_ram_probe_does_not_treat_missing_swap_free_as_zero(self):
+        with tempfile.TemporaryDirectory() as root:
+            meminfo = Path(root) / "meminfo"
+            meminfo.write_text("MemTotal: 1024 kB\\nMemAvailable: 512 kB\\nSwapTotal: 2048 kB\\n")
+            result = _ram(meminfo)
+        self.assertEqual(result["swap_total_bytes"], 2048 * 1024)
+        self.assertIsNone(result["swap_available_bytes"])
+        self.assertIsNone(result["swap_used_bytes"])
+
     def test_ram_probe_reports_zero_swap_without_division_by_zero(self):
         with tempfile.TemporaryDirectory() as root:
             meminfo = Path(root) / "meminfo"
