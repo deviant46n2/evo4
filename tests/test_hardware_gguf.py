@@ -77,6 +77,16 @@ class GgufInspectionTests(unittest.TestCase):
         self.assertEqual(result["tensor_types"][0]["payload_bytes"], (4096 * 4096 // 32) * 18)
 
 
+    def test_iq4_xs_layout_used_by_local_model_is_256_elements_and_136_bytes(self):
+        path = self.write(_gguf([
+            ("general.architecture", 8, _string("qwen3")),
+        ], [("model.weight", (256,), 23, 0)]))
+        result = inspect_gguf(path)
+        self.assertEqual(result["tensor_types"][0]["type"], "IQ4_XS")
+        self.assertEqual(result["tensor_types"][0]["payload_bytes"], 136)
+        self.assertEqual(result["tensor_payload_bytes"], 136)
+        self.assertTrue(result["tensor_payload_complete"])
+
     def test_current_ggml_q8_1_q2_0_and_f8_layouts(self):
         path = self.write(_gguf([
             ("general.architecture", 8, _string("llama")),
