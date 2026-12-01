@@ -284,31 +284,79 @@ class ManagedRuntimeLifecycle:
             self._children[runtime_id] = child
             return self.get(runtime_id)
         except Exception as exc:
-            if guardian is not None:
-                try:
-                    if guardian.poll() is None:
-                        if identity is not None and _guardian_identity(guardian.pid, self.proc_root) == identity:
-                            os.killpg(guardian.pid, signal.SIGKILL)
-                        else:
-                            guardian.kill()
-                except (OSError, ValueError):
-                    pass
-                try:
-                    guardian.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    pass
+            child_stat = None
             if child is not None:
                 try:
-                    child.wait(timeout=3)
+                    child_stat = _proc_stat(child.pid, self.proc_root)
+                except (OSError, ValueError, TypeError):
+                    pass
+            guardian_verified = False
+            if guardian is not None and identity is not None:
+                try:
+                    guardian_verified = _guardian_identity(guardian.pid, self.proc_root) == identity
+                except (OSError, ValueError, TypeError):
+                    guardian_verified = False
+            # Signal the group only while its guardian identity is proven. If no
+            # runtime child was ever created, the Popen handle is sufficient to
+            # terminate the guardian we just created; otherwise uncertainty
+            # means leave the group untouched and retain its reservation.
+            if guardian is not None and guardian_verified:
+                try:
+                    os.killpg(guardian.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                except OSError:
+                    pass
+            elif guardian is not None and child is None:
+                try:
+                    if guardian.poll() is None:
+                        guardian.kill()
+                except OSError:
+                    pass
+            for handle in (child, guardian):
+                if handle is None:
+                    continue
+                try:
+                    handle.wait(timeout=3)
                 except subprocess.TimeoutExpired:
                     pass
+            group_id = guardian.pid if guardian is not None else None
+            remaining = (_live_group_members(group_id, self.proc_root)
+                         if group_id is not None else [])
+            cleanup_verified = remaining == []
+            status = "failed" if cleanup_verified else "recovery_required"
+            detail = f"{type(exc).__name__}: {str(exc)[:350]}"
+            if not cleanup_verified:
+                if remaining is None:
+                    detail += " Startup cleanup could not inspect the managed process group."
+                else:
+                    detail += " Startup cleanup left live group members: " + ", ".join(
+                        str(pid) for pid in remaining[:20])
             stamp = _now()
             with self.lock:
                 self.connection.execute(
-                    "UPDATE managed_runtimes SET status='failed',updated_at=?,stopped_at=?,error=? WHERE id=?",
-                    (stamp, stamp, f"{type(exc).__name__}: {str(exc)[:500]}", runtime_id),
+                    """UPDATE managed_runtimes SET status=?,pid=?,process_start_ticks=?,
+                       process_group_id=?,guardian_pid=?,guardian_start_ticks=?,
+                       guardian_exe_device=?,guardian_exe_inode=?,updated_at=?,stopped_at=?,error=?
+                       WHERE id=?""",
+                    (status,
+                     child.pid if child is not None else None,
+                     child_stat["start_ticks"] if child_stat is not None else None,
+                     group_id,
+                     identity["guardian_pid"] if identity is not None else None,
+                     identity["guardian_start_ticks"] if identity is not None else None,
+                     identity["guardian_exe_device"] if identity is not None else None,
+                     identity["guardian_exe_inode"] if identity is not None else None,
+                     stamp, stamp if cleanup_verified else None, detail[:500], runtime_id),
                 )
                 self.connection.commit()
+            if cleanup_verified and self.release_resources is not None:
+                try:
+                    self.release_resources(runtime_id, verified_stopped=True)
+                except Exception:
+                    # Keep the reservation if release cannot be committed; it
+                    # is safer to over-account than to admit work optimistically.
+                    pass
             raise
 
     def recover(self):
