@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 from evo_experiments.intelligence import discover_runtimes
@@ -74,7 +75,7 @@ class HardwareIntelligenceApiTests(unittest.TestCase):
             estimated_vram_mib=1024,estimated_ram_mib=512))
         self.assertEqual(saved["status"],"queued")
         sample={"gpu_memory_total_mib":16384,"gpu_memory_used_mib":2000,
-                "ram_available_bytes":8*1024**3,"ram_used_percent":50,"gpu_temperature_c":55}
+                "ram_available_bytes":8*1024**3,"ram_used_percent":50,"gpu_temperature_c":55,"sampled_at":datetime.now(timezone.utc).isoformat().replace("+00:00","Z")}
         with patch("evo_core.api.sample_nvidia_smi",return_value=sample):
             result=self.routes[("/api/v1/hardware/scheduler/dispatch","POST")](limit=5)
         self.assertEqual(result["decisions"][0]["decision"],"reserved")
@@ -90,7 +91,7 @@ class HardwareIntelligenceApiTests(unittest.TestCase):
             self.routes[("/api/v1/hardware/scheduler/jobs/{job_id}/start","POST")](saved["id"])
         self.assertEqual(raised.exception.status_code,409)
         with patch("evo_core.api.sample_nvidia_smi",return_value={
-            "ram_available_bytes":8*1024**3,"ram_used_percent":40}):
+            "ram_available_bytes":8*1024**3,"ram_used_percent":40,"sampled_at":datetime.now(timezone.utc).isoformat().replace("+00:00","Z")}):
             self.routes[("/api/v1/hardware/scheduler/dispatch","POST")](limit=5)
         started=self.routes[("/api/v1/hardware/scheduler/jobs/{job_id}/start","POST")](saved["id"])
         self.assertEqual(started["status"],"running")

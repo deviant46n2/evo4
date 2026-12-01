@@ -5,6 +5,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 from evo_experiments.execution import (
@@ -60,7 +61,7 @@ class ExecutionRecoveryTests(unittest.TestCase):
         initialize_scheduler(self.db)
         initialize_execution(self.db)
         self.allowed = [(sys.executable, "-c")]
-        self.sample = {"ram_available_bytes": 8 * 1024 ** 3, "ram_used_percent": 40}
+        self.sample = {"ram_available_bytes": 8 * 1024 ** 3, "ram_used_percent": 40, "sampled_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}
 
     def tearDown(self):
         self.db.close()
