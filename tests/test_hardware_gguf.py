@@ -98,6 +98,9 @@ class GgufInspectionTests(unittest.TestCase):
         invalid_alignment = self.write(_gguf([("general.architecture", 8, _string("llama")), ("general.alignment", 4, _u32(24))], [("weight", (32,), 2, 0)]))
         with self.assertRaisesRegex(ValueError, "general.alignment"):
             inspect_gguf(invalid_alignment)
+        wrong_type = self.write(_gguf([("general.architecture", 8, _string("llama")), ("general.alignment", 10, struct.pack("<Q", 32))], [("weight", (32,), 2, 0)]))
+        with self.assertRaisesRegex(ValueError, "UINT32"):
+            inspect_gguf(wrong_type)
         unaligned_offset = self.write(_gguf([("general.architecture", 8, _string("llama"))], [("weight", (32,), 2, 8)]))
         with self.assertRaisesRegex(ValueError, "not aligned"):
             inspect_gguf(unaligned_offset)

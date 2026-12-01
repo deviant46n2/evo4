@@ -131,6 +131,8 @@ def inspect_gguf(path):
             for _ in range(metadata_count):
                 key = reader.string()
                 value_type = reader.unpack("I")
+                if key == "general.alignment" and value_type != 4:
+                    raise ValueError("GGUF general.alignment must use the UINT32 metadata type")
                 suffix = key.split(".", 1)[-1]
                 value = reader.value(value_type)
                 if key in {"general.architecture", "general.alignment"} or suffix in wanted_suffixes:

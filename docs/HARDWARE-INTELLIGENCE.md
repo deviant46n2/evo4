@@ -163,6 +163,6 @@ Reference: [GGML type definitions](https://github.com/ggml-org/ggml/blob/master/
 
 ## Hardware Intelligence v17: GGUF tensor-data alignment validation
 
-GGUF inspection now reads the optional general.alignment metadata (default 32 bytes), validates that configured alignment is a power of two and a multiple of 8, and rejects tensor offsets that are not aligned to that boundary. The result reports the effective alignment and the calculated absolute start of the tensor-data section. This improves structural validation without reading tensor payloads or claiming that payload bytes are resident in RAM or VRAM. Zero-tensor metadata-only GGUF files remain valid.
+GGUF inspection now reads the optional UINT32 general.alignment metadata (default 32 bytes), validates that configured alignment is a power of two and a multiple of 8, and rejects tensor offsets that are not aligned to that boundary. The result reports the effective alignment and the calculated absolute start of the tensor-data section. This improves structural validation without reading tensor payloads or claiming that payload bytes are resident in RAM or VRAM. Zero-tensor metadata-only GGUF files remain valid.
 
 Reference: [GGUF file structure and alignment rules](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md) and [llama.cpp GGUF reader](https://github.com/ggml-org/llama.cpp/blob/master/gguf-py/gguf/gguf_reader.py).
