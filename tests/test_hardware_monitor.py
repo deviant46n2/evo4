@@ -104,10 +104,10 @@ class HardwareMonitorTests(unittest.TestCase):
 
     def test_gpu_operating_state_falls_back_to_legacy_throttle_field(self):
         responses = [
-            SimpleNamespace(stdout="NVIDIA Test, 50, 4096, 16384, 65, 180\\n"),
-            SimpleNamespace(stdout="123, llama-server, 3000\\n"),
+            SimpleNamespace(stdout="NVIDIA Test, 50, 4096, 16384, 65, 180\n"),
+            SimpleNamespace(stdout="123, llama-server, 3000\n"),
             __import__("subprocess").CalledProcessError(1, "nvidia-smi"),
-            SimpleNamespace(stdout="2400, 9000, 300, HW Thermal Slowdown\\n"),
+            SimpleNamespace(stdout="2400, 9000, 300, HW Thermal Slowdown\n"),
         ]
         with patch("evo_experiments.monitor.shutil.which", return_value="/usr/bin/nvidia-smi"), \\
              patch("evo_experiments.monitor.subprocess.run", side_effect=responses) as run:
