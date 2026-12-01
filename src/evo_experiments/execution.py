@@ -54,7 +54,8 @@ CREATE TABLE IF NOT EXISTS workload_executions (
  artifacts_json TEXT NOT NULL DEFAULT '[]',
  output_limit_bytes INTEGER NOT NULL DEFAULT 20000,
  execution_specification_json TEXT,
- execution_specification_sha256 TEXT
+ execution_specification_sha256 TEXT,
+ resource_measurements_json TEXT NOT NULL DEFAULT '{}'
 )
 """
 INDEX_STATEMENTS = (
@@ -155,6 +156,7 @@ def initialize_execution(connection):
                 ("output_limit_bytes", "INTEGER NOT NULL DEFAULT 20000"),
                 ("execution_specification_json", "TEXT"),
                 ("execution_specification_sha256", "TEXT"),
+                ("resource_measurements_json", "TEXT NOT NULL DEFAULT '{}'"),
             ]
             for column, definition in additions:
                 if column not in columns:
@@ -195,6 +197,7 @@ def _decode(row):
         ("resource_limits_json", "resource_limits", {}),
         ("expected_artifacts_json", "expected_artifacts", []),
         ("artifacts_json", "artifacts", []),
+        ("resource_measurements_json", "resource_measurements", {}),
     ):
         try:
             value = json.loads(item.pop(json_field, None) or ("{}" if default == {} else "[]"))
@@ -251,6 +254,21 @@ def list_executions(connection, limit=50):
 def get_execution(connection, execution_id):
     row = connection.execute("SELECT * FROM workload_executions WHERE id=?", (execution_id,)).fetchone()
     return _decode(row) if row else None
+
+def save_execution_measurements(connection, lock, execution_id, measurements):
+    """Persist one bounded host-wide measurement summary for an execution."""
+    import json as _json
+    if not isinstance(measurements, dict) or measurements.get("scope") != "system_wide":
+        raise ValueError("resource measurements must be a system-wide summary")
+    with lock:
+        cursor = connection.execute(
+            "UPDATE workload_executions SET resource_measurements_json=? WHERE id=?",
+            (_json.dumps(measurements, ensure_ascii=False, allow_nan=False), execution_id),
+        )
+        if cursor.rowcount != 1:
+            raise ValueError("Managed execution not found")
+        connection.commit()
+    return get_execution(connection, execution_id)
 
 SENSITIVE_ENVIRONMENT_NAMES = {
     "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "CREDENTIALS",

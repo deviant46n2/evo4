@@ -128,6 +128,8 @@ Make local compute use observable, predictable, and efficient without making the
 - Job-level estimates take precedence, and the resolved resource snapshot is persisted with the queued job so later profile edits do not silently change an existing reservation.
 - Incomplete architecture or memory estimates remain unknown and cannot reserve GPU-heavy work. Profile-derived admission remains advisory and does not prove future allocations.
 - Resource-profile budgets, queued-job estimates, telemetry inputs, and protected reserves reject or fail closed on non-finite numeric values; malformed measurements are not treated as available capacity.
+- Evo-managed workload executions now collect bounded one-second host telemetry and persist peak GPU-memory, RAM, utilization, temperature, and power observations with sample counts/errors. The record explicitly labels these as system-wide, not process-attributed; short jobs may have insufficient samples, and unrelated concurrent workloads affect the peaks.
+- The Hardware workspace exposes the observed peak VRAM/RAM and CPU/GPU utilization for each managed execution. These measurements are evidence for later resource-policy calibration, not per-profile calibration or automatic changes to saved estimates.
 - No runtime is launched, stopped, or reconfigured by this slice. Local focused/full validation is pending.
 
 **Exit benchmark**

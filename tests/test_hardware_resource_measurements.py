@@ -1,0 +1,134 @@
+import sqlite3
+import threading
+import unittest
+from unittest.mock import patch
+
+from evo_experiments.execution import (
+    TABLE_SQL, get_execution, initialize_execution, save_execution_measurements,
+)
+from evo_experiments.resource_measurements import (
+    ResourceMeasurementCollector, summarize_resource_samples,
+)
+
+
+class ResourceMeasurementTests(unittest.TestCase):
+    def test_summary_keeps_host_scope_and_uses_finite_peaks(self):
+        result = summarize_resource_samples([
+            {"sampled_at": "t1", "gpu_memory_used_mib": 100, "ram_used_mib": 500,
+             "gpu_utilization_percent": 20},
+            {"sampled_at": "t2", "gpu_memory_used_mib": 150, "ram_used_mib": 450,
+             "gpu_utilization_percent": 70, "cpu_utilization_percent": float("nan")},
+        ], errors=1)
+        self.assertEqual(result["scope"], "system_wide")
+        self.assertEqual(result["sample_count"], 2)
+        self.assertEqual(result["sample_errors"], 1)
+        self.assertEqual(result["peaks"]["gpu_memory_used_mib"], 150)
+        self.assertEqual(result["peaks"]["ram_used_mib"], 500)
+        self.assertEqual(result["peaks"]["gpu_utilization_percent"], 70)
+        self.assertIsNone(result["peaks"]["cpu_utilization_percent"])
+        self.assertIn("not attributable", result["attribution"])
+
+    def test_collector_samples_immediately_and_stops_cleanly(self):
+        calls = []
+        def sample():
+            calls.append(len(calls))
+            return {"sampled_at": "now", "ram_used_mib": 42}
+        collector = ResourceMeasurementCollector(sample, interval_seconds=0.25)
+        collector.start()
+        result = collector.stop()
+        self.assertGreaterEqual(len(calls), 1)
+        self.assertEqual(result["sample_count"], len(calls))
+        self.assertEqual(result["peaks"]["ram_used_mib"], 42)
+
+    def test_collector_counts_probe_errors_without_fabricating_zeroes(self):
+        collector = ResourceMeasurementCollector(
+            lambda: (_ for _ in ()).throw(RuntimeError("probe failed")),
+            interval_seconds=0.25,
+        )
+        collector.start()
+        result = collector.stop()
+        self.assertGreaterEqual(result["sample_errors"], 1)
+        self.assertIsNone(result["peaks"]["gpu_memory_used_mib"])
+
+    def test_interval_rejects_non_finite_or_unbounded_values(self):
+        for value in (float("nan"), float("inf"), 0.1, 31, True):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    ResourceMeasurementCollector(lambda: {}, interval_seconds=value)
+
+    def test_existing_execution_schema_gets_additive_measurement_column(self):
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        legacy_sql = TABLE_SQL.replace(
+            ",\n resource_measurements_json TEXT NOT NULL DEFAULT '{}'", ""
+        )
+        db.execute(legacy_sql)
+        db.execute(
+            """INSERT INTO workload_executions
+               (id, argv_json, policy_json, workspace, status, timeout_seconds, created_at)
+               VALUES ('legacy-run','[]','[]','/tmp','completed',5,'now')"""
+        )
+        db.commit()
+        initialize_execution(db)
+        columns = {row[1] for row in db.execute("PRAGMA table_info(workload_executions)")}
+        self.assertIn("resource_measurements_json", columns)
+        self.assertEqual(get_execution(db, "legacy-run")["resource_measurements"], {})
+        db.close()
+
+    def test_managed_execution_wrapper_persists_live_measurements(self):
+        from evo_core.api import _run_execution_with_measurements
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        lock = threading.RLock()
+        initialize_execution(db)
+        db.execute(
+            """INSERT INTO workload_executions
+               (id, argv_json, policy_json, workspace, status, timeout_seconds, created_at)
+               VALUES ('wrapped-run','[]','[]','/tmp','completed',5,'now')"""
+        )
+        db.commit()
+        sample = {
+            "sampled_at": "now", "gpu_memory_used_mib": 128,
+            "ram_used_mib": 256, "gpu_utilization_percent": 10,
+        }
+        with patch("evo_core.api.sample_nvidia_smi", return_value=sample), patch(
+            "evo_core.api.run_execution", return_value="execution-result"
+        ):
+            result = _run_execution_with_measurements(db, lock, "wrapped-run")
+        self.assertEqual(result, "execution-result")
+        measurements = get_execution(db, "wrapped-run")["resource_measurements"]
+        self.assertEqual(measurements["scope"], "system_wide")
+        self.assertEqual(measurements["peaks"]["gpu_memory_used_mib"], 128)
+        db.close()
+
+    def test_execution_measurements_persist_through_execution_record(self):
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        lock = threading.RLock()
+        initialize_execution(db)
+        db.execute(
+            """INSERT INTO workload_executions
+               (id, argv_json, policy_json, workspace, status, timeout_seconds, created_at)
+               VALUES ('run-1','[]','[]','/tmp','completed',5,'now')"""
+        )
+        db.commit()
+        summary = summarize_resource_samples([
+            {"sampled_at": "now", "ram_used_mib": 64}
+        ])
+        save_execution_measurements(db, lock, "run-1", summary)
+        row = db.execute(
+            "SELECT resource_measurements_json FROM workload_executions WHERE id='run-1'"
+        ).fetchone()
+        self.assertIn('"scope": "system_wide"', row["resource_measurements_json"])
+        decoded = get_execution(db, "run-1")
+        self.assertEqual(decoded["resource_measurements"]["scope"], "system_wide")
+        self.assertEqual(decoded["resource_measurements"]["peaks"]["ram_used_mib"], 64)
+        with self.assertRaises(ValueError):
+            save_execution_measurements(db, lock, "missing", summary)
+        with self.assertRaises(ValueError):
+            save_execution_measurements(db, lock, "run-1", {"scope": "process"})
+        db.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -56,9 +56,32 @@ from evo_experiments.db import ResultsDB
 from evo_experiments.intelligence import assess_workload, discover_runtimes, estimate_runtime, initialize_profiles, list_profiles, save_profile
 from evo_experiments.scheduler import initialize_scheduler, create_job, list_jobs, dispatch_jobs, start_job, finish_job, cancel_job
 from evo_experiments.execution import initialize_execution, register_execution, list_executions, run_execution, recover_interrupted_executions
+from evo_experiments.execution import save_execution_measurements
+from evo_experiments.resource_measurements import ResourceMeasurementCollector
 
 
 _BACKEND_STARTED_AT = datetime.now(timezone.utc).isoformat()
+
+def _run_execution_with_measurements(connection, lock, execution_id):
+    """Run a managed command while recording bounded, explicitly host-wide telemetry."""
+    collector = ResourceMeasurementCollector(sample_nvidia_smi, interval_seconds=1.0)
+    started = False
+    try:
+        collector.start()
+        started = True
+        return run_execution(connection, lock, execution_id)
+    finally:
+        if started:
+            try:
+                summary = collector.stop()
+                save_execution_measurements(connection, lock, execution_id, summary)
+            except Exception:
+                # Telemetry is supplementary; never change the command's outcome.
+                import logging
+                logging.getLogger("evo.api").exception(
+                    "unable to persist managed-execution resource measurements"
+                )
+
 
 
 def _git_value(args, timeout=2.0):
@@ -1082,7 +1105,7 @@ def create_app(config_path="config.toml", provider_name=None):
             execution_slots.release()
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         try:
-            future = execution_executor.submit(run_execution, lab_db.connection, lab_db.lock, execution["id"])
+            future = execution_executor.submit(_run_execution_with_measurements, lab_db.connection, lab_db.lock, execution["id"])
             future.add_done_callback(lambda _future: execution_slots.release())
         except Exception as exc:
             execution_slots.release()
@@ -1213,6 +1236,7 @@ def create_app(config_path="config.toml", provider_name=None):
             "hardware_workload_admission": True,
             "hardware_workload_scheduler": True,
             "hardware_managed_execution": True,
+            "hardware_execution_resource_measurements": True,
             "hardware_process_control": False,
             "provider_selection": False,
         }
