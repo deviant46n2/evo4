@@ -139,6 +139,55 @@ class HardwareApiTests(unittest.TestCase):
         self.assertTrue(estimate["limitations"])
         self.assertEqual(len(self._route("/api/v1/hardware/profiles", "GET")()), 1)
 
+    def test_managed_runtime_proposal_requires_confirmation_and_holds_reservation_until_stop(self):
+        from evo_core.managed_runtime_api import RuntimeLaunchProposal, RuntimeLaunchConfirmation
+        from fastapi import HTTPException
+        profile = self._route("/api/v1/hardware/profiles", "POST")(RuntimeProfileInput(
+            name="Managed API test profile", model="test model", runtime="llama.cpp",
+            context_size=2048, layers=8, kv_heads=4, head_dim=64,
+            resident_vram_mib=100, estimated_ram_mib=512,
+        ))
+        proposal_route = self._route("/api/v1/hardware/managed-runtimes/proposals", "POST")
+        payload = RuntimeLaunchProposal(
+            name="Managed API test",
+            argv=[sys.executable, "-c", "import time; time.sleep(60)"],
+            working_directory=str(Path(self.temp.name).resolve()),
+            profile_id=profile["id"],
+        )
+        proposal = proposal_route(payload)
+        self.assertTrue(proposal["approval_required"])
+        self.assertEqual(
+            self._route("/api/v1/hardware/managed-runtimes", "GET")()["items"], []
+        )
+        declined = self._route("/api/v1/hardware/managed-runtimes/confirm", "POST")(
+            RuntimeLaunchConfirmation(proposal_id=proposal["proposal_id"], approved=False)
+        )
+        self.assertEqual(declined["status"], "declined")
+
+        proposal = proposal_route(payload)
+        sample = {
+            "sampled_at": datetime.now(timezone.utc).isoformat(),
+            "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 1000,
+            "ram_available_bytes": 8 * 1024**3, "ram_used_percent": 40,
+            "cpu_logical_cores": 8, "cpu_utilization_percent": 20,
+            "gpu_temperature_c": 45,
+        }
+        with patch("evo_core.managed_runtime_api.sample_nvidia_smi", return_value=sample):
+            started = self._route("/api/v1/hardware/managed-runtimes/confirm", "POST")(
+                RuntimeLaunchConfirmation(proposal_id=proposal["proposal_id"], approved=True)
+            )
+        runtime = started["runtime"]
+        self.assertEqual(runtime["status"], "running")
+        managed = self._route("/api/v1/hardware/managed-runtimes", "GET")()
+        self.assertEqual(len(managed["items"]), 1)
+        self.assertEqual(len(managed["resource_reservations"]), 1)
+        stop = self._route("/api/v1/hardware/managed-runtimes/{runtime_id}/stop", "POST")
+        stopped = stop(runtime["id"])
+        self.assertEqual(stopped["status"], "stopped")
+        self.assertEqual(
+            self._route("/api/v1/hardware/managed-runtimes", "GET")()["resource_reservations"], []
+        )
+
     def test_runtime_profile_update_rejects_unknown_or_mismatched_ids(self):
         from fastapi import HTTPException
         update = self._route("/api/v1/hardware/profiles/{profile_id}", "PUT")
