@@ -44,6 +44,43 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         self.created.append(record["id"])
         return record
 
+    def test_resource_reservation_is_acquired_before_launch_and_released_after_verified_stop(self):
+        events = []
+        service = ManagedRuntimeLifecycle(
+            self.db,
+            startup_grace_seconds=0.1,
+            reserve_resources=lambda runtime_id: (
+                events.append(("reserve", runtime_id)) or {"reserved": True}
+            ),
+            release_resources=lambda runtime_id, verified_stopped=False: events.append(
+                ("release", runtime_id, verified_stopped)
+            ),
+        )
+        record = service.create(
+            "reserved runtime",
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            str(Path.cwd().resolve()), authorized=True,
+        )
+        self.created.append(record["id"])
+        self.assertEqual(events, [("reserve", record["id"])])
+        service.stop(record["id"], grace_seconds=0.1)
+        self.assertEqual(events[-1], ("release", record["id"], True))
+
+    def test_resource_admission_denial_prevents_runtime_record_and_launch(self):
+        service = ManagedRuntimeLifecycle(
+            self.db,
+            reserve_resources=lambda _runtime_id: {
+                "reserved": False, "decision": {"reasons": ["insufficient VRAM"]},
+            },
+        )
+        with self.assertRaisesRegex(RuntimeError, "insufficient VRAM"):
+            service.create(
+                "denied runtime",
+                [sys.executable, "-c", "import time; time.sleep(60)"],
+                str(Path.cwd().resolve()), authorized=True,
+            )
+        self.assertEqual(service.list(), [])
+
     def test_explicit_authorization_is_required(self):
         with self.assertRaises(PermissionError):
             self.service.create("no approval", [sys.executable, "-c", "pass"],
