@@ -67,7 +67,13 @@ class WorkloadSchedulerTests(unittest.TestCase):
         history = list_decision_history(self.db, job_id=job["id"])
         self.assertEqual(len(history), 1)
         self.assertEqual(history[0]["decision"], "unknown")
-        self.assertEqual(history[0]["capacity_snapshot"], {})
+        snapshot = history[0]["capacity_snapshot"]
+        # Scheduler-owned reservations are known even when host telemetry is absent.
+        self.assertEqual(snapshot["scheduler_reserved_vram_mib"], 0)
+        self.assertEqual(snapshot["scheduler_reserved_ram_mib"], 0)
+        self.assertNotIn("gpu_memory_total_mib", snapshot)
+        self.assertNotIn("gpu_memory_used_mib", snapshot)
+        self.assertNotIn("ram_available_bytes", snapshot)
         self.assertIsNone(history[0]["resource_estimates"]["estimated_vram_mib"])
 
     def test_expired_reservation_is_recorded_in_decision_history(self):
