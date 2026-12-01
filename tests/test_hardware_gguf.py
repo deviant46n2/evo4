@@ -6,12 +6,20 @@ from pathlib import Path
 from evo_experiments.gguf import inspect_gguf
 
 
-def _gguf(metadata):
+def _gguf(metadata, tensors=()):
     entries = []
     for key, value_type, value in metadata:
         encoded = key.encode()
         entries.append(struct.pack("<Q", len(encoded)) + encoded + struct.pack("<I", value_type) + value)
-    return b"GGUF" + struct.pack("<IQQ", 3, 0, len(entries)) + b"".join(entries)
+    tensor_entries = []
+    for name, shape, tensor_type, offset in tensors:
+        tensor_entries.append(
+            _string(name) + struct.pack("<I", len(shape))
+            + b"".join(struct.pack("<Q", dimension) for dimension in shape)
+            + struct.pack("<IQ", tensor_type, offset)
+        )
+    return (b"GGUF" + struct.pack("<IQQ", 3, len(tensors), len(entries))
+            + b"".join(entries) + b"".join(tensor_entries))
 
 
 def _u32(value):
@@ -46,6 +54,32 @@ class GgufInspectionTests(unittest.TestCase):
         self.assertEqual(result["kv_heads"], 8)
         self.assertEqual(result["head_dim"], 128)
         self.assertEqual(result["trained_context_length"], 32768)
+
+    def test_reports_parameter_count_and_tensor_type_inventory(self):
+        path = self.write(_gguf([
+            ("general.architecture", 8, _string("llama")),
+        ], [
+            ("blk.0.weight", (4096, 4096), 2, 0),
+            ("output.weight", (4096,), 1, 100),
+        ]))
+        result = inspect_gguf(path)
+        self.assertEqual(result["parameter_count"], 4096 * 4096 + 4096)
+        self.assertEqual(result["file_size_bytes"], Path(path).stat().st_size)
+        self.assertEqual(result["tensor_types"][0]["type"], "Q4_0")
+        self.assertEqual(result["tensor_types"][0]["tensor_count"], 1)
+        self.assertEqual(result["tensor_types"][0]["parameter_count"], 4096 * 4096)
+        self.assertAlmostEqual(result["tensor_types"][0]["parameter_share_percent"], 99.98, places=2)
+        self.assertEqual(result["tensor_types"][1]["type"], "F16")
+
+    def test_rejects_invalid_tensor_dimensions_and_excessive_tensor_count(self):
+        invalid = self.write(_gguf([("general.architecture", 8, _string("llama"))], [
+            ("bad", (0,), 0, 0),
+        ]))
+        with self.assertRaisesRegex(ValueError, "invalid dimension"):
+            inspect_gguf(invalid)
+        too_many = b"GGUF" + struct.pack("<IQQ", 3, 100001, 0)
+        with self.assertRaisesRegex(ValueError, "tensor count"):
+            inspect_gguf(self.write(too_many))
 
     def test_explicit_key_length_takes_precedence(self):
         path = self.write(_gguf([
