@@ -185,7 +185,7 @@ def inspect_gguf(path):
                     tensor_payload_bytes += payload_bytes
                     tensor_payload_parameter_count += parameters
             header_bytes_read = stream.tell()
-            tensor_data_offset = ((header_bytes_read + alignment - 1) // alignment) * alignment
+            tensor_data_offset = ((header_bytes_read + alignment - 1) // alignment) * alignment if tensor_count else None
             if tensor_count and tensor_data_offset > file_size:
                 raise ValueError("GGUF tensor data section begins beyond the end of the file")
     except FileNotFoundError as exc:
