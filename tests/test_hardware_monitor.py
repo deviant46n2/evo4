@@ -35,7 +35,7 @@ class HardwareMonitorTests(unittest.TestCase):
     def test_ram_probe_does_not_treat_missing_swap_free_as_zero(self):
         with tempfile.TemporaryDirectory() as root:
             meminfo = Path(root) / "meminfo"
-            meminfo.write_text("MemTotal: 1024 kB\\nMemAvailable: 512 kB\\nSwapTotal: 2048 kB\\n")
+            meminfo.write_text("MemTotal: 1024 kB\nMemAvailable: 512 kB\nSwapTotal: 2048 kB\n")
             result = _ram(meminfo)
         self.assertEqual(result["swap_total_bytes"], 2048 * 1024)
         self.assertIsNone(result["swap_available_bytes"])
