@@ -149,6 +149,11 @@ def build_managed_runtime_router(connection, lock):
         if datetime.now(timezone.utc) >= proposal["expires_at"]:
             raise HTTPException(status_code=409, detail="Runtime proposal expired; create a new proposal")
         spec = proposal["payload"]
+        fingerprint = hashlib.sha256(
+            json.dumps(spec, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        if fingerprint != proposal["fingerprint"]:
+            raise HTTPException(status_code=409, detail="Runtime proposal integrity check failed")
         with lock:
             row = connection.execute(
                 "SELECT updated_at FROM runtime_profiles WHERE id=?", (spec["profile_id"],)
@@ -181,5 +186,4 @@ def build_managed_runtime_router(connection, lock):
         with lock:
             return {"results": service.recover(), "items": service.list()}
 
-    router.state = {"service": service, "proposals": proposals}
     return router
