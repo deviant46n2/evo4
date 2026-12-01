@@ -1720,10 +1720,14 @@ function RuntimeProfilesPanel() {
   const projectionContexts=[8192,16384,32768,65536,102400,131072];
   const currentContext=Number(form.context_size);
   if(Number.isSafeInteger(currentContext)&&currentContext>0&&!projectionContexts.includes(currentContext))projectionContexts.push(currentContext);
+  const residentVramMib=Number(form.resident_vram_mib);
+  const residentVramValid=form.resident_vram_mib.trim()!==""&&Number.isSafeInteger(residentVramMib)&&residentVramMib>=0;
   const kvProjections=projectionValid?projectionContexts.sort((a,b)=>a-b).map(context=>{
     const bytes=BigInt(context)*BigInt(projectionInputs[0])*BigInt(projectionInputs[1])*BigInt(projectionInputs[2])*BigInt(projectionInputs[3]+projectionInputs[4]);
     const mibValue=Number(bytes)/1048576*1.15;
-    return {context,mib:Number.isFinite(mibValue)?mibValue:null};
+    const kvMib=Number.isFinite(mibValue)?mibValue:null;
+    const combinedMib=residentVramValid&&kvMib!=null?residentVramMib+kvMib:null;
+    return {context,kvMib,combinedMib:Number.isFinite(combinedMib)?combinedMib:null};
   }):[];
   const budget=(key:"resident_vram_mib"|"estimated_ram_mib",label:string)=><label>{label}<input type="number" min="0" max="1000000" step="1" value={form[key]} disabled={busy} onChange={event=>update(key,event.target.value)} placeholder="Required for admission"/></label>;
   return <section className="workspace-panel">
@@ -1769,13 +1773,14 @@ function RuntimeProfilesPanel() {
       <strong>KV cache context planner</strong>
       <span>Estimated cache allocation at common context lengths, using the current architecture and K/V element sizes.</span>
       <div className="process-table">
-        <div className="process-row process-header"><span>Context</span><span>KV cache estimate</span></div>
+        <div className="process-row process-header"><span>Context</span><span>KV cache</span><span>Profile budget + KV</span></div>
         {kvProjections.map(item=><div className="process-row" key={item.context}>
           <strong>{item.context.toLocaleString()} tokens{item.context===currentContext?" · current":""}</strong>
-          <span>{item.mib==null?"Outside numeric range":mib(item.mib)}</span>
+          <span>{item.kvMib==null?"Outside numeric range":mib(item.kvMib)}</span>
+          <span>{item.combinedMib==null?"Set resident VRAM budget":mib(item.combinedMib)}</span>
         </div>)}
       </div>
-      <small>KV cache only, with the existing 15% safety margin. K/V bytes per element come from the profile; KV type labels are not decoded for quantization-block overhead. This excludes model weights, runtime buffers, CUDA allocations, fragmentation, and offload effects; it is not a fit or VRAM-residency claim. Context lengths above the model's trained context may not be usable.</small>
+      <small>KV cache uses the existing 15% safety margin. “Profile budget + KV” adds the user-entered resident model VRAM estimate (excluding KV) to that projection; it is a planning sum, not a measured allocation or fit guarantee. K/V bytes per element come from the profile; KV type labels are not decoded for quantization-block overhead. Runtime buffers, CUDA allocations, fragmentation, and offload effects are excluded. Context lengths above the model's trained context may not be usable.</small>
     </div>}
     {estimate&&<div className="budget-recommendation">
       <strong>Fit assessment: {estimate.assessment}</strong>
