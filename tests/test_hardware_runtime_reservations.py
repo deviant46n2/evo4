@@ -54,6 +54,28 @@ class ManagedRuntimeReservationTests(unittest.TestCase):
         self.assertGreater(
             row["last_decision"].get("observed_vram_free_mib") or 0, 0)
 
+    def test_running_finite_job_remains_in_capacity_accounting(self):
+        first = create_job(self.db, {
+            "name": "already running",
+            "estimated_vram_mib": 3000,
+            "estimated_ram_mib": 1024,
+        })
+        self.assertEqual(
+            next(item for item in dispatch_jobs(self.db, self.sample)["jobs"]
+                 if item["id"] == first["id"])["status"],
+            "reserved",
+        )
+        self.assertEqual(start_job(self.db, first["id"])["status"], "running")
+        competing = create_job(self.db, {
+            "name": "competing workload",
+            "estimated_vram_mib": 12000,
+            "estimated_ram_mib": 1024,
+        })
+        result = dispatch_jobs(self.db, self.sample)
+        row = next(item for item in result["jobs"] if item["id"] == competing["id"])
+        self.assertEqual(row["status"], "queued")
+        self.assertEqual(row["last_decision"]["decision"], "defer")
+
     def test_stale_telemetry_fails_closed_without_reservation(self):
         sample = dict(self.sample)
         sample["sampled_at"] = "2020-01-01T00:00:00+00:00"
