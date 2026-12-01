@@ -192,6 +192,6 @@ Historical PSI samples are now persisted with experiment resource measurements a
 
 ## Hardware Intelligence v21: GPU operating-state telemetry
 
-When supported by the installed NVIDIA driver, the Hardware workspace now reports current graphics and memory clocks, configured power limit, and active clock-throttle reason. These fields use a separate optional `nvidia-smi` query: unsupported driver fields remain unknown and cannot suppress the primary GPU utilization, memory, temperature, or process readings. The data is observational; Evo does not change clocks, power limits, or fan settings.
+When supported by the installed NVIDIA driver, the Hardware workspace now reports current graphics and memory clocks, configured power limit, and active clock-event reason. It tries the current `clocks_event_reasons.active` field first and falls back to the legacy `clocks_throttle_reasons.active` spelling for older drivers. These fields use a separate optional `nvidia-smi` query: unsupported driver fields remain unknown and cannot suppress the primary GPU utilization, memory, temperature, or process readings. The data is observational; Evo does not change clocks, power limits, or fan settings.
 
 GPU graphics and memory clocks and the configured GPU power limit are also retained in experiment resource samples, with nullable migrations for existing ResultsDB files. Hardware history charts expose both clock series so experiment performance can be compared against operating frequency over time.
