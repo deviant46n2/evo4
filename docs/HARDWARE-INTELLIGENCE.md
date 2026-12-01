@@ -13,7 +13,7 @@ Runtime discovery and resource estimates are read-only. Runtime profiles and sch
 
 ## Limitations
 
-Discovery and telemetry are Linux/NVIDIA-oriented. Architecture values must be accurate; GGUF metadata parsing is not implemented. Model-file size is not equivalent to VRAM residency. Profiles are records, not automatically applied configurations. Experiment aggregates remain the source of measured throughput, TTFT and resource comparisons.
+Discovery and telemetry are Linux/NVIDIA-oriented. Architecture values must be accurate. GGUF inspection reads bounded header metadata and tensor descriptors only. Model-file size is not equivalent to VRAM residency. Profiles are records, not automatically applied configurations. Experiment aggregates remain the source of measured throughput, TTFT and resource comparisons.
 
 
 ## Hardware Intelligence v2: persistent workload scheduler
@@ -122,3 +122,10 @@ Runtime profiles may now store an optional expected CPU demand in core equivalen
 Saved runtime profiles can inspect a user-specified local GGUF file. The inspector reads a bounded header only (maximum 16 MiB), validates the GGUF magic/version and metadata structure, and extracts architecture, layer count, KV-head count, and head dimension when present or safely derivable. It does not read tensor payloads, modify the file, or persist profile changes. The Hardware UI presents results for explicit review; applying them changes only the unsaved editor fields, and the user must save the profile separately.
 
 The GGUF trained context length is displayed as reference metadata and is never substituted for the runtime's active context setting. KV cache element types, resident VRAM, host RAM, CPU demand, offload distribution, and actual fit are not inferred. Missing architecture values remain unknown. Inspection is read-only and does not start, stop, attach to, or reconfigure any inference process.
+
+
+## Hardware Intelligence v11: GGUF tensor inventory
+
+GGUF inspection now includes a bounded read of the tensor directory (not tensor payloads). It reports the model file size, exact parameter count derived from tensor shapes, and per-tensor-type counts and parameter shares for the largest 16 type groups. Known GGML type identifiers are given readable names; unknown identifiers remain explicit numeric labels.
+
+The tensor inventory is descriptive, not a weight-memory or VRAM estimator. It does not decode quantized blocks, calculate packed tensor byte sizes, infer GPU offload, or claim a runtime memory footprint. Tensor names and offsets are parsed only as structural fields and are not returned. The existing 16 MiB header limit and 100,000-tensor limit bound inspection work. Inspection remains read-only and requires explicit user review before any profile editor fields are applied.
