@@ -1412,7 +1412,46 @@ class ExecutionRecoveryTests(unittest.TestCase):
         }):
             result = list_interrupted_execution_reconciliation(self.db)
         self.assertEqual(result["items"][0]["scheduler_job_status"], "reserved")
+        self.assertEqual(result["items"][0]["scheduler_capacity_state"], "held_reserved")
         self.assertTrue(result["items"][0]["scheduler_capacity_held"])
+        self.assertEqual(result["items"][0]["scheduler_reserved_resources"]["estimated_ram_mib"], 128)
+
+
+
+    def test_interrupted_execution_reconciliation_does_not_claim_capacity_for_nonheld_jobs(self):
+        results = []
+        for status in ("queued", "cancelled", "completed", "failed"):
+            job = self.reserve("reconcile-" + status)
+            record = self.register(job)
+            self.db.execute("UPDATE workload_jobs SET status=? WHERE id=?", (status, job["id"]))
+            self.db.execute(
+                "UPDATE workload_executions SET status='interrupted' WHERE id=?",
+                (record["id"],),
+            )
+            self.db.commit()
+        with patch("evo_experiments.execution.inspect_persisted_keeper_group", return_value={
+            "status": "identity_missing", "members": [], "complete": False,
+        }):
+            result = list_interrupted_execution_reconciliation(self.db, limit=20)
+        by_status = {item["scheduler_job_status"]: item for item in result["items"]}
+        for status in ("queued", "cancelled", "completed", "failed"):
+            self.assertFalse(by_status[status]["scheduler_capacity_held"])
+            self.assertEqual(by_status[status]["scheduler_capacity_state"], "not_held")
+            self.assertEqual(by_status[status]["scheduler_reserved_resources"], {})
+
+    def test_interrupted_execution_reconciliation_reports_missing_job_without_capacity(self):
+        job = self.reserve("reconcile-missing-job")
+        record = self.register(job)
+        self.db.execute("UPDATE workload_executions SET status='interrupted',job_id='missing-job' WHERE id=?", (record["id"],))
+        self.db.commit()
+        with patch("evo_experiments.execution.inspect_persisted_keeper_group", return_value={
+            "status": "identity_missing", "members": [], "complete": False,
+        }):
+            result = list_interrupted_execution_reconciliation(self.db)
+        item = result["items"][0]
+        self.assertIsNone(item["scheduler_job_status"])
+        self.assertEqual(item["scheduler_capacity_state"], "job_missing")
+        self.assertFalse(item["scheduler_capacity_held"])
 
 
 
