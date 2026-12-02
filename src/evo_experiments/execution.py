@@ -40,6 +40,9 @@ CREATE TABLE IF NOT EXISTS workload_executions (
  timeout_seconds INTEGER NOT NULL,
  pid INTEGER,
  process_group_id INTEGER,
+ keeper_started_ticks INTEGER,
+ keeper_exe_device INTEGER,
+ keeper_exe_inode INTEGER,
  process_started_at TEXT,
  started_at TEXT,
  finished_at TEXT,
@@ -67,6 +70,59 @@ INDEX_STATEMENTS = (
 
 def _now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _read_process_identity(pid, proc_root="/proc"):
+    """Read stable Linux process identity fields needed for safe later verification."""
+    try:
+        with open(os.path.join(proc_root, str(int(pid)), "stat"), "r", encoding="ascii") as handle:
+            stat = handle.read()
+        if ")" not in stat:
+            return None
+        parts = stat.rsplit(")", 1)[-1].split()
+        # starttime is field 22 in procfs stat; state is field 3.
+        if len(parts) <= 19 or parts[0] == "Z":
+            return None
+        process_group_id = int(parts[2])
+        started_ticks = int(parts[19])
+        executable = os.stat(os.path.join(proc_root, str(int(pid)), "exe"))
+        return {
+            "pid": int(pid),
+            "process_group_id": process_group_id,
+            "started_ticks": started_ticks,
+            "exe_device": int(executable.st_dev),
+            "exe_inode": int(executable.st_ino),
+        }
+    except (OSError, TypeError, ValueError, IndexError):
+        return None
+
+
+def _verify_persisted_keeper_identity(record, proc_root="/proc"):
+    """Verify the recorded process-group leader without relying on PID/PGID alone."""
+    if not isinstance(record, dict):
+        return False
+    try:
+        keeper_pid = int(record.get("process_group_id"))
+        expected = (
+            int(record.get("keeper_started_ticks")),
+            int(record.get("keeper_exe_device")),
+            int(record.get("keeper_exe_inode")),
+        )
+    except (TypeError, ValueError):
+        return False
+    if keeper_pid <= 0 or any(value < 0 for value in expected):
+        return False
+    current = _read_process_identity(keeper_pid, proc_root=proc_root)
+    return bool(
+        current
+        and current["pid"] == keeper_pid
+        and current["process_group_id"] == keeper_pid
+        and (
+            current["started_ticks"],
+            current["exe_device"],
+            current["exe_inode"],
+        ) == expected
+    )
 
 def _migrate_execution_schema(connection):
     columns = {row[1]: row for row in connection.execute("PRAGMA table_info(workload_executions)").fetchall()}
@@ -159,6 +215,9 @@ def initialize_execution(connection):
                 ("execution_specification_sha256", "TEXT"),
                 ("resource_measurements_json", "TEXT NOT NULL DEFAULT '{}'"),
                 ("process_group_id", "INTEGER"),
+                ("keeper_started_ticks", "INTEGER"),
+                ("keeper_exe_device", "INTEGER"),
+                ("keeper_exe_inode", "INTEGER"),
             ]
             for column, definition in additions:
                 if column not in columns:
@@ -1095,6 +1154,19 @@ def run_execution(connection, lock, execution_id):
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             process_group=0, env=env, close_fds=True)
         group_pid = keeper.pid
+        keeper_identity = _read_process_identity(group_pid)
+        if keeper_identity is None or keeper_identity["process_group_id"] != group_pid:
+            raise RuntimeError("Could not establish the legacy keeper's process identity")
+        # Commit the keeper identity before launching the workload. A restart
+        # can then distinguish a verified process-group leader from a reused PID.
+        _persist(
+            connection, lock, execution_id,
+            status="launching",
+            process_group_id=group_pid,
+            keeper_started_ticks=keeper_identity["started_ticks"],
+            keeper_exe_device=keeper_identity["exe_device"],
+            keeper_exe_inode=keeper_identity["exe_inode"],
+        )
         process = subprocess.Popen(
             record["argv"], cwd=str(working_directory), shell=False,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -1106,7 +1178,10 @@ def run_execution(connection, lock, execution_id):
         process._evo_cleanup_done = False
         process._evo_cleanup_error = None
         _persist(connection, lock, execution_id, status="running", pid=process.pid,
-                 process_group_id=group_pid, started_at=started, process_started_at=started)
+                 process_group_id=group_pid, started_at=started, process_started_at=started,
+                 keeper_started_ticks=keeper_identity["started_ticks"],
+                 keeper_exe_device=keeper_identity["exe_device"],
+                 keeper_exe_inode=keeper_identity["exe_inode"])
         with lock:
             current = get_execution(connection, execution_id)
         if current is not None and current.get("cancel_requested"):
