@@ -238,6 +238,17 @@ class HardwareApiTests(unittest.TestCase):
         )
         self.assertEqual(cleared, 200)
 
+        # Origin-less loopback clients are local API callers, not browser
+        # cross-origin requests; retain compatibility for CLI and test clients.
+        local_mutation, _headers, _body = self._asgi_request(
+            "POST", "/api/v1/demo/seed",
+        )
+        self.assertEqual(local_mutation, 200)
+        local_clear, _headers, _body = self._asgi_request(
+            "DELETE", "/api/v1/demo/seed",
+        )
+        self.assertEqual(local_clear, 200)
+
     def test_managed_runtime_proposal_requires_confirmation_and_holds_reservation_until_stop(self):
         from evo_core.managed_runtime_api import RuntimeLaunchProposal, RuntimeLaunchConfirmation
         from fastapi import HTTPException
