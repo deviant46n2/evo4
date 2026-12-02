@@ -226,6 +226,8 @@ class RuntimeProfileInput(BaseModel):
     model: str = Field(default="", max_length=200)
     model_file: str = Field(default="", max_length=1000)
     runtime: str = Field(default="", max_length=100)
+    executable_path: str = Field(default="", max_length=4096)
+    allowed_arguments: list[str] = Field(default_factory=list, max_items=127)
     context_size: int | None = Field(default=None, ge=1, le=10000000)
     layers: int | None = Field(default=None, ge=1, le=10000)
     kv_heads: int | None = Field(default=None, ge=1, le=10000)
