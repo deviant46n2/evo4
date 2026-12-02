@@ -113,6 +113,12 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         recovered_service = ManagedRuntimeLifecycle(self.db)
         stopped = recovered_service.stop(record["id"], grace_seconds=0.1)
         self.assertEqual(stopped["status"], "stopped")
+        # The original service still has its own observer; an idempotent stop
+        # must drain it even though another service already made the row terminal.
+        original_monitor = self.service._health_monitors[record["id"]][1]
+        self.service.stop(record["id"])
+        self.assertFalse(original_monitor.is_alive())
+        self.assertNotIn(record["id"], self.service._health_monitors)
         # The original API process owns these Popen handles in this in-process test;
         # after a real API restart, the OS reaps its former children automatically.
         self.service._children[record["id"]].wait(timeout=3)
