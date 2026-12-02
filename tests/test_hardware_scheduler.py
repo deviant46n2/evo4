@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import tempfile
 from pathlib import Path
@@ -8,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from evo_experiments.scheduler import (
     LEASE_SECONDS, TELEMETRY_MAX_AGE_SECONDS, cancel_job, create_job, dispatch_jobs, finish_job, list_decision_history,
     initialize_scheduler, list_jobs, start_job, SCHEMA, reserve_runtime_resources,
+    reconcile_runtime_reservations,
 )
 from evo_experiments.intelligence import initialize_profiles, save_profile, kv_cache_estimate_mib
 from evo_experiments.runtime_lifecycle import initialize_runtime_lifecycle
@@ -466,6 +468,63 @@ class WorkloadSchedulerTests(unittest.TestCase):
             (runtime_id, estimate, 1024, 1.0, "{}", "active", stamp),
         )
         self.db.commit()
+
+    def test_runtime_reservation_reconciliation_releases_only_proven_orphans_and_terminals(self):
+        initialize_runtime_lifecycle(self.db)
+        stamp = self.now.isoformat()
+        reservations = (
+            ("orphan-before-runtime-row",),
+            ("active-runtime",),
+            ("verified-stopped-runtime",),
+            ("terminal-without-stop-evidence",),
+        )
+        for (runtime_id,) in reservations:
+            self.db.execute(
+                """INSERT INTO managed_runtime_reservations
+                   (runtime_id,estimated_vram_mib,estimated_ram_mib,estimated_cpu_cores,
+                    decision_json,status,created_at)
+                   VALUES (?,?,?,?,?,?,?)""",
+                (runtime_id, 1000, 512, 1.0, "{}", "active", stamp),
+            )
+        runtime_rows = (
+            ("active-runtime", "running", None),
+            ("verified-stopped-runtime", "stopped", stamp),
+            ("terminal-without-stop-evidence", "stopped", None),
+        )
+        for runtime_id, status, stopped_at in runtime_rows:
+            self.db.execute(
+                """INSERT INTO managed_runtimes
+                   (id,name,argv_json,working_directory,status,created_at,updated_at,stopped_at)
+                   VALUES (?,?,?,?,?,?,?,?)""",
+                (runtime_id, "managed", "[]", str(Path.cwd().resolve()),
+                 status, stamp, stamp, stopped_at),
+            )
+        self.db.commit()
+
+        result = reconcile_runtime_reservations(self.db, now=self.now)
+
+        self.assertEqual(result, {
+            "status": "complete", "released_orphans": 1,
+            "released_terminal": 1, "retained": 2,
+        })
+        states = {
+            row["runtime_id"]: row
+            for row in self.db.execute(
+                "SELECT * FROM managed_runtime_reservations"
+            ).fetchall()
+        }
+        self.assertEqual(states["orphan-before-runtime-row"]["status"], "released")
+        self.assertEqual(
+            json.loads(states["orphan-before-runtime-row"]["reconciliation_json"])["basis"],
+            "runtime_record_absent_before_spawn",
+        )
+        self.assertEqual(states["verified-stopped-runtime"]["status"], "released")
+        self.assertEqual(
+            json.loads(states["verified-stopped-runtime"]["reconciliation_json"])["basis"],
+            "terminal_runtime_record_after_verified_group_cleanup",
+        )
+        self.assertEqual(states["active-runtime"]["status"], "active")
+        self.assertEqual(states["terminal-without-stop-evidence"]["status"], "active")
 
     def test_runtime_admission_subtracts_attributed_managed_gpu_memory(self):
         self._active_runtime_reservation(estimate=14000)
