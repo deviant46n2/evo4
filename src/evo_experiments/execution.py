@@ -1503,9 +1503,21 @@ def list_interrupted_execution_reconciliation(connection, limit=50, proc_root="/
         observed_at = _now()
         job = get_job(connection, record.get("job_id")) if record.get("job_id") else None
         job_status = job.get("status") if job else None
-        capacity_held = bool(job and job_status in {"reserved", "running"})
+        # Match scheduler._expire_reservations semantics without mutating the
+        # job row: an expired reserved lease is no longer counted by admission,
+        # even if its lazy-reap status update has not happened yet.
+        lease_expires_at = job.get("lease_expires_at") if job else None
+        reservation_expired = bool(
+            job and job_status == "reserved" and lease_expires_at
+            and lease_expires_at <= _now()
+        )
+        capacity_held = bool(
+            job and (job_status == "running" or
+                     (job_status == "reserved" and not reservation_expired))
+        )
         capacity_state = (
             "held_running" if job_status == "running" else
+            "reservation_expired_pending_reap" if reservation_expired else
             "held_reserved" if job_status == "reserved" else
             "not_held" if job else "job_missing"
         )
