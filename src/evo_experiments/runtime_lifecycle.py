@@ -120,8 +120,13 @@ def _live_group_members(group_id, proc_root="/proc"):
             continue
         try:
             stat = _proc_stat(int(entry.name), proc_root)
-        except (OSError, ValueError, TypeError):
+        except FileNotFoundError:
+            # A process can exit after the directory listing but before stat is read.
             continue
+        except (OSError, ValueError, TypeError):
+            # Permission failures and malformed proc entries make the scan
+            # inconclusive. Never interpret an unreadable PID as an empty group.
+            return None
         if stat["pgrp"] == int(group_id) and stat["state"] != "Z":
             members.append(int(entry.name))
     return members
