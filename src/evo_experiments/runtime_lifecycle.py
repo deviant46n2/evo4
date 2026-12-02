@@ -525,6 +525,8 @@ class ManagedRuntimeLifecycle:
         monitor = self._health_monitors.pop(runtime_id, None)
         if monitor is not None:
             monitor[0].set()
+            if monitor[1] is not threading.current_thread():
+                monitor[1].join(timeout=1.0)
         if not _verify_guardian(record, self.proc_root):
             with self.lock:
                 self.connection.execute(
