@@ -438,6 +438,10 @@ def reserve_runtime_resources(connection, runtime_id, estimates, sample, *, sour
             "estimated_vram_mib":float(vram), "estimated_ram_mib":float(ram),
             "estimated_cpu_cores":float(cpu) if cpu is not None else None})
         decision["telemetry_fresh"], decision["telemetry_age_seconds"] = fresh, age
+        decision["managed_runtime_accounting"] = {
+            "vram": runtime_vram,
+            "ram": runtime_ram,
+        }
         if not fresh:
             decision["decision"], decision["reasons"] = "unknown", [reason]
         if decision["decision"] != "allow":
