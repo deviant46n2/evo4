@@ -506,6 +506,8 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         )
         self.created.append(record["id"])
         self.assertEqual(events, ["guardian", "child"])
+        service.close_health_monitors()
+        service.stop(record["id"], grace_seconds=0.1)
 
     def test_keyboard_interrupt_during_child_launch_cleans_up_durable_guardian(self):
         calls = []
@@ -545,6 +547,7 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         self.assertIn("threading.Event().wait()", captured[0])
         self.assertNotIn("sleep(1000000)", captured[0])
         service.close_health_monitors()
+        service.stop(record["id"], grace_seconds=0.1)
 
 
     def test_close_health_monitors_waits_for_inflight_database_check(self):

@@ -1471,6 +1471,15 @@ def run_execution(connection, lock, execution_id):
     finally:
         if process is not None:
             _bounded_group_cleanup(process, send_sigterm=True, grace_seconds=1.0)
+            # Close pipe handles to avoid ResourceWarnings when drain threads
+            # have not started (e.g. _persist failed before reaching them) or
+            # have not finished by the time run_execution returns.
+            for pipe in (process.stdout, process.stderr):
+                if pipe is not None:
+                    try:
+                        pipe.close()
+                    except Exception:
+                        pass
         elif keeper is not None:
             _cleanup_keeper(keeper=keeper)
 
