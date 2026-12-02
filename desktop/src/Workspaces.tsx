@@ -1522,10 +1522,12 @@ function ExecutionReconciliationPanel() {
     setBusy(true);setError("");
     try {
       const result=await api<ExecutionReconciliationResponse>("/hardware/executions/reconciliation?limit=50");
-      if(!result||!Array.isArray(result.items)||!Number.isInteger(result.total)||
+      if(!result||result.read_only!==true||result.automatic_resolution!==false||
+        !Array.isArray(result.items)||!Number.isInteger(result.total)||
         result.items.some(item=>!item||typeof item.execution_id!=="string"||
           typeof item.ownership_observation!=="string"||typeof item.operator_guidance!=="string"||
-          !Array.isArray(item.observed_members)||typeof item.scheduler_capacity_held!=="boolean")) {
+          !Array.isArray(item.observed_members)||typeof item.scheduler_capacity_held!=="boolean"||
+          item.resolution_allowed!==false)) {
         throw new Error("Execution reconciliation returned an invalid evidence payload.");
       }
       setData(result);
