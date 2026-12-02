@@ -434,6 +434,47 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         service.close_health_monitors()
 
 
+    def test_close_health_monitors_waits_for_inflight_database_check(self):
+        from evo_experiments import runtime_lifecycle as lifecycle_module
+
+        record = self.start_sleep()
+        entered = threading.Event()
+        release = threading.Event()
+        close_finished = threading.Event()
+        original_verify = lifecycle_module._verify_guardian
+
+        def blocked_verify(*args, **kwargs):
+            entered.set()
+            if not release.wait(3):
+                raise AssertionError("test did not release blocked health check")
+            return original_verify(*args, **kwargs)
+
+        lifecycle_module._verify_guardian = blocked_verify
+        closer = None
+        try:
+            self.assertTrue(entered.wait(3), "health monitor did not enter identity verification")
+
+            def close_observers():
+                self.service.close_health_monitors()
+                close_finished.set()
+
+            closer = threading.Thread(target=close_observers)
+            closer.start()
+            self.assertFalse(
+                close_finished.wait(0.1),
+                "observer shutdown returned while a health check was still in flight",
+            )
+            release.set()
+            closer.join(3)
+            self.assertFalse(closer.is_alive(), "observer shutdown did not drain the health check")
+            self.assertTrue(close_finished.is_set())
+            self.assertEqual(self.service.get(record["id"])["status"], "running")
+        finally:
+            release.set()
+            if closer is not None:
+                closer.join(3)
+            lifecycle_module._verify_guardian = original_verify
+
     def test_close_health_monitors_drains_threads_without_stopping_runtime(self):
         record = self.start_sleep()
         monitor = self.service._health_monitors[record["id"]][1]
