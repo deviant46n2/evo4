@@ -596,6 +596,10 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
         total = sample.get("gpu_memory_total_mib")
         used = sample.get("gpu_memory_used_mib")
         effective = dict(sample)
+        # Preserve the raw host observation separately from projected admission
+        # usage, which includes unconsumed scheduler reservations.
+        if isinstance(used, (int, float)) and not isinstance(used, bool) and math.isfinite(used):
+            effective["host_gpu_memory_used_mib"] = used
         runtime_vram = _runtime_vram_accounting(connection, sample)
         runtime_ram = _runtime_ram_accounting(connection, sample, now_dt)
         # Running managed processes are already present in host-wide GPU usage.
@@ -695,7 +699,7 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
             if profile_evidence is not None:
                 decision["runtime_profile"] = profile_evidence
             capacity_snapshot = _finite_snapshot(effective, (
-                "gpu_memory_total_mib","gpu_memory_used_mib",
+                "gpu_memory_total_mib","gpu_memory_used_mib","host_gpu_memory_used_mib",
                 "ram_available_bytes","ram_used_percent",
                 "gpu_temperature_c","gpu_utilization_percent",
                 "cpu_utilization_percent","cpu_logical_cores","scheduler_reserved_vram_mib",
