@@ -69,7 +69,7 @@ The API is loopback-only today, but that is not a reason to omit approval or req
 
 ### Browser request integrity
 
-Every unsafe HTTP method requires `X-Evo-Request: 1`. If an `Origin` header is present, it must match the explicit local Evo UI origin allowlist; CORS preflight permits the custom header only for those origins. This blocks cross-site browser forms and scripts from invoking body-less or JSON mutation routes. The marker is a CSRF control, not a secret or authentication token, and does not defend against another process running as the same local user.
+Every unsafe HTTP method requires `X-Evo-Request: 1` when browser request metadata is present. If an `Origin` header is present, it must match the explicit local Evo UI origin allowlist. A `Sec-Fetch-Site: cross-site` request is rejected even if `Origin` is absent, and any request carrying `Origin` or `Sec-Fetch-Site` must carry the marker. CORS preflight permits the custom header only for approved UI origins. Origin-less local clients without Fetch Metadata remain compatible. The marker is a CSRF control, not a secret or authentication token, and does not defend against another process running as the same local user.
 
 ## Interrupted execution reconciliation
 
