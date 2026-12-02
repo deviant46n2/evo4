@@ -1485,5 +1485,31 @@ class ExecutionRecoveryTests(unittest.TestCase):
 
 
 
+    def test_interrupted_execution_reconciliation_excludes_expired_reserved_lease_without_reaping_it(self):
+        job = self.reserve("reconcile-expired-reservation")
+        record = self.register(job)
+        self.db.execute(
+            "UPDATE workload_executions SET status='launch_uncertain' WHERE id=?",
+            (record["id"],),
+        )
+        self.db.execute(
+            "UPDATE workload_jobs SET lease_expires_at='2000-01-01T00:00:00+00:00' WHERE id=?",
+            (job["id"],),
+        )
+        self.db.commit()
+        with patch("evo_experiments.execution.inspect_persisted_keeper_group", return_value={
+            "status": "identity_missing", "members": [], "complete": False,
+        }):
+            result = list_interrupted_execution_reconciliation(self.db)
+        item = result["items"][0]
+        self.assertEqual(item["scheduler_job_status"], "reserved")
+        self.assertEqual(item["scheduler_capacity_state"], "reservation_expired_pending_reap")
+        self.assertFalse(item["scheduler_capacity_held"])
+        self.assertEqual(item["scheduler_reserved_resources"], {})
+        # The reconciliation endpoint must not perform the scheduler's lazy reap.
+        self.assertEqual(get_job(self.db, job["id"])["status"], "reserved")
+
+
+
 if __name__ == "__main__":
     unittest.main()
