@@ -61,6 +61,10 @@ def build_managed_runtime_router(connection, lock):
     with lock:
         service.recover()
 
+    # Drain read-only health observers before the application closes the shared
+    # lab database. Managed child processes and their durable guardians survive.
+    router.add_event_handler("shutdown", service.close_health_monitors)
+
     proposal_lock = threading.RLock()
     proposals = {}
 
