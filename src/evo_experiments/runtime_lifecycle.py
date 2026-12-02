@@ -191,16 +191,80 @@ class ManagedRuntimeLifecycle:
 
     def __init__(self, connection, lock=None, popen=subprocess.Popen,
                  proc_root="/proc", startup_grace_seconds=0.25,
-                 reserve_resources=None, release_resources=None):
+                 reserve_resources=None, release_resources=None,
+                 health_check_interval_seconds=0.25):
         self.connection = connection
         self.lock = lock or threading.RLock()
         self.popen = popen
         self.proc_root = proc_root
         self.startup_grace_seconds = max(0.05, min(float(startup_grace_seconds), 2.0))
+        self.health_check_interval_seconds = max(
+            0.05, min(float(health_check_interval_seconds), 5.0))
         self.reserve_resources = reserve_resources
         self.release_resources = release_resources
         self._guardians = {}
         self._children = {}
+        self._health_monitors = {}
+
+    def check_runtime_health(self, runtime_id):
+        """Refresh one running runtime's persisted process-identity evidence.
+
+        This is observation only: a missing or unverifiable child/guardian moves
+        the record to recovery_required but never signals a process or releases
+        its durable reservation.
+        """
+        with self.lock:
+            row = self.connection.execute(
+                "SELECT * FROM managed_runtimes WHERE id=?", (runtime_id,)
+            ).fetchone()
+        if row is None or row["status"] != "running":
+            return None
+        record = dict(row)
+        guardian_valid = _verify_guardian(record, self.proc_root)
+        runtime_valid = guardian_valid and _verify_runtime_process(record, self.proc_root)
+        if guardian_valid and runtime_valid:
+            return "running"
+        reason = (
+            "Guardian identity could not be verified during runtime health monitoring; "
+            "no process action was taken and the resource reservation remains held."
+            if not guardian_valid else
+            "Runtime process exited or its identity could not be verified; "
+            "the process group was not assumed empty, no process action was taken, "
+            "and the resource reservation remains held."
+        )
+        with self.lock:
+            cursor = self.connection.execute(
+                """UPDATE managed_runtimes SET status='recovery_required',
+                   updated_at=?,error=? WHERE id=? AND status='running'""",
+                (_now(), reason, runtime_id),
+            )
+            self.connection.commit()
+        return "recovery_required" if cursor.rowcount == 1 else None
+
+    def _start_health_monitor(self, runtime_id):
+        existing = self._health_monitors.get(runtime_id)
+        if existing is not None and existing.is_alive():
+            return
+        stop_event = threading.Event()
+        self._health_monitors[runtime_id] = stop_event
+
+        def monitor():
+            try:
+                while not stop_event.wait(self.health_check_interval_seconds):
+                    result = self.check_runtime_health(runtime_id)
+                    if result != "running":
+                        return
+            finally:
+                if self._health_monitors.get(runtime_id) is stop_event:
+                    self._health_monitors.pop(runtime_id, None)
+
+        thread = threading.Thread(
+            target=monitor, name="evo-runtime-health-" + runtime_id[:12],
+            daemon=True,
+        )
+        # Keep the event as the registry value; the thread is daemonized and
+        # exits on state transition or explicit stop.
+        thread.start()
 
     def list(self, limit=100):
         bounded = min(max(int(limit), 1), 200)
@@ -332,6 +396,7 @@ class ManagedRuntimeLifecycle:
                 self.connection.commit()
             self._guardians[runtime_id] = guardian
             self._children[runtime_id] = child
+            self._start_health_monitor(runtime_id)
             return self.get(runtime_id)
         except BaseException as exc:
             # Cancellation (KeyboardInterrupt/SystemExit) must also clean up.
@@ -422,12 +487,16 @@ class ManagedRuntimeLifecycle:
             runtime_valid = guardian_valid and _verify_runtime_process(record, self.proc_root)
             if runtime_valid:
                 with self.lock:
-                    self.connection.execute(
+                    cursor = self.connection.execute(
                         "UPDATE managed_runtimes SET status='running',updated_at=?,error='' WHERE id=? AND status='recovery_required'",
                         (_now(), record["id"]),
                     )
                     self.connection.commit()
-                result = "running"
+                if cursor.rowcount == 1:
+                    self._start_health_monitor(record["id"])
+                    result = "running"
+                else:
+                    result = "recovery_required"
             else:
                 # No signal, attach, retry, or relaunch when either identity is uncertain.
                 reason = ("Runtime process is no longer present in its owned group; "
@@ -454,6 +523,9 @@ class ManagedRuntimeLifecycle:
         record = dict(row)
         if record["status"] in TERMINAL:
             return _decode(row)
+        monitor = self._health_monitors.pop(runtime_id, None)
+        if monitor is not None:
+            monitor.set()
         if not _verify_guardian(record, self.proc_root):
             with self.lock:
                 self.connection.execute(
