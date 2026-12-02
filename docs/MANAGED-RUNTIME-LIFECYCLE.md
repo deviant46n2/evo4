@@ -42,7 +42,7 @@ The internal lifecycle service's `authorized=True` parameter is not an authoriza
 
 The API must expose a proposal/confirmation flow:
 - Proposal validates the launch specification, working directory, resource profile, and current admission evidence without launching anything.
-- The response contains a short-lived opaque proposal ID, a bounded human-readable command summary, resource estimates, admission decision/reasons, and the exact configuration fingerprint being approved. It never returns secrets or a reusable arbitrary authorization token.
+- The response contains a short-lived opaque proposal ID, a bounded human-readable command summary, resource estimates, admission decision/reasons, and the exact configuration fingerprint being approved. It never returns secrets or a reusable arbitrary authorization token. Pending proposals are held in a bounded in-memory store (maximum 100); expired entries are pruned on proposal/confirmation requests, and a full store rejects new proposals rather than growing without limit.
 - Confirmation consumes the proposal once, verifies expiry and fingerprint, rechecks telemetry/admission, and records explicit user approval before launch.
 - Stop and recovery are separate explicit user actions. GET/list operations are read-only.
 - Unknown, stale, or changed proposals are rejected; there is no public boolean that bypasses approval.
