@@ -1428,7 +1428,6 @@ class ExecutionRecoveryTests(unittest.TestCase):
 
 
     def test_interrupted_execution_reconciliation_does_not_claim_capacity_for_nonheld_jobs(self):
-        results = []
         for status in ("queued", "cancelled", "completed", "failed"):
             job = create_job(self.db, {
                 "name": "reconcile-" + status, "kind": "cpu",
