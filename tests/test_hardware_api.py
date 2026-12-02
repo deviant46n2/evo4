@@ -202,6 +202,37 @@ class HardwareApiTests(unittest.TestCase):
             self._route("/api/v1/hardware/managed-runtimes", "GET")()["resource_reservations"], []
         )
 
+    def test_pending_runtime_proposals_are_bounded_and_declines_release_capacity(self):
+        from evo_core.managed_runtime_api import RuntimeLaunchProposal, RuntimeLaunchConfirmation
+        from fastapi import HTTPException
+        profile = self._route("/api/v1/hardware/profiles", "POST")(RuntimeProfileInput(
+            name="Bounded proposal profile", model="test model", runtime="llama.cpp",
+            context_size=2048, layers=8, kv_heads=4, head_dim=64,
+            resident_vram_mib=100, estimated_ram_mib=512,
+        ))
+        proposal_route = self._route("/api/v1/hardware/managed-runtimes/proposals", "POST")
+        payload = RuntimeLaunchProposal(
+            name="Bounded proposal test",
+            argv=[sys.executable, "-c", "import time; time.sleep(60)"],
+            working_directory=str(Path(self.temp.name).resolve()),
+            profile_id=profile["id"],
+        )
+        confirm = self._route("/api/v1/hardware/managed-runtimes/confirm", "POST")
+        with patch("evo_core.managed_runtime_api.MAX_PENDING_PROPOSALS", 1):
+            first = proposal_route(payload)
+            with self.assertRaises(HTTPException) as full:
+                proposal_route(payload)
+            self.assertEqual(full.exception.status_code, 429)
+            declined = confirm(RuntimeLaunchConfirmation(
+                proposal_id=first["proposal_id"], approved=False,
+            ))
+            self.assertEqual(declined["status"], "declined")
+            next_proposal = proposal_route(payload)
+        self.assertTrue(next_proposal["proposal_id"])
+        self.assertEqual(
+            self._route("/api/v1/hardware/managed-runtimes", "GET")()["items"], []
+        )
+
     def test_runtime_profile_update_rejects_unknown_or_mismatched_ids(self):
         from fastapi import HTTPException
         update = self._route("/api/v1/hardware/profiles/{profile_id}", "PUT")
