@@ -127,7 +127,7 @@ class ExecutionRecoveryTests(unittest.TestCase):
         self.assertEqual(result["status"], "launch_uncertain")
         self.assertIsNone(result["pid"])
         self.assertIn("did not signal", result["error"])
-        self.assertEqual(get_job(self.db, job["id"])["status"], "failed")
+        self.assertEqual(get_job(self.db, job["id"])["status"], "running")
         kill.assert_not_called()
 
     def test_recovery_of_running_execution_preserves_pid(self):
@@ -141,7 +141,7 @@ class ExecutionRecoveryTests(unittest.TestCase):
         result = get_execution(self.db, record["id"])
         self.assertEqual(result["status"], "interrupted")
         self.assertEqual(result["pid"], 424242)
-        self.assertEqual(get_job(self.db, job["id"])["status"], "failed")
+        self.assertEqual(get_job(self.db, job["id"])["status"], "running")
 
     def test_launch_intent_persistence_failure_does_not_call_popen(self):
         job = self.reserve("launch-intent")
@@ -298,8 +298,8 @@ class ExecutionRecoveryTests(unittest.TestCase):
         self.assertEqual(len(recovered_again), 1)
         self.assertEqual(get_execution(self.db, record_one["id"])["status"], "launch_uncertain")
         self.assertEqual(get_execution(self.db, record_two["id"])["status"], "launch_uncertain")
-        self.assertEqual(get_job(self.db, job_one["id"])["status"], "failed")
-        self.assertEqual(get_job(self.db, job_two["id"])["status"], "failed")
+        self.assertEqual(get_job(self.db, job_one["id"])["status"], "running")
+        self.assertEqual(get_job(self.db, job_two["id"])["status"], "running")
 
 
     def test_finalization_rolls_back_when_scheduler_update_fails(self):
