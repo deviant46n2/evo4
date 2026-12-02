@@ -16,6 +16,7 @@ The first supported target is a user-configured local inference runtime. This fe
 - Startup cancellation, including `KeyboardInterrupt` and `SystemExit`, enters cleanup rather than bypassing it.
 - Every signal is preceded by verification of the guardian identity and process-group relationship.
 - Recovery never replays a launch and never signals a process whose ownership cannot be proven.
+- Legacy finite-execution keeper inspection is read-only: it distinguishes missing/unverified identity, a verified keeper with live workload members, a verified idle keeper, and an incomplete procfs scan. It never adopts or signals a process; an incomplete or mismatched observation is not evidence that the group is gone.
 - A runtime is marked stopped only after a procfs scan confirms that no non-zombie process remains in its managed group.
 - If verification or cleanup is inconclusive, the durable state remains `recovery_required`; Evo must not imply that resources were released.
 - Full argv and environment values are not exposed through status APIs. Credentials must not be placed in argv, and the managed environment is allowlisted.
