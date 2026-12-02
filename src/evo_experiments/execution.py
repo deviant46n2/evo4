@@ -1476,6 +1476,48 @@ def run_execution(connection, lock, execution_id):
 
 
 
+def list_interrupted_execution_reconciliation(connection, limit=50, proc_root="/proc"):
+    """Return a read-only, bounded view of interrupted execution ownership.
+
+    This is operator evidence only: it never signals/adopts processes, mutates
+    execution rows, or releases scheduler reservations.
+    """
+    try:
+        bounded = min(max(int(limit), 1), 200)
+    except (TypeError, ValueError):
+        bounded = 50
+    total = connection.execute(
+        "SELECT COUNT(*) FROM workload_executions WHERE status IN ('interrupted','launch_uncertain')"
+    ).fetchone()[0]
+    rows = connection.execute(
+        """SELECT * FROM workload_executions
+           WHERE status IN ('interrupted','launch_uncertain')
+           ORDER BY created_at DESC, id LIMIT ?""",
+        (bounded,),
+    ).fetchall()
+    items = []
+    for raw in rows:
+        record = _decode(raw)
+        observation = inspect_persisted_keeper_group(record, proc_root=proc_root)
+        job = get_job(connection, record.get("job_id")) if record.get("job_id") else None
+        items.append({
+            "execution_id": record["id"],
+            "job_id": record.get("job_id"),
+            "execution_status": record["status"],
+            "created_at": record.get("created_at"),
+            "recorded_pid": record.get("pid"),
+            "process_group_id": observation.get("process_group_id"),
+            "ownership_observation": observation["status"],
+            "observed_members": observation.get("members", []),
+            "observation_complete": observation.get("complete", False),
+            "scheduler_job_status": job.get("status") if job else None,
+            "scheduler_capacity_held": bool(job and job.get("status") == "running"),
+            "resolution_allowed": False,
+        })
+    return {"items": items, "total": total, "limit": bounded,
+            "read_only": True, "automatic_resolution": False}
+
+
 def recover_interrupted_executions(connection):
     """Mark interrupted runs without signaling possibly orphaned processes.
 
