@@ -84,7 +84,8 @@ CREATE TABLE IF NOT EXISTS managed_runtime_reservations (
  runtime_id TEXT PRIMARY KEY, estimated_vram_mib REAL NOT NULL,
  estimated_ram_mib REAL NOT NULL, estimated_cpu_cores REAL,
  source_profile_id TEXT, decision_json TEXT NOT NULL DEFAULT '{}',
- status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL, released_at TEXT
+ status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL, released_at TEXT,
+ reconciliation_json TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_runtime_reservations_status
  ON managed_runtime_reservations(status, created_at);
@@ -162,6 +163,13 @@ def initialize_scheduler(connection):
         connection.execute("ALTER TABLE workload_jobs ADD COLUMN runtime_profile_id TEXT")
     if "estimated_cpu_cores" not in columns:
         connection.execute("ALTER TABLE workload_jobs ADD COLUMN estimated_cpu_cores REAL")
+    reservation_columns = {
+        row[1] for row in connection.execute("PRAGMA table_info(managed_runtime_reservations)")
+    }
+    if "reconciliation_json" not in reservation_columns:
+        connection.execute(
+            "ALTER TABLE managed_runtime_reservations ADD COLUMN reconciliation_json TEXT NOT NULL DEFAULT '{}'"
+        )
     connection.commit()
 
 def create_job(connection, payload, now=None):
@@ -405,6 +413,81 @@ def list_runtime_reservations(connection, include_released=False):
     query = "SELECT * FROM managed_runtime_reservations"
     if not include_released: query += " WHERE status='active'"
     return [dict(row) for row in connection.execute(query + " ORDER BY created_at DESC").fetchall()]
+
+
+def reconcile_runtime_reservations(connection, now=None):
+    """Release only reservations whose durable records prove no workload remains.
+
+    Runtime creation commits its managed_runtimes row before spawning a guardian
+    or child. Therefore an active reservation with no runtime row is proof that
+    the crash occurred before any process could have been launched. Likewise,
+    stopped/failed rows with stopped_at are written only after verified group
+    emptiness. All other active reservations remain held.
+    """
+    tables = {
+        row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN "
+            "('managed_runtime_reservations','managed_runtimes')"
+        )
+    }
+    if tables != {"managed_runtime_reservations", "managed_runtimes"}:
+        return {"status": "unavailable", "released_orphans": 0,
+                "released_terminal": 0, "retained": 0}
+    columns = {
+        row[1] for row in connection.execute(
+            "PRAGMA table_info(managed_runtime_reservations)"
+        )
+    }
+    if "reconciliation_json" not in columns:
+        connection.execute(
+            "ALTER TABLE managed_runtime_reservations ADD COLUMN reconciliation_json TEXT NOT NULL DEFAULT '{}'"
+        )
+        connection.commit()
+    stamp = _stamp(now)
+    released_orphans = 0
+    released_terminal = 0
+    retained = 0
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        rows = connection.execute(
+            """SELECT r.runtime_id,m.id AS managed_runtime_id,m.status,m.stopped_at
+               FROM managed_runtime_reservations r
+               LEFT JOIN managed_runtimes m ON m.id=r.runtime_id
+               WHERE r.status='active'
+               ORDER BY r.created_at,r.runtime_id"""
+        ).fetchall()
+        for row in rows:
+            if row["managed_runtime_id"] is None:
+                basis = "runtime_record_absent_before_spawn"
+                released_orphans += 1
+            elif row["status"] in {"stopped", "failed"} and row["stopped_at"]:
+                basis = "terminal_runtime_record_after_verified_group_cleanup"
+                released_terminal += 1
+            else:
+                retained += 1
+                continue
+            evidence = json.dumps({
+                "action": "released",
+                "basis": basis,
+                "reconciled_at": stamp,
+            }, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            connection.execute(
+                """UPDATE managed_runtime_reservations
+                   SET status='released',released_at=?,reconciliation_json=?
+                   WHERE runtime_id=? AND status='active'""",
+                (stamp, evidence, row["runtime_id"]),
+            )
+        connection.commit()
+    except Exception:
+        if connection.in_transaction:
+            connection.rollback()
+        raise
+    return {
+        "status": "complete",
+        "released_orphans": released_orphans,
+        "released_terminal": released_terminal,
+        "retained": retained,
+    }
 
 
 def dispatch_jobs(connection, sample, limit=5, now=None):
