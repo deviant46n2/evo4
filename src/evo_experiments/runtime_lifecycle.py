@@ -232,19 +232,19 @@ class ManagedRuntimeLifecycle:
                 detail = "; ".join(str(item) for item in reasons[:4])
                 raise RuntimeError("runtime resource admission denied" + (": " + detail if detail else ""))
         stamp = _now()
-        with self.lock:
-            self.connection.execute(
-                """INSERT INTO managed_runtimes
-                   (id,name,argv_json,working_directory,status,created_at,updated_at)
-                   VALUES (?,?,?,?,?,?,?)""",
-                (runtime_id, label, json.dumps(command), str(directory.resolve()),
-                 "starting", stamp, stamp),
-            )
-            self.connection.commit()
         guardian = None
         child = None
         identity = None
         try:
+            with self.lock:
+                self.connection.execute(
+                    """INSERT INTO managed_runtimes
+                       (id,name,argv_json,working_directory,status,created_at,updated_at)
+                       VALUES (?,?,?,?,?,?,?)""",
+                    (runtime_id, label, json.dumps(command), str(directory.resolve()),
+                     "starting", stamp, stamp),
+                )
+                self.connection.commit()
             guardian = self.popen(
                 [sys.executable, "-c",
                  "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(1000000)"],

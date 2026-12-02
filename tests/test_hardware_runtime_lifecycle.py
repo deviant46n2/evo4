@@ -217,6 +217,84 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
             )
         self.assertEqual(self.service.list()[0]["status"], "failed")
 
+    def test_failed_insert_after_reservation_releases_resources_and_keeps_no_record(self):
+        release_events = []
+        insert_failures = []
+
+        def failing_insert(sql, params):
+            if sql.strip().upper().startswith("INSERT") and "managed_runtimes" in sql:
+                insert_failures.append(params[0])  # capture runtime_id
+                raise sqlite3.OperationalError("disk full")
+            return self.db.execute(sql, params)
+
+        class DBWrapper:
+            def execute(self, sql, params):
+                return failing_insert(sql, params)
+            def commit(self):
+                self.db.commit()
+
+        db_wrapper = DBWrapper()
+        db_wrapper.db = self.db
+
+        service = ManagedRuntimeLifecycle(
+            db_wrapper,
+            startup_grace_seconds=0.1,
+            reserve_resources=lambda rid, est, pid: {"reserved": True},
+            release_resources=lambda rid, verified_stopped=False: release_events.append((rid, verified_stopped)),
+        )
+
+        with self.assertRaisesRegex(sqlite3.OperationalError, "disk full"):
+            service.create(
+                "insert fail", [sys.executable, "-c", "import time; time.sleep(60)"],
+                str(Path.cwd().resolve()), authorized=True,
+            )
+
+        self.assertEqual(len(insert_failures), 1)
+        failed_runtime_id = insert_failures[0]
+        self.assertEqual(service.list(), [])
+        self.assertEqual(release_events, [(failed_runtime_id, True)])
+
+    def test_failed_insert_release_failure_retains_reservation_and_raises_original(self):
+        release_events = []
+        insert_failures = []
+
+        def failing_insert(sql, params):
+            if sql.strip().upper().startswith("INSERT") and "managed_runtimes" in sql:
+                insert_failures.append(params[0])
+                raise sqlite3.OperationalError("disk full")
+            return self.db.execute(sql, params)
+
+        def failing_release(rid, verified_stopped=False):
+            release_events.append((rid, verified_stopped))
+            raise RuntimeError("release backend down")
+
+        class DBWrapper:
+            def execute(self, sql, params):
+                return failing_insert(sql, params)
+            def commit(self):
+                self.db.commit()
+
+        db_wrapper = DBWrapper()
+        db_wrapper.db = self.db
+
+        service = ManagedRuntimeLifecycle(
+            db_wrapper,
+            startup_grace_seconds=0.1,
+            reserve_resources=lambda rid, est, pid: {"reserved": True},
+            release_resources=failing_release,
+        )
+
+        with self.assertRaisesRegex(sqlite3.OperationalError, "disk full"):
+            service.create(
+                "insert fail", [sys.executable, "-c", "import time; time.sleep(60)"],
+                str(Path.cwd().resolve()), authorized=True,
+            )
+
+        self.assertEqual(len(insert_failures), 1)
+        failed_runtime_id = insert_failures[0]
+        self.assertEqual(service.list(), [])
+        self.assertEqual(release_events, [(failed_runtime_id, True)])
+
 
 if __name__ == "__main__":
     unittest.main()
