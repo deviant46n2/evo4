@@ -9,8 +9,8 @@ from datetime import datetime, timezone
 from unittest.mock import patch
 
 from evo_experiments.execution import (
-    get_execution, initialize_execution, recover_interrupted_executions, register_execution,
-    run_execution,
+    get_execution, initialize_execution, inspect_persisted_keeper_group,
+    recover_interrupted_executions, register_execution, run_execution,
 )
 from evo_experiments.scheduler import create_job, dispatch_jobs, get_job, initialize_scheduler
 
@@ -1277,6 +1277,72 @@ class ExecutionRecoveryTests(unittest.TestCase):
         self.assertEqual(remaining.call_count, 3)
         self.assertEqual(fake._evo_keeper.killed, 1)
         self.assertEqual(fake._evo_keeper.waited, 1)
+
+
+    def test_keeper_group_inspection_classifies_verified_workload_without_signalling(self):
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as proc_root:
+            root = Path(proc_root)
+            for pid, state, pgrp, start in ((4100, "S", 4100, 111), (4101, "S", 4100, 222)):
+                directory = root / str(pid)
+                directory.mkdir()
+                fields = [state, "1", str(pgrp)] + ["0"] * 16 + [str(start)]
+                (directory / "stat").write_text(f"{pid} (test-process) " + " ".join(fields))
+                (directory / "exe").write_text("executable")
+            keeper_stat = os.stat(root / "4100" / "exe")
+            record = {
+                "process_group_id": 4100,
+                "keeper_started_ticks": 111,
+                "keeper_exe_device": keeper_stat.st_dev,
+                "keeper_exe_inode": keeper_stat.st_ino,
+            }
+            result = inspect_persisted_keeper_group(record, proc_root=proc_root)
+        self.assertEqual(result["status"], "verified_keeper_with_workload")
+        self.assertEqual(result["members"], [{"pid": 4101, "state": "S"}])
+        self.assertTrue(result["complete"])
+
+    def test_keeper_group_inspection_classifies_idle_verified_keeper(self):
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as proc_root:
+            directory = Path(proc_root) / "4200"
+            directory.mkdir()
+            fields = ["S", "1", "4200"] + ["0"] * 16 + ["333"]
+            (directory / "stat").write_text("4200 (keeper) " + " ".join(fields))
+            (directory / "exe").write_text("executable")
+            executable = os.stat(directory / "exe")
+            record = {
+                "process_group_id": 4200,
+                "keeper_started_ticks": 333,
+                "keeper_exe_device": executable.st_dev,
+                "keeper_exe_inode": executable.st_ino,
+            }
+            result = inspect_persisted_keeper_group(record, proc_root=proc_root)
+        self.assertEqual(result["status"], "verified_keeper_idle")
+        self.assertEqual(result["members"], [])
+        self.assertTrue(result["complete"])
+
+    def test_keeper_group_inspection_fails_closed_for_missing_or_mismatched_identity(self):
+        from pathlib import Path
+        self.assertEqual(
+            inspect_persisted_keeper_group({"process_group_id": 4300})["status"],
+            "identity_missing",
+        )
+        with tempfile.TemporaryDirectory() as proc_root:
+            directory = Path(proc_root) / "4300"
+            directory.mkdir()
+            fields = ["S", "1", "4300"] + ["0"] * 16 + ["444"]
+            (directory / "stat").write_text("4300 (reused-pid) " + " ".join(fields))
+            (directory / "exe").write_text("different executable")
+            executable = os.stat(directory / "exe")
+            record = {
+                "process_group_id": 4300,
+                "keeper_started_ticks": 1,
+                "keeper_exe_device": executable.st_dev,
+                "keeper_exe_inode": executable.st_ino,
+            }
+            result = inspect_persisted_keeper_group(record, proc_root=proc_root)
+        self.assertEqual(result["status"], "identity_unverified")
+        self.assertFalse(result["complete"])
 
 
 if __name__ == "__main__":
