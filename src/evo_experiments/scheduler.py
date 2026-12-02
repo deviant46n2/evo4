@@ -12,6 +12,7 @@ import uuid
 
 from .intelligence import assess_workload, kv_cache_estimate_mib
 from .resource_measurements import attribute_gpu_processes_to_group
+from .runtime_lifecycle import _verify_guardian
 
 LEASE_SECONDS = 300
 TELEMETRY_MAX_AGE_SECONDS = 15.0
@@ -280,7 +281,7 @@ def _runtime_vram_accounting(connection, sample):
     ).fetchone() is not None
     if has_runtime_table:
         rows = connection.execute(
-            """SELECT r.estimated_vram_mib, m.process_group_id
+            """SELECT r.estimated_vram_mib, m.*
                FROM managed_runtime_reservations r
                LEFT JOIN managed_runtimes m ON m.id=r.runtime_id
                WHERE r.status='active'"""
@@ -302,8 +303,13 @@ def _runtime_vram_accounting(connection, sample):
         estimate = float(estimate)
         totals["estimated_vram_mib"] += estimate
         observed = None
-        group_id = row["process_group_id"]
-        if probe_available and isinstance(group_id, int) and not isinstance(group_id, bool) and group_id > 0:
+        record = dict(row)
+        group_id = record.get("process_group_id")
+        # Do not discount a reservation based on a process group whose guardian
+        # identity is no longer verifiable. PID/PGID reuse must fail closed.
+        guardian_valid = bool(record.get("guardian_pid")) and _verify_guardian(record)
+        if (probe_available and guardian_valid
+                and isinstance(group_id, int) and not isinstance(group_id, bool) and group_id > 0):
             attribution = attribute_gpu_processes_to_group(
                 processes, group_id, probe_available=True,
             )
