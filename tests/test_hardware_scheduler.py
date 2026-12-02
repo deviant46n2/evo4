@@ -650,6 +650,68 @@ class WorkloadSchedulerTests(unittest.TestCase):
         self.assertEqual(snapshot["scheduler_runtime_ram_unattributed_count"], 1)
         self.assertEqual(snapshot["scheduler_reserved_ram_mib"], 1024)
 
+    def test_dispatch_aggregates_multiple_runtime_reservations_independently(self):
+        self._active_runtime_reservation("runtime-a", estimate=14000, process_group_id=4242)
+        self._active_runtime_reservation("runtime-b", estimate=9000, process_group_id=4243)
+        job = self.job("multiple-managed-runtimes", estimated_vram_mib=1000)
+        sample = dict(
+            self.sample, gpu_memory_total_mib=24576, gpu_memory_used_mib=15500,
+            gpu_processes_available=True,
+            gpu_processes=[
+                {"pid": 4242, "memory_used_mib": 5000},
+                {"pid": 4243, "memory_used_mib": 7000},
+            ],
+        )
+
+        def attribute(_processes, group_id, *, probe_available):
+            self.assertTrue(probe_available)
+            values = {4242: 5000, 4243: 7000}
+            return {
+                "status": "attributed", "process_count": 1,
+                "memory_used_mib": values[group_id],
+            }
+
+        with patch(
+            "evo_experiments.scheduler.attribute_gpu_processes_to_group",
+            side_effect=attribute,
+        ), patch(
+            "evo_experiments.scheduler._verify_guardian", return_value=True,
+        ):
+            dispatch_jobs(self.db, sample, now=self.now)
+
+        history = list_decision_history(self.db, job_id=job["id"])[0]
+        snapshot = history["capacity_snapshot"]
+        self.assertEqual(snapshot["scheduler_runtime_estimated_vram_mib"], 23000)
+        self.assertEqual(snapshot["scheduler_runtime_observed_vram_mib"], 12000)
+        self.assertEqual(snapshot["scheduler_runtime_unconsumed_vram_mib"], 11000)
+        self.assertEqual(snapshot["scheduler_runtime_attributed_count"], 2)
+
+    def test_external_gpu_usage_remains_in_host_usage_when_runtime_memory_is_attributed(self):
+        self._active_runtime_reservation(estimate=14000)
+        job = self.job("external-gpu-consumption", estimated_vram_mib=1000)
+        sample = dict(
+            self.sample, gpu_memory_total_mib=24576, gpu_memory_used_mib=15500,
+            gpu_processes_available=True,
+            gpu_processes=[
+                {"pid": 4242, "memory_used_mib": 10000},
+                {"pid": 9001, "memory_used_mib": 5500},
+            ],
+        )
+        with patch(
+            "evo_experiments.scheduler.attribute_gpu_processes_to_group",
+            return_value={"status": "attributed", "process_count": 1, "memory_used_mib": 10000},
+        ) as attribution, patch(
+            "evo_experiments.scheduler._verify_guardian", return_value=True,
+        ):
+            dispatch_jobs(self.db, sample, now=self.now)
+
+        attribution.assert_called_once()
+        history = list_decision_history(self.db, job_id=job["id"])[0]
+        snapshot = history["capacity_snapshot"]
+        self.assertEqual(snapshot["gpu_memory_used_mib"], 15500)
+        self.assertEqual(snapshot["scheduler_runtime_observed_vram_mib"], 10000)
+        self.assertEqual(snapshot["scheduler_runtime_unconsumed_vram_mib"], 4000)
+
     def test_dispatch_keeps_full_runtime_vram_reservation_when_process_attribution_is_unknown(self):
         self._active_runtime_reservation(estimate=14000)
         job = self.job("unknown-runtime-attribution", estimated_vram_mib=1000)
