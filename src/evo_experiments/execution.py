@@ -7,6 +7,7 @@ processes such as an existing inference server.
 """
 from datetime import datetime, timezone
 import json
+import math
 import os
 import sys
 import re
@@ -1500,6 +1501,20 @@ def list_interrupted_execution_reconciliation(connection, limit=50, proc_root="/
         record = _decode(raw)
         observation = inspect_persisted_keeper_group(record, proc_root=proc_root)
         job = get_job(connection, record.get("job_id")) if record.get("job_id") else None
+        job_status = job.get("status") if job else None
+        capacity_held = bool(job and job_status in {"reserved", "running"})
+        capacity_state = (
+            "held_running" if job_status == "running" else
+            "held_reserved" if job_status == "reserved" else
+            "not_held" if job else "job_missing"
+        )
+        capacity_estimates = {}
+        if capacity_held:
+            for key in ("estimated_vram_mib", "estimated_ram_mib", "estimated_cpu_cores"):
+                value = job.get(key)
+                if (isinstance(value, (int, float)) and not isinstance(value, bool)
+                        and math.isfinite(value) and value >= 0):
+                    capacity_estimates[key] = value
         items.append({
             "execution_id": record["id"],
             "job_id": record.get("job_id"),
@@ -1510,8 +1525,10 @@ def list_interrupted_execution_reconciliation(connection, limit=50, proc_root="/
             "ownership_observation": observation["status"],
             "observed_members": observation.get("members", []),
             "observation_complete": observation.get("complete", False),
-            "scheduler_job_status": job.get("status") if job else None,
-            "scheduler_capacity_held": bool(job and job.get("status") in {"reserved", "running"}),
+            "scheduler_job_status": job_status,
+            "scheduler_capacity_state": capacity_state,
+            "scheduler_capacity_held": capacity_held,
+            "scheduler_reserved_resources": capacity_estimates,
             "resolution_allowed": False,
         })
     return {"items": items, "total": total, "limit": bounded,
