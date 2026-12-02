@@ -10,7 +10,7 @@ from pathlib import Path
 
 from evo_experiments.execution import (
     _safe_environment, command_allowed, get_execution, initialize_execution, list_executions,
-    recover_interrupted_executions, register_execution, run_execution,
+    _remaining_descendants, recover_interrupted_executions, register_execution, run_execution,
 )
 from evo_experiments.scheduler import create_job, dispatch_jobs, get_job, initialize_scheduler
 
@@ -67,6 +67,23 @@ class ManagedExecutionTests(unittest.TestCase):
         result = get_execution(self.db, record["id"])
         self.assertEqual(result["status"], "completed")
         self.assertLess(result["elapsed_seconds"], 5)
+
+    def test_zombie_group_members_do_not_keep_legacy_keeper_alive(self):
+        with tempfile.TemporaryDirectory() as proc_root:
+            group_id = 4242
+            child_pid = 4243
+            child_dir = Path(proc_root) / str(child_pid)
+            child_dir.mkdir()
+            stat_path = child_dir / "stat"
+
+            # /proc/<pid>/stat: pid (comm) state ppid pgrp ...
+            stat_path.write_text(f"{child_pid} (orphaned-child) Z 1 {group_id} {group_id}\\n",
+                                 encoding="ascii")
+            self.assertEqual(_remaining_descendants(group_id, group_id, proc_root), 0)
+
+            stat_path.write_text(f"{child_pid} (live-child) S 1 {group_id} {group_id}\\n",
+                                 encoding="ascii")
+            self.assertEqual(_remaining_descendants(group_id, group_id, proc_root), 1)
 
     def test_credential_environment_is_filtered_without_broad_substring_matches(self):
         with patch.dict(os.environ, {
