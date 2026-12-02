@@ -1,5 +1,6 @@
 """Safe, advisory-only resource intelligence for Evo."""
 from pathlib import Path
+import json
 import math
 import time
 
@@ -202,7 +203,9 @@ def assess_workload(sample,workload,reserve_vram_mib=1024,reserve_ram_mib=2048):
 
 PROFILE_SCHEMA="""CREATE TABLE IF NOT EXISTS runtime_profiles (
  id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, model TEXT NOT NULL DEFAULT '',
- model_file TEXT NOT NULL DEFAULT '', runtime TEXT NOT NULL DEFAULT '', context_size INTEGER,
+ model_file TEXT NOT NULL DEFAULT '', runtime TEXT NOT NULL DEFAULT '',
+ executable_path TEXT NOT NULL DEFAULT '', allowed_arguments_json TEXT NOT NULL DEFAULT '[]',
+ context_size INTEGER,
  layers INTEGER, kv_heads INTEGER, head_dim INTEGER,
  key_bytes INTEGER NOT NULL DEFAULT 2, value_bytes INTEGER NOT NULL DEFAULT 2,
  resident_vram_mib REAL, estimated_ram_mib REAL, estimated_cpu_cores REAL,
@@ -224,6 +227,8 @@ def initialize_profiles(connection):
         ("resident_vram_mib", "REAL"),
         ("estimated_ram_mib", "REAL"),
         ("estimated_cpu_cores", "REAL"),
+        ("executable_path", "TEXT NOT NULL DEFAULT ''"),
+        ("allowed_arguments_json", "TEXT NOT NULL DEFAULT '[]'"),
     )
     for name, definition in additions:
         if name not in columns:
@@ -239,7 +244,9 @@ def save_profile(connection,profile):
         raise ValueError("context_size must be a positive integer")
     values={"id":str(profile.get("id") or uuid.uuid4().hex),"name":name,
       "model":str(profile.get("model",""))[:200],"model_file":str(profile.get("model_file",""))[:1000],
-      "runtime":str(profile.get("runtime",""))[:100],"context_size":context,
+      "runtime":str(profile.get("runtime",""))[:100],
+      "executable_path":str(profile.get("executable_path","")).strip()[:4096],
+      "allowed_arguments":profile.get("allowed_arguments",[]),"context_size":context,
       "layers":profile.get("layers"),"kv_heads":profile.get("kv_heads"),"head_dim":profile.get("head_dim"),
       "key_bytes":profile.get("key_bytes",2),"value_bytes":profile.get("value_bytes",2),
       "resident_vram_mib":profile.get("resident_vram_mib"),
@@ -248,6 +255,31 @@ def save_profile(connection,profile):
       "gpu_layers":str(profile.get("gpu_layers",""))[:40],"kv_cache_k":str(profile.get("kv_cache_k",""))[:40],
       "kv_cache_v":str(profile.get("kv_cache_v",""))[:40],"batch_size":profile.get("batch_size"),
       "ubatch_size":profile.get("ubatch_size"),"notes":str(profile.get("notes",""))[:4000]}
+    executable_path = values["executable_path"]
+    if executable_path and not Path(executable_path).is_absolute():
+        raise ValueError("executable_path must be an absolute path")
+    arguments = values["allowed_arguments"]
+    if not isinstance(arguments, (list, tuple)) or len(arguments) > 127:
+        raise ValueError("allowed_arguments must contain at most 127 exact argv items")
+    if arguments and not executable_path:
+        raise ValueError("an executable_path is required when allowed_arguments are configured")
+    safe_arguments = []
+    sensitive_markers = ("token", "secret", "password", "passwd", "api-key", "apikey", "credential")
+    for argument in arguments:
+        if (not isinstance(argument, str) or not argument or len(argument) > 4096
+                or "\\x00" in argument):
+            raise ValueError("allowed_arguments must be non-empty strings of at most 4096 characters")
+        if any(marker in argument.casefold() for marker in sensitive_markers):
+            raise ValueError("credential-shaped launch arguments are not permitted")
+        safe_arguments.append(argument)
+    if Path(executable_path).name.casefold() in {
+        "sh", "bash", "zsh", "fish", "dash", "ash", "cmd", "powershell"
+    }:
+        raise ValueError("shell interpreters cannot be configured as managed runtime executables")
+    values["allowed_arguments"] = safe_arguments
+    values["allowed_arguments_json"] = json.dumps(
+        safe_arguments, ensure_ascii=False, separators=(",", ":"), allow_nan=False,
+    )
     for key in ("layers","kv_heads","head_dim","key_bytes","value_bytes","batch_size","ubatch_size"):
         v=values[key]
         if v is not None and (not isinstance(v,int) or isinstance(v,bool) or not 1<=v<=10000000):
@@ -260,12 +292,13 @@ def save_profile(connection,profile):
     if cpu is not None and (not _finite_number(cpu) or not 0 <= cpu <= 256):
         raise ValueError("estimated_cpu_cores must be between 0 and 256")
     connection.execute("""INSERT INTO runtime_profiles
-      (id,name,model,model_file,runtime,context_size,layers,kv_heads,head_dim,key_bytes,value_bytes,
+      (id,name,model,model_file,runtime,executable_path,allowed_arguments_json,context_size,layers,kv_heads,head_dim,key_bytes,value_bytes,
        resident_vram_mib,estimated_ram_mib,estimated_cpu_cores,gpu_layers,kv_cache_k,kv_cache_v,batch_size,ubatch_size,notes)
-      VALUES (:id,:name,:model,:model_file,:runtime,:context_size,:layers,:kv_heads,:head_dim,:key_bytes,:value_bytes,
+      VALUES (:id,:name,:model,:model_file,:runtime,:executable_path,:allowed_arguments_json,:context_size,:layers,:kv_heads,:head_dim,:key_bytes,:value_bytes,
        :resident_vram_mib,:estimated_ram_mib,:estimated_cpu_cores,:gpu_layers,:kv_cache_k,:kv_cache_v,:batch_size,:ubatch_size,:notes)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,model=excluded.model,model_file=excluded.model_file,
-      runtime=excluded.runtime,context_size=excluded.context_size,layers=excluded.layers,
+      runtime=excluded.runtime,executable_path=excluded.executable_path,
+      allowed_arguments_json=excluded.allowed_arguments_json,context_size=excluded.context_size,layers=excluded.layers,
       kv_heads=excluded.kv_heads,head_dim=excluded.head_dim,key_bytes=excluded.key_bytes,
       value_bytes=excluded.value_bytes,resident_vram_mib=excluded.resident_vram_mib,
       estimated_ram_mib=excluded.estimated_ram_mib,estimated_cpu_cores=excluded.estimated_cpu_cores,gpu_layers=excluded.gpu_layers,kv_cache_k=excluded.kv_cache_k,
@@ -274,4 +307,12 @@ def save_profile(connection,profile):
     connection.commit(); return values
 
 def list_profiles(connection):
-    return [dict(row) for row in connection.execute("SELECT * FROM runtime_profiles ORDER BY updated_at DESC,name").fetchall()]
+    result = []
+    for row in connection.execute("SELECT * FROM runtime_profiles ORDER BY updated_at DESC,name").fetchall():
+        item = dict(row)
+        try:
+            item["allowed_arguments"] = json.loads(item.pop("allowed_arguments_json") or "[]")
+        except (ValueError, TypeError):
+            item["allowed_arguments"] = []
+        result.append(item)
+    return result
