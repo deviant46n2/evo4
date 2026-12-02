@@ -423,6 +423,29 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         self.assertNotIn("sleep(1000000)", captured[0])
 
 
+    def test_close_health_monitors_drains_threads_without_stopping_runtime(self):
+        record = self.start_sleep()
+        monitor = self.service._health_monitors[record["id"]][1]
+        self.assertTrue(monitor.is_alive())
+
+        self.service.close_health_monitors()
+
+        self.assertFalse(monitor.is_alive())
+        self.assertEqual(self.service._health_monitors, {})
+        self.assertEqual(self.service.get(record["id"])["status"], "running")
+        # Shutdown of the API observer must not stop the separately-owned runtime.
+        os.kill(record["pid"], 0)
+        self.service.close_health_monitors()
+        self.service.stop(record["id"], grace_seconds=0.1)
+
+    def test_health_monitor_cannot_restart_after_service_shutdown(self):
+        record = self.start_sleep()
+        self.service.close_health_monitors()
+        self.service._start_health_monitor(record["id"])
+        self.assertEqual(self.service._health_monitors, {})
+        self.assertEqual(self.service.get(record["id"])["status"], "running")
+        self.service.stop(record["id"], grace_seconds=0.1)
+
     def test_unexpected_runtime_exit_is_detected_and_reservation_is_retained(self):
         releases = []
         service = ManagedRuntimeLifecycle(
