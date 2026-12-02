@@ -1219,5 +1219,44 @@ class ExecutionRecoveryTests(unittest.TestCase):
         self.assertIn("command popen failed", result["error"])
         self.assertIn("keeper cleanup failed", result["error"])
 
+    def test_keeper_reap_uses_final_descendant_snapshot_without_rescan(self):
+        from evo_experiments.execution import _bounded_group_cleanup
+
+        class Fake:
+            pid = 999999
+            _evo_group_pid = 999999
+            _evo_cleanup_done = False
+            _evo_cleanup_error = None
+            def __init__(self):
+                self._evo_keeper = Keeper()
+                self._evo_cleanup_lock = threading.Lock()
+
+        class Keeper:
+            pid = 999999
+            def __init__(self):
+                self.killed = 0
+                self.waited = 0
+            def poll(self):
+                return None
+            def kill(self):
+                self.killed += 1
+            def wait(self, timeout=None):
+                self.waited += 1
+                return 0
+
+        fake = Fake()
+        # First snapshot requires SIGKILL; the next two establish that the
+        # descendants are gone. A redundant fourth scan would race and lie.
+        with patch("evo_experiments.execution._owned_group_is_live", return_value=True), \
+             patch("evo_experiments.execution.os.killpg"), \
+             patch("evo_experiments.execution._remaining_descendants", side_effect=[1, 0, 0, 1]) as remaining:
+            error = _bounded_group_cleanup(fake, grace_seconds=0)
+
+        self.assertEqual(error, "")
+        self.assertEqual(remaining.call_count, 3)
+        self.assertEqual(fake._evo_keeper.killed, 1)
+        self.assertEqual(fake._evo_keeper.waited, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
