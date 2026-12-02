@@ -144,7 +144,7 @@ def build_managed_runtime_router(connection, lock):
                 )
             proposals[proposal_id] = {
                 "payload": fingerprint_payload, "fingerprint": fingerprint,
-                "expires_at": expires,
+                "created_at": now, "expires_at": expires,
             }
         return {
             "proposal_id": proposal_id,
@@ -191,10 +191,23 @@ def build_managed_runtime_router(connection, lock):
         if row is None or row["updated_at"] != spec["profile_updated_at"]:
             raise HTTPException(status_code=409, detail="Runtime profile changed after proposal; review a new proposal")
         try:
+            approval_evidence = {
+                "proposal_id": payload.proposal_id,
+                "fingerprint": fingerprint,
+                "approved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "provenance": {
+                    "channel": "loopback_ui_proposal_confirmation",
+                    "method": "single_use_confirmation",
+                    "csrf_guard": "x-evo-request",
+                    "origin_policy": "approved_local_ui_origin_if_present",
+                    "proposal_created_at": proposal["created_at"].isoformat(timespec="seconds"),
+                },
+            }
             record = service.create(
                 spec["name"], spec["argv"], spec["working_directory"],
                 authorized=True, resource_estimates=spec["resource_estimates"],
                 source_profile_id=spec["profile_id"],
+                approval_evidence=approval_evidence,
             )
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
