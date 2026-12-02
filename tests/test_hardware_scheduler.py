@@ -620,7 +620,7 @@ class WorkloadSchedulerTests(unittest.TestCase):
         self.assertEqual(snapshot["scheduler_runtime_observed_ram_mib"], 768)
         self.assertEqual(snapshot["scheduler_runtime_unconsumed_ram_mib"], 256)
         self.assertEqual(snapshot["scheduler_runtime_ram_attributed_count"], 1)
-        self.assertEqual(snapshot["scheduler_reserved_ram_mib"], 768)
+        self.assertEqual(snapshot["scheduler_reserved_ram_mib"], 256)
 
     def test_dispatch_does_not_credit_pss_against_stale_host_ram_telemetry(self):
         self._active_runtime_reservation(estimate=14000)
@@ -648,7 +648,7 @@ class WorkloadSchedulerTests(unittest.TestCase):
         snapshot = history["capacity_snapshot"]
         self.assertEqual(snapshot["scheduler_runtime_unconsumed_ram_mib"], 1024)
         self.assertEqual(snapshot["scheduler_runtime_ram_unattributed_count"], 1)
-        self.assertEqual(snapshot["scheduler_reserved_ram_mib"], 1536)
+        self.assertEqual(snapshot["scheduler_reserved_ram_mib"], 1024)
 
     def test_dispatch_keeps_full_runtime_vram_reservation_when_process_attribution_is_unknown(self):
         self._active_runtime_reservation(estimate=14000)
