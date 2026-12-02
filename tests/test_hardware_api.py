@@ -234,6 +234,13 @@ class HardwareApiTests(unittest.TestCase):
             )
         runtime = started["runtime"]
         self.assertEqual(runtime["status"], "running")
+        self.assertEqual(runtime["approval_proposal_id"], proposal["proposal_id"])
+        self.assertEqual(runtime["approval_fingerprint"], proposal["fingerprint"])
+        self.assertTrue(runtime["approval_approved_at"])
+        self.assertEqual(
+            runtime["approval_provenance"]["channel"],
+            "loopback_ui_proposal_confirmation",
+        )
         managed = self._route("/api/v1/hardware/managed-runtimes", "GET")()
         self.assertEqual(len(managed["items"]), 1)
         self.assertEqual(len(managed["resource_reservations"]), 1)
