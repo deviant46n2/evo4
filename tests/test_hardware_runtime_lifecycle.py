@@ -605,6 +605,17 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         self.assertTrue(stop_event.is_set())
         self.assertEqual(self.service.get(record["id"])["status"], "running")
 
+    def test_shutdown_drains_observers_from_every_service_sharing_connection(self):
+        record = self.start_sleep()
+        monitor = self.service._health_monitors[record["id"]][1]
+        second_service = ManagedRuntimeLifecycle(self.db)
+
+        second_service.close_health_monitors()
+
+        self.assertFalse(monitor.is_alive())
+        self.assertEqual(self.service._health_monitors, {})
+        self.assertEqual(self.service.get(record["id"])["status"], "running")
+
     def test_close_health_monitors_drains_threads_without_stopping_runtime(self):
         record = self.start_sleep()
         monitor = self.service._health_monitors[record["id"]][1]
