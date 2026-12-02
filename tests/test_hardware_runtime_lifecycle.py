@@ -183,6 +183,33 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
             )
         self.assertEqual(reservations, [])
 
+    def test_managed_runtime_launch_keeps_daemonizing_descendant_in_owned_group(self):
+        with tempfile.TemporaryDirectory() as root:
+            marker = Path(root) / "containment-verified"
+            code = (
+                "import os,pathlib,sys,time\\n"
+                "for operation in (os.setsid, lambda: os.setpgid(0, 0)):\\n"
+                " try: operation()\\n"
+                " except PermissionError: pass\\n"
+                " else: raise SystemExit(99)\\n"
+                "pathlib.Path(sys.argv[1]).write_text('contained')\\n"
+                "time.sleep(60)\\n"
+            )
+            record = self.service.create(
+                "contained runtime",
+                [sys.executable, "-c", code, str(marker)],
+                root, authorized=True,
+            )
+            self.created.append(record["id"])
+            deadline = time.monotonic() + 3
+            while not marker.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(marker.exists(), "workload did not confirm both escape syscalls were denied")
+            self.assertEqual(marker.read_text(), "contained")
+            self.assertEqual(os.getpgid(record["pid"]), record["process_group_id"])
+            stopped = self.service.stop(record["id"], grace_seconds=0.1)
+            self.assertEqual(stopped["status"], "stopped")
+
     def test_start_persists_only_bounded_runtime_metadata(self):
         record = self.start_sleep()
         self.assertEqual(record["status"], "running")
