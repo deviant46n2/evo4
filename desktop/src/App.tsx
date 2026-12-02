@@ -269,7 +269,9 @@ function formatBuildTime(value: string): string {
 
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(API + path, init);
+  const headers = new Headers(init?.headers ?? {});
+  headers.set("X-Evo-Request", "1");
+  const response = await fetch(API + path, { ...init, headers });
   if (!response.ok) {
     let detail = response.statusText || "Request failed";
     try { const body = await response.json(); detail = body.detail || detail; } catch { /* non-JSON error */ }
@@ -1655,7 +1657,11 @@ export default function App() {
       }
       const response = await fetch(API + "/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "text/event-stream",
+          "X-Evo-Request": "1",
+        },
         body: JSON.stringify({ conversation_id: conversationId, message: text, ...scopeBodyFor(turnScope) }),
       });
       if (!response.ok || !response.body) {
