@@ -24,7 +24,6 @@ MAX_PENDING_PROPOSALS = 100
 
 class RuntimeLaunchProposal(BaseModel):
     name: str = Field(min_length=1, max_length=120)
-    argv: list[str] = Field(min_items=1, max_items=128)
     working_directory: str = Field(min_length=1, max_length=4096)
     profile_id: str = Field(min_length=1, max_length=128)
 
@@ -95,10 +94,6 @@ def build_managed_runtime_router(connection, lock):
 
     @router.post("/api/v1/hardware/managed-runtimes/proposals")
     def managed_runtime_propose(payload: RuntimeLaunchProposal):
-        try:
-            _safe_argv(payload.argv)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
         directory = Path(payload.working_directory).expanduser()
         if not directory.is_absolute() or not directory.is_dir():
             raise HTTPException(status_code=422, detail="Working directory must be an existing absolute directory")
@@ -109,6 +104,25 @@ def build_managed_runtime_router(connection, lock):
         if row is None:
             raise HTTPException(status_code=404, detail="Runtime profile not found")
         profile = dict(row)
+        try:
+            allowed_arguments = json.loads(profile.get("allowed_arguments_json") or "[]")
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(
+                status_code=422,
+                detail="The selected profile has an invalid executable argument policy",
+            ) from exc
+        if not isinstance(allowed_arguments, list):
+            raise HTTPException(
+                status_code=422,
+                detail="The selected profile has an invalid executable argument policy",
+            )
+        try:
+            argv = _safe_argv([profile.get("executable_path", ""), *allowed_arguments])
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=422,
+                detail="Configure a valid absolute executable and exact allowed arguments in this runtime profile: " + str(exc),
+            ) from exc
         kv_mib, kv_method = kv_cache_estimate_for_profile(profile)
         resident = profile.get("resident_vram_mib")
         ram = profile.get("estimated_ram_mib")
@@ -123,7 +137,7 @@ def build_managed_runtime_router(connection, lock):
             "estimated_cpu_cores": profile.get("estimated_cpu_cores"),
         }
         fingerprint_payload = {
-            "name": payload.name.strip(), "argv": payload.argv,
+            "name": payload.name.strip(), "argv": argv,
             "working_directory": str(directory.resolve()),
             "profile_id": payload.profile_id,
             "profile_updated_at": profile.get("updated_at"),
@@ -151,7 +165,9 @@ def build_managed_runtime_router(connection, lock):
             "expires_at": expires.isoformat(),
             "approval_required": True,
             "name": payload.name.strip(),
-            "command": Path(payload.argv[0]).name,
+            "command": Path(argv[0]).name,
+            "executable_path": argv[0],
+            "arguments": argv[1:],
             "working_directory": str(directory.resolve()),
             "profile": {"id": profile["id"], "name": profile["name"],
                         "model": profile["model"], "runtime": profile["runtime"],
