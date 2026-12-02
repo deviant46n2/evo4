@@ -130,6 +130,82 @@ def attribute_process_group_memory(process_group_id, proc_root="/proc", *,
     }
 
 
+def attribute_process_group_pss(process_group_id, proc_root="/proc"):
+    """Measure proportional set size for readable processes in an owned group.
+
+    PSS apportions shared pages instead of summing each process's full RSS.
+    Any incomplete read makes the aggregate unknown so admission cannot gain
+    headroom from a partial sample.
+    """
+    if isinstance(process_group_id, bool) or not isinstance(process_group_id, int) or process_group_id <= 0:
+        return {"status": "process_group_unavailable", "process_count": None,
+                "memory_used_mib": None}
+    root = Path(proc_root)
+    matched = 0
+    pss_kib = 0
+    read_errors = 0
+    try:
+        entries = list(root.iterdir())
+    except OSError:
+        return {"status": "procfs_unavailable", "process_count": None,
+                "memory_used_mib": None}
+    for entry in entries:
+        if not entry.name.isdecimal():
+            continue
+        try:
+            stat = (entry / "stat").read_text(encoding="utf-8")
+            fields = stat.rsplit(")", 1)[1].split()
+            if len(fields) <= 2:
+                read_errors += 1
+                continue
+            if fields[0] == "Z" or int(fields[2]) != process_group_id:
+                continue
+            smaps = (entry / "smaps_rollup").read_text(encoding="utf-8")
+            pss_line = next((line for line in smaps.splitlines()
+                             if line.startswith("Pss:")), None)
+            if pss_line is None:
+                read_errors += 1
+                continue
+            parts = pss_line.split()
+            if len(parts) < 2:
+                read_errors += 1
+                continue
+            value = int(parts[1])
+            if value < 0:
+                read_errors += 1
+                continue
+            matched += 1
+            pss_kib += value
+        except FileNotFoundError:
+            # A missing stat means the process exited during enumeration. A
+            # missing smaps_rollup while the proc entry remains is inconclusive.
+            try:
+                if entry.exists() and (entry / "stat").exists():
+                    read_errors += 1
+            except OSError:
+                read_errors += 1
+        except PermissionError:
+            try:
+                if entry.stat().st_uid == os.getuid():
+                    read_errors += 1
+            except OSError:
+                read_errors += 1
+        except (OSError, UnicodeError, ValueError, IndexError):
+            try:
+                if entry.stat().st_uid == os.getuid():
+                    read_errors += 1
+            except OSError:
+                read_errors += 1
+    if read_errors:
+        return {"status": "partial_procfs_read", "process_count": matched,
+                "memory_used_mib": None}
+    return {
+        "status": "attributed" if matched else "no_processes_observed",
+        "process_count": matched,
+        "memory_used_mib": round(pss_kib / 1024, 1),
+    }
+
+
 class ProcessGroupCPUMeter:
     """Estimate CPU consumed by processes verified in one owned process group."""
     def __init__(self, process_group_id, proc_root="/proc", *, clock=None,
