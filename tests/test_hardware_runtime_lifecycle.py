@@ -296,5 +296,72 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         self.assertEqual(release_events, [(failed_runtime_id, True)])
 
 
+    def test_guardian_identity_is_durable_before_child_launch(self):
+        events = []
+
+        def observing_popen(*args, **kwargs):
+            if events:
+                row = self.db.execute(
+                    "SELECT guardian_pid,guardian_start_ticks,process_group_id "
+                    "FROM managed_runtimes ORDER BY created_at DESC LIMIT 1"
+                ).fetchone()
+                self.assertIsNotNone(row)
+                self.assertIsInstance(row["guardian_pid"], int)
+                self.assertIsInstance(row["guardian_start_ticks"], int)
+                self.assertEqual(row["process_group_id"], row["guardian_pid"])
+                events.append("child")
+            else:
+                events.append("guardian")
+            return subprocess.Popen(*args, **kwargs)
+
+        service = ManagedRuntimeLifecycle(
+            self.db, popen=observing_popen, startup_grace_seconds=0.1,
+        )
+        record = service.create(
+            "durable guardian", [sys.executable, "-c", "import time; time.sleep(60)"],
+            str(Path.cwd().resolve()), authorized=True,
+        )
+        self.created.append(record["id"])
+        self.assertEqual(events, ["guardian", "child"])
+
+    def test_keyboard_interrupt_during_child_launch_cleans_up_durable_guardian(self):
+        calls = []
+
+        def interrupt_child(*args, **kwargs):
+            calls.append(args)
+            if len(calls) == 1:
+                return subprocess.Popen(*args, **kwargs)
+            raise KeyboardInterrupt()
+
+        service = ManagedRuntimeLifecycle(self.db, popen=interrupt_child)
+        with self.assertRaises(KeyboardInterrupt):
+            service.create(
+                "interrupted startup",
+                [sys.executable, "-c", "import time; time.sleep(60)"],
+                str(Path.cwd().resolve()), authorized=True,
+            )
+        record = service.list()[0]
+        self.assertEqual(record["status"], "failed")
+        self.assertIsInstance(record["guardian_pid"], int)
+        from evo_experiments.runtime_lifecycle import _live_group_members
+        self.assertEqual(_live_group_members(record["process_group_id"]), [])
+
+    def test_guardian_wait_has_no_fixed_timeout(self):
+        captured = []
+
+        def capture_guardian(*args, **kwargs):
+            captured.append(args[0][2])
+            return subprocess.Popen(*args, **kwargs)
+
+        service = ManagedRuntimeLifecycle(self.db, popen=capture_guardian)
+        record = service.create(
+            "persistent guardian", [sys.executable, "-c", "import time; time.sleep(60)"],
+            str(Path.cwd().resolve()), authorized=True,
+        )
+        self.created.append(record["id"])
+        self.assertIn("threading.Event().wait()", captured[0])
+        self.assertNotIn("sleep(1000000)", captured[0])
+
+
 if __name__ == "__main__":
     unittest.main()
