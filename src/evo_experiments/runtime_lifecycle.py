@@ -655,11 +655,16 @@ class ManagedRuntimeLifecycle:
         # runtime terminal. Drain this instance's observer even on the
         # idempotent terminal-stop path, before returning to its caller.
         with self._health_monitor_lock:
-            monitor = self._health_monitors.pop(runtime_id, None)
+            monitor = self._health_monitors.get(runtime_id)
         if monitor is not None:
             monitor[0].set()
             if monitor[1] is not threading.current_thread():
                 monitor[1].join()
+            # Keep the handle discoverable until the thread has actually
+            # returned, so concurrent service-wide shutdown can still drain it.
+            with self._health_monitor_lock:
+                if self._health_monitors.get(runtime_id) is monitor:
+                    self._health_monitors.pop(runtime_id, None)
         if record["status"] in TERMINAL:
             return _decode(row)
         if not _verify_guardian(record, self.proc_root):
