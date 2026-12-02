@@ -7,6 +7,7 @@ that denies setsid/setpgid, keeping descendants inside that owned group. This is
 process-tree containment, not a general filesystem/network sandbox.
 """
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -346,7 +347,7 @@ class ManagedRuntimeLifecycle:
                 "resource_estimates": resource_estimates,
                 "source_profile_id": source_profile_id,
             }
-            approval_fingerprint = __import__("hashlib").sha256(
+            approval_fingerprint = hashlib.sha256(
                 json.dumps(approval_payload, sort_keys=True, separators=(",", ":")).encode()
             ).hexdigest()
             approval_proposal_id = None
@@ -369,8 +370,10 @@ class ManagedRuntimeLifecycle:
                     or len(approval_fingerprint) != 64
                     or any(char not in "0123456789abcdef" for char in approval_fingerprint.lower())
                     or not isinstance(approval_approved_at, str)
+                    or not 1 <= len(approval_approved_at) <= 80
                     or not isinstance(approval_provenance, dict)):
                 raise ValueError("approval evidence is incomplete or malformed")
+            approval_fingerprint = approval_fingerprint.lower()
             try:
                 approved_time = datetime.fromisoformat(
                     approval_approved_at.replace("Z", "+00:00")
