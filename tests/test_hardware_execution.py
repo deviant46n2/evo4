@@ -183,6 +183,26 @@ class ManagedExecutionTests(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
         self.assertIn("execution policy snapshot", result["error"])
 
+    def test_launch_uncertain_recovery_keeps_job_capacity_reserved(self):
+        job = self.reserve("launch uncertain")
+        record = self.register(job, [sys.executable, "-c", "import time; time.sleep(10)"])
+        self.db.execute(
+            "UPDATE workload_executions SET status='launching',pid=NULL WHERE id=?",
+            (record["id"],))
+        self.db.execute(
+            "UPDATE workload_jobs SET status='running',lease_expires_at=NULL WHERE id=?",
+            (job["id"],))
+        self.db.commit()
+
+        recovered = recover_interrupted_executions(self.db)
+
+        self.assertEqual(recovered, [record["id"]])
+        saved = get_execution(self.db, record["id"])
+        self.assertEqual(saved["status"], "launch_uncertain")
+        self.assertIsNone(saved["pid"])
+        self.assertIn("did not signal", saved["error"])
+        self.assertEqual(get_job(self.db, job["id"])["status"], "running")
+
     def test_restart_recovery_marks_interrupted_without_signalling_pid(self):
         job = self.reserve("restart")
         record = self.register(job, [sys.executable, "-c", "import time; time.sleep(10)"])
