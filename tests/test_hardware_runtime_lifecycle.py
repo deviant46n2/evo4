@@ -32,6 +32,8 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
                 # Cleanup failures must fail the test instead of hiding leaked
                 # test-owned processes behind a broad exception handler.
                 self.service.stop(runtime_id, grace_seconds=0.1)
+        # Drain the fixture-owned observer before closing its shared database.
+        self.service.close_health_monitors()
         self.db.close()
 
     def start_sleep(self, name="test runtime"):
@@ -62,6 +64,7 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         self.created.append(record["id"])
         self.assertEqual(events, [("reserve", record["id"], None, None)])
         service.stop(record["id"], grace_seconds=0.1)
+        service.close_health_monitors()
         self.assertEqual(events[-1], ("release", record["id"], True))
 
     def test_resource_admission_denial_prevents_runtime_record_and_launch(self):
@@ -421,6 +424,7 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         self.created.append(record["id"])
         self.assertIn("threading.Event().wait()", captured[0])
         self.assertNotIn("sleep(1000000)", captured[0])
+        service.close_health_monitors()
 
 
     def test_close_health_monitors_drains_threads_without_stopping_runtime(self):
@@ -473,6 +477,7 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         stopped = service.stop(record["id"], grace_seconds=0.1)
         self.assertEqual(stopped["status"], "stopped")
         self.assertEqual(releases, [(record["id"], True)])
+        service.close_health_monitors()
 
 
 if __name__ == "__main__":
