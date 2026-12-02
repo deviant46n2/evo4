@@ -257,6 +257,7 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
             (record["id"],),
         )
         self.db.commit()
+        service.close_health_monitors()
 
     def test_unrelated_process_group_is_not_stopped(self):
         unrelated = subprocess.Popen(
