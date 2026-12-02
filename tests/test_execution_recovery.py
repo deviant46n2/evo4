@@ -1463,5 +1463,26 @@ class ExecutionRecoveryTests(unittest.TestCase):
 
 
 
+    def test_interrupted_execution_reconciliation_never_treats_idle_observation_as_authority(self):
+        job = self.reserve("reconcile-idle-observation")
+        record = self.register(job)
+        self.db.execute(
+            "UPDATE workload_executions SET status='interrupted' WHERE id=?",
+            (record["id"],),
+        )
+        self.db.commit()
+        with patch("evo_experiments.execution.inspect_persisted_keeper_group", return_value={
+            "status": "verified_keeper_idle", "process_group_id": 424242,
+            "members": [], "complete": True,
+        }):
+            result = list_interrupted_execution_reconciliation(self.db)
+        item = result["items"][0]
+        self.assertIn("does not authorize termination", item["operator_guidance"])
+        self.assertFalse(item["resolution_allowed"])
+        self.assertFalse(result["automatic_resolution"])
+        self.assertTrue(result["read_only"])
+
+
+
 if __name__ == "__main__":
     unittest.main()
