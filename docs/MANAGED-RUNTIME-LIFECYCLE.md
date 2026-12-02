@@ -1,6 +1,6 @@
 # Managed Inference Runtime Lifecycle
 
-Status: backend process-ownership slice implemented; latest process-group containment hardening is pending independent validation.
+Status: managed-runtime ownership, fail-closed lifecycle, scheduler reservation accounting, and proposal/approval paths are implemented. The exact branch head `438dbc1195bc27d29998341c752bbe92b25e6078` passed Kilo-reported focused tests (74) and the full Python suite (1,472), plus `compileall` and `git diff --check`. This is code-level validation, not operational acceptance: the desktop build was skipped because `desktop/node_modules` was absent; bounded application-readiness probes are not implemented; real Personal Alpha end-to-end validation and target-hardware estimate-versus-observed workload measurements remain open. A read-only baseline found only 872 MiB free VRAM, so GPU workload measurement is deferred.
 
 ## Purpose
 
@@ -97,10 +97,10 @@ Readiness is a separate bounded phase after process creation:
 
 ## Delivery sequence
 
-1. Process ownership and fail-closed stop/recovery — process-group escape prevention implemented; exact latest HEAD still requires independent focused/full validation and adversarial confirmation.
+1. Process ownership and fail-closed stop/recovery — process-group escape prevention and lifecycle regression coverage are implemented; exact HEAD `438dbc1195bc27d29998341c752bbe92b25e6078` passed Kilo-reported focused and full Python validation. Operational/adversarial acceptance remains open.
 2. Durable runtime reservations integrated into scheduler accounting.
 3. Proposal/approval API and lifecycle API wiring.
-4. Bounded readiness and diagnostic capture.
+4. Bounded readiness and diagnostic capture — design contract documented; implementation remains open. Process survival is not application readiness.
 5. Hardware UI integration.
 6. End-to-end validation, independent review, then merge/deployment decision.
 
