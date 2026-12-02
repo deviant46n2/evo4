@@ -1372,7 +1372,7 @@ class ExecutionRecoveryTests(unittest.TestCase):
     def test_interrupted_execution_reconciliation_is_read_only_and_retains_capacity_evidence(self):
         job = self.reserve("reconcile-view")
         record = self.register(job)
-        self.db.execute("UPDATE jobs SET status='running' WHERE id=?", (job["id"],))
+        self.db.execute("UPDATE workload_jobs SET status='running' WHERE id=?", (job["id"],))
         self.db.execute(
             "UPDATE workload_executions SET status='interrupted',pid=424242,process_group_id=424242 WHERE id=?",
             (record["id"],),
