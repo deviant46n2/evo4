@@ -597,7 +597,7 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
         used = sample.get("gpu_memory_used_mib")
         effective = dict(sample)
         runtime_vram = _runtime_vram_accounting(connection, sample)
-        runtime_ram = _runtime_ram_accounting(connection)
+        runtime_ram = _runtime_ram_accounting(connection, sample, now_dt)
         # Running managed processes are already present in host-wide GPU usage.
         # Add only the unconsumed portion of their reservation; if PID-level
         # attribution is unavailable, the full reservation remains counted.
