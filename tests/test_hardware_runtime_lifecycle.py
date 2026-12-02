@@ -180,6 +180,20 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         # observation was fault-injected to exercise fail-closed status handling.
         from evo_experiments.runtime_lifecycle import _live_group_members
         self.assertEqual(_live_group_members(record["process_group_id"]), [])
+        # stop() already reaped its Popen handles; the real process group is
+        # now verified empty. The recovery_required status above was caused
+        # solely by the deliberately falsified observation, so mark this
+        # test record terminal rather than asking tearDown to signal a guardian
+        # that has already exited. Production recovery/ownership rules remain
+        # unchanged.
+        self.db.execute(
+            """UPDATE managed_runtimes
+               SET status='stopped', stopped_at=updated_at
+               WHERE id=? AND status='recovery_required'""",
+            (record["id"],),
+        )
+        self.db.commit()
+        self.assertEqual(self.service.get(record["id"])["status"], "stopped")
 
     def test_unrelated_process_group_is_not_stopped(self):
         unrelated = subprocess.Popen(
