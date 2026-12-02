@@ -3,7 +3,9 @@ import type { FormEvent } from "react";
 
 const API = (import.meta.env.VITE_EVO_API_BASE || "http://127.0.0.1:8765/api/v1").replace(/\/$/, "");
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(API + path, init);
+  const headers = new Headers(init?.headers ?? {});
+  headers.set("X-Evo-Request", "1");
+  const response = await fetch(API + path, { ...init, headers });
   if (!response.ok) {
     let detail = response.statusText || "Request failed";
     try { const body = await response.json(); detail = body.detail || detail; } catch { /* ignore */ }
