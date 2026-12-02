@@ -61,6 +61,14 @@ from evo_experiments.execution import save_execution_measurements
 from evo_experiments.resource_measurements import (ResourceMeasurementCollector, ProcessGroupCPUMeter, attribute_gpu_processes_to_group, attribute_process_group_memory)
 
 
+_LOCAL_UI_ORIGINS = {
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+    "http://127.0.0.1:4173",
+    "http://localhost:4173",
+    "http://127.0.0.1:4174",
+    "http://localhost:4174",
+}
 _BACKEND_STARTED_AT = datetime.now(timezone.utc).isoformat()
 
 def _sample_execution_resources(connection, lock, execution_id, cpu_meter=None):
@@ -840,19 +848,32 @@ def create_app(config_path="config.toml", provider_name=None):
             )
         return await call_next(request)
 
+    @app.middleware("http")
+    async def csrf_guard(request, call_next):
+        # Every unsafe method requires a non-simple custom header. A browser
+        # cannot add it cross-origin without a successful CORS preflight.
+        # Origin is additionally checked when a browser supplies it. This is
+        # CSRF protection, not authentication against local processes.
+        if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+            origin = request.headers.get("origin")
+            if origin is not None and origin not in _LOCAL_UI_ORIGINS:
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Request origin is not an approved Evo UI origin"},
+                )
+            if request.headers.get("x-evo-request") != "1":
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "State-changing requests require the Evo request header"},
+                )
+        return await call_next(request)
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "http://127.0.0.1:5173",
-            "http://localhost:5173",
-            "http://127.0.0.1:4173",
-            "http://localhost:4173",
-            "http://127.0.0.1:4174",
-            "http://localhost:4174",
-        ],
+        allow_origins=sorted(_LOCAL_UI_ORIGINS),
         allow_credentials=False,
-        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type"],
+        allow_methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Accept", "X-Evo-Request"],
     )
 
     def acquire_conversation_lock(conversation_id):
