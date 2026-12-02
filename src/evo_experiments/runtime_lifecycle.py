@@ -205,6 +205,8 @@ class ManagedRuntimeLifecycle:
         self._guardians = {}
         self._children = {}
         self._health_monitors = {}
+        self._health_monitor_lock = threading.RLock()
+        self._health_monitors_closed = False
 
     def check_runtime_health(self, runtime_id):
         """Refresh one running runtime's persisted process-identity evidence.
@@ -242,28 +244,48 @@ class ManagedRuntimeLifecycle:
         return "recovery_required" if cursor.rowcount == 1 else None
 
     def _start_health_monitor(self, runtime_id):
-        existing = self._health_monitors.get(runtime_id)
-        if existing is not None and existing[1].is_alive():
-            return
-        stop_event = threading.Event()
+        with self._health_monitor_lock:
+            if self._health_monitors_closed:
+                return
+            existing = self._health_monitors.get(runtime_id)
+            if existing is not None and existing[1].is_alive():
+                return
+            stop_event = threading.Event()
 
-        def monitor():
-            try:
-                while not stop_event.wait(self.health_check_interval_seconds):
-                    result = self.check_runtime_health(runtime_id)
-                    if result != "running":
-                        return
-            finally:
-                current = self._health_monitors.get(runtime_id)
-                if current is not None and current[0] is stop_event:
-                    self._health_monitors.pop(runtime_id, None)
+            def monitor():
+                try:
+                    while not stop_event.wait(self.health_check_interval_seconds):
+                        result = self.check_runtime_health(runtime_id)
+                        if result != "running":
+                            return
+                finally:
+                    with self._health_monitor_lock:
+                        current = self._health_monitors.get(runtime_id)
+                        if current is not None and current[0] is stop_event:
+                            self._health_monitors.pop(runtime_id, None)
 
-        thread = threading.Thread(
-            target=monitor, name="evo-runtime-health-" + runtime_id[:12],
-            daemon=True,
-        )
-        self._health_monitors[runtime_id] = (stop_event, thread)
-        thread.start()
+            thread = threading.Thread(
+                target=monitor, name="evo-runtime-health-" + runtime_id[:12],
+                daemon=True,
+            )
+            self._health_monitors[runtime_id] = (stop_event, thread)
+            thread.start()
+
+    def close_health_monitors(self):
+        """Stop and drain observers before the shared database connection closes.
+
+        This does not stop managed runtimes or release their reservations. Their
+        durable guardians remain available for the next API process to recover.
+        """
+        with self._health_monitor_lock:
+            self._health_monitors_closed = True
+            monitors = list(self._health_monitors.values())
+            self._health_monitors.clear()
+        for stop_event, _thread in monitors:
+            stop_event.set()
+        for _stop_event, thread in monitors:
+            if thread is not threading.current_thread():
+                thread.join()
 
     def list(self, limit=100):
         bounded = min(max(int(limit), 1), 200)
@@ -522,11 +544,12 @@ class ManagedRuntimeLifecycle:
         record = dict(row)
         if record["status"] in TERMINAL:
             return _decode(row)
-        monitor = self._health_monitors.pop(runtime_id, None)
+        with self._health_monitor_lock:
+            monitor = self._health_monitors.pop(runtime_id, None)
         if monitor is not None:
             monitor[0].set()
             if monitor[1] is not threading.current_thread():
-                monitor[1].join(timeout=1.0)
+                monitor[1].join()
         if not _verify_guardian(record, self.proc_root):
             with self.lock:
                 self.connection.execute(
