@@ -2,7 +2,9 @@
 
 This module is intentionally separate from finite workload execution. A guardian
 process owns a dedicated process group so ownership can be re-verified after an
-Evo restart. If guardian identity cannot be proven, control fails closed.
+Evo restart. Managed workloads are launched through a fail-closed seccomp wrapper
+that denies setsid/setpgid, keeping descendants inside that owned group. This is
+process-tree containment, not a general filesystem/network sandbox.
 """
 from datetime import datetime, timezone
 import json
@@ -375,8 +377,14 @@ class ManagedRuntimeLifecycle:
             guardian.stdin.flush()
             guardian.stdin.close()
             guardian.stdin = None
+            # The wrapper installs seccomp before exec. It denies setsid(2)
+            # and setpgid(2) for the workload and every descendant, preventing
+            # daemonization from escaping the persisted process-group boundary.
+            # No preexec_fn is used: Python documents it as unsafe in threaded apps.
+            launcher = Path(__file__).with_name("runtime_containment.py")
             child = self.popen(
-                command, cwd=str(directory.resolve()), shell=False,
+                [sys.executable, str(launcher), "--", *command],
+                cwd=str(directory.resolve()), shell=False,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, close_fds=True,
                 process_group=guardian.pid, env=_safe_environment(),
