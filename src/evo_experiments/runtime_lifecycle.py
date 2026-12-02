@@ -243,10 +243,9 @@ class ManagedRuntimeLifecycle:
 
     def _start_health_monitor(self, runtime_id):
         existing = self._health_monitors.get(runtime_id)
-        if existing is not None and existing.is_alive():
+        if existing is not None and existing[1].is_alive():
             return
         stop_event = threading.Event()
-        self._health_monitors[runtime_id] = stop_event
 
         def monitor():
             try:
@@ -255,15 +254,15 @@ class ManagedRuntimeLifecycle:
                     if result != "running":
                         return
             finally:
-                if self._health_monitors.get(runtime_id) is stop_event:
+                current = self._health_monitors.get(runtime_id)
+                if current is not None and current[0] is stop_event:
                     self._health_monitors.pop(runtime_id, None)
 
         thread = threading.Thread(
             target=monitor, name="evo-runtime-health-" + runtime_id[:12],
             daemon=True,
         )
-        # Keep the event as the registry value; the thread is daemonized and
-        # exits on state transition or explicit stop.
+        self._health_monitors[runtime_id] = (stop_event, thread)
         thread.start()
 
     def list(self, limit=100):
@@ -525,7 +524,7 @@ class ManagedRuntimeLifecycle:
             return _decode(row)
         monitor = self._health_monitors.pop(runtime_id, None)
         if monitor is not None:
-            monitor.set()
+            monitor[0].set()
         if not _verify_guardian(record, self.proc_root):
             with self.lock:
                 self.connection.execute(
