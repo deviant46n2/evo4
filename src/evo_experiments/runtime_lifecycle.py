@@ -258,16 +258,14 @@ class ManagedRuntimeLifecycle:
             stop_event = threading.Event()
 
             def monitor():
-                try:
-                    while not stop_event.wait(self.health_check_interval_seconds):
-                        result = self.check_runtime_health(runtime_id)
-                        if result != "running":
-                            return
-                finally:
-                    with self._health_monitor_lock:
-                        current = self._health_monitors.get(runtime_id)
-                        if current is not None and current[0] is stop_event:
-                            self._health_monitors.pop(runtime_id, None)
+                while not stop_event.wait(self.health_check_interval_seconds):
+                    result = self.check_runtime_health(runtime_id)
+                    if result != "running":
+                        return
+                # Keep the thread handle registered even after natural exit.
+                # Removing it from inside the thread's finally block creates
+                # a window where shutdown sees no observer although that thread
+                # has not quite returned. The owner drains and removes handles.
 
             thread = threading.Thread(
                 target=monitor, name="evo-runtime-health-" + runtime_id[:12],
