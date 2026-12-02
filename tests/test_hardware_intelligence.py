@@ -268,6 +268,8 @@ class HardwareIntelligenceTests(unittest.TestCase):
         profile=list_profiles(db)[0]
         self.assertEqual((profile["id"],profile["name"],profile["context_size"]),("legacy","Old profile",4096))
         self.assertEqual((profile["key_bytes"],profile["value_bytes"]),(2,2))
+        self.assertEqual(profile["executable_path"],"")
+        self.assertEqual(profile["allowed_arguments"],[])
         self.assertIsNone(profile["resident_vram_mib"])
         self.assertIsNone(profile["estimated_ram_mib"])
 
