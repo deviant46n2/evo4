@@ -1345,5 +1345,28 @@ class ExecutionRecoveryTests(unittest.TestCase):
         self.assertFalse(result["complete"])
 
 
+
+    def test_keeper_group_inspection_reverifies_identity_after_proc_scan(self):
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as proc_root:
+            directory = Path(proc_root) / "4400"
+            directory.mkdir()
+            fields = ["S", "1", "4400"] + ["0"] * 16 + ["555"]
+            (directory / "stat").write_text("4400 (keeper) " + " ".join(fields))
+            (directory / "exe").write_text("executable")
+            executable = os.stat(directory / "exe")
+            record = {
+                "process_group_id": 4400,
+                "keeper_started_ticks": 555,
+                "keeper_exe_device": executable.st_dev,
+                "keeper_exe_inode": executable.st_ino,
+            }
+            with patch("evo_experiments.execution._verify_persisted_keeper_identity",
+                       side_effect=[True, False]):
+                result = inspect_persisted_keeper_group(record, proc_root=proc_root)
+        self.assertEqual(result["status"], "identity_unverified")
+        self.assertFalse(result["complete"])
+
+
 if __name__ == "__main__":
     unittest.main()
