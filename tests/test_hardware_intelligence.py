@@ -237,6 +237,9 @@ class HardwareIntelligenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"credential-shaped"):
             save_profile(db,{"name":"Credential argument","executable_path":"/usr/bin/llama-server",
                              "allowed_arguments":["--api-key","secret"]})
+        with self.assertRaisesRegex(ValueError,"16 KiB"):
+            save_profile(db,{"name":"Oversized arguments","executable_path":"/usr/bin/llama-server",
+                             "allowed_arguments":["x" * 4096 for _ in range(5)]})
         db.close()
 
     def test_profiles_persist_explicit_resource_budgets(self):
