@@ -1689,6 +1689,7 @@ function WorkloadSchedulerPanel() {
 
 type RuntimeProfile = {
   id: string; name: string; model: string; model_file: string; runtime: string;
+  executable_path: string; allowed_arguments: string[];
   context_size: number | null; layers: number | null; kv_heads: number | null; head_dim: number | null;
   key_bytes: number; value_bytes: number; resident_vram_mib: number | null; estimated_ram_mib: number | null; estimated_cpu_cores: number | null;
   gpu_layers: string; kv_cache_k: string; kv_cache_v: string;
@@ -1727,7 +1728,7 @@ function RuntimeProfilesPanel() {
   const [profiles,setProfiles]=useState<RuntimeProfile[]>([]);
   const [selectedId,setSelectedId]=useState("");
   const [form,setForm]=useState({
-    name:"",model:"",model_file:"",runtime:"llama.cpp",context_size:"",layers:"",
+    name:"",model:"",model_file:"",runtime:"llama.cpp",executable_path:"",allowed_arguments:"",context_size:"",layers:"",
     kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",
     kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",notes:"",
   });
@@ -1746,9 +1747,10 @@ function RuntimeProfilesPanel() {
   function selectProfile(id:string) {
     setSelectedId(id);setEstimate(null);setInspection(null);setError("");
     const profile=profiles.find(item=>item.id===id);
-    if(!profile){setForm({name:"",model:"",model_file:"",runtime:"llama.cpp",context_size:"",layers:"",kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",notes:""});return;}
+    if(!profile){setForm({name:"",model:"",model_file:"",runtime:"llama.cpp",executable_path:"",allowed_arguments:"",context_size:"",layers:"",kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",notes:""});return;}
     setForm({
       name:profile.name,model:profile.model,model_file:profile.model_file,runtime:profile.runtime,
+      executable_path:profile.executable_path||"",allowed_arguments:(profile.allowed_arguments||[]).join("\n"),
       context_size:profile.context_size==null?"":String(profile.context_size),
       layers:profile.layers==null?"":String(profile.layers),kv_heads:profile.kv_heads==null?"":String(profile.kv_heads),
       head_dim:profile.head_dim==null?"":String(profile.head_dim),key_bytes:String(profile.key_bytes),
@@ -1767,6 +1769,7 @@ function RuntimeProfilesPanel() {
     event.preventDefault();if(busy||!form.name.trim())return;
     const payload={
       name:form.name.trim(),model:form.model,model_file:form.model_file,runtime:form.runtime,
+      executable_path:form.executable_path,allowed_arguments:form.allowed_arguments.split(/\r?\n/).filter(item=>item.length>0),
       context_size:optionalNumber(form.context_size),layers:optionalNumber(form.layers),
       kv_heads:optionalNumber(form.kv_heads),head_dim:optionalNumber(form.head_dim),
       key_bytes:Number(form.key_bytes),value_bytes:Number(form.value_bytes),
@@ -1841,6 +1844,9 @@ function RuntimeProfilesPanel() {
       <label>Profile name<input value={form.name} disabled={busy} onChange={event=>update("name",event.target.value)} maxLength={100} required/></label>
       <label>Model<input value={form.model} disabled={busy} onChange={event=>update("model",event.target.value)} maxLength={200} placeholder="e.g. Qwen 27B"/></label>
       <label>Runtime<input value={form.runtime} disabled={busy} onChange={event=>update("runtime",event.target.value)} maxLength={100} placeholder="e.g. llama.cpp"/></label>
+      <label>Approved executable path<input value={form.executable_path} disabled={busy} onChange={event=>update("executable_path",event.target.value)} maxLength={4096} placeholder="/usr/bin/llama-server"/></label>
+      <label className="scheduler-command">Exact allowed arguments (one argv item per line)<textarea value={form.allowed_arguments} disabled={busy} onChange={event=>update("allowed_arguments",event.target.value)} rows={4} placeholder={"--model\n/path/to/model.gguf\n--port\n19000"}/></label>
+      <small>Managed launch proposals use only this saved executable and exact argument list. Each line is one argument; no shell expansion or interpolation occurs. Review the profile revision before approving a launch.</small>
       <label>Model file path<input value={form.model_file} disabled={busy} onChange={event=>update("model_file",event.target.value)} maxLength={1000} placeholder="Optional local model path"/></label>
       {numeric("context_size","Context tokens")}
       {numeric("layers","Model layers")}
@@ -1914,15 +1920,14 @@ function RuntimeProfilesPanel() {
 
 type ManagedRuntimeRecord = {id:string;name:string;command:string;status:string;pid:number|null;updated_at:string;error:string};
 type ManagedRuntimeList = {items:ManagedRuntimeRecord[];resource_reservations:Array<{runtime_id:string;estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null}>};
-type ManagedRuntimeProposal = {proposal_id:string;expires_at:string;name:string;command:string;working_directory:string;profile:{name:string;model:string;runtime:string};resource_estimates:{estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null};kv_cache_estimate_mib:number;limitations:string[]};
+type ManagedRuntimeProposal = {proposal_id:string;expires_at:string;name:string;command:string;executable_path:string;arguments:string[];working_directory:string;profile:{name:string;model:string;runtime:string};resource_estimates:{estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null};kv_cache_estimate_mib:number;limitations:string[]};
 function ManagedRuntimePanel() {
   const [profiles,setProfiles]=useState<RuntimeProfile[]>([]);
   const [data,setData]=useState<ManagedRuntimeList|null>(null);
   const [name,setName]=useState("");
   const [profileId,setProfileId]=useState("");
   const [workingDirectory,setWorkingDirectory]=useState("");
-  const [argvText,setArgvText]=useState("");
-  const [proposal,setProposal]=useState<ManagedRuntimeProposal|null>(null);
+   const [proposal,setProposal]=useState<ManagedRuntimeProposal|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const refresh=useCallback(async()=>{
@@ -1940,12 +1945,12 @@ function ManagedRuntimePanel() {
   async function propose(event:FormEvent) {
     event.preventDefault();
     if(busy)return;
-    const argv=argvText.split("\n").map(item=>item.trim()).filter(Boolean);
-    if(!argv.length){setError("Enter the executable and each argument on a separate line.");return;}
+    const selectedProfile=profiles.find(item=>item.id===profileId);
+    if(!selectedProfile?.executable_path){setError("Configure an approved executable and exact arguments in the selected runtime profile first.");return;}
     setBusy(true);setError("");setProposal(null);
     try {
       const result=await api<ManagedRuntimeProposal>("/hardware/managed-runtimes/proposals",json({
-        name,argv,working_directory:workingDirectory,profile_id:profileId,
+        name,working_directory:workingDirectory,profile_id:profileId,
       }));
       setProposal(result);
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
@@ -1957,7 +1962,8 @@ function ManagedRuntimePanel() {
       "Start this Evo-managed runtime?\n\n"+proposal.name+" · "+proposal.command+
       "\nVRAM estimate: "+mib(proposal.resource_estimates.estimated_vram_mib)+
       "\nRAM estimate: "+mib(proposal.resource_estimates.estimated_ram_mib)+
-      "\n\nEvo will create and own a dedicated process group. It will not attach to an existing server."
+      "\nExecutable: "+proposal.executable_path+"\nArguments: "+(proposal.arguments.length?proposal.arguments.join(" · "):"(none)")+
+      "\n\nEvo will create and own a dedicated process group. The workload cannot create a new session/process group. It will not attach to an existing server."
     ))return;
     setBusy(true);setError("");
     try {
@@ -1980,6 +1986,7 @@ function ManagedRuntimePanel() {
     finally {setBusy(false);}
   }
   const reservations=new Map<string, ManagedRuntimeList["resource_reservations"][number]>((data?.resource_reservations||[]).map(item=>[item.runtime_id,item] as const));
+  const selectedProfile=profiles.find(item=>item.id===profileId);
   return <section className="workspace-panel">
     <div className="panel-toolbar"><div><h2>Evo-managed inference runtimes</h2><p>Launch, monitor, and stop only processes created and owned by Evo.</p></div><span className="run-status">EXPLICIT APPROVAL</span></div>
     <p className="policy-copy">This is separate from the active provider endpoint above. Externally started servers remain read-only and are never adopted or stopped here. A launch proposal does not start anything; confirmation rechecks resource admission using fresh telemetry.</p>
@@ -1988,14 +1995,16 @@ function ManagedRuntimePanel() {
       <label>Runtime name<input value={name} onChange={e=>setName(e.target.value)} maxLength={120} required placeholder="e.g. Local Qwen server"/></label>
       <label>Resource profile<select value={profileId} onChange={e=>setProfileId(e.target.value)} required><option value="">Select a saved profile</option>{profiles.map(item=><option key={item.id} value={item.id}>{item.name} · {item.model||"model unspecified"}</option>)}</select></label>
       <label>Working directory<input value={workingDirectory} onChange={e=>setWorkingDirectory(e.target.value)} required placeholder="/absolute/path/to/model-or-runtime"/></label>
-      <label className="scheduler-command">Executable and arguments (one argv item per line)<textarea value={argvText} onChange={e=>setArgvText(e.target.value)} rows={5} required placeholder={"/absolute/path/to/llama-server\n--model\n/path/to/model.gguf\n--port\n19000"}/></label>
-      <small>Use an absolute executable path; shell interpreters and credential-shaped arguments are rejected. Evo does not invoke a shell or inherit arbitrary environment variables.</small>
-      <div className="inline-actions"><button className="quiet-button" type="submit" disabled={busy||!name.trim()||!profileId||!workingDirectory.trim()||!argvText.trim()}>{busy?"Working…":"Review launch proposal"}</button><button className="quiet-button" type="button" disabled={busy} onClick={()=>void recover()}>Check recovery state</button><button className="quiet-button" type="button" disabled={busy} onClick={()=>void refresh()}>Refresh</button></div>
+      {selectedProfile&&<div className="budget-recommendation"><strong>Profile-bound launch policy</strong><small>Executable: {selectedProfile.executable_path||"Not configured"}</small><small>Exact arguments: {(selectedProfile.allowed_arguments||[]).length?(selectedProfile.allowed_arguments||[]).join(" · "):"(none)"}</small></div>}
+      <small>The launch proposal uses only the executable and exact argument list saved in this profile. No caller-supplied executable or argument override is accepted.</small>
+      <div className="inline-actions"><button className="quiet-button" type="submit" disabled={busy||!name.trim()||!profileId||!workingDirectory.trim()||!selectedProfile?.executable_path}>{busy?"Working…":"Review launch proposal"}</button><button className="quiet-button" type="button" disabled={busy} onClick={()=>void recover()}>Check recovery state</button><button className="quiet-button" type="button" disabled={busy} onClick={()=>void refresh()}>Refresh</button></div>
     </form>
     {proposal&&<div className="budget-recommendation">
       <strong>Review before starting: {proposal.name}</strong>
       <span>{proposal.profile.name} · {proposal.profile.model} · {proposal.command}</span>
       <span>VRAM reservation: {mib(proposal.resource_estimates.estimated_vram_mib)} · RAM reservation: {mib(proposal.resource_estimates.estimated_ram_mib)} · KV cache: {mib(proposal.kv_cache_estimate_mib)}</span>
+      <small>Executable: {proposal.executable_path}</small>
+      <small>Exact arguments: {proposal.arguments.length?proposal.arguments.join(" · "):"(none)"}</small>
       <small>Working directory: {proposal.working_directory}</small>
       <small>Proposal expires {new Date(proposal.expires_at).toLocaleTimeString()}. Fresh resource admission is checked again on confirmation.</small>
       {proposal.limitations.map((item,index)=><small key={index}>{item}</small>)}
