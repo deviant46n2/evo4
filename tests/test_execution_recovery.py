@@ -100,7 +100,9 @@ class ExecutionRecoveryTests(unittest.TestCase):
                 raise RuntimeError("pid persistence failed")
             return original_persist(connection, lock, execution_id, **values)
 
-        with patch("evo_experiments.execution.subprocess.Popen", FakeProcess), \
+        with patch("evo_experiments.execution._read_process_identity", return_value={
+                 "pid": 999999, "process_group_id": 999999, "started_ticks": 123,
+                 "exe_device": 1, "exe_inode": 2}), patch("evo_experiments.execution.subprocess.Popen", FakeProcess), \
              patch("evo_experiments.execution._persist", side_effect=failing_persist), \
              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
              patch("evo_experiments.execution.os.killpg"), \
@@ -179,7 +181,9 @@ class ExecutionRecoveryTests(unittest.TestCase):
                     raise __import__("subprocess").TimeoutExpired(cmd="x", timeout=timeout)
                 return 0
 
-        with patch("evo_experiments.execution.subprocess.Popen", PermissionProcess),              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
+        with patch("evo_experiments.execution._read_process_identity", return_value={
+                 "pid": 999999, "process_group_id": 999999, "started_ticks": 123,
+                 "exe_device": 1, "exe_inode": 2}), patch("evo_experiments.execution.subprocess.Popen", PermissionProcess),              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
              patch("evo_experiments.execution.os.killpg"), \
              patch("evo_experiments.execution.os.killpg", side_effect=PermissionError("not permitted")):
             run_execution(self.db, self.lock, record["id"])
@@ -231,7 +235,9 @@ class ExecutionRecoveryTests(unittest.TestCase):
             def poll(self):
                 return None
 
-        with patch("evo_experiments.execution.subprocess.Popen", MissingProcess),              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
+        with patch("evo_experiments.execution._read_process_identity", return_value={
+                 "pid": 999999, "process_group_id": 999999, "started_ticks": 123,
+                 "exe_device": 1, "exe_inode": 2}), patch("evo_experiments.execution.subprocess.Popen", MissingProcess),              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
              patch("evo_experiments.execution.os.killpg", side_effect=ProcessLookupError("gone")):
             run_execution(self.db, self.lock, record["id"])
         result = get_execution(self.db, record["id"])
@@ -254,7 +260,9 @@ class ExecutionRecoveryTests(unittest.TestCase):
             def poll(self):
                 return None
 
-        with patch("evo_experiments.execution.subprocess.Popen", GenericOsProcess),              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
+        with patch("evo_experiments.execution._read_process_identity", return_value={
+                 "pid": 999999, "process_group_id": 999999, "started_ticks": 123,
+                 "exe_device": 1, "exe_inode": 2}), patch("evo_experiments.execution.subprocess.Popen", GenericOsProcess),              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
              patch("evo_experiments.execution.os.killpg"), \
              patch("evo_experiments.execution.os.killpg", side_effect=OSError("permission-ish")):
             run_execution(self.db, self.lock, record["id"])
@@ -527,7 +535,9 @@ class ExecutionRecoveryTests(unittest.TestCase):
                 return 0
 
         CompletingProcess.db = self.db
-        with patch("evo_experiments.execution.subprocess.Popen", CompletingProcess), \
+        with patch("evo_experiments.execution._read_process_identity", return_value={
+                 "pid": 999999, "process_group_id": 999999, "started_ticks": 123,
+                 "exe_device": 1, "exe_inode": 2}), patch("evo_experiments.execution.subprocess.Popen", CompletingProcess), \
              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
              patch("evo_experiments.execution.os.killpg") as kill:
             run_execution(self.db, self.lock, record["id"])
@@ -560,7 +570,9 @@ class ExecutionRecoveryTests(unittest.TestCase):
         def fake_killpg(pid, sig):
             RunningProcess.cancelled.set()
 
-        with patch("evo_experiments.execution.subprocess.Popen", RunningProcess), \
+        with patch("evo_experiments.execution._read_process_identity", return_value={
+                 "pid": 999999, "process_group_id": 999999, "started_ticks": 123,
+                 "exe_device": 1, "exe_inode": 2}), patch("evo_experiments.execution.subprocess.Popen", RunningProcess), \
              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
              patch("evo_experiments.execution.os.killpg"), \
              patch("evo_experiments.execution.os.killpg", side_effect=fake_killpg) as kill:
