@@ -863,12 +863,17 @@ def create_app(config_path="config.toml", provider_name=None):
                     status_code=403,
                     content={"detail": "Request origin is not an approved Evo UI origin"},
                 )
-            # Browser-originated mutations must carry the non-simple marker.
-            # Origin-less loopback clients (CLI, tests, local integrations) are
-            # not browser CSRF requests and remain compatible. Browsers attach
-            # Origin to cross-origin unsafe requests; unknown origins are rejected
-            # above, and approved origins still need the custom header.
-            if origin is not None and request.headers.get("x-evo-request") != "1":
+            fetch_site = request.headers.get("sec-fetch-site")
+            if fetch_site == "cross-site":
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Cross-site state-changing requests are not permitted"},
+                )
+            # Modern browsers send Fetch Metadata even in cases where Origin is
+            # absent. Treat either browser signal as evidence that the request
+            # must carry the non-simple marker. Origin-less CLI/local clients
+            # without Fetch Metadata remain compatible.
+            if (origin is not None or fetch_site is not None) and request.headers.get("x-evo-request") != "1":
                 return JSONResponse(
                     status_code=403,
                     content={"detail": "Browser state-changing requests require the Evo request header"},
