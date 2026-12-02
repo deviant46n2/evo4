@@ -27,6 +27,9 @@ class RuntimeLaunchProposal(BaseModel):
     working_directory: str = Field(min_length=1, max_length=4096)
     profile_id: str = Field(min_length=1, max_length=128)
 
+    class Config:
+        extra = "forbid"
+
 
 class RuntimeLaunchConfirmation(BaseModel):
     proposal_id: str = Field(min_length=1, max_length=64)
