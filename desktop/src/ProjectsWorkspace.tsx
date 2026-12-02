@@ -51,7 +51,9 @@ class ApiError extends Error {
 }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(API + path, init);
+  const headers = new Headers(init?.headers ?? {});
+  headers.set("X-Evo-Request", "1");
+  const response = await fetch(API + path, { ...init, headers });
   if (!response.ok) {
     let detail = response.statusText || "Request failed";
     try {
