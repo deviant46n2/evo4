@@ -195,7 +195,9 @@ class ManagedExecutionTests(unittest.TestCase):
         self.assertEqual(saved["status"], "interrupted")
         self.assertEqual(saved["pid"], 424242)
         self.assertIn("did not signal", saved["error"])
-        self.assertEqual(get_job(self.db, job["id"])["status"], "failed")
+        recovered_job = get_job(self.db, job["id"])
+        self.assertEqual(recovered_job["status"], "running")
+        self.assertIsNone(recovered_job["lease_expires_at"])
 
 
 if __name__ == "__main__":
