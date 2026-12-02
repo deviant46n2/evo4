@@ -84,24 +84,34 @@ export default function App() {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState<number | null>(null);
   const [preferences, setPreferences] = useState<AppPreferences>(() => loadAppPreferences());
+  const skipPreferenceSaveRef = useRef(false);
   const endRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const activeRef = useRef<string | null>(null);
   const scopeKey = `${scopeProjectId || "global"}:${scopeWorkspaceId || ""}`;
 
   useEffect(() => {
-    saveAppPreferences(preferences);
+    if (skipPreferenceSaveRef.current) skipPreferenceSaveRef.current = false;
+    else saveAppPreferences(preferences);
     document.documentElement.dataset.density = preferences.compactMode ? "compact" : "comfortable";
   }, [preferences]);
 
   useEffect(() => {
     const syncPreferences = (event: StorageEvent) => {
       if (event.key !== APP_PREFERENCES_STORAGE_KEY && event.key !== null) return;
-      setPreferences(loadAppPreferences());
+      const next = loadAppPreferences();
+      const changed = next.sendOnEnter !== preferences.sendOnEnter
+        || next.compactMode !== preferences.compactMode
+        || next.confirmDestructiveActions !== preferences.confirmDestructiveActions
+        || next.showBuildDiagnostics !== preferences.showBuildDiagnostics;
+      if (changed) {
+        skipPreferenceSaveRef.current = true;
+        setPreferences(next);
+      }
     };
     window.addEventListener("storage", syncPreferences);
     return () => window.removeEventListener("storage", syncPreferences);
-  }, []);
+  }, [preferences]);
   const activeScopeKeyRef = useRef(scopeKey);
   const conversationListRequestRef = useRef(0);
   const conversationOpenRequestRef = useRef(0);
