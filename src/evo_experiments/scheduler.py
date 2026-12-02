@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import math
 import sqlite3
+import time
 import uuid
 
 from .intelligence import assess_workload, kv_cache_estimate_mib
@@ -17,6 +18,7 @@ from .runtime_lifecycle import _verify_guardian
 LEASE_SECONDS = 300
 TELEMETRY_MAX_AGE_SECONDS = 15.0
 TELEMETRY_FUTURE_SKEW_SECONDS = 5.0
+RAM_ATTRIBUTION_MAX_AGE_SECONDS = 1.0
 
 
 def _telemetry_freshness(sample, now):
@@ -337,7 +339,7 @@ def _runtime_vram_accounting(connection, sample):
     return totals
 
 
-def _runtime_ram_accounting(connection):
+def _runtime_ram_accounting(connection, sample, now=None):
     """Return unconsumed active runtime RAM reservations using verified PSS.
 
     Host available-RAM telemetry already reflects resident process memory. A
@@ -367,6 +369,14 @@ def _runtime_ram_accounting(connection):
             "SELECT estimated_ram_mib,NULL AS process_group_id "
             "FROM managed_runtime_reservations WHERE status='active'"
         ).fetchall()
+    now_dt = now or _now()
+    telemetry_fresh, telemetry_age, _reason = _telemetry_freshness(
+        sample, now_dt if now_dt.tzinfo is not None else now_dt.replace(tzinfo=timezone.utc)
+    )
+    telemetry_aligned = (
+        telemetry_fresh and telemetry_age is not None
+        and 0 <= telemetry_age <= RAM_ATTRIBUTION_MAX_AGE_SECONDS
+    )
     for row in rows:
         estimate = row["estimated_ram_mib"]
         if not _valid_mib(estimate):
@@ -379,10 +389,15 @@ def _runtime_ram_accounting(connection):
         record = dict(row)
         group_id = record.get("process_group_id")
         guardian_valid = bool(record.get("guardian_pid")) and _verify_guardian(record)
-        if (guardian_valid and isinstance(group_id, int)
+        if (telemetry_aligned and guardian_valid and isinstance(group_id, int)
                 and not isinstance(group_id, bool) and group_id > 0):
+            scan_started = time.monotonic()
             attribution = attribute_process_group_pss(group_id)
-            if attribution.get("status") in {"attributed", "no_processes_observed"}:
+            scan_duration = max(0.0, time.monotonic() - scan_started)
+            # PSS is only subtracted from a host RAM snapshot that is tightly
+            # time-aligned with the process scan. A stale sample keeps full reserve.
+            if (telemetry_age + scan_duration <= RAM_ATTRIBUTION_MAX_AGE_SECONDS
+                    and attribution.get("status") in {"attributed", "no_processes_observed"}):
                 value = attribution.get("memory_used_mib")
                 if _valid_mib(value):
                     observed = float(value)
@@ -421,7 +436,7 @@ def reserve_runtime_resources(connection, runtime_id, estimates, sample, *, sour
         jobs = connection.execute(
             "SELECT COALESCE(SUM(estimated_vram_mib),0) vram, COALESCE(SUM(estimated_ram_mib),0) ram, COALESCE(SUM(estimated_cpu_cores),0) cpu FROM workload_jobs WHERE status IN ('reserved','running')").fetchone()
         runtime_vram = _runtime_vram_accounting(connection, sample)
-        runtime_ram = _runtime_ram_accounting(connection)
+        runtime_ram = _runtime_ram_accounting(connection, sample, now_dt)
         effective = dict(sample)
         if isinstance(sample.get("gpu_memory_total_mib"), (int,float)) and isinstance(sample.get("gpu_memory_used_mib"), (int,float)):
             effective["gpu_memory_used_mib"] = min(
