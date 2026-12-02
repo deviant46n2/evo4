@@ -1509,7 +1509,7 @@ def list_interrupted_execution_reconciliation(connection, limit=50, proc_root="/
         lease_expires_at = job.get("lease_expires_at") if job else None
         reservation_expired = bool(
             job and job_status == "reserved" and lease_expires_at
-            and lease_expires_at <= _now()
+            and lease_expires_at <= observed_at
         )
         capacity_held = bool(
             job and (job_status == "running" or
