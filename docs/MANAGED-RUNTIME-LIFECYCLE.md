@@ -37,6 +37,14 @@ Persistent runtimes cannot use the scheduler's five-minute reservation lease. Th
 
 The scheduler remains advisory and does not control processes. Its capacity calculations must account for both expiring finite-job reservations and durable runtime reservations.
 
+### Crash reconciliation
+
+At API startup, Evo reconciles active runtime reservations using durable ordering evidence:
+- Runtime creation commits the `managed_runtimes` row before it spawns the guardian or any workload process. An active reservation with no matching runtime row therefore proves the crash occurred before process launch; that reservation may be released and the evidence is persisted in `reconciliation_json`.
+- A `stopped` or `failed` runtime with a non-null `stopped_at` was written only after the owned process group was verified empty. If its reservation is still active, startup reconciliation may release it and records that basis.
+- Every other active reservation remains held. In particular, `starting`, `running`, `stopping`, `recovery_required`, terminal rows without stop evidence, and unavailable reconciliation tables never create headroom.
+- Reconciliation performs no process inspection, signalling, adoption, or relaunch. It is a database-only recovery for the two states whose existing write ordering already proves safe release.
+
 ## Approval and API contract
 
 The internal lifecycle service's `authorized=True` parameter is not an authorization mechanism for an HTTP client.
