@@ -216,6 +216,18 @@ class HardwareApiTests(unittest.TestCase):
         )
         self.assertEqual(rejected_origin, 403)
 
+        # Fetch Metadata protects browser requests even if Origin is omitted.
+        cross_site_without_origin, _headers, _body = self._asgi_request(
+            "POST", "/api/v1/demo/seed",
+            {"Sec-Fetch-Site": "cross-site", "X-Evo-Request": "1"},
+        )
+        self.assertEqual(cross_site_without_origin, 403)
+        browser_without_origin_marker, _headers, _body = self._asgi_request(
+            "POST", "/api/v1/demo/seed",
+            {"Sec-Fetch-Site": "same-origin"},
+        )
+        self.assertEqual(browser_without_origin_marker, 403)
+
         preflight, preflight_headers, _body = self._asgi_request(
             "OPTIONS", "/api/v1/demo/seed",
             {
