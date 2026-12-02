@@ -211,37 +211,42 @@ class ManagedRuntimeLifecycle:
     def check_runtime_health(self, runtime_id):
         """Refresh one running runtime's persisted process-identity evidence.
 
-        This is observation only: a missing or unverifiable child/guardian moves
-        the record to recovery_required but never signals a process or releases
-        its durable reservation.
+        The observer gate serializes health checks against observer shutdown.
+        Once shutdown closes the gate, no health check can begin or continue
+        touching the shared database. This is observation only: a missing or
+        unverifiable child/guardian moves the record to recovery_required but
+        never signals a process or releases its durable reservation.
         """
-        with self.lock:
-            row = self.connection.execute(
-                "SELECT * FROM managed_runtimes WHERE id=?", (runtime_id,)
-            ).fetchone()
-        if row is None or row["status"] != "running":
-            return None
-        record = dict(row)
-        guardian_valid = _verify_guardian(record, self.proc_root)
-        runtime_valid = guardian_valid and _verify_runtime_process(record, self.proc_root)
-        if guardian_valid and runtime_valid:
-            return "running"
-        reason = (
-            "Guardian identity could not be verified during runtime health monitoring; "
-            "no process action was taken and the resource reservation remains held."
-            if not guardian_valid else
-            "Runtime process exited or its identity could not be verified; "
-            "the process group was not assumed empty, no process action was taken, "
-            "and the resource reservation remains held."
-        )
-        with self.lock:
-            cursor = self.connection.execute(
-                """UPDATE managed_runtimes SET status='recovery_required',
-                   updated_at=?,error=? WHERE id=? AND status='running'""",
-                (_now(), reason, runtime_id),
+        with self._health_monitor_lock:
+            if self._health_monitors_closed:
+                return None
+            with self.lock:
+                row = self.connection.execute(
+                    "SELECT * FROM managed_runtimes WHERE id=?", (runtime_id,)
+                ).fetchone()
+            if row is None or row["status"] != "running":
+                return None
+            record = dict(row)
+            guardian_valid = _verify_guardian(record, self.proc_root)
+            runtime_valid = guardian_valid and _verify_runtime_process(record, self.proc_root)
+            if guardian_valid and runtime_valid:
+                return "running"
+            reason = (
+                "Guardian identity could not be verified during runtime health monitoring; "
+                "no process action was taken and the resource reservation remains held."
+                if not guardian_valid else
+                "Runtime process exited or its identity could not be verified; "
+                "the process group was not assumed empty, no process action was taken, "
+                "and the resource reservation remains held."
             )
-            self.connection.commit()
-        return "recovery_required" if cursor.rowcount == 1 else None
+            with self.lock:
+                cursor = self.connection.execute(
+                    """UPDATE managed_runtimes SET status='recovery_required',
+                       updated_at=?,error=? WHERE id=? AND status='running'""",
+                    (_now(), reason, runtime_id),
+                )
+                self.connection.commit()
+            return "recovery_required" if cursor.rowcount == 1 else None
 
     def _start_health_monitor(self, runtime_id):
         with self._health_monitor_lock:
