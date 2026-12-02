@@ -1399,5 +1399,22 @@ class ExecutionRecoveryTests(unittest.TestCase):
 
 
 
+    def test_interrupted_execution_reconciliation_reports_reserved_job_capacity(self):
+        job = self.reserve("reconcile-reserved")
+        record = self.register(job)
+        self.db.execute(
+            "UPDATE workload_executions SET status='launch_uncertain' WHERE id=?",
+            (record["id"],),
+        )
+        self.db.commit()
+        with patch("evo_experiments.execution.inspect_persisted_keeper_group", return_value={
+            "status": "identity_missing", "members": [], "complete": False,
+        }):
+            result = list_interrupted_execution_reconciliation(self.db)
+        self.assertEqual(result["items"][0]["scheduler_job_status"], "reserved")
+        self.assertTrue(result["items"][0]["scheduler_capacity_held"])
+
+
+
 if __name__ == "__main__":
     unittest.main()
