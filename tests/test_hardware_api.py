@@ -264,7 +264,7 @@ class HardwareApiTests(unittest.TestCase):
             )
         proposal = proposal_route(payload)
         self.assertTrue(proposal["approval_required"])
-        self.assertEqual(proposal["executable_path"], sys.executable)
+        self.assertEqual(proposal["executable_path"], str(Path(sys.executable).resolve()))
         self.assertEqual(
             proposal["arguments"], ["-c", "import time; time.sleep(60)"],
         )
