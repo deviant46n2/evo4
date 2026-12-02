@@ -488,7 +488,7 @@ export default function App() {
           <div className="composer"><textarea ref={draftRef} aria-label="Message Evo" value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && (preferences.sendOnEnter || e.ctrlKey || e.metaKey)) { e.preventDefault(); void send(); } }} placeholder="Message Evo…" rows={2} disabled={status !== "connected" || busy}/>
             <button className="send-button" onClick={() => void send()} disabled={busy || !draft.trim() || status !== "connected"} aria-label="Send message">↑</button>
           </div>
-          <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span></div>
+          <div className="composer-footer"><span>{preferences.sendOnEnter ? "Enter to send" : "Ctrl/⌘ + Enter to send"} <b>·</b> Shift + Enter for a new line</span><span>Generation cannot yet be stopped from the desktop client</span></div>
         </div>
       </section> : view === "agents" ? <AgentsWorkspace projectId={scopeProjectId} workspaceId={scopeWorkspaceId} onScopeChange={switchScope}/> : view === "memory" ? <MemoryWorkspace projectId={scopeProjectId} workspaceId={scopeWorkspaceId}/> : view === "hardware" ? <HardwareWorkspace/> : view === "projects" ? <ProjectsWorkspace/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : view === "settings" ? <SettingsWorkspace preferences={preferences} onChange={setPreferences} onReset={() => setPreferences(DEFAULT_APP_PREFERENCES)}/> : <ExperimentsWorkspace/>}
     </main>
