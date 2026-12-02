@@ -10,7 +10,8 @@ from pathlib import Path
 
 from evo_experiments.execution import (
     _safe_environment, command_allowed, get_execution, initialize_execution, list_executions,
-    _remaining_descendants, recover_interrupted_executions, register_execution, run_execution,
+    _remaining_descendants, _read_process_identity, _verify_persisted_keeper_identity,
+    recover_interrupted_executions, register_execution, run_execution,
 )
 from evo_experiments.scheduler import create_job, dispatch_jobs, get_job, initialize_scheduler
 
@@ -67,6 +68,34 @@ class ManagedExecutionTests(unittest.TestCase):
         result = get_execution(self.db, record["id"])
         self.assertEqual(result["status"], "completed")
         self.assertLess(result["elapsed_seconds"], 5)
+
+    def test_persisted_keeper_identity_rejects_pid_reuse_and_missing_identity(self):
+        with tempfile.TemporaryDirectory() as proc_root:
+            pid = 4242
+            process_dir = Path(proc_root) / str(pid)
+            process_dir.mkdir()
+            executable = Path(proc_root) / "python"
+            executable.write_text("executable", encoding="ascii")
+            (process_dir / "exe").symlink_to(executable)
+            # Fields after ')' start at state; starttime is index 19.
+            fields = ["S", "1", str(pid)] + ["0"] * 16 + ["987654"]
+            (process_dir / "stat").write_text(
+                f"{pid} (keeper process) " + " ".join(fields), encoding="ascii"
+            )
+            identity = _read_process_identity(pid, proc_root=proc_root)
+            self.assertIsNotNone(identity)
+            record = {
+                "process_group_id": pid,
+                "keeper_started_ticks": identity["started_ticks"],
+                "keeper_exe_device": identity["exe_device"],
+                "keeper_exe_inode": identity["exe_inode"],
+            }
+            self.assertTrue(_verify_persisted_keeper_identity(record, proc_root=proc_root))
+            record["keeper_started_ticks"] += 1
+            self.assertFalse(_verify_persisted_keeper_identity(record, proc_root=proc_root))
+            self.assertFalse(_verify_persisted_keeper_identity(
+                {"process_group_id": pid}, proc_root=proc_root
+            ))
 
     def test_zombie_group_members_do_not_keep_legacy_keeper_alive(self):
         with tempfile.TemporaryDirectory() as proc_root:
