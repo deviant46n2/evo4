@@ -476,6 +476,23 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
                 closer.join(3)
             lifecycle_module._verify_guardian = original_verify
 
+    def test_naturally_exited_health_monitor_remains_registered_until_drained(self):
+        record = self.start_sleep()
+        stop_event, monitor = self.service._health_monitors[record["id"]]
+        self.service.check_runtime_health = lambda _runtime_id: None
+
+        monitor.join(timeout=3)
+
+        self.assertFalse(monitor.is_alive(), "health monitor did not exit naturally")
+        self.assertIn(
+            record["id"], self.service._health_monitors,
+            "naturally exited monitor handle must remain registered for shutdown join",
+        )
+        self.service.close_health_monitors()
+        self.assertEqual(self.service._health_monitors, {})
+        self.assertTrue(stop_event.is_set())
+        self.assertEqual(self.service.get(record["id"])["status"], "running")
+
     def test_close_health_monitors_drains_threads_without_stopping_runtime(self):
         record = self.start_sleep()
         monitor = self.service._health_monitors[record["id"]][1]
