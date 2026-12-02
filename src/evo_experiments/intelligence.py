@@ -276,10 +276,14 @@ def save_profile(connection,profile):
         "sh", "bash", "zsh", "fish", "dash", "ash", "cmd", "powershell"
     }:
         raise ValueError("shell interpreters cannot be configured as managed runtime executables")
+    if sum(len(argument.encode("utf-8")) for argument in safe_arguments) > 16384:
+        raise ValueError("allowed_arguments exceeds the 16 KiB total policy limit")
     values["allowed_arguments"] = safe_arguments
     values["allowed_arguments_json"] = json.dumps(
         safe_arguments, ensure_ascii=False, separators=(",", ":"), allow_nan=False,
     )
+    if len(values["allowed_arguments_json"].encode("utf-8")) > 32768:
+        raise ValueError("serialized allowed_arguments exceeds the 32 KiB policy limit")
     for key in ("layers","kv_heads","head_dim","key_bytes","value_bytes","batch_size","ubatch_size"):
         v=values[key]
         if v is not None and (not isinstance(v,int) or isinstance(v,bool) or not 1<=v<=10000000):
