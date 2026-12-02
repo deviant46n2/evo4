@@ -139,6 +139,50 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
                 pass
             guardian.wait(timeout=3)
 
+    def test_explicit_approval_evidence_is_persisted_with_the_runtime_record(self):
+        evidence = {
+            "proposal_id": "proposal-approval-test",
+            "fingerprint": "a" * 64,
+            "approved_at": "2026-12-02T12:00:00+00:00",
+            "provenance": {
+                "channel": "loopback_ui_proposal_confirmation",
+                "method": "single_use_confirmation",
+            },
+        }
+        record = self.service.create(
+            "approval evidence runtime",
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            str(Path.cwd().resolve()), authorized=True,
+            approval_evidence=evidence,
+        )
+        self.created.append(record["id"])
+        self.assertEqual(record["approval_proposal_id"], evidence["proposal_id"])
+        self.assertEqual(record["approval_fingerprint"], evidence["fingerprint"])
+        self.assertEqual(record["approval_approved_at"], evidence["approved_at"])
+        self.assertEqual(record["approval_provenance"], evidence["provenance"])
+
+    def test_malformed_approval_evidence_is_rejected_before_resource_reservation(self):
+        reservations = []
+        service = ManagedRuntimeLifecycle(
+            self.db,
+            reserve_resources=lambda *_args: (
+                reservations.append("reserved") or {"reserved": True}
+            ),
+        )
+        with self.assertRaisesRegex(ValueError, "approval evidence"):
+            service.create(
+                "invalid approval",
+                [sys.executable, "-c", "pass"],
+                str(Path.cwd().resolve()), authorized=True,
+                approval_evidence={
+                    "proposal_id": "proposal-invalid",
+                    "fingerprint": "not-a-sha256",
+                    "approved_at": "2026-12-02T12:00:00+00:00",
+                    "provenance": {"channel": "test"},
+                },
+            )
+        self.assertEqual(reservations, [])
+
     def test_start_persists_only_bounded_runtime_metadata(self):
         record = self.start_sleep()
         self.assertEqual(record["status"], "running")
