@@ -304,7 +304,10 @@ def save_profile(connection,profile):
       estimated_ram_mib=excluded.estimated_ram_mib,estimated_cpu_cores=excluded.estimated_cpu_cores,gpu_layers=excluded.gpu_layers,kv_cache_k=excluded.kv_cache_k,
       kv_cache_v=excluded.kv_cache_v,batch_size=excluded.batch_size,
       ubatch_size=excluded.ubatch_size,notes=excluded.notes,updated_at=CURRENT_TIMESTAMP""",values)
-    connection.commit(); return values
+    connection.commit()
+    response = dict(values)
+    response.pop("allowed_arguments_json", None)
+    return response
 
 def list_profiles(connection):
     result = []
