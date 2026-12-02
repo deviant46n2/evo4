@@ -1,6 +1,6 @@
 # Managed Inference Runtime Lifecycle
 
-Status: backend process-ownership slice implemented and independently validated; integration is in progress.
+Status: backend process-ownership slice implemented; latest process-group containment hardening is pending independent validation.
 
 ## Purpose
 
@@ -10,15 +10,15 @@ The first supported target is a user-configured local inference runtime. This fe
 
 ## Ownership and lifecycle invariants
 
-- A managed runtime receives a dedicated process group with a guardian whose PID, process start time, and executable device/inode are persisted before any child is launched.
+- A managed runtime receives a dedicated process group with a guardian whose PID, process start time, and executable device/inode are persisted before any child is launched. The workload is exec'd through `runtime_containment.py`, which installs Linux seccomp with `no_new_privs` and denies `setsid(2)` and `setpgid(2)` (including supported compatibility ABIs) before untrusted workload code runs. The filter is inherited by forked descendants and across exec.
 - The guardian uses a startup pipe handshake: it exits on EOF until its identity is durably recorded, then remains alive without a fixed timeout. This prevents an Evo crash in the spawn-to-persist window from leaving an untracked guardian.
 - Child PID/start-time identity is persisted immediately after spawn, before startup grace or other blocking work; each startup state transition is compare-and-set and checks its affected-row count.
 - While a runtime is marked `running`, a bounded-interval observer re-verifies the persisted guardian and child identities. An exited or unverifiable process moves the record to `recovery_required`; observation never signals, adopts, or releases resources. A recovered runtime receives the same observer after identity verification. API shutdown stops and drains all observer threads before the shared database connection closes; it does not stop managed children or guardians, which remain recoverable by the next API process. Explicit stop remains responsible for cleanup and verified reservation release.
 - Startup cancellation, including `KeyboardInterrupt` and `SystemExit`, enters cleanup rather than bypassing it.
-- Every signal is preceded by verification of the guardian identity and process-group relationship.
+- Every process-group signal is preceded by verification of the guardian identity and process-group relationship. The seccomp filter is a narrow process-tree containment control, not a general sandbox: it does not restrict filesystem access, network access, resource consumption, or arbitrary same-user actions.
 - Recovery never replays a launch and never signals a process whose ownership cannot be proven.
 - Legacy finite-execution keeper inspection is read-only: it distinguishes missing/unverified identity, a verified keeper with live workload members, a verified idle keeper, and an incomplete procfs scan. It never adopts or signals a process; an incomplete or mismatched observation is not evidence that the group is gone.
-- A runtime is marked stopped only after a procfs scan confirms that no non-zombie process remains in its managed group. A PID that disappears between directory enumeration and its stat read is a normal exit race; permission failures, malformed stat data, or other unreadable entries make the scan inconclusive and retain `recovery_required` plus the resource reservation.
+- A runtime is marked stopped only after a procfs scan confirms that no non-zombie process remains in its managed group. The seccomp restriction is what makes process-group membership a meaningful descendant boundary for newly launched workloads; if filter installation fails, the workload is not exec'd. A PID that disappears between directory enumeration and its stat read is a normal exit race; permission failures, malformed stat data, or other unreadable entries make the scan inconclusive and retain `recovery_required` plus the resource reservation.
 - If verification or cleanup is inconclusive, the durable state remains `recovery_required`; Evo must not imply that resources were released.
 - Full argv and environment values are not exposed through status APIs. Credentials must not be placed in argv, and the managed environment is allowlisted.
 - Process survival during a bounded startup grace period is not application readiness. Until a bounded health probe exists, the status is `running`, not `ready`.
@@ -76,7 +76,7 @@ Readiness is a separate bounded phase after process creation:
 
 ## Delivery sequence
 
-1. Process ownership and fail-closed stop/recovery — implemented; focused and full backend validation passed at the feature-branch baseline.
+1. Process ownership and fail-closed stop/recovery — process-group escape prevention implemented; exact latest HEAD still requires independent focused/full validation and adversarial confirmation.
 2. Durable runtime reservations integrated into scheduler accounting.
 3. Proposal/approval API and lifecycle API wiring.
 4. Bounded readiness and diagnostic capture.
