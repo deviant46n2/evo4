@@ -1295,11 +1295,15 @@ def run_execution(connection, lock, execution_id):
 
 
 def recover_interrupted_executions(connection):
-    """Mark interrupted Evo-owned runs; never signal possibly orphaned processes.
+    """Mark interrupted runs without signaling possibly orphaned processes.
 
     A row in ``launching`` means Evo requested a subprocess but did not record a
-    PID.  The process may or may not exist; Evo neither assumes that it does nor
-    terminates it.  The outcome is intentionally ``launch_uncertain``.
+    PID. The process may or may not exist; Evo neither assumes that it does nor
+    terminates it. The outcome is intentionally ``launch_uncertain``.
+
+    Running jobs remain running as conservative scheduler reservations until a
+    separate, ownership-verified reconciliation resolves whether their workload
+    still exists. Releasing that capacity merely because Evo restarted is unsafe.
     """
     rows = connection.execute(
         "SELECT * FROM workload_executions WHERE status IN ('queued','running','launching')").fetchall()
