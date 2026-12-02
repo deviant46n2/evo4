@@ -18,6 +18,8 @@ from evo_experiments.scheduler import (
     reserve_runtime_resources, release_runtime_resources, list_runtime_reservations,
 )
 
+MAX_PENDING_PROPOSALS = 100
+
 
 class RuntimeLaunchProposal(BaseModel):
     name: str = Field(min_length=1, max_length=120)
@@ -61,6 +63,15 @@ def build_managed_runtime_router(connection, lock):
 
     proposal_lock = threading.RLock()
     proposals = {}
+
+    def prune_expired_proposals(now=None):
+        instant = now or datetime.now(timezone.utc)
+        expired_ids = [
+            proposal_id for proposal_id, proposal in proposals.items()
+            if instant >= proposal["expires_at"]
+        ]
+        for proposal_id in expired_ids:
+            proposals.pop(proposal_id, None)
 
     @router.get("/api/v1/hardware/managed-runtimes")
     def managed_runtime_list():
@@ -111,8 +122,15 @@ def build_managed_runtime_router(connection, lock):
             json.dumps(fingerprint_payload, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
         proposal_id = uuid4().hex
-        expires = datetime.now(timezone.utc) + timedelta(minutes=2)
+        now = datetime.now(timezone.utc)
+        expires = now + timedelta(minutes=2)
         with proposal_lock:
+            prune_expired_proposals(now)
+            if len(proposals) >= MAX_PENDING_PROPOSALS:
+                raise HTTPException(
+                    status_code=429,
+                    detail="Too many pending runtime proposals; confirm or decline an existing proposal before creating another.",
+                )
             proposals[proposal_id] = {
                 "payload": fingerprint_payload, "fingerprint": fingerprint,
                 "expires_at": expires,
@@ -142,6 +160,7 @@ def build_managed_runtime_router(connection, lock):
     def managed_runtime_confirm(payload: RuntimeLaunchConfirmation):
         with proposal_lock:
             proposal = proposals.pop(payload.proposal_id, None)
+            prune_expired_proposals()
         if proposal is None:
             raise HTTPException(status_code=404, detail="Runtime proposal not found or already consumed")
         if not payload.approved:
