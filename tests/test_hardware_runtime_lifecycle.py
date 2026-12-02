@@ -170,6 +170,33 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
                 grandchild_state = None
             self.assertIn(grandchild_state, (None, "Z"))
 
+    def test_live_group_scan_fails_closed_when_proc_entry_is_unreadable(self):
+        from evo_experiments.runtime_lifecycle import _live_group_members
+
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "12345").mkdir()
+            with patch("evo_experiments.runtime_lifecycle._proc_stat",
+                       side_effect=PermissionError("proc entry unreadable")):
+                self.assertIsNone(_live_group_members(12345, proc_root=directory))
+
+    def test_live_group_scan_fails_closed_on_malformed_proc_entry(self):
+        from evo_experiments.runtime_lifecycle import _live_group_members
+
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "12346").mkdir()
+            with patch("evo_experiments.runtime_lifecycle._proc_stat",
+                       side_effect=ValueError("malformed stat")):
+                self.assertIsNone(_live_group_members(12346, proc_root=directory))
+
+    def test_live_group_scan_ignores_process_disappearing_after_proc_listing(self):
+        from evo_experiments.runtime_lifecycle import _live_group_members
+
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "12347").mkdir()
+            with patch("evo_experiments.runtime_lifecycle._proc_stat",
+                       side_effect=FileNotFoundError("process exited")):
+                self.assertEqual(_live_group_members(12347, proc_root=directory), [])
+
     def test_stop_does_not_claim_success_when_group_members_remain(self):
         record = self.start_sleep()
         with patch("evo_experiments.runtime_lifecycle._live_group_members", return_value=[999999]):
