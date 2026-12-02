@@ -245,20 +245,56 @@ class ManagedRuntimeLifecycle:
                      "starting", stamp, stamp),
                 )
                 self.connection.commit()
+            # The guardian outlives the API process. It has no fixed lifetime:
+            # ownership ends only when the verified group is explicitly stopped.
             guardian = self.popen(
                 [sys.executable, "-c",
-                 "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(1000000)"],
+                 "import signal,threading; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                 "signal.signal(signal.SIGINT, signal.SIG_IGN); threading.Event().wait()"],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, close_fds=True, process_group=0,
                 env=_safe_environment(),
             )
             identity = _guardian_identity(guardian.pid, self.proc_root)
+            # Persist guardian ownership before launching any child. If startup
+            # is interrupted after this commit, recovery can still verify and
+            # terminate the group even when no child identity was recorded.
+            stamp = _now()
+            with self.lock:
+                cur = self.connection.execute(
+                    """UPDATE managed_runtimes SET process_group_id=?,guardian_pid=?,
+                       guardian_start_ticks=?,guardian_exe_device=?,guardian_exe_inode=?,
+                       updated_at=? WHERE id=? AND status='starting'""",
+                    (guardian.pid, identity["guardian_pid"], identity["guardian_start_ticks"],
+                     identity["guardian_exe_device"], identity["guardian_exe_inode"],
+                     stamp, runtime_id),
+                )
+                if cur.rowcount != 1:
+                    self.connection.rollback()
+                    raise RuntimeError("runtime startup state changed before guardian ownership was recorded")
+                self.connection.commit()
             child = self.popen(
                 command, cwd=str(directory.resolve()), shell=False,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, close_fds=True,
                 process_group=guardian.pid, env=_safe_environment(),
             )
+            # Record child identity immediately, before grace-period waiting.
+            child_stat = _proc_stat(child.pid, self.proc_root)
+            if child_stat["pgrp"] != guardian.pid or child_stat["state"] == "Z":
+                raise RuntimeError("runtime process did not join its verified guardian process group")
+            stamp = _now()
+            with self.lock:
+                cur = self.connection.execute(
+                    """UPDATE managed_runtimes SET pid=?,process_start_ticks=?,updated_at=?
+                       WHERE id=? AND status='starting' AND guardian_pid=? AND guardian_start_ticks=?""",
+                    (child.pid, child_stat["start_ticks"], stamp, runtime_id,
+                     identity["guardian_pid"], identity["guardian_start_ticks"]),
+                )
+                if cur.rowcount != 1:
+                    self.connection.rollback()
+                    raise RuntimeError("runtime startup state changed before child identity was recorded")
+                self.connection.commit()
             time.sleep(self.startup_grace_seconds)
             if child.poll() is not None:
                 try:
@@ -267,24 +303,24 @@ class ManagedRuntimeLifecycle:
                     pass
                 guardian.wait(timeout=3)
                 raise RuntimeError("runtime exited before startup grace period elapsed")
-            child_stat = _proc_stat(child.pid, self.proc_root)
-            if child_stat["pgrp"] != guardian.pid or child_stat["state"] == "Z":
-                raise RuntimeError("runtime process did not join its verified guardian process group")
             stamp = _now()
             with self.lock:
-                self.connection.execute(
-                    """UPDATE managed_runtimes SET status='running',pid=?,process_start_ticks=?,process_group_id=?,
-                       guardian_pid=?,guardian_start_ticks=?,guardian_exe_device=?,guardian_exe_inode=?,
-                       started_at=?,updated_at=?,error='' WHERE id=? AND status='starting'""",
-                    (child.pid, child_stat["start_ticks"], guardian.pid, identity["guardian_pid"],
-                     identity["guardian_start_ticks"], identity["guardian_exe_device"],
-                     identity["guardian_exe_inode"], stamp, stamp, runtime_id),
+                cur = self.connection.execute(
+                    """UPDATE managed_runtimes SET status='running',started_at=?,updated_at=?,error=''
+                       WHERE id=? AND status='starting' AND pid=? AND process_start_ticks=?
+                       AND guardian_pid=? AND guardian_start_ticks=?""",
+                    (stamp, stamp, runtime_id, child.pid, child_stat["start_ticks"],
+                     identity["guardian_pid"], identity["guardian_start_ticks"]),
                 )
+                if cur.rowcount != 1:
+                    self.connection.rollback()
+                    raise RuntimeError("runtime startup state changed before running transition")
                 self.connection.commit()
             self._guardians[runtime_id] = guardian
             self._children[runtime_id] = child
             return self.get(runtime_id)
-        except Exception as exc:
+        except BaseException as exc:
+            # Cancellation (KeyboardInterrupt/SystemExit) must also clean up.
             child_stat = None
             if child is not None:
                 try:
