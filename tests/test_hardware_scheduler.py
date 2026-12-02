@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from evo_experiments.scheduler import (
     LEASE_SECONDS, TELEMETRY_MAX_AGE_SECONDS, cancel_job, create_job, dispatch_jobs, finish_job, list_decision_history,
-    initialize_scheduler, list_jobs, start_job, SCHEMA,
+    initialize_scheduler, list_jobs, start_job, SCHEMA, reserve_runtime_resources,
 )
 from evo_experiments.intelligence import initialize_profiles, save_profile, kv_cache_estimate_mib
 from evo_experiments.runtime_lifecycle import initialize_runtime_lifecycle
@@ -464,6 +464,26 @@ class WorkloadSchedulerTests(unittest.TestCase):
             (runtime_id, estimate, 1024, 1.0, "{}", "active", stamp),
         )
         self.db.commit()
+
+    def test_runtime_admission_subtracts_attributed_managed_gpu_memory(self):
+        self._active_runtime_reservation(estimate=14000)
+        sample = dict(
+            self.sample, gpu_memory_total_mib=24576, gpu_memory_used_mib=15500,
+            gpu_processes_available=True,
+            gpu_processes=[{"pid": 4242, "memory_used_mib": 15500}],
+        )
+        with patch(
+            "evo_experiments.scheduler.attribute_gpu_processes_to_group",
+            return_value={"status": "attributed", "process_count": 1, "memory_used_mib": 15500},
+        ):
+            result = reserve_runtime_resources(
+                self.db, "new-runtime", {
+                    "estimated_vram_mib": 1000,
+                    "estimated_ram_mib": 256,
+                    "estimated_cpu_cores": None,
+                }, sample, now=self.now,
+            )
+        self.assertTrue(result["reserved"], result["decision"]["reasons"])
 
     def test_dispatch_subtracts_attributed_managed_gpu_memory_from_reservation(self):
         self._active_runtime_reservation(estimate=14000)
