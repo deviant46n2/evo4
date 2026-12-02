@@ -1,3 +1,4 @@
+import asyncio
 import sys
 import tempfile
 import unittest
@@ -7,7 +8,6 @@ from unittest.mock import patch
 
 try:
     from fastapi import FastAPI
-    from fastapi.testclient import TestClient
     from evo_core.api import RuntimeProfileInput, SchedulerJobInput, create_app
     FASTAPI_AVAILABLE = True
 except ImportError:
@@ -154,46 +154,84 @@ class HardwareApiTests(unittest.TestCase):
         self.assertTrue(estimate["limitations"])
         self.assertEqual(len(self._route("/api/v1/hardware/profiles", "GET")()), 1)
 
+    def _asgi_request(self, method, path, headers=None):
+        messages = []
+        incoming = [{"type": "http.request", "body": b"", "more_body": False}]
+        raw_headers = [(b"host", b"127.0.0.1")]
+        raw_headers.extend(
+            (key.lower().encode("latin-1"), value.encode("latin-1"))
+            for key, value in (headers or {}).items()
+        )
+        scope = {
+            "type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1", "method": method, "scheme": "http",
+            "path": path, "raw_path": path.encode("ascii"), "query_string": b"",
+            "root_path": "", "headers": raw_headers,
+            "client": ("127.0.0.1", 12345), "server": ("127.0.0.1", 8765),
+            "state": {}, "extensions": {},
+        }
+
+        async def receive():
+            if incoming:
+                return incoming.pop(0)
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            messages.append(message)
+
+        asyncio.run(self.app(scope, receive, send))
+        status = next(message["status"] for message in messages if message["type"] == "http.response.start")
+        response_headers = {
+            key.decode("latin-1").lower(): value.decode("latin-1")
+            for message in messages if message["type"] == "http.response.start"
+            for key, value in message.get("headers", [])
+        }
+        body = b"".join(
+            message.get("body", b"") for message in messages
+            if message["type"] == "http.response.body"
+        )
+        return status, response_headers, body
+
     def test_unsafe_requests_require_csrf_marker_and_approved_origin(self):
-        client = TestClient(self.app, base_url="http://127.0.0.1")
         allowed_origin = "http://localhost:5173"
 
-        read_only = client.get("/api/v1/hardware/managed-runtimes")
-        self.assertEqual(read_only.status_code, 200)
-
-        missing_marker = client.post(
-            "/api/v1/demo/seed", headers={"Origin": allowed_origin},
+        read_only, _headers, _body = self._asgi_request(
+            "GET", "/api/v1/hardware/managed-runtimes",
         )
-        self.assertEqual(missing_marker.status_code, 403)
+        self.assertEqual(read_only, 200)
 
-        rejected_origin = client.post(
-            "/api/v1/demo/seed",
-            headers={"Origin": "https://attacker.example", "X-Evo-Request": "1"},
+        missing_marker, _headers, _body = self._asgi_request(
+            "POST", "/api/v1/demo/seed", {"Origin": allowed_origin},
         )
-        self.assertEqual(rejected_origin.status_code, 403)
+        self.assertEqual(missing_marker, 403)
 
-        preflight = client.options(
-            "/api/v1/demo/seed",
-            headers={
+        rejected_origin, _headers, _body = self._asgi_request(
+            "POST", "/api/v1/demo/seed",
+            {"Origin": "https://attacker.example", "X-Evo-Request": "1"},
+        )
+        self.assertEqual(rejected_origin, 403)
+
+        preflight, preflight_headers, _body = self._asgi_request(
+            "OPTIONS", "/api/v1/demo/seed",
+            {
                 "Origin": allowed_origin,
                 "Access-Control-Request-Method": "POST",
                 "Access-Control-Request-Headers": "x-evo-request",
             },
         )
-        self.assertEqual(preflight.status_code, 200)
-        self.assertIn("x-evo-request", preflight.headers.get("access-control-allow-headers", "").lower())
+        self.assertEqual(preflight, 200)
+        self.assertIn("x-evo-request", preflight_headers.get("access-control-allow-headers", "").lower())
 
-        accepted = client.post(
-            "/api/v1/demo/seed",
-            headers={"Origin": allowed_origin, "X-Evo-Request": "1"},
+        accepted, _headers, _body = self._asgi_request(
+            "POST", "/api/v1/demo/seed",
+            {"Origin": allowed_origin, "X-Evo-Request": "1"},
         )
-        self.assertEqual(accepted.status_code, 200)
-        cleared = client.delete(
-            "/api/v1/demo/seed",
-            headers={"Origin": allowed_origin, "X-Evo-Request": "1"},
+        self.assertEqual(accepted, 200)
+        cleared, _headers, _body = self._asgi_request(
+            "DELETE", "/api/v1/demo/seed",
+            {"Origin": allowed_origin, "X-Evo-Request": "1"},
         )
-        self.assertEqual(cleared.status_code, 200)
-        client.close()
+        self.assertEqual(cleared, 200)
 
     def test_managed_runtime_proposal_requires_confirmation_and_holds_reservation_until_stop(self):
         from evo_core.managed_runtime_api import RuntimeLaunchProposal, RuntimeLaunchConfirmation
