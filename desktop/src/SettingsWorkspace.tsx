@@ -60,7 +60,7 @@ export function SettingsWorkspace({ preferences, onChange, onReset }: {
   const update = (key: keyof AppPreferences, value: boolean) => onChange({ ...preferences, [key]: value });
   return <section className="settings-workspace">
     <header className="settings-heading">
-      <div><div className="workspace-eyebrow">PREFERENCES</div><h1>Settings</h1><p>Control how the Evo desktop behaves on this device.</p></div>
+      <div><div className="workspace-eyebrow">PREFERENCES</div><h1>Settings</h1><p>Control how the Evo desktop behaves on this device.</p><p className="settings-shortcut-hint">Keyboard shortcut: <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>,</kbd></p></div>
       <button className="settings-reset" onClick={onReset}>Restore defaults</button>
     </header>
     <section className="settings-section">
