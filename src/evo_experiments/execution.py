@@ -1325,10 +1325,12 @@ def recover_interrupted_executions(connection):
                        WHERE id=?""",
                     (outcome, _now(), note, item.get("pid"), item["id"]))
                 job = get_job(connection, item["job_id"])
-                if job and job["status"] == "running":
-                    finish_job(connection, item["job_id"], "failed", note, commit=False)
-                elif job and job["status"] == "reserved":
+                if job and job["status"] == "reserved":
                     cancel_job(connection, item["job_id"], commit=False)
+                # A running job is also the scheduler's durable resource
+                # reservation. Keep it running while process ownership is
+                # unresolved; marking it failed would release capacity even
+                # though the orphaned workload may still be consuming it.
             recovered.append(item["id"])
         except Exception:
             # Leave the row for the next recovery attempt rather than reporting
