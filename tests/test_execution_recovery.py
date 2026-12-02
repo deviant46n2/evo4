@@ -1192,16 +1192,28 @@ class ExecutionRecoveryTests(unittest.TestCase):
         record = self.register(job)
         original_popen = __import__("evo_experiments.execution", fromlist=["subprocess"]).subprocess.Popen
         calls = {"n": 0}
+        keeper_ref = {"process": None}
+        cleanup_calls = {"n": 0}
 
         def failing_popen(*args, **kwargs):
             calls["n"] += 1
             if calls["n"] == 1:
-                return original_popen(*args, **kwargs)
+                keeper_ref["process"] = original_popen(*args, **kwargs)
+                return keeper_ref["process"]
             raise RuntimeError("command popen failed")
 
+        from evo_experiments.execution import _cleanup_keeper as original_cleanup
+        def fail_once_then_cleanup(*args, **kwargs):
+            cleanup_calls["n"] += 1
+            if cleanup_calls["n"] == 1:
+                return "keeper cleanup failed"
+            return original_cleanup(*args, **kwargs)
+
         with patch("evo_experiments.execution.subprocess.Popen", side_effect=failing_popen), \
-             patch("evo_experiments.execution._cleanup_keeper", return_value="keeper cleanup failed"):
+             patch("evo_experiments.execution._cleanup_keeper", side_effect=fail_once_then_cleanup):
             run_execution(self.db, self.lock, record["id"])
+        self.assertEqual(cleanup_calls["n"], 2)
+        self.assertIsNotNone(keeper_ref["process"].poll())
         result = get_execution(self.db, record["id"])
         self.assertEqual(result["status"], "failed")
         self.assertIn("command popen failed", result["error"])
