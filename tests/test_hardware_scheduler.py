@@ -594,6 +594,45 @@ class WorkloadSchedulerTests(unittest.TestCase):
         history = list_decision_history(self.db, job_id=job["id"])[0]
         self.assertEqual(history["capacity_snapshot"]["scheduler_runtime_unconsumed_vram_mib"], 4000)
 
+    def test_dispatch_subtracts_only_verified_runtime_pss_from_ram_reservation(self):
+        self._active_runtime_reservation(estimate=14000)
+        job = self.job("runtime-ram-pss", estimated_vram_mib=1000, estimated_ram_mib=512)
+        sample = dict(
+            self.sample, gpu_memory_total_mib=24576, gpu_memory_used_mib=15500,
+            gpu_processes_available=True,
+            gpu_processes=[{"pid": 4242, "memory_used_mib": 15500}],
+        )
+        with patch(
+            "evo_experiments.scheduler.attribute_gpu_processes_to_group",
+            return_value={"status": "attributed", "process_count": 1, "memory_used_mib": 15500},
+        ), patch(
+            "evo_experiments.scheduler.attribute_process_group_pss",
+            return_value={"status": "attributed", "process_count": 2, "memory_used_mib": 768},
+        ), patch(
+            "evo_experiments.scheduler._verify_guardian", return_value=True,
+        ):
+            result = dispatch_jobs(self.db, sample, now=self.now)
+        saved = next(item for item in result["jobs"] if item["id"] == job["id"])
+        self.assertEqual(saved["status"], "reserved")
+        history = list_decision_history(self.db, job_id=job["id"])[0]
+        snapshot = history["capacity_snapshot"]
+        self.assertEqual(snapshot["scheduler_runtime_estimated_ram_mib"], 1024)
+        self.assertEqual(snapshot["scheduler_runtime_observed_ram_mib"], 768)
+        self.assertEqual(snapshot["scheduler_runtime_unconsumed_ram_mib"], 256)
+        self.assertEqual(snapshot["scheduler_runtime_ram_attributed_count"], 1)
+        self.assertEqual(snapshot["scheduler_reserved_ram_mib"], 768)
+
+    def test_dispatch_keeps_full_runtime_ram_reservation_when_pss_is_unknown(self):
+        self._active_runtime_reservation(estimate=14000)
+        job = self.job("unknown-runtime-ram-pss", estimated_vram_mib=1000, estimated_ram_mib=512)
+        result = dispatch_jobs(self.db, self.sample, now=self.now)
+        saved = next(item for item in result["jobs"] if item["id"] == job["id"])
+        history = list_decision_history(self.db, job_id=job["id"])[0]
+        snapshot = history["capacity_snapshot"]
+        self.assertEqual(snapshot["scheduler_runtime_unconsumed_ram_mib"], 1024)
+        self.assertEqual(snapshot["scheduler_runtime_ram_unattributed_count"], 1)
+        self.assertEqual(snapshot["scheduler_reserved_ram_mib"], 1536)
+
     def test_dispatch_keeps_full_runtime_vram_reservation_when_process_attribution_is_unknown(self):
         self._active_runtime_reservation(estimate=14000)
         job = self.job("unknown-runtime-attribution", estimated_vram_mib=1000)
