@@ -94,8 +94,6 @@ class ManagedExecutionTests(unittest.TestCase):
             run_execution(self.db, self.lock, record["id"])
 
         self.assertEqual(calls["count"], 2)
-        self.assertEqual(observed["process_group_id"], observed["keeper_started_ticks"] * 0 +
-                         observed["process_group_id"])
         self.assertIsNotNone(observed["keeper_started_ticks"])
         self.assertIsNotNone(observed["keeper_exe_device"])
         self.assertIsNotNone(observed["keeper_exe_inode"])
