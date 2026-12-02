@@ -451,10 +451,12 @@ class WorkloadSchedulerTests(unittest.TestCase):
         stamp = self.now.isoformat()
         self.db.execute(
             """INSERT INTO managed_runtimes
-               (id,name,argv_json,working_directory,status,process_group_id,created_at,updated_at)
-               VALUES (?,?,?,?,?,?,?,?)""",
+               (id,name,argv_json,working_directory,status,process_group_id,
+                guardian_pid,guardian_start_ticks,guardian_exe_device,guardian_exe_inode,
+                created_at,updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
             (runtime_id, "managed", "[]", str(Path.cwd().resolve()), "running",
-             process_group_id, stamp, stamp),
+             process_group_id, process_group_id, 1, 1, 1, stamp, stamp),
         )
         self.db.execute(
             """INSERT INTO managed_runtime_reservations
@@ -475,7 +477,10 @@ class WorkloadSchedulerTests(unittest.TestCase):
         with patch(
             "evo_experiments.scheduler.attribute_gpu_processes_to_group",
             return_value={"status": "attributed", "process_count": 1, "memory_used_mib": 15500},
+        ), patch(
+            "evo_experiments.scheduler._verify_guardian", return_value=True,
         ):
+
             result = reserve_runtime_resources(
                 self.db, "new-runtime", {
                     "estimated_vram_mib": 1000,
@@ -496,7 +501,10 @@ class WorkloadSchedulerTests(unittest.TestCase):
         with patch(
             "evo_experiments.scheduler.attribute_gpu_processes_to_group",
             return_value={"status": "attributed", "process_count": 1, "memory_used_mib": 15500},
+        ), patch(
+            "evo_experiments.scheduler._verify_guardian", return_value=True,
         ):
+
             result = dispatch_jobs(self.db, sample, now=self.now)
         saved = next(item for item in result["jobs"] if item["id"] == job["id"])
         self.assertEqual(saved["status"], "reserved")
@@ -517,7 +525,10 @@ class WorkloadSchedulerTests(unittest.TestCase):
         with patch(
             "evo_experiments.scheduler.attribute_gpu_processes_to_group",
             return_value={"status": "attributed", "process_count": 1, "memory_used_mib": 10000},
+        ), patch(
+            "evo_experiments.scheduler._verify_guardian", return_value=True,
         ):
+
             result = dispatch_jobs(self.db, sample, now=self.now)
         saved = next(item for item in result["jobs"] if item["id"] == job["id"])
         self.assertEqual(saved["status"], "reserved")
