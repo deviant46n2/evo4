@@ -51,7 +51,7 @@ The API is loopback-only today, but that is not a reason to omit approval or req
 
 ## Interrupted execution reconciliation
 
-The read-only endpoint `GET /api/v1/hardware/executions/reconciliation` provides a bounded operator view of finite executions in `interrupted` or `launch_uncertain` state. It reports the keeper ownership observation, non-zombie process-group members when verifiable, and whether the associated scheduler job remains in a capacity-counted `reserved` or `running` state. It deliberately omits argv and environment details.
+The read-only endpoint `GET /api/v1/hardware/executions/reconciliation` provides a bounded operator view of finite executions in `interrupted` or `launch_uncertain` state. It reports the keeper ownership observation, non-zombie process-group members when verifiable, and scheduler capacity evidence. Jobs in `reserved` or `running` are identified as holding capacity; queued and terminal jobs are not. For held jobs, bounded safe metadata includes the scheduler's VRAM, RAM, and CPU estimates. Missing associated jobs are reported distinctly. It deliberately omits argv and environment details.
 
 This endpoint is evidence gathering only. It does not update execution or job records, signal or adopt processes, or release scheduler capacity. Missing identity, PID reuse, incomplete procfs scans, or any other inconclusive observation must remain unresolved. A future resolution action must perform a fresh ownership check at the action boundary, explain the exact evidence and consequence, and require explicit operator approval; an earlier `verified_keeper_idle` observation is not sufficient authorization.
 
