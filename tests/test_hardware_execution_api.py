@@ -79,5 +79,15 @@ class ManagedExecutionApiTests(unittest.TestCase):
         self.assertFalse(caps["hardware_process_control"])
 
 
+    def test_execution_reconciliation_endpoint_is_read_only(self):
+        endpoint = self.routes[("/api/v1/hardware/executions/reconciliation", "GET")]
+        result = endpoint(limit=500)
+        self.assertTrue(result["read_only"])
+        self.assertFalse(result["automatic_resolution"])
+        self.assertLessEqual(result["limit"], 200)
+        self.assertEqual(result["items"], [])
+
+
+
 if __name__ == "__main__":
     unittest.main()
