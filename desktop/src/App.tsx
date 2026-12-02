@@ -6,7 +6,7 @@ import { AgentsWorkspace, MemoryWorkspace, HardwareWorkspace, ExperimentsWorkspa
 import { ConfigurationsWorkspace } from "./ConfigurationsWorkspace";
 import { ProjectsWorkspace } from "./ProjectsWorkspace";
 import { WorkspaceRegistryWorkspace } from "./WorkspaceRegistryWorkspace";
-import { SettingsWorkspace, type AppPreferences, DEFAULT_APP_PREFERENCES, loadAppPreferences, saveAppPreferences } from "./SettingsWorkspace";
+import { SettingsWorkspace, APP_PREFERENCES_STORAGE_KEY, type AppPreferences, DEFAULT_APP_PREFERENCES, loadAppPreferences, saveAppPreferences } from "./SettingsWorkspace";
 
 type Conversation = { id: string; title: string; updated_at?: string; message_count?: number };
 type Project = { project_id: string; name: string; status: string };
@@ -93,6 +93,15 @@ export default function App() {
     saveAppPreferences(preferences);
     document.documentElement.dataset.density = preferences.compactMode ? "compact" : "comfortable";
   }, [preferences]);
+
+  useEffect(() => {
+    const syncPreferences = (event: StorageEvent) => {
+      if (event.key !== APP_PREFERENCES_STORAGE_KEY && event.key !== null) return;
+      setPreferences(loadAppPreferences());
+    };
+    window.addEventListener("storage", syncPreferences);
+    return () => window.removeEventListener("storage", syncPreferences);
+  }, []);
   const activeScopeKeyRef = useRef(scopeKey);
   const conversationListRequestRef = useRef(0);
   const conversationOpenRequestRef = useRef(0);
