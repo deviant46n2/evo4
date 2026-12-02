@@ -98,6 +98,47 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
                                 str(Path.cwd().resolve()), authorized=True)
         self.assertEqual(self.service.list(), [])
 
+    def test_seccomp_prevents_workload_and_descendants_leaving_owned_process_group(self):
+        helper = (Path(__file__).resolve().parents[1] /
+                  "src" / "evo_experiments" / "runtime_containment.py")
+        guardian = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, process_group=0,
+        )
+        code = (
+            "import os,sys\n"
+            "for operation in (os.setsid, lambda: os.setpgid(0, 0)):\n"
+            " try: operation()\n"
+            " except PermissionError: pass\n"
+            " else: raise SystemExit(10)\n"
+            "pid=os.fork()\n"
+            "if pid == 0:\n"
+            " try: os.setsid()\n"
+            " except PermissionError: pass\n"
+            " else: os._exit(11)\n"
+            " try: os.setpgid(0, 0)\n"
+            " except PermissionError: os._exit(0)\n"
+            " os._exit(12)\n"
+            "_,status=os.waitpid(pid,0)\n"
+            "raise SystemExit(0 if os.WIFEXITED(status) and os.WEXITSTATUS(status)==0 else 13)\n"
+        )
+        try:
+            child = subprocess.Popen(
+                [sys.executable, str(helper), "--", sys.executable, "-c", code],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True, close_fds=True,
+                process_group=guardian.pid,
+            )
+            _stdout, stderr = child.communicate(timeout=5)
+            self.assertEqual(child.returncode, 0, stderr)
+        finally:
+            try:
+                os.killpg(guardian.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            guardian.wait(timeout=3)
+
     def test_start_persists_only_bounded_runtime_metadata(self):
         record = self.start_sleep()
         self.assertEqual(record["status"], "running")
