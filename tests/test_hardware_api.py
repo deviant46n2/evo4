@@ -202,11 +202,12 @@ class HardwareApiTests(unittest.TestCase):
             name="Managed API test profile", model="test model", runtime="llama.cpp",
             context_size=2048, layers=8, kv_heads=4, head_dim=64,
             resident_vram_mib=100, estimated_ram_mib=512,
+            executable_path=sys.executable,
+            allowed_arguments=["-c", "import time; time.sleep(60)"],
         ))
         proposal_route = self._route("/api/v1/hardware/managed-runtimes/proposals", "POST")
         payload = RuntimeLaunchProposal(
             name="Managed API test",
-            argv=[sys.executable, "-c", "import time; time.sleep(60)"],
             working_directory=str(Path(self.temp.name).resolve()),
             profile_id=profile["id"],
         )
@@ -262,7 +263,6 @@ class HardwareApiTests(unittest.TestCase):
         proposal_route = self._route("/api/v1/hardware/managed-runtimes/proposals", "POST")
         payload = RuntimeLaunchProposal(
             name="Bounded proposal test",
-            argv=[sys.executable, "-c", "import time; time.sleep(60)"],
             working_directory=str(Path(self.temp.name).resolve()),
             profile_id=profile["id"],
         )
