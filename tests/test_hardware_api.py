@@ -157,6 +157,7 @@ class HardwareApiTests(unittest.TestCase):
     def _asgi_request(self, method, path, headers=None):
         messages = []
         incoming = [{"type": "http.request", "body": b"", "more_body": False}]
+        response_finished = asyncio.Event()
         raw_headers = [(b"host", b"127.0.0.1")]
         raw_headers.extend(
             (key.lower().encode("latin-1"), value.encode("latin-1"))
@@ -174,10 +175,14 @@ class HardwareApiTests(unittest.TestCase):
         async def receive():
             if incoming:
                 return incoming.pop(0)
+            await response_finished.wait()
             return {"type": "http.disconnect"}
 
         async def send(message):
             messages.append(message)
+            if (message["type"] == "http.response.body"
+                    and not message.get("more_body", False)):
+                response_finished.set()
 
         asyncio.run(self.app(scope, receive, send))
         status = next(message["status"] for message in messages if message["type"] == "http.response.start")
