@@ -193,6 +193,15 @@ def inspect_persisted_keeper_group(record, proc_root="/proc"):
         if member_group == group_id and state != "Z" and pid != group_id:
             members.append({"pid": pid, "state": state})
 
+    # Re-verify after enumeration so a keeper that exits or whose PID is
+    # reused during the scan is never reported as an idle, verified group.
+    if not _verify_persisted_keeper_identity(record, proc_root=proc_root):
+        return {
+            "status": "identity_unverified",
+            "process_group_id": group_id,
+            "members": sorted(members, key=lambda item: item["pid"]),
+            "complete": False,
+        }
     if not complete:
         status = "group_scan_incomplete"
     elif members:
