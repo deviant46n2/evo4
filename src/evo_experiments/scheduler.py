@@ -11,7 +11,7 @@ import sqlite3
 import uuid
 
 from .intelligence import assess_workload, kv_cache_estimate_mib
-from .resource_measurements import attribute_gpu_processes_to_group
+from .resource_measurements import attribute_gpu_processes_to_group, attribute_process_group_pss
 from .runtime_lifecycle import _verify_guardian
 
 LEASE_SECONDS = 300
@@ -337,6 +337,67 @@ def _runtime_vram_accounting(connection, sample):
     return totals
 
 
+def _runtime_ram_accounting(connection):
+    """Return unconsumed active runtime RAM reservations using verified PSS.
+
+    Host available-RAM telemetry already reflects resident process memory. A
+    reservation is discounted only when the guardian identity is verified and
+    every relevant procfs read succeeds. PSS apportions shared pages; unknown or
+    partial measurements keep the full reservation charged.
+    """
+    totals = {"estimated_ram_mib": 0.0, "observed_ram_mib": 0.0,
+              "unconsumed_ram_mib": 0.0, "attributed_runtime_count": 0,
+              "unattributed_runtime_count": 0}
+    if connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='managed_runtime_reservations'"
+    ).fetchone() is None:
+        return totals
+    has_runtime_table = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='managed_runtimes'"
+    ).fetchone() is not None
+    if has_runtime_table:
+        rows = connection.execute(
+            """SELECT r.estimated_ram_mib,m.*
+               FROM managed_runtime_reservations r
+               LEFT JOIN managed_runtimes m ON m.id=r.runtime_id
+               WHERE r.status='active'"""
+        ).fetchall()
+    else:
+        rows = connection.execute(
+            "SELECT estimated_ram_mib,NULL AS process_group_id "
+            "FROM managed_runtime_reservations WHERE status='active'"
+        ).fetchall()
+    for row in rows:
+        estimate = row["estimated_ram_mib"]
+        if not _valid_mib(estimate):
+            totals["unattributed_runtime_count"] += 1
+            totals["unconsumed_ram_mib"] += 1_000_000
+            continue
+        estimate = float(estimate)
+        totals["estimated_ram_mib"] += estimate
+        observed = None
+        record = dict(row)
+        group_id = record.get("process_group_id")
+        guardian_valid = bool(record.get("guardian_pid")) and _verify_guardian(record)
+        if (guardian_valid and isinstance(group_id, int)
+                and not isinstance(group_id, bool) and group_id > 0):
+            attribution = attribute_process_group_pss(group_id)
+            if attribution.get("status") in {"attributed", "no_processes_observed"}:
+                value = attribution.get("memory_used_mib")
+                if _valid_mib(value):
+                    observed = float(value)
+        if observed is None:
+            totals["unattributed_runtime_count"] += 1
+            totals["unconsumed_ram_mib"] += estimate
+        else:
+            totals["attributed_runtime_count"] += 1
+            totals["observed_ram_mib"] += observed
+            totals["unconsumed_ram_mib"] += max(0.0, estimate - observed)
+    for key in ("estimated_ram_mib", "observed_ram_mib", "unconsumed_ram_mib"):
+        totals[key] = round(totals[key], 1)
+    return totals
+
+
 def reserve_runtime_resources(connection, runtime_id, estimates, sample, *, source_profile_id=None, now=None):
     """Durably reserve capacity for a persistent runtime; there is no lease."""
     if not isinstance(runtime_id, str) or not runtime_id.strip() or len(runtime_id) > 128:
@@ -360,6 +421,7 @@ def reserve_runtime_resources(connection, runtime_id, estimates, sample, *, sour
         jobs = connection.execute(
             "SELECT COALESCE(SUM(estimated_vram_mib),0) vram, COALESCE(SUM(estimated_ram_mib),0) ram, COALESCE(SUM(estimated_cpu_cores),0) cpu FROM workload_jobs WHERE status IN ('reserved','running')").fetchone()
         runtime_vram = _runtime_vram_accounting(connection, sample)
+        runtime_ram = _runtime_ram_accounting(connection)
         effective = dict(sample)
         if isinstance(sample.get("gpu_memory_total_mib"), (int,float)) and isinstance(sample.get("gpu_memory_used_mib"), (int,float)):
             effective["gpu_memory_used_mib"] = min(
@@ -367,7 +429,10 @@ def reserve_runtime_resources(connection, runtime_id, estimates, sample, *, sour
                 sample["gpu_memory_used_mib"] + runtime_vram["unconsumed_vram_mib"] + jobs["vram"],
             )
         if isinstance(sample.get("ram_available_bytes"), (int,float)):
-            effective["ram_available_bytes"] = max(0, sample["ram_available_bytes"] - (totals["ram"] + jobs["ram"]) * 1048576)
+            effective["ram_available_bytes"] = max(
+                0, sample["ram_available_bytes"]
+                - (runtime_ram["unconsumed_ram_mib"] + jobs["ram"]) * 1048576
+            )
         effective["scheduler_reserved_cpu_cores"] = totals["cpu"] + jobs["cpu"]
         decision = assess_workload(effective, {"kind":"background", "gpu_heavy":True,
             "estimated_vram_mib":float(vram), "estimated_ram_mib":float(ram),
@@ -513,11 +578,12 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
         used = sample.get("gpu_memory_used_mib")
         effective = dict(sample)
         runtime_vram = _runtime_vram_accounting(connection, sample)
+        runtime_ram = _runtime_ram_accounting(connection)
         # Running managed processes are already present in host-wide GPU usage.
         # Add only the unconsumed portion of their reservation; if PID-level
         # attribution is unavailable, the full reservation remains counted.
         total_reserved_vram = reserved["vram"] + runtime_vram["unconsumed_vram_mib"]
-        total_reserved_ram = reserved["ram"] + runtime_reserved["ram"]
+        total_reserved_ram = reserved["ram"] + runtime_ram["unconsumed_ram_mib"]
         total_reserved_cpu = reserved["cpu"] + runtime_reserved["cpu"]
         if isinstance(total, (int,float)) and isinstance(used, (int,float)):
             effective["gpu_memory_used_mib"] = min(total, used + total_reserved_vram)
@@ -531,6 +597,11 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
         effective["scheduler_runtime_attributed_count"] = runtime_vram["attributed_runtime_count"]
         effective["scheduler_runtime_unattributed_count"] = runtime_vram["unattributed_runtime_count"]
         effective["scheduler_reserved_ram_mib"] = total_reserved_ram
+        effective["scheduler_runtime_estimated_ram_mib"] = runtime_ram["estimated_ram_mib"]
+        effective["scheduler_runtime_observed_ram_mib"] = runtime_ram["observed_ram_mib"]
+        effective["scheduler_runtime_unconsumed_ram_mib"] = runtime_ram["unconsumed_ram_mib"]
+        effective["scheduler_runtime_ram_attributed_count"] = runtime_ram["attributed_runtime_count"]
+        effective["scheduler_runtime_ram_unattributed_count"] = runtime_ram["unattributed_runtime_count"]
         effective["scheduler_reserved_cpu_cores"] = total_reserved_cpu
         queued = connection.execute(
             """SELECT * FROM workload_jobs WHERE status='queued'
@@ -612,7 +683,9 @@ def dispatch_jobs(connection, sample, limit=5, now=None):
                 "scheduler_runtime_estimated_vram_mib","scheduler_runtime_observed_vram_mib",
                 "scheduler_runtime_unconsumed_vram_mib","scheduler_runtime_attributed_count",
                 "scheduler_runtime_unattributed_count","scheduler_reserved_ram_mib",
-                "scheduler_reserved_cpu_cores"))
+                "scheduler_runtime_estimated_ram_mib","scheduler_runtime_observed_ram_mib",
+                "scheduler_runtime_unconsumed_ram_mib","scheduler_runtime_ram_attributed_count",
+                "scheduler_runtime_ram_unattributed_count","scheduler_reserved_cpu_cores"))
             capacity_snapshot["telemetry_fresh"] = telemetry_fresh
             if telemetry_age is not None:
                 capacity_snapshot["telemetry_age_seconds"] = telemetry_age
