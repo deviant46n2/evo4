@@ -155,7 +155,7 @@ class HardwareApiTests(unittest.TestCase):
         self.assertEqual(len(self._route("/api/v1/hardware/profiles", "GET")()), 1)
 
     def test_unsafe_requests_require_csrf_marker_and_approved_origin(self):
-        client = TestClient(self.app)
+        client = TestClient(self.app, base_url="http://127.0.0.1")
         allowed_origin = "http://localhost:5173"
 
         read_only = client.get("/api/v1/hardware/managed-runtimes")
