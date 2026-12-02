@@ -1515,6 +1515,14 @@ def list_interrupted_execution_reconciliation(connection, limit=50, proc_root="/
                 if (isinstance(value, (int, float)) and not isinstance(value, bool)
                         and math.isfinite(value) and value >= 0):
                     capacity_estimates[key] = value
+        guidance = {
+            "identity_missing": "Keeper ownership identity was not persisted; do not signal a process or release capacity.",
+            "identity_invalid": "Persisted keeper identity is malformed; leave this execution unresolved.",
+            "identity_unverified": "Current keeper identity could not be verified; do not signal a process or release capacity.",
+            "group_scan_incomplete": "The process-group scan was incomplete; no safe ownership conclusion is available.",
+            "verified_keeper_with_workload": "A verified keeper has non-zombie group members; treat the workload as potentially active.",
+            "verified_keeper_idle": "No non-zombie group members were observed, but this snapshot does not authorize termination or capacity release.",
+        }.get(observation.get("status"), "Ownership state is unknown; leave this execution unresolved.")
         items.append({
             "execution_id": record["id"],
             "job_id": record.get("job_id"),
@@ -1528,6 +1536,7 @@ def list_interrupted_execution_reconciliation(connection, limit=50, proc_root="/
             "recorded_pid": record.get("pid"),
             "process_group_id": observation.get("process_group_id"),
             "ownership_observation": observation["status"],
+            "operator_guidance": guidance,
             "observed_members": observation.get("members", []),
             "observation_complete": observation.get("complete", False),
             "scheduler_job_status": job_status,
