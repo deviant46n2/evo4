@@ -211,6 +211,14 @@ class HardwareApiTests(unittest.TestCase):
             working_directory=str(Path(self.temp.name).resolve()),
             profile_id=profile["id"],
         )
+        from pydantic import ValidationError
+        with self.assertRaises(ValidationError):
+            RuntimeLaunchProposal(
+                name="Override attempt",
+                working_directory=str(Path(self.temp.name).resolve()),
+                profile_id=profile["id"],
+                argv=["/bin/bash", "-c", "malicious override"],
+            )
         proposal = proposal_route(payload)
         self.assertTrue(proposal["approval_required"])
         self.assertEqual(proposal["executable_path"], sys.executable)
