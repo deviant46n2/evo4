@@ -423,5 +423,34 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         self.assertNotIn("sleep(1000000)", captured[0])
 
 
+    def test_unexpected_runtime_exit_is_detected_and_reservation_is_retained(self):
+        releases = []
+        service = ManagedRuntimeLifecycle(
+            self.db, startup_grace_seconds=0.1,
+            health_check_interval_seconds=0.05,
+            reserve_resources=lambda *_args: {"reserved": True},
+            release_resources=lambda runtime_id, verified_stopped=False: releases.append(
+                (runtime_id, verified_stopped)),
+        )
+        record = service.create(
+            "short-lived runtime",
+            [sys.executable, "-c", "import time; time.sleep(0.35); raise SystemExit(7)"],
+            str(Path.cwd().resolve()), authorized=True,
+        )
+        self.created.append(record["id"])
+        deadline = time.monotonic() + 3
+        current = service.get(record["id"])
+        while current["status"] == "running" and time.monotonic() < deadline:
+            time.sleep(0.025)
+            current = service.get(record["id"])
+        self.assertEqual(current["status"], "recovery_required")
+        self.assertIn("Runtime process exited", current["error"])
+        self.assertIn("resource reservation remains held", current["error"])
+        self.assertEqual(releases, [])
+        stopped = service.stop(record["id"], grace_seconds=0.1)
+        self.assertEqual(stopped["status"], "stopped")
+        self.assertEqual(releases, [(record["id"], True)])
+
+
 if __name__ == "__main__":
     unittest.main()
