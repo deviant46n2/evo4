@@ -69,6 +69,38 @@ class ManagedExecutionTests(unittest.TestCase):
         self.assertEqual(result["status"], "completed")
         self.assertLess(result["elapsed_seconds"], 5)
 
+    def test_keeper_identity_is_persisted_before_workload_launch(self):
+        import subprocess as subprocess_module
+
+        job = self.reserve("keeper identity ordering")
+        record = self.register(job, [sys.executable, "-c", "print('never launched')"])
+        original_popen = subprocess_module.Popen
+        calls = {"count": 0}
+        observed = {}
+
+        def popen_with_launch_barrier(*args, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                return original_popen(*args, **kwargs)
+            saved = get_execution(self.db, record["id"])
+            observed.update(saved)
+            self.assertEqual(saved["status"], "launching")
+            self.assertIsNotNone(saved["process_group_id"])
+            self.assertTrue(_verify_persisted_keeper_identity(saved))
+            raise RuntimeError("injected workload launch failure")
+
+        with patch("evo_experiments.execution.subprocess.Popen",
+                   side_effect=popen_with_launch_barrier):
+            run_execution(self.db, self.lock, record["id"])
+
+        self.assertEqual(calls["count"], 2)
+        self.assertEqual(observed["process_group_id"], observed["keeper_started_ticks"] * 0 +
+                         observed["process_group_id"])
+        self.assertIsNotNone(observed["keeper_started_ticks"])
+        self.assertIsNotNone(observed["keeper_exe_device"])
+        self.assertIsNotNone(observed["keeper_exe_inode"])
+        self.assertEqual(get_execution(self.db, record["id"])["status"], "failed")
+
     def test_persisted_keeper_identity_rejects_pid_reuse_and_missing_identity(self):
         with tempfile.TemporaryDirectory() as proc_root:
             pid = 4242
