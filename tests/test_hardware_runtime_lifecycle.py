@@ -400,6 +400,51 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
             )
         self.assertEqual(self.service.list()[0]["status"], "failed")
 
+    def test_early_exit_does_not_signal_when_guardian_identity_is_unverifiable(self):
+        from evo_experiments import runtime_lifecycle as lifecycle_module
+
+        handles = []
+        original_identity = lifecycle_module._guardian_identity
+        identity_calls = 0
+
+        def identity_then_unverifiable(pid, proc_root):
+            nonlocal identity_calls
+            identity_calls += 1
+            if identity_calls > 1:
+                raise ProcessLookupError("guardian identity disappeared")
+            return original_identity(pid, proc_root)
+
+        def capture_popen(*args, **kwargs):
+            handle = subprocess.Popen(*args, **kwargs)
+            handles.append(handle)
+            return handle
+
+        service = ManagedRuntimeLifecycle(
+            self.db, popen=capture_popen, startup_grace_seconds=0.1,
+        )
+        try:
+            with patch(
+                "evo_experiments.runtime_lifecycle._guardian_identity",
+                side_effect=identity_then_unverifiable,
+            ), patch("evo_experiments.runtime_lifecycle.os.killpg") as killpg:
+                with self.assertRaisesRegex(RuntimeError, "guardian identity"):
+                    service.create(
+                        "unverifiable guardian",
+                        [sys.executable, "-c", "raise SystemExit(7)"],
+                        str(Path.cwd().resolve()), authorized=True,
+                    )
+                killpg.assert_not_called()
+
+            self.assertEqual(service.list()[0]["status"], "recovery_required")
+        finally:
+            # This is the exact guardian Popen handle created by this test, not
+            # a PID/PGID discovered from the host. Clean up only that owned test
+            # process after asserting that Evo sent no process-group signal.
+            guardian = handles[0] if handles else None
+            if guardian is not None and guardian.poll() is None:
+                guardian.kill()
+                guardian.wait(timeout=3)
+
     def test_failed_insert_after_reservation_releases_resources_and_keeps_no_record(self):
         release_events = []
         insert_failures = []
