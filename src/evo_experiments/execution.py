@@ -912,8 +912,10 @@ def _bounded_group_cleanup(process, send_sigterm=True, grace_seconds=1.0):
         if remaining > 0 or remaining < 0:
             if not cleanup_error:
                 cleanup_error = "process group cleanup incomplete"
-        # Reap keeper only after descendant cleanup is established.
-        if keeper is not None and not cleanup_error and _remaining_descendants(group_pid, keeper_pid) == 0:
+        # Reap keeper only after descendant cleanup is established. Reuse
+        # the final membership result above: a second /proc scan here can race
+        # with process exit and silently skip keeper cleanup without an error.
+        if keeper is not None and not cleanup_error and remaining == 0:
             kill = getattr(keeper, "kill", None)
             if callable(kill):
                 try:
@@ -1268,7 +1270,9 @@ def run_execution(connection, lock, execution_id):
                 pass
         elif keeper is not None:
             cleanup_error = _cleanup_keeper(keeper=keeper)
-            keeper = None
+            # Keep the Popen handle when cleanup failed so finally can retry.
+            if not cleanup_error:
+                keeper = None
         elapsed = round(time.monotonic() - begin, 3)
         error_text = f"{type(exc).__name__}: {exc}"[:2000]
         if cleanup_error:
