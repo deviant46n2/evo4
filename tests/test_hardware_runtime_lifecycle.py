@@ -187,13 +187,13 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             marker = Path(root) / "containment-verified"
             code = (
-                "import os,pathlib,sys,time\\n"
-                "for operation in (os.setsid, lambda: os.setpgid(0, 0)):\\n"
-                " try: operation()\\n"
-                " except PermissionError: pass\\n"
-                " else: raise SystemExit(99)\\n"
-                "pathlib.Path(sys.argv[1]).write_text('contained')\\n"
-                "time.sleep(60)\\n"
+                "import os,pathlib,sys,time\n"
+                "for operation in (os.setsid, lambda: os.setpgid(0, 0)):\n"
+                " try: operation()\n"
+                " except PermissionError: pass\n"
+                " else: raise SystemExit(99)\n"
+                "pathlib.Path(sys.argv[1]).write_text('contained')\n"
+                "time.sleep(60)\n"
             )
             record = self.service.create(
                 "contained runtime",
