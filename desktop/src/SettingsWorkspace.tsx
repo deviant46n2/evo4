@@ -5,7 +5,7 @@ export type AppPreferences = {
   showBuildDiagnostics: boolean;
 };
 
-const STORAGE_KEY = "evo.desktop.preferences.v1";
+export const APP_PREFERENCES_APP_PREFERENCES_STORAGE_KEY = "evo.desktop.preferences.v1";
 
 export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   sendOnEnter: true,
@@ -16,7 +16,7 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
 
 export function loadAppPreferences(): AppPreferences {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(APP_PREFERENCES_STORAGE_KEY);
     if (!raw) return DEFAULT_APP_PREFERENCES;
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return DEFAULT_APP_PREFERENCES;
@@ -34,7 +34,7 @@ export function loadAppPreferences(): AppPreferences {
 
 export function saveAppPreferences(preferences: AppPreferences): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences));
+    window.localStorage.setItem(APP_PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
   } catch {
     // Settings remain usable for this session if browser storage is unavailable.
   }
