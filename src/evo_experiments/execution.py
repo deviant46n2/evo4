@@ -795,15 +795,20 @@ def _group_member_pids(group_pid, keeper_pid):
     return pids
 
 
-def _remaining_descendants(group_pid, keeper_pid):
-    """Count group members excluding the keeper.
+def _remaining_descendants(group_pid, keeper_pid, proc_root="/proc"):
+    """Count live group members excluding the keeper.
+
+    Zombies have exited and consume no execution resources; they cannot be
+    terminated or reaped by this process once reparented. Counting them would
+    keep an otherwise-empty keeper alive indefinitely on systems whose PID 1
+    does not promptly reap orphaned zombies.
 
     Returns -1 when group membership cannot be established safely.
     """
     count = 0
     uncertain = False
     try:
-        entries = os.listdir("/proc")
+        entries = os.listdir(proc_root)
     except OSError:
         # Cannot enumerate; do not infer membership from group existence.
         return -1
@@ -814,7 +819,7 @@ def _remaining_descendants(group_pid, keeper_pid):
         if pid == keeper_pid:
             continue
         try:
-            with open(f"/proc/{pid}/stat", "r") as handle:
+            with open(os.path.join(proc_root, entry, "stat"), "r") as handle:
                 stat = handle.read()
         except FileNotFoundError:
             # Disappeared during inspection: not a remaining member.
@@ -829,6 +834,10 @@ def _remaining_descendants(group_pid, keeper_pid):
         parts = stat.rsplit(")", 1)[-1].split()
         if len(parts) < 3:
             uncertain = True
+            continue
+        # /proc/<pid>/stat fields after comm begin with state, ppid, pgrp.
+        # A zombie has no live execution context and cannot be signalled.
+        if parts[0] == "Z":
             continue
         try:
             pgrp = int(parts[2])
