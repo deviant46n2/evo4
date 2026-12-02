@@ -5,7 +5,7 @@ export type AppPreferences = {
   showBuildDiagnostics: boolean;
 };
 
-export const APP_PREFERENCES_APP_PREFERENCES_STORAGE_KEY = "evo.desktop.preferences.v1";
+export const APP_PREFERENCES_STORAGE_KEY = "evo.desktop.preferences.v1";
 
 export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   sendOnEnter: true,
