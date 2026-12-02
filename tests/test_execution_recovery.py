@@ -1391,6 +1391,7 @@ class ExecutionRecoveryTests(unittest.TestCase):
         item = result["items"][0]
         self.assertEqual(item["execution_id"], record["id"])
         self.assertEqual(item["ownership_observation"], "identity_missing")
+        self.assertIsNotNone(datetime.fromisoformat(item["observation_recorded_at"].replace("Z", "+00:00")))
         self.assertEqual(item["recovery_kind"], "previously_running_execution_interrupted")
         self.assertIsNotNone(item["recovery_recorded_at"])
         self.assertEqual(item["scheduler_capacity_state"], "held_running")
