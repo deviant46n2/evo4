@@ -10,7 +10,10 @@ The first supported target is a user-configured local inference runtime. This fe
 
 ## Ownership and lifecycle invariants
 
-- A managed runtime receives a dedicated process group with a guardian whose PID, process start time, and executable device/inode are persisted.
+- A managed runtime receives a dedicated process group with a guardian whose PID, process start time, and executable device/inode are persisted before any child is launched.
+- The guardian uses a startup pipe handshake: it exits on EOF until its identity is durably recorded, then remains alive without a fixed timeout. This prevents an Evo crash in the spawn-to-persist window from leaving an untracked guardian.
+- Child PID/start-time identity is persisted immediately after spawn, before startup grace or other blocking work; each startup state transition is compare-and-set and checks its affected-row count.
+- Startup cancellation, including `KeyboardInterrupt` and `SystemExit`, enters cleanup rather than bypassing it.
 - Every signal is preceded by verification of the guardian identity and process-group relationship.
 - Recovery never replays a launch and never signals a process whose ownership cannot be proven.
 - A runtime is marked stopped only after a procfs scan confirms that no non-zombie process remains in its managed group.
