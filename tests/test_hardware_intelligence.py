@@ -219,6 +219,26 @@ class HardwareIntelligenceTests(unittest.TestCase):
         with self.assertRaises(ValueError): save_profile(db,{"name":"bad","context_size":-1})
         with self.assertRaises(ValueError): save_profile(db,{"name":"bad dimensions","layers":0})
 
+    def test_profiles_persist_exact_executable_and_argument_policy(self):
+        db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)
+        saved=save_profile(db,{
+            "name":"Approved llama server",
+            "executable_path":"/usr/bin/llama-server",
+            "allowed_arguments":["--model","/models/qwen.gguf","--port","19000"],
+        })
+        profile=list_profiles(db)[0]
+        self.assertEqual(profile["executable_path"],"/usr/bin/llama-server")
+        self.assertEqual(profile["allowed_arguments"],["--model","/models/qwen.gguf","--port","19000"])
+        self.assertEqual(saved["allowed_arguments"],profile["allowed_arguments"])
+        with self.assertRaisesRegex(ValueError,"absolute path"):
+            save_profile(db,{"name":"Relative executable","executable_path":"llama-server"})
+        with self.assertRaisesRegex(ValueError,"shell interpreters"):
+            save_profile(db,{"name":"Shell executable","executable_path":"/bin/bash"})
+        with self.assertRaisesRegex(ValueError,"credential-shaped"):
+            save_profile(db,{"name":"Credential argument","executable_path":"/usr/bin/llama-server",
+                             "allowed_arguments":["--api-key","secret"]})
+        db.close()
+
     def test_profiles_persist_explicit_resource_budgets(self):
         db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)
         saved=save_profile(db,{"name":"Admission profile","resident_vram_mib":4096.5,
