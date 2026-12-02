@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import uuid
+import weakref
 
 TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS managed_runtimes (
@@ -47,6 +48,13 @@ CREATE TABLE IF NOT EXISTS managed_runtimes (
 TERMINAL = {"stopped", "failed"}
 ACTIVE = {"starting", "running", "stopping", "recovery_required"}
 _SENSITIVE_ARG_MARKERS = ("token", "secret", "password", "passwd", "api-key", "apikey", "credential")
+
+# A database connection can be shared by several lifecycle-service instances
+# (for example, API recovery and a test-owned controller). Shutdown must drain
+# every observer using that connection, not merely the instance receiving the
+# shutdown callback.
+_LIFECYCLE_REGISTRY_LOCK = threading.Lock()
+_LIFECYCLE_SERVICES_BY_CONNECTION = {}
 
 
 def _now():
@@ -230,6 +238,13 @@ class ManagedRuntimeLifecycle:
         self._health_monitors = {}
         self._health_monitor_lock = threading.RLock()
         self._health_monitors_closed = False
+        with _LIFECYCLE_REGISTRY_LOCK:
+            key = id(self.connection)
+            services = _LIFECYCLE_SERVICES_BY_CONNECTION.get(key)
+            if services is None or not list(services):
+                services = weakref.WeakSet()
+                _LIFECYCLE_SERVICES_BY_CONNECTION[key] = services
+            services.add(self)
 
     def check_runtime_health(self, runtime_id):
         """Refresh one running runtime's persisted process-identity evidence.
@@ -298,11 +313,19 @@ class ManagedRuntimeLifecycle:
             thread.start()
 
     def close_health_monitors(self):
-        """Stop and drain observers before the shared database connection closes.
+        """Drain all observers sharing this connection before it is closed.
 
-        This does not stop managed runtimes or release their reservations. Their
-        durable guardians remain available for the next API process to recover.
+        Multiple lifecycle-service instances can share one SQLite connection.
+        Draining only the instance that received the shutdown callback leaves
+        other instances' observers able to race connection.close().
+        This never stops workloads or releases reservations.
         """
+        with _LIFECYCLE_REGISTRY_LOCK:
+            services = list(_LIFECYCLE_SERVICES_BY_CONNECTION.get(id(self.connection), ()))
+        for service in services:
+            service._close_own_health_monitors()
+
+    def _close_own_health_monitors(self):
         with self._health_monitor_lock:
             self._health_monitors_closed = True
             monitors = list(self._health_monitors.values())
