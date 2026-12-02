@@ -170,6 +170,7 @@ def _migrate_execution_schema(connection):
             (id, job_id, agent_run_id, workspace_id, project_id, approval_id,
              approval_evidence_json, source_revision, cancel_requested, requested_at,
              argv_json, policy_json, workspace, status, timeout_seconds, pid, process_group_id,
+             keeper_started_ticks, keeper_exe_device, keeper_exe_inode,
              process_started_at, started_at, finished_at, returncode, elapsed_seconds,
              stdout, stderr, error, created_at, environment_json, resource_limits_json,
              expected_artifacts_json, artifacts_json, output_limit_bytes,
@@ -177,6 +178,7 @@ def _migrate_execution_schema(connection):
             SELECT {col('id')}, {col('job_id')}, NULL, NULL, NULL, NULL, '{{}}', NULL, 0, NULL,
                    {col('argv_json')}, {col('policy_json')}, {col('workspace')}, {col('status')},
                    {col('timeout_seconds')}, {col('pid')}, {col('process_group_id')},
+                   {col('keeper_started_ticks')}, {col('keeper_exe_device')}, {col('keeper_exe_inode')},
                    {col('process_started_at')}, {col('started_at')}, {col('finished_at')}, {col('returncode')},
                    {col('elapsed_seconds')}, {col('stdout')}, {col('stderr')}, {col('error')},
                    {col('created_at')}, '{{}}', '{{}}', '[]', '[]', 20000, NULL, NULL
