@@ -1511,7 +1511,7 @@ def list_interrupted_execution_reconciliation(connection, limit=50, proc_root="/
             "observed_members": observation.get("members", []),
             "observation_complete": observation.get("complete", False),
             "scheduler_job_status": job.get("status") if job else None,
-            "scheduler_capacity_held": bool(job and job.get("status") == "running"),
+            "scheduler_capacity_held": bool(job and job.get("status") in {"reserved", "running"}),
             "resolution_allowed": False,
         })
     return {"items": items, "total": total, "limit": bounded,
