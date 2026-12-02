@@ -1498,10 +1498,78 @@ function HistoryLine({samples,field,label}:{samples:HardwareHistory[];field:"gpu
 
 
 type ScheduledJob = {id:string;name:string;description:string;kind:string;status:string;priority:number;gpu_heavy:boolean|null;estimated_vram_mib:number|null;estimated_ram_mib:number|null;estimated_cpu_cores:number|null;runtime_profile_id:string|null;created_at:string;lease_expires_at:string|null;last_decision: {decision?:string;reasons?:string[]};outcome_note:string};
+type ExecutionReconciliationItem = {
+  execution_id:string;job_id:string|null;execution_status:string;recovery_kind:string;
+  created_at:string;recovery_recorded_at:string|null;recorded_pid:number|null;process_group_id:number|null;
+  ownership_observation:string;observation_recorded_at:string;operator_guidance:string;
+  observed_members:Array<{pid:number;state:string}>;observation_complete:boolean;
+  scheduler_job_status:string|null;scheduler_capacity_state:string;scheduler_capacity_held:boolean;
+  scheduler_reserved_resources:Record<string,number>;resolution_allowed:boolean;
+};
+type ExecutionReconciliationResponse = {
+  items:ExecutionReconciliationItem[];total:number;limit:number;read_only:boolean;automatic_resolution:boolean;
+};
 type SchedulerResponse = {jobs:ScheduledJob[];counts:Record<string,number>;lease_seconds:number;process_control:boolean};
 type SchedulerDecision = {id:number;job_id:string;decided_at:string;decision:string;reasons:string[];resource_estimates:Record<string,number|string|boolean|null>;capacity_snapshot:Record<string,number|string>;profile_evidence:Record<string,any>};
 type SchedulerProfile = {id:string;name:string;model:string;resident_vram_mib:number|null;estimated_ram_mib:number|null;estimated_cpu_cores:number|null;context_size:number|null;layers:number|null;kv_heads:number|null;head_dim:number|null;key_bytes:number;value_bytes:number};
 type WorkloadExecution = {id:string;job_id:string;argv:string[];workspace:string;status:string;timeout_seconds:number;pid:number|null;started_at:string|null;finished_at:string|null;returncode:number|null;elapsed_seconds:number|null;stdout:string;stderr:string;error:string;resource_measurements?:{scope:string;sample_count:number;sample_errors:number;sample_attempts?:number;sample_success_rate_percent?:number|null;sampling_quality?:string;metric_sample_counts?:Record<string,number>;attribution:string;peaks:Record<string,number|null>;gpu_process_attribution?:{scope:string;method:string;sample_count:number;peak_memory_used_mib:number|null;peak_process_count:number|null;status_counts:Record<string,number>;limitations:string[]};process_memory_attribution?:{scope:string;method:string;sample_count:number;peak_memory_used_mib:number|null;peak_process_count:number|null;status_counts:Record<string,number>;limitations:string[]};process_cpu_attribution?:{scope:string;method:string;sample_count:number;peak_cpu_percent_of_host_capacity:number|null;peak_core_equivalents:number|null;status_counts:Record<string,number>;limitations:string[]};limitations:string[]}};
+function ExecutionReconciliationPanel() {
+  const [data,setData]=useState<ExecutionReconciliationResponse|null>(null);
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const refresh=useCallback(async()=>{
+    if(busy)return;
+    setBusy(true);setError("");
+    try {
+      const result=await api<ExecutionReconciliationResponse>("/hardware/executions/reconciliation?limit=50");
+      if(!result||!Array.isArray(result.items)||!Number.isInteger(result.total)||
+        result.items.some(item=>!item||typeof item.execution_id!=="string"||
+          typeof item.ownership_observation!=="string"||typeof item.operator_guidance!=="string"||
+          !Array.isArray(item.observed_members)||typeof item.scheduler_capacity_held!=="boolean")) {
+        throw new Error("Execution reconciliation returned an invalid evidence payload.");
+      }
+      setData(result);
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  },[busy]);
+  useEffect(()=>{void refresh();},[]);
+  function capacityLabel(item:ExecutionReconciliationItem) {
+    switch(item.scheduler_capacity_state) {
+      case "held_running": return "Capacity held · running";
+      case "held_reserved": return "Capacity held · reserved";
+      case "reservation_expired_pending_reap": return "Reservation expired · pending scheduler refresh";
+      case "job_missing": return "Scheduler job record missing";
+      default: return "No scheduler capacity hold";
+    }
+  }
+  function resourceSummary(resources:Record<string,number>) {
+    const parts:string[]=[];
+    if(Number.isFinite(resources.estimated_vram_mib))parts.push("VRAM "+mib(resources.estimated_vram_mib));
+    if(Number.isFinite(resources.estimated_ram_mib))parts.push("RAM "+mib(resources.estimated_ram_mib));
+    if(Number.isFinite(resources.estimated_cpu_cores))parts.push("CPU "+fmt(resources.estimated_cpu_cores,1)+" cores");
+    return parts.length?parts.join(" · "):"No valid resource estimates recorded";
+  }
+  return <section className="workspace-panel">
+    <div className="panel-toolbar">
+      <div><h2>Interrupted execution reconciliation</h2><p>Read-only evidence for executions whose process ownership or launch outcome needs review.</p></div>
+      <div className="inline-actions"><span className="run-status">READ ONLY</span><button className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Inspecting…":"Refresh evidence"}</button></div>
+    </div>
+    <p className="policy-copy">This inspection reads process identity and scheduler records only. It never signals or adopts processes, changes execution state, or releases capacity. An idle observation is not permission to stop a process.</p>
+    {error&&<div className="workspace-error" role="alert">{error}</div>}
+    {!data&&!error&&<div className="empty-state">Loading reconciliation evidence…</div>}
+    {data&&<><div className="record-top"><span>{data.total} unresolved records</span><span>{data.items.length} shown · limit {data.limit}</span><span>{data.read_only&&!data.automatic_resolution?"No automatic resolution":"Unexpected action capability state"}</span></div>
+      {data.items.length? <div className="reconciliation-list">{data.items.map(item=><article className="reconciliation-card" key={item.execution_id}>
+        <div className="record-top"><strong>{item.execution_id}</strong><span className="run-status">{item.recovery_kind.replaceAll("_"," ")}</span></div>
+        <div className="reconciliation-meta"><span>Execution: {item.execution_status}</span><span>Ownership: {item.ownership_observation.replaceAll("_"," ")}</span><span>{capacityLabel(item)}</span></div>
+        <p>{item.operator_guidance}</p>
+        <small>Observed {new Date(item.observation_recorded_at).toLocaleString()} · process-group scan {item.observation_complete?"complete":"incomplete"} · {item.observed_members.length} non-zombie members observed</small>
+        <small>{resourceSummary(item.scheduler_reserved_resources)}</small>
+        <small>Resolution actions are unavailable.</small>
+      </article>)}</div>:<div className="empty-state">{data.total===0?"No interrupted or launch-uncertain executions require reconciliation.":"No records are present in this page."}</div>}
+    </>}
+  </section>;
+}
+
 function WorkloadSchedulerPanel() {
   const [data,setData]=useState<SchedulerResponse|null>(null);
   const [name,setName]=useState("");
@@ -1990,7 +2058,7 @@ export function HardwareWorkspace() {
     <ManagedRuntimePanel/>
     <RuntimeProfilesPanel/>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Resource policy</h2><p>Observe-first guardrails. No process control is enabled in this milestone.</p></div><span className="run-status">ADVISORY ONLY</span></div><p className="policy-copy">{data?.policy.description||"Waiting for telemetry…"}</p><div className="budget-recommendation"><strong>{data?.budget.background_work==="defer"?"Defer background work":"Limited background work"}</strong><span>{data?.budget.reason||"Waiting for telemetry…"}</span><small>Free VRAM: {mib(data?.budget.vram_free_mib)} · Available RAM: {mib(data?.budget.ram_free_mib)}</small></div>{data?.warnings.length?<div className="warning-list">{data.warnings.map(w=><div className={"resource-warning "+w.level} key={w.code}><strong>{w.level.toUpperCase()}</strong><span>{w.message}</span></div>)}</div>:<div className="healthy-state">No resource pressure thresholds currently triggered.</div>}</section>
-    <WorkloadSchedulerPanel/>\n    <div className="history-grid"><HistoryLine samples={history} field="gpu_utilization_percent" label="GPU utilization"/><HistoryLine samples={history} field="gpu_memory_used_mib" label="VRAM allocation"/><HistoryLine samples={history} field="ram_used_mib" label="System RAM"/><HistoryLine samples={history} field="cpu_utilization_percent" label="CPU utilization"/><HistoryLine samples={history} field="cpu_frequency_avg_mhz" label="CPU frequency average"/><HistoryLine samples={history} field="cpu_frequency_max_mhz" label="CPU frequency maximum"/><HistoryLine samples={history} field="gpu_temperature_c" label="GPU temperature"/><HistoryLine samples={history} field="memory_psi_some_10" label="Memory stall · some (10s)"/><HistoryLine samples={history} field="memory_psi_full_10" label="Memory stall · full (10s)"/><HistoryLine samples={history} field="swap_used_mib" label="Swap in use"/><HistoryLine samples={history} field="swap_in_mib_per_second" label="Swap-in rate"/><HistoryLine samples={history} field="swap_out_mib_per_second" label="Swap-out rate"/><HistoryLine samples={history} field="gpu_graphics_clock_mhz" label="GPU graphics clock"/><HistoryLine samples={history} field="gpu_sm_clock_mhz" label="GPU SM clock"/><HistoryLine samples={history} field="gpu_memory_clock_mhz" label="GPU memory clock"/><HistoryLine samples={history} field="gpu_memory_controller_utilization_percent" label="GPU memory activity"/><HistoryLine samples={history} field="gpu_fan_speed_percent" label="GPU fan speed"/></div>
+    <WorkloadSchedulerPanel/>\n    <ExecutionReconciliationPanel/>\n    <div className="history-grid"><HistoryLine samples={history} field="gpu_utilization_percent" label="GPU utilization"/><HistoryLine samples={history} field="gpu_memory_used_mib" label="VRAM allocation"/><HistoryLine samples={history} field="ram_used_mib" label="System RAM"/><HistoryLine samples={history} field="cpu_utilization_percent" label="CPU utilization"/><HistoryLine samples={history} field="cpu_frequency_avg_mhz" label="CPU frequency average"/><HistoryLine samples={history} field="cpu_frequency_max_mhz" label="CPU frequency maximum"/><HistoryLine samples={history} field="gpu_temperature_c" label="GPU temperature"/><HistoryLine samples={history} field="memory_psi_some_10" label="Memory stall · some (10s)"/><HistoryLine samples={history} field="memory_psi_full_10" label="Memory stall · full (10s)"/><HistoryLine samples={history} field="swap_used_mib" label="Swap in use"/><HistoryLine samples={history} field="swap_in_mib_per_second" label="Swap-in rate"/><HistoryLine samples={history} field="swap_out_mib_per_second" label="Swap-out rate"/><HistoryLine samples={history} field="gpu_graphics_clock_mhz" label="GPU graphics clock"/><HistoryLine samples={history} field="gpu_sm_clock_mhz" label="GPU SM clock"/><HistoryLine samples={history} field="gpu_memory_clock_mhz" label="GPU memory clock"/><HistoryLine samples={history} field="gpu_memory_controller_utilization_percent" label="GPU memory activity"/><HistoryLine samples={history} field="gpu_fan_speed_percent" label="GPU fan speed"/></div>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>GPU compute processes</h2><p>Process identity, PID, and VRAM reported by NVIDIA's driver. Command-line arguments are intentionally hidden.</p></div><span className="workspace-count">{s?.gpu_processes_available?`${s.gpu_processes.length} processes`:"Process count unknown"}</span></div><div className="process-table"><div className="process-row process-header"><span>Process</span><span>PID</span><span>VRAM</span></div>{s?.gpu_processes.map(p=><div className="process-row" key={p.pid}><strong>{p.process_name}</strong><span>{p.pid}</span><span>{mib(p.memory_used_mib)}</span></div>)}{s?.gpu_processes.length===0&&<div className="empty-state">{!s?.gpu_available?"NVIDIA telemetry unavailable; install/use nvidia-smi to expose GPU processes.":s?.gpu_processes_available?"No compute processes reported.":"GPU process telemetry unavailable; the process count is unknown."}</div>}</div></section>
     <div className="policy-note">Live metrics come from this machine. Historical charts may include clearly labeled sample experiment data until you run your own Evo Lab experiments.</div>
   </div>;
