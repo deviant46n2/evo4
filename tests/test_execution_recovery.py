@@ -11,6 +11,7 @@ from unittest.mock import patch
 from evo_experiments.execution import (
     get_execution, initialize_execution, inspect_persisted_keeper_group,
     recover_interrupted_executions, register_execution, run_execution,
+    list_interrupted_execution_reconciliation,
 )
 from evo_experiments.scheduler import create_job, dispatch_jobs, get_job, initialize_scheduler
 
@@ -1366,6 +1367,36 @@ class ExecutionRecoveryTests(unittest.TestCase):
                 result = inspect_persisted_keeper_group(record, proc_root=proc_root)
         self.assertEqual(result["status"], "identity_unverified")
         self.assertFalse(result["complete"])
+
+
+    def test_interrupted_execution_reconciliation_is_read_only_and_retains_capacity_evidence(self):
+        job = self.reserve("reconcile-view")
+        record = self.register(job)
+        self.db.execute("UPDATE jobs SET status='running' WHERE id=?", (job["id"],))
+        self.db.execute(
+            "UPDATE workload_executions SET status='interrupted',pid=424242,process_group_id=424242 WHERE id=?",
+            (record["id"],),
+        )
+        self.db.commit()
+        before_execution = get_execution(self.db, record["id"])
+        before_job = get_job(self.db, job["id"])
+        with patch("evo_experiments.execution.inspect_persisted_keeper_group", return_value={
+            "status": "identity_missing", "members": [], "complete": False,
+        }) as inspect:
+            result = list_interrupted_execution_reconciliation(self.db, limit=10)
+        inspect.assert_called_once()
+        self.assertTrue(result["read_only"])
+        self.assertFalse(result["automatic_resolution"])
+        self.assertEqual(result["total"], 1)
+        item = result["items"][0]
+        self.assertEqual(item["execution_id"], record["id"])
+        self.assertEqual(item["ownership_observation"], "identity_missing")
+        self.assertTrue(item["scheduler_capacity_held"])
+        self.assertFalse(item["resolution_allowed"])
+        self.assertNotIn("argv", item)
+        self.assertEqual(get_execution(self.db, record["id"])["status"], before_execution["status"])
+        self.assertEqual(get_job(self.db, job["id"])["status"], before_job["status"])
+
 
 
 if __name__ == "__main__":
