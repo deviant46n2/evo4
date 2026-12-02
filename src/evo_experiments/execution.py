@@ -1519,7 +1519,12 @@ def list_interrupted_execution_reconciliation(connection, limit=50, proc_root="/
             "execution_id": record["id"],
             "job_id": record.get("job_id"),
             "execution_status": record["status"],
+            "recovery_kind": (
+                "launch_outcome_uncertain" if record["status"] == "launch_uncertain"
+                else "previously_running_execution_interrupted"
+            ),
             "created_at": record.get("created_at"),
+            "recovery_recorded_at": record.get("finished_at"),
             "recorded_pid": record.get("pid"),
             "process_group_id": observation.get("process_group_id"),
             "ownership_observation": observation["status"],
