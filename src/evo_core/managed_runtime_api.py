@@ -16,6 +16,7 @@ from evo_experiments.runtime_lifecycle import (
 )
 from evo_experiments.scheduler import (
     reserve_runtime_resources, release_runtime_resources, list_runtime_reservations,
+    reconcile_runtime_reservations,
 )
 
 MAX_PENDING_PROPOSALS = 100
@@ -36,6 +37,11 @@ class RuntimeLaunchConfirmation(BaseModel):
 def build_managed_runtime_router(connection, lock):
     router = APIRouter()
     initialize_runtime_lifecycle(connection)
+    # Reconcile only reservations whose durable evidence proves no process
+    # could have been launched, or whose runtime already has verified terminal
+    # cleanup. Running/recovery-required reservations remain held.
+    with lock:
+        reservation_reconciliation = reconcile_runtime_reservations(connection)
 
     def reserve(runtime_id, estimates, profile_id):
         try:
@@ -83,6 +89,7 @@ def build_managed_runtime_router(connection, lock):
             return {
                 "items": service.list(),
                 "resource_reservations": list_runtime_reservations(connection),
+                "reservation_reconciliation": reservation_reconciliation,
                 "ownership_model": "Evo-created process groups only",
             }
 
@@ -207,6 +214,9 @@ def build_managed_runtime_router(connection, lock):
     @router.post("/api/v1/hardware/managed-runtimes/recover")
     def managed_runtime_recover():
         with lock:
-            return {"results": service.recover(), "items": service.list()}
+            return {
+                "results": service.recover(), "items": service.list(),
+                "reservation_reconciliation": reservation_reconciliation,
+            }
 
     return router
