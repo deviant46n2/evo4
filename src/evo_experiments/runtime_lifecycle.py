@@ -249,9 +249,11 @@ class ManagedRuntimeLifecycle:
             # ownership ends only when the verified group is explicitly stopped.
             guardian = self.popen(
                 [sys.executable, "-c",
-                 "import signal,threading; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-                 "signal.signal(signal.SIGINT, signal.SIG_IGN); threading.Event().wait()"],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                 "import signal,sys,threading; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                 "signal.signal(signal.SIGINT, signal.SIG_IGN); "
+                 "ready=sys.stdin.buffer.read(1); "
+                 "threading.Event().wait() if ready == b'1' else sys.exit(1)"],
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, close_fds=True, process_group=0,
                 env=_safe_environment(),
             )
@@ -273,6 +275,13 @@ class ManagedRuntimeLifecycle:
                     self.connection.rollback()
                     raise RuntimeError("runtime startup state changed before guardian ownership was recorded")
                 self.connection.commit()
+            # The guardian waits on this pipe until its identity is durable.
+            # If Evo dies in the spawn-to-commit gap, EOF makes the guardian
+            # exit; after the commit, this byte permanently arms its lifetime.
+            guardian.stdin.write(b"1")
+            guardian.stdin.flush()
+            guardian.stdin.close()
+            guardian.stdin = None
             child = self.popen(
                 command, cwd=str(directory.resolve()), shell=False,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
