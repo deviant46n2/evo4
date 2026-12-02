@@ -50,8 +50,8 @@ At API startup, Evo reconciles active runtime reservations using durable orderin
 The internal lifecycle service's `authorized=True` parameter is not an authorization mechanism for an HTTP client.
 
 The API must expose a proposal/confirmation flow:
-- Proposal validates the launch specification, working directory, resource profile, and current admission evidence without launching anything.
-- The response contains a short-lived opaque proposal ID, a bounded human-readable command summary, resource estimates, admission decision/reasons, and the exact configuration fingerprint being approved. It never returns secrets or a reusable arbitrary authorization token. Pending proposals are held in a bounded in-memory store (maximum 100); expired entries are pruned on proposal/confirmation requests, and a full store rejects new proposals rather than growing without limit.
+- Proposal validates the working directory, resource profile, and current admission evidence without launching anything. The executable path and exact argv items come only from that saved profile; the proposal API accepts no caller-supplied executable or argv override. Profile arguments are literal argv entries, not shell text or templates.
+- The response contains a short-lived opaque proposal ID, the exact executable and argument list for human review, resource estimates, admission decision/reasons, and the exact configuration fingerprint being approved. It never returns secrets or a reusable arbitrary authorization token. Pending proposals are held in a bounded in-memory store (maximum 100); expired entries are pruned on proposal/confirmation requests, and a full store rejects new proposals rather than growing without limit.
 - Confirmation consumes the proposal once, verifies expiry and the exact fingerprint, rechecks the profile revision and fresh telemetry/admission, and records approval before launch.
 - The runtime row persists the one-time proposal ID, approved operation fingerprint, timezone-aware approval timestamp, and bounded provenance JSON in the same durable insert that precedes guardian/workload spawn. The fingerprint binds the name, exact argv, resolved working directory, profile ID/revision, and resource estimates.
 - The provenance records that confirmation came through the loopback proposal-confirmation path protected by the CSRF marker/origin policy. This is durable application evidence of the accepted confirmation flow, not cryptographic proof of a human identity and not authentication against another process already running as the same local user.
@@ -59,6 +59,10 @@ The API must expose a proposal/confirmation flow:
 - Unknown, stale, or changed proposals are rejected; there is no public boolean that bypasses approval.
 
 The API is loopback-only today, but that is not a reason to omit approval or request validation.
+
+### Browser request integrity
+
+Every unsafe HTTP method requires `X-Evo-Request: 1`. If an `Origin` header is present, it must match the explicit local Evo UI origin allowlist; CORS preflight permits the custom header only for those origins. This blocks cross-site browser forms and scripts from invoking body-less or JSON mutation routes. The marker is a CSRF control, not a secret or authentication token, and does not defend against another process running as the same local user.
 
 ## Interrupted execution reconciliation
 
