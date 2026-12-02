@@ -505,6 +505,16 @@ class ManagedRuntimeLifecycle:
                 self.connection.commit()
             time.sleep(self.startup_grace_seconds)
             if child.poll() is not None:
+                # Even on this immediate startup-failure path, a process-group
+                # signal is safe only while the persisted guardian identity still
+                # proves ownership of this PGID. A dead/reused guardian PID must
+                # never turn into a signal against an unrelated process group.
+                guardian_record = {**identity, "process_group_id": guardian.pid}
+                if not _verify_guardian(guardian_record, self.proc_root):
+                    raise RuntimeError(
+                        "runtime exited before startup grace; guardian identity "
+                        "could not be verified, so no process signal was sent"
+                    )
                 try:
                     os.killpg(guardian.pid, signal.SIGKILL)
                 except OSError:
