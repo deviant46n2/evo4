@@ -1377,8 +1377,8 @@ class ExecutionRecoveryTests(unittest.TestCase):
             (job["id"],),
         )
         self.db.execute(
-            "UPDATE workload_executions SET status='interrupted',pid=424242,process_group_id=424242 WHERE id=?",
-            (record["id"],),
+            "UPDATE workload_executions SET status='interrupted',finished_at=?,pid=424242,process_group_id=424242 WHERE id=?",
+            (datetime.now(timezone.utc).isoformat(timespec="seconds"), record["id"]),
         )
         self.db.commit()
         before_execution = get_execution(self.db, record["id"])
@@ -1414,6 +1414,9 @@ class ExecutionRecoveryTests(unittest.TestCase):
             "UPDATE workload_executions SET status='launch_uncertain' WHERE id=?",
             (record["id"],),
         )
+        # Registration starts the scheduler job. Restore a live reservation to
+        # exercise the reconciliation view's reserved-capacity branch.
+        self.db.execute("UPDATE workload_jobs SET status='reserved' WHERE id=?", (job["id"],))
         self.db.commit()
         with patch("evo_experiments.execution.inspect_persisted_keeper_group", return_value={
             "status": "identity_missing", "members": [], "complete": False,
@@ -1429,10 +1432,7 @@ class ExecutionRecoveryTests(unittest.TestCase):
 
     def test_interrupted_execution_reconciliation_does_not_claim_capacity_for_nonheld_jobs(self):
         for status in ("queued", "cancelled", "completed", "failed"):
-            job = create_job(self.db, {
-                "name": "reconcile-" + status, "kind": "cpu",
-                "estimated_ram_mib": 128, "gpu_heavy": False,
-            })
+            job = self.reserve("reconcile-" + status)
             record = self.register(job)
             self.db.execute("UPDATE workload_jobs SET status=? WHERE id=?", (status, job["id"]))
             self.db.execute(
@@ -1494,6 +1494,8 @@ class ExecutionRecoveryTests(unittest.TestCase):
             "UPDATE workload_executions SET status='launch_uncertain' WHERE id=?",
             (record["id"],),
         )
+        # Recreate a reserved lease after registration's normal start_job().
+        self.db.execute("UPDATE workload_jobs SET status='reserved' WHERE id=?", (job["id"],))
         self.db.execute(
             "UPDATE workload_jobs SET lease_expires_at='2000-01-01T00:00:00+00:00' WHERE id=?",
             (job["id"],),
