@@ -622,6 +622,23 @@ class WorkloadSchedulerTests(unittest.TestCase):
         self.assertEqual(snapshot["scheduler_runtime_ram_attributed_count"], 1)
         self.assertEqual(snapshot["scheduler_reserved_ram_mib"], 768)
 
+    def test_dispatch_does_not_credit_pss_against_stale_host_ram_telemetry(self):
+        self._active_runtime_reservation(estimate=14000)
+        job = self.job("stale-runtime-ram-sample", estimated_vram_mib=1000, estimated_ram_mib=512)
+        stale = self.now - timedelta(seconds=2)
+        sample = dict(self.sample, sampled_at=stale.isoformat())
+        with patch(
+            "evo_experiments.scheduler.attribute_process_group_pss",
+            return_value={"status": "attributed", "process_count": 2, "memory_used_mib": 768},
+        ), patch(
+            "evo_experiments.scheduler._verify_guardian", return_value=True,
+        ):
+            result = dispatch_jobs(self.db, sample, now=self.now)
+        history = list_decision_history(self.db, job_id=job["id"])[0]
+        snapshot = history["capacity_snapshot"]
+        self.assertEqual(snapshot["scheduler_runtime_unconsumed_ram_mib"], 1024)
+        self.assertEqual(snapshot["scheduler_runtime_ram_unattributed_count"], 1)
+
     def test_dispatch_keeps_full_runtime_ram_reservation_when_pss_is_unknown(self):
         self._active_runtime_reservation(estimate=14000)
         job = self.job("unknown-runtime-ram-pss", estimated_vram_mib=1000, estimated_ram_mib=512)
