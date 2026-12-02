@@ -10,6 +10,7 @@ from evo_experiments.scheduler import (
     initialize_scheduler, list_jobs, start_job, SCHEMA,
 )
 from evo_experiments.intelligence import initialize_profiles, save_profile, kv_cache_estimate_mib
+from evo_experiments.runtime_lifecycle import initialize_runtime_lifecycle
 
 
 class WorkloadSchedulerTests(unittest.TestCase):
@@ -443,6 +444,76 @@ class WorkloadSchedulerTests(unittest.TestCase):
         start_job(self.db, job["id"], now=self.now)
         with self.assertRaisesRegex(ValueError, "completed or failed"):
             finish_job(self.db, job["id"], "cancelled")
+
+
+    def _active_runtime_reservation(self, runtime_id="runtime-1", estimate=14000, process_group_id=4242):
+        initialize_runtime_lifecycle(self.db)
+        stamp = self.now.isoformat()
+        self.db.execute(
+            """INSERT INTO managed_runtimes
+               (id,name,argv_json,working_directory,status,process_group_id,created_at,updated_at)
+               VALUES (?,?,?,?,?,?,?,?)""",
+            (runtime_id, "managed", "[]", str(Path.cwd().resolve()), "running",
+             process_group_id, stamp, stamp),
+        )
+        self.db.execute(
+            """INSERT INTO managed_runtime_reservations
+               (runtime_id,estimated_vram_mib,estimated_ram_mib,estimated_cpu_cores,
+                decision_json,status,created_at)
+               VALUES (?,?,?,?,?,?,?)""",
+            (runtime_id, estimate, 1024, 1.0, "{}", "active", stamp),
+        )
+        self.db.commit()
+
+    def test_dispatch_subtracts_attributed_managed_gpu_memory_from_reservation(self):
+        self._active_runtime_reservation(estimate=14000)
+        job = self.job("coexist-with-managed-runtime", estimated_vram_mib=1000)
+        sample = dict(
+            self.sample, gpu_memory_total_mib=24576, gpu_memory_used_mib=15500,
+            gpu_processes_available=True,
+            gpu_processes=[{"pid": 4242, "memory_used_mib": 15500}],
+        )
+        with patch(
+            "evo_experiments.scheduler.attribute_gpu_processes_to_group",
+            return_value={"status": "attributed", "process_count": 1, "memory_used_mib": 15500},
+        ):
+            result = dispatch_jobs(self.db, sample, now=self.now)
+        saved = next(item for item in result["jobs"] if item["id"] == job["id"])
+        self.assertEqual(saved["status"], "reserved")
+        history = list_decision_history(self.db, job_id=job["id"])[0]
+        self.assertEqual(history["capacity_snapshot"]["scheduler_runtime_estimated_vram_mib"], 14000)
+        self.assertEqual(history["capacity_snapshot"]["scheduler_runtime_observed_vram_mib"], 15500)
+        self.assertEqual(history["capacity_snapshot"]["scheduler_runtime_unconsumed_vram_mib"], 0)
+        self.assertEqual(history["capacity_snapshot"]["scheduler_runtime_attributed_count"], 1)
+
+    def test_dispatch_counts_only_unconsumed_part_of_partially_used_runtime_reservation(self):
+        self._active_runtime_reservation(estimate=14000)
+        job = self.job("partially-consumed-runtime", estimated_vram_mib=1000)
+        sample = dict(
+            self.sample, gpu_memory_total_mib=24576, gpu_memory_used_mib=15500,
+            gpu_processes_available=True,
+            gpu_processes=[{"pid": 4242, "memory_used_mib": 10000}],
+        )
+        with patch(
+            "evo_experiments.scheduler.attribute_gpu_processes_to_group",
+            return_value={"status": "attributed", "process_count": 1, "memory_used_mib": 10000},
+        ):
+            result = dispatch_jobs(self.db, sample, now=self.now)
+        saved = next(item for item in result["jobs"] if item["id"] == job["id"])
+        self.assertEqual(saved["status"], "reserved")
+        history = list_decision_history(self.db, job_id=job["id"])[0]
+        self.assertEqual(history["capacity_snapshot"]["scheduler_runtime_unconsumed_vram_mib"], 4000)
+
+    def test_dispatch_keeps_full_runtime_vram_reservation_when_process_attribution_is_unknown(self):
+        self._active_runtime_reservation(estimate=14000)
+        job = self.job("unknown-runtime-attribution", estimated_vram_mib=1000)
+        result = dispatch_jobs(self.db, self.sample, now=self.now)
+        saved = next(item for item in result["jobs"] if item["id"] == job["id"])
+        self.assertEqual(saved["status"], "queued")
+        history = list_decision_history(self.db, job_id=job["id"])[0]
+        self.assertEqual(history["capacity_snapshot"]["scheduler_runtime_unconsumed_vram_mib"], 14000)
+        self.assertEqual(history["capacity_snapshot"]["scheduler_runtime_unattributed_count"], 1)
+
 
 
 if __name__ == "__main__":
