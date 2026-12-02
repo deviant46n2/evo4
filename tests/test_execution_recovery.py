@@ -1391,6 +1391,8 @@ class ExecutionRecoveryTests(unittest.TestCase):
         item = result["items"][0]
         self.assertEqual(item["execution_id"], record["id"])
         self.assertEqual(item["ownership_observation"], "identity_missing")
+        self.assertEqual(item["recovery_kind"], "previously_running_execution_interrupted")
+        self.assertIsNotNone(item["recovery_recorded_at"])
         self.assertTrue(item["scheduler_capacity_held"])
         self.assertFalse(item["resolution_allowed"])
         self.assertNotIn("argv", item)
@@ -1413,6 +1415,7 @@ class ExecutionRecoveryTests(unittest.TestCase):
             result = list_interrupted_execution_reconciliation(self.db)
         self.assertEqual(result["items"][0]["scheduler_job_status"], "reserved")
         self.assertEqual(result["items"][0]["scheduler_capacity_state"], "held_reserved")
+        self.assertEqual(result["items"][0]["recovery_kind"], "launch_outcome_uncertain")
         self.assertTrue(result["items"][0]["scheduler_capacity_held"])
         self.assertEqual(result["items"][0]["scheduler_reserved_resources"]["estimated_ram_mib"], 128)
 
