@@ -708,7 +708,11 @@ class WorkloadSchedulerTests(unittest.TestCase):
         attribution.assert_called_once()
         history = list_decision_history(self.db, job_id=job["id"])[0]
         snapshot = history["capacity_snapshot"]
-        self.assertEqual(snapshot["gpu_memory_used_mib"], 15500)
+        # Raw host usage includes both managed (10,000 MiB) and external (5,500 MiB)
+        # processes. Admission usage additionally includes the 4,000 MiB unconsumed
+        # managed reservation, so it is intentionally higher.
+        self.assertEqual(snapshot["host_gpu_memory_used_mib"], 15500)
+        self.assertEqual(snapshot["gpu_memory_used_mib"], 19500)
         self.assertEqual(snapshot["scheduler_runtime_observed_vram_mib"], 10000)
         self.assertEqual(snapshot["scheduler_runtime_unconsumed_vram_mib"], 4000)
 
