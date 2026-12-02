@@ -422,11 +422,16 @@ class ExecutionRecoveryTests(unittest.TestCase):
         db.execute("""CREATE TABLE workload_executions (
             id TEXT PRIMARY KEY, job_id TEXT NOT NULL UNIQUE, argv_json TEXT NOT NULL,
             policy_json TEXT NOT NULL DEFAULT '[]', workspace TEXT NOT NULL, status TEXT NOT NULL,
-            timeout_seconds INTEGER NOT NULL, pid INTEGER, process_started_at TEXT, started_at TEXT,
-            finished_at TEXT, returncode INTEGER, elapsed_seconds REAL, stdout TEXT NOT NULL DEFAULT '',
+            timeout_seconds INTEGER NOT NULL, pid INTEGER, process_group_id INTEGER,
+            keeper_started_ticks INTEGER, keeper_exe_device INTEGER, keeper_exe_inode INTEGER,
+            process_started_at TEXT, started_at TEXT, finished_at TEXT, returncode INTEGER,
+            elapsed_seconds REAL, stdout TEXT NOT NULL DEFAULT '',
             stderr TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
-        db.execute("""INSERT INTO workload_executions(id,job_id,argv_json,policy_json,workspace,status,timeout_seconds,created_at)
-                      VALUES('legacy-exec','legacy-job','["echo","ok"]','[]','/tmp','completed',5,'2026-01-01T00:00:00Z')""")
+        db.execute("""INSERT INTO workload_executions(
+                      id,job_id,argv_json,policy_json,workspace,status,timeout_seconds,
+                      process_group_id,keeper_started_ticks,keeper_exe_device,keeper_exe_inode,created_at)
+                      VALUES('legacy-exec','legacy-job','["echo","ok"]','[]','/tmp','completed',5,
+                             4242,12345,8,99,'2026-01-01T00:00:00Z')""")
         db.commit()
         from evo_experiments.execution import initialize_execution
         initialize_execution(db)
@@ -438,6 +443,10 @@ class ExecutionRecoveryTests(unittest.TestCase):
         self.assertEqual(row["job_id"], "legacy-job")
         self.assertEqual(row["status"], "completed")
         self.assertEqual(row["cancel_requested"], 0)
+        self.assertEqual(row["process_group_id"], 4242)
+        self.assertEqual(row["keeper_started_ticks"], 12345)
+        self.assertEqual(row["keeper_exe_device"], 8)
+        self.assertEqual(row["keeper_exe_inode"], 99)
         # idempotent
         initialize_execution(db)
         self.assertEqual(db.execute("SELECT COUNT(*) FROM workload_executions").fetchone()[0], 1)
