@@ -36,7 +36,11 @@ CREATE TABLE IF NOT EXISTS managed_runtimes (
  started_at TEXT,
  updated_at TEXT NOT NULL,
  stopped_at TEXT,
- error TEXT NOT NULL DEFAULT ''
+ error TEXT NOT NULL DEFAULT '',
+ approval_proposal_id TEXT,
+ approval_fingerprint TEXT,
+ approval_approved_at TEXT,
+ approval_provenance_json TEXT NOT NULL DEFAULT '{}'
 )
 """
 TERMINAL = {"stopped", "failed"}
@@ -168,6 +172,16 @@ def initialize_runtime_lifecycle(connection):
     columns = {row[1] for row in connection.execute("PRAGMA table_info(managed_runtimes)")}
     if "process_start_ticks" not in columns:
         connection.execute("ALTER TABLE managed_runtimes ADD COLUMN process_start_ticks INTEGER")
+    for column, definition in (
+        ("approval_proposal_id", "TEXT"),
+        ("approval_fingerprint", "TEXT"),
+        ("approval_approved_at", "TEXT"),
+        ("approval_provenance_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ):
+        if column not in columns:
+            connection.execute(
+                "ALTER TABLE managed_runtimes ADD COLUMN " + column + " " + definition
+            )
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_managed_runtimes_status ON managed_runtimes(status, updated_at)"
     )
@@ -184,6 +198,12 @@ def initialize_runtime_lifecycle(connection):
 def _decode(row):
     item = dict(row)
     item["command"] = Path(json.loads(item.pop("argv_json"))[0]).name
+    try:
+        item["approval_provenance"] = json.loads(
+            item.pop("approval_provenance_json", "{}") or "{}"
+        )
+    except (ValueError, TypeError):
+        item["approval_provenance"] = {}
     # Do not return full argv: it can disclose local paths or operational details.
     return item
 
@@ -308,7 +328,7 @@ class ManagedRuntimeLifecycle:
         return _decode(row) if row else None
 
     def create(self, name, argv, working_directory, authorized=False,
-               resource_estimates=None, source_profile_id=None):
+               resource_estimates=None, source_profile_id=None, approval_evidence=None):
         if authorized is not True:
             raise PermissionError("explicit user authorization is required to start a runtime")
         label = str(name).strip()
@@ -319,6 +339,55 @@ class ManagedRuntimeLifecycle:
         if not directory.is_absolute() or not directory.is_dir():
             raise ValueError("working directory must be an existing absolute directory")
         runtime_id = uuid.uuid4().hex
+        if approval_evidence is None:
+            approval_payload = {
+                "name": label, "argv": command,
+                "working_directory": str(directory.resolve()),
+                "resource_estimates": resource_estimates,
+                "source_profile_id": source_profile_id,
+            }
+            approval_fingerprint = __import__("hashlib").sha256(
+                json.dumps(approval_payload, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()
+            approval_proposal_id = None
+            approval_approved_at = _now()
+            approval_provenance = {
+                "channel": "internal_service",
+                "method": "authorized_parameter",
+                "scope": "in_process_caller",
+            }
+        else:
+            if not isinstance(approval_evidence, dict):
+                raise ValueError("approval_evidence must be an object")
+            approval_proposal_id = approval_evidence.get("proposal_id")
+            approval_fingerprint = approval_evidence.get("fingerprint")
+            approval_approved_at = approval_evidence.get("approved_at")
+            approval_provenance = approval_evidence.get("provenance")
+            if (not isinstance(approval_proposal_id, str)
+                    or not 1 <= len(approval_proposal_id) <= 64
+                    or not isinstance(approval_fingerprint, str)
+                    or len(approval_fingerprint) != 64
+                    or any(char not in "0123456789abcdef" for char in approval_fingerprint.lower())
+                    or not isinstance(approval_approved_at, str)
+                    or not isinstance(approval_provenance, dict)):
+                raise ValueError("approval evidence is incomplete or malformed")
+            try:
+                approved_time = datetime.fromisoformat(
+                    approval_approved_at.replace("Z", "+00:00")
+                )
+            except ValueError as exc:
+                raise ValueError("approval timestamp is invalid") from exc
+            if approved_time.tzinfo is None or approved_time.utcoffset() is None:
+                raise ValueError("approval timestamp must include a timezone")
+        try:
+            approval_provenance_json = json.dumps(
+                approval_provenance, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=False, allow_nan=False,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("approval provenance must be finite JSON data") from exc
+        if len(approval_provenance_json) > 2000:
+            raise ValueError("approval provenance exceeds the bounded size limit")
         if self.reserve_resources is not None:
             admission = self.reserve_resources(runtime_id, resource_estimates, source_profile_id)
             if not isinstance(admission, dict) or admission.get("reserved") is not True:
@@ -334,10 +403,13 @@ class ManagedRuntimeLifecycle:
             with self.lock:
                 self.connection.execute(
                     """INSERT INTO managed_runtimes
-                       (id,name,argv_json,working_directory,status,created_at,updated_at)
-                       VALUES (?,?,?,?,?,?,?)""",
+                       (id,name,argv_json,working_directory,status,approval_proposal_id,
+                        approval_fingerprint,approval_approved_at,approval_provenance_json,
+                        created_at,updated_at)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                     (runtime_id, label, json.dumps(command), str(directory.resolve()),
-                     "starting", stamp, stamp),
+                     "starting", approval_proposal_id, approval_fingerprint,
+                     approval_approved_at, approval_provenance_json, stamp, stamp),
                 )
                 self.connection.commit()
             # The guardian outlives the API process. It has no fixed lifetime:
