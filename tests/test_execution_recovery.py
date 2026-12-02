@@ -1372,7 +1372,10 @@ class ExecutionRecoveryTests(unittest.TestCase):
     def test_interrupted_execution_reconciliation_is_read_only_and_retains_capacity_evidence(self):
         job = self.reserve("reconcile-view")
         record = self.register(job)
-        self.db.execute("UPDATE workload_jobs SET status='running' WHERE id=?", (job["id"],))
+        self.db.execute(
+            "UPDATE workload_jobs SET status='running',estimated_vram_mib=-1,estimated_cpu_cores=-2 WHERE id=?",
+            (job["id"],),
+        )
         self.db.execute(
             "UPDATE workload_executions SET status='interrupted',pid=424242,process_group_id=424242 WHERE id=?",
             (record["id"],),
@@ -1396,7 +1399,7 @@ class ExecutionRecoveryTests(unittest.TestCase):
         self.assertIsNotNone(item["recovery_recorded_at"])
         self.assertEqual(item["scheduler_capacity_state"], "held_running")
         self.assertTrue(item["scheduler_capacity_held"])
-        self.assertEqual(item["scheduler_reserved_resources"]["estimated_ram_mib"], 128)
+        self.assertEqual(item["scheduler_reserved_resources"], {"estimated_ram_mib": 128})
         self.assertFalse(item["resolution_allowed"])
         self.assertNotIn("argv", item)
         self.assertEqual(get_execution(self.db, record["id"])["status"], before_execution["status"])
