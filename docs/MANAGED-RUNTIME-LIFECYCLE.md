@@ -37,6 +37,13 @@ Persistent runtimes cannot use the scheduler's five-minute reservation lease. Th
 
 The scheduler remains advisory and does not control processes. Its capacity calculations must account for both expiring finite-job reservations and durable runtime reservations.
 
+### Measured reservation accounting
+
+- GPU reservation accounting discounts only NVIDIA process memory that can be attributed to the persisted process group while the guardian identity is verified. Missing telemetry, unknown PIDs, or failed identity checks retain the full estimate.
+- RAM accounting uses aggregate process-group PSS from `/proc/<pid>/smaps_rollup`, not summed RSS, so shared pages are proportionally apportioned instead of double-counted. The guardian identity must verify and every relevant procfs read must succeed before any reservation is discounted.
+- Host available-RAM telemetry already reflects resident process memory. The scheduler subtracts only the unconsumed part of the durable runtime estimate, then adds finite-job reservations. If `smaps_rollup` is unavailable, incomplete, or unreadable, the full runtime RAM estimate remains reserved.
+- CPU reservations remain fully conservative. PSS is an accounting estimate, not a cgroup hard limit or a guarantee against memory pressure; scheduler admission remains advisory and does not control the workload.
+
 ### Crash reconciliation
 
 At API startup, Evo reconciles active runtime reservations using durable ordering evidence:
