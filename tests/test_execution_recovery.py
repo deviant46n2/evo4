@@ -1431,20 +1431,27 @@ class ExecutionRecoveryTests(unittest.TestCase):
 
 
     def test_interrupted_execution_reconciliation_does_not_claim_capacity_for_nonheld_jobs(self):
+        fixtures = []
+        # Register every execution before assigning the terminal/non-held job
+        # states. reserve() dispatches queued work, so assigning "queued" inside
+        # this loop would let a later reserve() dispatch it again.
         for status in ("queued", "cancelled", "completed", "failed"):
             job = self.reserve("reconcile-" + status)
             record = self.register(job)
+            fixtures.append((status, job, record))
+        for status, job, record in fixtures:
             self.db.execute("UPDATE workload_jobs SET status=? WHERE id=?", (status, job["id"]))
             self.db.execute(
                 "UPDATE workload_executions SET status='interrupted' WHERE id=?",
                 (record["id"],),
             )
-            self.db.commit()
+        self.db.commit()
         with patch("evo_experiments.execution.inspect_persisted_keeper_group", return_value={
             "status": "identity_missing", "members": [], "complete": False,
         }):
             result = list_interrupted_execution_reconciliation(self.db, limit=20)
         by_status = {item["scheduler_job_status"]: item for item in result["items"]}
+        self.assertEqual(set(by_status), {"queued", "cancelled", "completed", "failed"})
         for status in ("queued", "cancelled", "completed", "failed"):
             self.assertFalse(by_status[status]["scheduler_capacity_held"])
             self.assertEqual(by_status[status]["scheduler_capacity_state"], "not_held")
