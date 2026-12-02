@@ -1517,24 +1517,27 @@ function ExecutionReconciliationPanel() {
   const [data,setData]=useState<ExecutionReconciliationResponse|null>(null);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
+  const refreshing=useRef(false);
   const refresh=useCallback(async()=>{
-    if(busy)return;
-    setBusy(true);setError("");
+    if(refreshing.current)return;
+    refreshing.current=true;setBusy(true);setError("");
     try {
       const result=await api<ExecutionReconciliationResponse>("/hardware/executions/reconciliation?limit=50");
       if(!result||result.read_only!==true||result.automatic_resolution!==false||
-        !Array.isArray(result.items)||!Number.isInteger(result.total)||
+        !Array.isArray(result.items)||!Number.isInteger(result.total)||result.total<0||
+        !Number.isInteger(result.limit)||result.limit<1||result.limit>200||
         result.items.some(item=>!item||typeof item.execution_id!=="string"||
           typeof item.ownership_observation!=="string"||typeof item.operator_guidance!=="string"||
+          typeof item.observation_recorded_at!=="string"||!Number.isFinite(Date.parse(item.observation_recorded_at))||
           !Array.isArray(item.observed_members)||typeof item.scheduler_capacity_held!=="boolean"||
           item.resolution_allowed!==false)) {
         throw new Error("Execution reconciliation returned an invalid evidence payload.");
       }
       setData(result);
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
-    finally {setBusy(false);}
-  },[busy]);
-  useEffect(()=>{void refresh();},[]);
+    finally {refreshing.current=false;setBusy(false);}
+  },[]);
+  useEffect(()=>{void refresh();},[refresh]);
   function capacityLabel(item:ExecutionReconciliationItem) {
     switch(item.scheduler_capacity_state) {
       case "held_running": return "Capacity held · running";
