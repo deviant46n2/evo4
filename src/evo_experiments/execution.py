@@ -124,6 +124,89 @@ def _verify_persisted_keeper_identity(record, proc_root="/proc"):
         ) == expected
     )
 
+
+def inspect_persisted_keeper_group(record, proc_root="/proc"):
+    """Read-only classification of a persisted legacy keeper and its process group.
+
+    This function never signals, adopts, or changes process state. An identity
+    mismatch or incomplete procfs scan is deliberately inconclusive.
+    """
+    if not isinstance(record, dict):
+        return {"status": "identity_missing", "members": [], "complete": False}
+    identity_fields = (
+        record.get("process_group_id"),
+        record.get("keeper_started_ticks"),
+        record.get("keeper_exe_device"),
+        record.get("keeper_exe_inode"),
+    )
+    if any(value is None for value in identity_fields):
+        return {"status": "identity_missing", "members": [], "complete": False}
+    try:
+        group_id = int(record["process_group_id"])
+    except (TypeError, ValueError):
+        return {"status": "identity_invalid", "members": [], "complete": False}
+    if not _verify_persisted_keeper_identity(record, proc_root=proc_root):
+        return {
+            "status": "identity_unverified",
+            "process_group_id": group_id,
+            "members": [],
+            "complete": False,
+        }
+
+    members = []
+    complete = True
+    try:
+        entries = list(os.scandir(proc_root))
+    except OSError:
+        return {
+            "status": "group_scan_incomplete",
+            "process_group_id": group_id,
+            "members": [],
+            "complete": False,
+        }
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        try:
+            with open(os.path.join(proc_root, entry.name, "stat"), "r", encoding="ascii") as handle:
+                raw = handle.read()
+        except FileNotFoundError:
+            # A process can exit between listing /proc and opening stat.
+            continue
+        except OSError:
+            complete = False
+            continue
+        if ")" not in raw:
+            complete = False
+            continue
+        fields = raw.rsplit(")", 1)[-1].split()
+        if len(fields) <= 19:
+            complete = False
+            continue
+        try:
+            state = fields[0]
+            member_group = int(fields[2])
+        except (ValueError, IndexError):
+            complete = False
+            continue
+        if member_group == group_id and state != "Z" and pid != group_id:
+            members.append({"pid": pid, "state": state})
+
+    if not complete:
+        status = "group_scan_incomplete"
+    elif members:
+        status = "verified_keeper_with_workload"
+    else:
+        status = "verified_keeper_idle"
+    return {
+        "status": status,
+        "process_group_id": group_id,
+        "members": sorted(members, key=lambda item: item["pid"]),
+        "complete": complete,
+    }
+
+
 def _migrate_execution_schema(connection):
     columns = {row[1]: row for row in connection.execute("PRAGMA table_info(workload_executions)").fetchall()}
     managed = not connection.in_transaction
