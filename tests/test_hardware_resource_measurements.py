@@ -10,6 +10,7 @@ from evo_experiments.execution import (
 )
 from evo_experiments.resource_measurements import (
     ResourceMeasurementCollector, ProcessGroupCPUMeter, attribute_gpu_processes_to_group, attribute_process_group_memory,
+    attribute_process_group_pss,
     summarize_resource_samples,
 )
 
@@ -71,6 +72,31 @@ class ResourceMeasurementTests(unittest.TestCase):
         self.assertEqual(result, {
             "status": "attributed", "process_count": 2, "memory_used_mib": 1.5
         })
+
+    def test_process_group_pss_apportions_shared_memory_and_ignores_other_groups(self):
+        with tempfile.TemporaryDirectory() as root:
+            for pid, group, pss_kib in ((123, 77, 1024), (124, 77, 512), (125, 88, 4096)):
+                directory = Path(root) / str(pid)
+                directory.mkdir()
+                fields = ["S", "1", str(group)] + ["0"] * 18 + ["0"]
+                (directory / "stat").write_text(f"{pid} (worker (child)) " + " ".join(fields))
+                (directory / "smaps_rollup").write_text(
+                    f"Rss: 4096 kB\nPss: {pss_kib} kB\n"
+                )
+            result = attribute_process_group_pss(77, root)
+        self.assertEqual(result, {
+            "status": "attributed", "process_count": 2, "memory_used_mib": 1.5,
+        })
+
+    def test_process_group_pss_fails_closed_when_smaps_rollup_is_missing(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root) / "123"
+            directory.mkdir()
+            fields = ["S", "1", "77"] + ["0"] * 18 + ["0"]
+            (directory / "stat").write_text("123 (worker) " + " ".join(fields))
+            result = attribute_process_group_pss(77, root)
+        self.assertEqual(result["status"], "partial_procfs_read")
+        self.assertIsNone(result["memory_used_mib"])
 
     def test_process_group_memory_keeps_unreadable_sample_unknown(self):
         with tempfile.TemporaryDirectory() as root:
