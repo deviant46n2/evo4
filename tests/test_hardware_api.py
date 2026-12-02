@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 try:
     from fastapi import FastAPI
+    from fastapi.testclient import TestClient
     from evo_core.api import RuntimeProfileInput, SchedulerJobInput, create_app
     FASTAPI_AVAILABLE = True
 except ImportError:
@@ -152,6 +153,47 @@ class HardwareApiTests(unittest.TestCase):
         self.assertTrue(estimate["admission_estimate"]["ready_for_cpu_admission"])
         self.assertTrue(estimate["limitations"])
         self.assertEqual(len(self._route("/api/v1/hardware/profiles", "GET")()), 1)
+
+    def test_unsafe_requests_require_csrf_marker_and_approved_origin(self):
+        client = TestClient(self.app)
+        allowed_origin = "http://localhost:5173"
+
+        read_only = client.get("/api/v1/hardware/managed-runtimes")
+        self.assertEqual(read_only.status_code, 200)
+
+        missing_marker = client.post(
+            "/api/v1/demo/seed", headers={"Origin": allowed_origin},
+        )
+        self.assertEqual(missing_marker.status_code, 403)
+
+        rejected_origin = client.post(
+            "/api/v1/demo/seed",
+            headers={"Origin": "https://attacker.example", "X-Evo-Request": "1"},
+        )
+        self.assertEqual(rejected_origin.status_code, 403)
+
+        preflight = client.options(
+            "/api/v1/demo/seed",
+            headers={
+                "Origin": allowed_origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "x-evo-request",
+            },
+        )
+        self.assertEqual(preflight.status_code, 200)
+        self.assertIn("x-evo-request", preflight.headers.get("access-control-allow-headers", "").lower())
+
+        accepted = client.post(
+            "/api/v1/demo/seed",
+            headers={"Origin": allowed_origin, "X-Evo-Request": "1"},
+        )
+        self.assertEqual(accepted.status_code, 200)
+        cleared = client.delete(
+            "/api/v1/demo/seed",
+            headers={"Origin": allowed_origin, "X-Evo-Request": "1"},
+        )
+        self.assertEqual(cleared.status_code, 200)
+        client.close()
 
     def test_managed_runtime_proposal_requires_confirmation_and_holds_reservation_until_stop(self):
         from evo_core.managed_runtime_api import RuntimeLaunchProposal, RuntimeLaunchConfirmation
