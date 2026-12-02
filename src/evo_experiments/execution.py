@@ -1500,6 +1500,7 @@ def list_interrupted_execution_reconciliation(connection, limit=50, proc_root="/
     for raw in rows:
         record = _decode(raw)
         observation = inspect_persisted_keeper_group(record, proc_root=proc_root)
+        observed_at = _now()
         job = get_job(connection, record.get("job_id")) if record.get("job_id") else None
         job_status = job.get("status") if job else None
         capacity_held = bool(job and job_status in {"reserved", "running"})
@@ -1536,6 +1537,7 @@ def list_interrupted_execution_reconciliation(connection, limit=50, proc_root="/
             "recorded_pid": record.get("pid"),
             "process_group_id": observation.get("process_group_id"),
             "ownership_observation": observation["status"],
+            "observation_recorded_at": observed_at,
             "operator_guidance": guidance,
             "observed_members": observation.get("members", []),
             "observation_complete": observation.get("complete", False),
