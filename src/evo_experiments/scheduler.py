@@ -296,6 +296,8 @@ def _runtime_vram_accounting(connection, sample):
         estimate = row["estimated_vram_mib"]
         if not _valid_mib(estimate):
             # A corrupt reservation must not create optimistic headroom.
+            totals["unattributed_runtime_count"] += 1
+            totals["unconsumed_vram_mib"] += 1_000_000
             continue
         estimate = float(estimate)
         totals["estimated_vram_mib"] += estimate
