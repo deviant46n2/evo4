@@ -1845,7 +1845,7 @@ function RuntimeProfilesPanel() {
       <label>Model<input value={form.model} disabled={busy} onChange={event=>update("model",event.target.value)} maxLength={200} placeholder="e.g. Qwen 27B"/></label>
       <label>Runtime<input value={form.runtime} disabled={busy} onChange={event=>update("runtime",event.target.value)} maxLength={100} placeholder="e.g. llama.cpp"/></label>
       <label>Approved executable path<input value={form.executable_path} disabled={busy} onChange={event=>update("executable_path",event.target.value)} maxLength={4096} placeholder="/usr/bin/llama-server"/></label>
-      <label className="scheduler-command">Exact allowed arguments (one argv item per line)<textarea value={form.allowed_arguments} disabled={busy} onChange={event=>update("allowed_arguments",event.target.value)} rows={4} placeholder={"--model\n/path/to/model.gguf\n--port\n19000"}/></label>
+      <label className="scheduler-command">Exact allowed arguments (one argv item per line)<textarea value={form.allowed_arguments} disabled={busy} onChange={event=>update("allowed_arguments",event.target.value)} rows={4} maxLength={32768} placeholder={"--model\n/path/to/model.gguf\n--port\n19000"}/></label>
       <small>Managed launch proposals use only this saved executable and exact argument list. Each line is one argument; no shell expansion or interpolation occurs. Review the profile revision before approving a launch.</small>
       <label>Model file path<input value={form.model_file} disabled={busy} onChange={event=>update("model_file",event.target.value)} maxLength={1000} placeholder="Optional local model path"/></label>
       {numeric("context_size","Context tokens")}
