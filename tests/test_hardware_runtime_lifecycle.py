@@ -222,6 +222,39 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         self.db.commit()
         self.assertEqual(self.service.get(record["id"])["status"], "stopped")
 
+    def test_stop_retains_resource_reservation_when_group_scan_is_incomplete(self):
+        released = []
+        service = ManagedRuntimeLifecycle(
+            self.db,
+            startup_grace_seconds=0.1,
+            reserve_resources=lambda rid, estimates, profile_id: {"reserved": True},
+            release_resources=lambda rid, verified_stopped=False: released.append(
+                (rid, verified_stopped)
+            ),
+        )
+        record = service.create(
+            "incomplete scan runtime",
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            str(Path.cwd().resolve()), authorized=True,
+        )
+        self.created.append(record["id"])
+        with patch("evo_experiments.runtime_lifecycle._live_group_members", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "did not fully terminate"):
+                service.stop(record["id"], grace_seconds=0.1)
+        self.assertEqual(service.get(record["id"])["status"], "recovery_required")
+        self.assertEqual(released, [])
+        # The process group was actually terminated; only the ownership scan
+        # was made inconclusive. Avoid a second stop attempt in tearDown.
+        from evo_experiments.runtime_lifecycle import _live_group_members
+        self.assertEqual(_live_group_members(record["process_group_id"]), [])
+        self.db.execute(
+            """UPDATE managed_runtimes
+               SET status='stopped', stopped_at=updated_at
+               WHERE id=? AND status='recovery_required'""",
+            (record["id"],),
+        )
+        self.db.commit()
+
     def test_unrelated_process_group_is_not_stopped(self):
         unrelated = subprocess.Popen(
             [sys.executable, "-c", "import time; time.sleep(60)"],
