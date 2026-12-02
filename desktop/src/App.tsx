@@ -289,6 +289,10 @@ export default function App() {
         event.preventDefault();
         if (!busy) void createConversation();
       }
+      if ((event.metaKey || event.ctrlKey) && event.key === ",") {
+        event.preventDefault();
+        setView("settings");
+      }
     };
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
