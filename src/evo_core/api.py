@@ -56,7 +56,7 @@ from evo_experiments.db import ResultsDB
 from evo_experiments.intelligence import assess_workload, discover_runtimes, estimate_runtime, initialize_profiles, list_profiles, save_profile
 from evo_experiments.gguf import inspect_gguf
 from evo_experiments.scheduler import initialize_scheduler, create_job, list_jobs, list_decision_history, dispatch_jobs, start_job, finish_job, cancel_job
-from evo_experiments.execution import initialize_execution, register_execution, list_executions, run_execution, recover_interrupted_executions
+from evo_experiments.execution import initialize_execution, register_execution, list_executions, run_execution, recover_interrupted_executions, list_interrupted_execution_reconciliation
 from evo_experiments.execution import save_execution_measurements
 from evo_experiments.resource_measurements import (ResourceMeasurementCollector, ProcessGroupCPUMeter, attribute_gpu_processes_to_group, attribute_process_group_memory)
 
@@ -1172,6 +1172,12 @@ def create_app(config_path="config.toml", provider_name=None):
     def hardware_executions(limit: int = 50):
         with lab_db.lock:
             return list_executions(lab_db.connection, limit)
+
+
+    @app.get("/api/v1/hardware/executions/reconciliation")
+    def hardware_execution_reconciliation(limit: int = 50):
+        with lab_db.lock:
+            return list_interrupted_execution_reconciliation(lab_db.connection, limit)
 
     @app.post("/api/v1/hardware/scheduler/jobs/{job_id}/execute", status_code=202)
     def hardware_scheduler_execute(job_id: str, payload: WorkloadExecuteInput):
