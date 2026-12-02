@@ -863,10 +863,15 @@ def create_app(config_path="config.toml", provider_name=None):
                     status_code=403,
                     content={"detail": "Request origin is not an approved Evo UI origin"},
                 )
-            if request.headers.get("x-evo-request") != "1":
+            # Browser-originated mutations must carry the non-simple marker.
+            # Origin-less loopback clients (CLI, tests, local integrations) are
+            # not browser CSRF requests and remain compatible. Browsers attach
+            # Origin to cross-origin unsafe requests; unknown origins are rejected
+            # above, and approved origins still need the custom header.
+            if origin is not None and request.headers.get("x-evo-request") != "1":
                 return JSONResponse(
                     status_code=403,
-                    content={"detail": "State-changing requests require the Evo request header"},
+                    content={"detail": "Browser state-changing requests require the Evo request header"},
                 )
         return await call_next(request)
 
