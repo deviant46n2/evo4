@@ -289,16 +289,10 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         recovered_service = ManagedRuntimeLifecycle(self.db)
         stopped = recovered_service.stop(record["id"], grace_seconds=0.1)
         self.assertEqual(stopped["status"], "stopped")
-        # The original service still has its own observer; an idempotent stop
-        # must drain it even though another service already made the row terminal.
         original_monitor = self.service._health_monitors[record["id"]][1]
         self.service.stop(record["id"])
         self.assertFalse(original_monitor.is_alive())
         self.assertNotIn(record["id"], self.service._health_monitors)
-        # The original API process owns these Popen handles in this in-process test;
-        # after a real API restart, the OS reaps its former children automatically.
-        self.service._children[record["id"]].wait(timeout=3)
-        self.service._guardians[record["id"]].wait(timeout=3)
         with self.assertRaises(ProcessLookupError):
             os.kill(record["process_group_id"], 0)
 
@@ -310,17 +304,13 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
             (record["id"],),
         )
         self.db.commit()
-
-        # Exercise the real API startup ordering: schema initialization must
-        # preserve starting so startup-only recovery can stop the owned group.
         initialize_runtime_lifecycle(self.db)
         self.assertEqual(self.service.get(record["id"])["status"], "starting")
         recovered_service = ManagedRuntimeLifecycle(self.db)
         results = recovered_service.recover(include_starting=True)
         self.assertEqual(results, [{"id": record["id"], "status": "stopped"}])
         self.assertEqual(recovered_service.get(record["id"])["status"], "stopped")
-        self.service._children[record["id"]].wait(timeout=3)
-        self.service._guardians[record["id"]].wait(timeout=3)
+        self.service.stop(record["id"])
         with self.assertRaises(ProcessLookupError):
             os.kill(record["process_group_id"], 0)
 
@@ -650,50 +640,22 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
             )
         self.assertEqual(self.service.list()[0]["status"], "failed")
 
-    def test_early_exit_does_not_signal_when_guardian_identity_is_unverifiable(self):
+    def test_early_exit_does_not_use_numeric_group_signaling(self):
         from evo_experiments import runtime_lifecycle as lifecycle_module
 
-        handles = []
-        original_identity = lifecycle_module._guardian_identity
-        identity_calls = 0
-
-        def identity_then_unverifiable(pid, proc_root):
-            nonlocal identity_calls
-            identity_calls += 1
-            if identity_calls > 1:
-                raise ProcessLookupError("guardian identity disappeared")
-            return original_identity(pid, proc_root)
-
-        def capture_popen(*args, **kwargs):
-            handle = subprocess.Popen(*args, **kwargs)
-            handles.append(handle)
-            return handle
-
-        service = ManagedRuntimeLifecycle(
-            self.db, popen=capture_popen, startup_grace_seconds=0.1,
-        )
-        try:
-            with patch(
-                "evo_experiments.runtime_lifecycle._guardian_identity",
-                side_effect=identity_then_unverifiable,
-            ), patch("evo_experiments.runtime_lifecycle.os.killpg") as killpg:
-                with self.assertRaisesRegex(RuntimeError, "guardian identity"):
-                    service.create(
-                        "unverifiable guardian",
-                        [sys.executable, "-c", "raise SystemExit(7)"],
-                        str(Path.cwd().resolve()), authorized=True,
-                    )
-                killpg.assert_not_called()
-
-            self.assertEqual(service.list()[0]["status"], "recovery_required")
-        finally:
-            # This is the exact guardian Popen handle created by this test, not
-            # a PID/PGID discovered from the host. Clean up only that owned test
-            # process after asserting that Evo sent no process-group signal.
-            guardian = handles[0] if handles else None
-            if guardian is not None and guardian.poll() is None:
-                guardian.kill()
-                guardian.wait(timeout=3)
+        with patch(
+            "evo_experiments.runtime_lifecycle._pidfd_signal_process_group"
+        ) as pidfd_signal, patch(
+            "evo_experiments.runtime_lifecycle.os.killpg"
+        ) as numeric_signal:
+            with self.assertRaisesRegex(RuntimeError, "exited before startup"):
+                self.service.create(
+                    "short lived", [sys.executable, "-c", "raise SystemExit(7)"],
+                    str(Path.cwd().resolve()), authorized=True,
+                )
+        self.assertEqual(self.service.list()[0]["status"], "failed")
+        self.assertTrue(pidfd_signal.called)
+        numeric_signal.assert_not_called()
 
     def test_failed_insert_after_reservation_releases_resources_and_keeps_no_record(self):
         release_events = []
@@ -774,11 +736,15 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         self.assertEqual(release_events, [(failed_runtime_id, True)])
 
 
-    def test_guardian_identity_is_durable_before_child_launch(self):
-        events = []
+    def test_guardian_identity_is_durable_before_start_message(self):
+        from evo_experiments import runtime_lifecycle as lifecycle_module
+        from evo_experiments.runtime_guardian import TYPE_START
 
-        def observing_popen(*args, **kwargs):
-            if events:
+        events = []
+        original_send = lifecycle_module._send_packet
+
+        def observing_send(sock, payload, fd=None):
+            if payload.get("type") == TYPE_START:
                 row = self.db.execute(
                     "SELECT guardian_pid,guardian_start_ticks,process_group_id "
                     "FROM managed_runtimes ORDER BY created_at DESC LIMIT 1"
@@ -787,51 +753,48 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
                 self.assertIsInstance(row["guardian_pid"], int)
                 self.assertIsInstance(row["guardian_start_ticks"], int)
                 self.assertEqual(row["process_group_id"], row["guardian_pid"])
-                events.append("child")
-            else:
-                events.append("guardian")
-            return subprocess.Popen(*args, **kwargs)
+                events.append("durable-before-start")
+            return original_send(sock, payload, fd)
 
-        service = ManagedRuntimeLifecycle(
-            self.db, popen=observing_popen, startup_grace_seconds=0.1,
-        )
-        record = service.create(
-            "durable guardian", [sys.executable, "-c", "import time; time.sleep(60)"],
-            str(Path.cwd().resolve()), authorized=True,
-        )
-        self.created.append(record["id"])
-        self.assertEqual(events, ["guardian", "child"])
-        service.close_health_monitors()
-        service.stop(record["id"], grace_seconds=0.1)
-
-    def test_keyboard_interrupt_during_child_launch_cleans_up_durable_guardian(self):
-        calls = []
-
-        def interrupt_child(*args, **kwargs):
-            calls.append(args)
-            if len(calls) == 1:
-                return subprocess.Popen(*args, **kwargs)
-            raise KeyboardInterrupt()
-
-        service = ManagedRuntimeLifecycle(self.db, popen=interrupt_child)
-        with self.assertRaises(KeyboardInterrupt):
-            service.create(
-                "interrupted startup",
-                [sys.executable, "-c", "import time; time.sleep(60)"],
+        with patch.object(lifecycle_module, "_send_packet", side_effect=observing_send):
+            record = self.service.create(
+                "durable guardian", [sys.executable, "-c", "import time; time.sleep(60)"],
                 str(Path.cwd().resolve()), authorized=True,
             )
-        record = service.list()[0]
+        self.created.append(record["id"])
+        self.assertEqual(events, ["durable-before-start"])
+        self.service.stop(record["id"], grace_seconds=0.1)
+
+    def test_keyboard_interrupt_before_start_cleans_up_durable_guardian(self):
+        from evo_experiments.runtime_guardian import TYPE_START
+        from evo_experiments import runtime_lifecycle as lifecycle_module
+        original_send = lifecycle_module._send_packet
+
+        def interrupt_start(sock, payload, fd=None):
+            if payload.get("type") == TYPE_START:
+                raise KeyboardInterrupt()
+            return original_send(sock, payload, fd)
+
+        with patch.object(lifecycle_module, "_send_packet", side_effect=interrupt_start):
+            with self.assertRaises(KeyboardInterrupt):
+                self.service.create(
+                    "interrupted startup",
+                    [sys.executable, "-c", "import time; time.sleep(60)"],
+                    str(Path.cwd().resolve()), authorized=True,
+                )
+        record = self.service.list()[0]
         self.assertEqual(record["status"], "failed")
         self.assertIsInstance(record["guardian_pid"], int)
         from evo_experiments.runtime_lifecycle import _live_group_members
         self.assertEqual(_live_group_members(record["process_group_id"]), [])
 
-    def test_guardian_wait_has_no_fixed_timeout(self):
+    def test_guardian_is_launched_as_a_dedicated_session_leader(self):
         captured = []
+        original_popen = subprocess.Popen
 
         def capture_guardian(*args, **kwargs):
-            captured.append(args[0][2])
-            return subprocess.Popen(*args, **kwargs)
+            captured.append((args[0], kwargs.copy()))
+            return original_popen(*args, **kwargs)
 
         service = ManagedRuntimeLifecycle(self.db, popen=capture_guardian)
         record = service.create(
@@ -839,11 +802,11 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
             str(Path.cwd().resolve()), authorized=True,
         )
         self.created.append(record["id"])
-        self.assertIn("threading.Event().wait()", captured[0])
-        self.assertNotIn("sleep(1000000)", captured[0])
-        service.close_health_monitors()
+        command, kwargs = captured[0]
+        self.assertTrue(command[1].endswith("runtime_guardian.py"))
+        self.assertTrue(kwargs.get("start_new_session"))
+        self.assertIn("pass_fds", kwargs)
         service.stop(record["id"], grace_seconds=0.1)
-
 
     def test_close_health_monitors_waits_for_inflight_database_check(self):
         from evo_experiments import runtime_lifecycle as lifecycle_module
@@ -967,7 +930,7 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         service.close_health_monitors()
 
 
-    def test_unexpected_guardian_death_marks_recovery_and_retains_reservation(self):
+    def test_unexpected_guardian_death_uses_retained_pidfd_to_clean_group(self):
         releases = []
         self.service.reserve_resources = lambda *_args: {"reserved": True}
         self.service.release_resources = lambda runtime_id, verified_stopped=False: releases.append(
@@ -975,8 +938,6 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         )
         record = self.start_sleep("guardian loss")
         guardian = self.service._guardians[record["id"]]
-        child = self.service._children[record["id"]]
-
         guardian.kill()
         guardian.wait(timeout=3)
         deadline = time.monotonic() + 3
@@ -984,29 +945,10 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         while current["status"] == "running" and time.monotonic() < deadline:
             time.sleep(0.025)
             current = self.service.get(record["id"])
-
-        self.assertEqual(current["status"], "recovery_required")
-        self.assertIn("Guardian identity could not be verified", current["error"])
-        self.assertIn("resource reservation remains held", current["error"])
-        self.assertEqual(releases, [])
-        # With the guardian gone, the normal stop path must refuse to signal a
-        # process group whose ownership anchor can no longer be verified.
-        with self.assertRaisesRegex(RuntimeError, "ownership is uncertain"):
-            self.service.stop(record["id"], grace_seconds=0.1)
-        self.assertEqual(releases, [])
-        self.assertIsNone(child.poll(), "the fail-closed path must not signal the child")
-
-        # Test-fixture cleanup uses the exact Popen handle created above. It is
-        # deliberately outside Evo's recovery path and proves no leaked child.
-        child.kill()
-        child.wait(timeout=3)
-        self.assertEqual(releases, [])
-        stamp = "2026-12-03T00:00:00+00:00"
-        self.db.execute(
-            "UPDATE managed_runtimes SET status='failed',stopped_at=?,updated_at=? WHERE id=?",
-            (stamp, stamp, record["id"]),
-        )
-        self.db.commit()
+        self.assertEqual(current["status"], "stopped")
+        self.assertEqual(releases, [(record["id"], True)])
+        from evo_experiments.runtime_lifecycle import _live_group_members
+        self.assertEqual(_live_group_members(record["process_group_id"]), [])
 
 
 if __name__ == "__main__":
