@@ -356,9 +356,13 @@ def initialize_runtime_lifecycle(connection):
     # recovery verifies the persistent guardian identity before allowing control.
     connection.execute(
         """UPDATE managed_runtimes SET status='recovery_required',updated_at=?,error=?
-           WHERE status IN ('starting','running','stopping')""",
+           WHERE status IN ('running','stopping')""",
         (_now(), "Evo restarted; guardian ownership must be re-verified."),
     )
+    # Preserve 'starting' so the API's startup-only recovery can distinguish
+    # pre-guardian rows from launches with durable guardian identity. Converting
+    # them here would bypass recover(include_starting=True) and strand guardians
+    # or reservations from interrupted launches.
     connection.commit()
 
 
