@@ -314,6 +314,36 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(record["process_group_id"], 0)
 
+    def test_supervisor_loss_cleans_group_and_startup_recovery_releases_reservation(self):
+        releases = []
+        self.service.release_resources = lambda runtime_id, verified_stopped=False: releases.append(
+            (runtime_id, verified_stopped)
+        )
+        record = self.start_sleep("supervisor loss")
+        control = self.service._guardian_control_sockets[record["id"]]
+        control.close()
+
+        from evo_experiments.runtime_lifecycle import _live_group_members
+        deadline = time.monotonic() + 5
+        remaining = _live_group_members(record["process_group_id"])
+        while remaining != [] and time.monotonic() < deadline:
+            time.sleep(0.025)
+            remaining = _live_group_members(record["process_group_id"])
+        self.assertEqual(remaining, [])
+
+        # Simulate a crash after the runtime row was persisted but before the
+        # API could record its terminal transition.
+        self.db.execute(
+            "UPDATE managed_runtimes SET status='starting' WHERE id=?",
+            (record["id"],),
+        )
+        self.db.commit()
+        recovered = ManagedRuntimeLifecycle(self.db)
+        results = recovered.recover(include_starting=True)
+        self.assertEqual(results, [{"id": record["id"], "status": "stopped"}])
+        self.assertEqual(releases, [(record["id"], True)])
+        self.service.stop(record["id"])
+
     def test_startup_recovery_closes_starting_row_without_spawned_guardian(self):
         released = []
         service = ManagedRuntimeLifecycle(
