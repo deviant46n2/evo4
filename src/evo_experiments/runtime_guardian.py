@@ -172,9 +172,7 @@ def _group_kill(self_pidfd):
     """
     try:
         signal.pidfd_send_signal(self_pidfd, signal.SIGKILL, None, 4)
-    except AttributeError as exc:
-        return exc
-    except OSError as exc:
+    except Exception as exc:
         return exc
     return None
 

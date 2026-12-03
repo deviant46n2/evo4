@@ -523,7 +523,7 @@ class ManagedRuntimeLifecycle:
                         _pidfd_signal_process_group(pidfd, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
-                    except (OSError, RuntimeError) as exc:
+                    except Exception as exc:
                         signal_error = exc
                 remaining = _live_group_members(group_id, self.proc_root) if group_id > 0 else None
                 if remaining == []:
@@ -957,9 +957,7 @@ class ManagedRuntimeLifecycle:
             if guardian is not None and guardian_pidfd is not None:
                 try:
                     _pidfd_signal_process_group(guardian_pidfd, signal.SIGKILL)
-                except OSError as signal_exc:
-                    signal_error = signal_exc
-                except RuntimeError as signal_exc:
+                except Exception as signal_exc:
                     signal_error = signal_exc
             elif guardian is not None and child_pid is None:
                 # No START packet was sent, so the guardian cannot own a
@@ -1311,7 +1309,7 @@ class ManagedRuntimeLifecycle:
             _pidfd_signal_process_group(pidfd, signal.SIGTERM)
         except ProcessLookupError:
             pass
-        except (OSError, RuntimeError) as exc:
+        except Exception as exc:
             signal_error = exc
 
         if signal_error is None:
@@ -1322,7 +1320,7 @@ class ManagedRuntimeLifecycle:
                 _pidfd_signal_process_group(pidfd, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-            except (OSError, RuntimeError) as exc:
+            except Exception as exc:
                 signal_error = exc
 
         guardian = self._guardians.get(runtime_id)
