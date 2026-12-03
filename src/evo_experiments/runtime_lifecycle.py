@@ -252,35 +252,60 @@ def _safe_environment():
 
 
 def _sample_runtime_resources(connection, lock, runtime_id, proc_root="/proc"):
-    """Sample telemetry for a managed runtime with verified process-group attribution.
-
-    System-wide telemetry (RAM, GPU memory, CPU) is explicitly labeled as
-    system-wide and is not attributable to the runtime. GPU process memory and
-    process-group PSS are attributed only when the NVIDIA-reported PID or
-    procfs entry is verified to belong to the runtime's owned process group.
-    """
+    """Sample host telemetry and attribute process metrics only across verified identity."""
     with lock:
         row = connection.execute(
-            "SELECT process_group_id FROM managed_runtimes WHERE id=?", (runtime_id,)
+            "SELECT * FROM managed_runtimes WHERE id=?", (runtime_id,)
         ).fetchone()
     if row is None:
         raise ValueError("runtime not found")
-    process_group_id = row["process_group_id"]
+    record = dict(row)
+    process_group_id = record.get("process_group_id")
+
+    def identity_status():
+        if not _verify_guardian(record, proc_root):
+            return "guardian_identity_unverified"
+        if not _verify_runtime_process(record, proc_root):
+            return "runtime_identity_unverified"
+        return None
+
     sample = sample_nvidia_smi()
+    initial_identity_error = identity_status()
+    if initial_identity_error is not None:
+        sample["execution_gpu_attribution_status"] = initial_identity_error
+        sample["execution_gpu_process_count"] = None
+        sample["execution_gpu_memory_used_mib"] = None
+        sample["execution_process_memory_status"] = initial_identity_error
+        sample["execution_process_memory_used_mib"] = None
+        sample["execution_process_count"] = None
+        return sample
+
     gpu_processes = sample.get("gpu_processes") or []
     gpu_attribution = attribute_gpu_processes_to_group(
         gpu_processes, process_group_id, proc_root=proc_root,
         probe_available=sample.get("gpu_processes_available") is True,
     )
+    ps = attribute_process_group_pss(process_group_id, proc_root=proc_root)
+
+    # A guardian can disappear while procfs/NVIDIA telemetry is being read. A
+    # reused PGID must never inherit attribution from the old runtime.
+    final_identity_error = identity_status()
+    if final_identity_error is not None:
+        sample["execution_gpu_attribution_status"] = final_identity_error
+        sample["execution_gpu_process_count"] = None
+        sample["execution_gpu_memory_used_mib"] = None
+        sample["execution_process_memory_status"] = final_identity_error
+        sample["execution_process_memory_used_mib"] = None
+        sample["execution_process_count"] = None
+        return sample
+
     sample["execution_gpu_attribution_status"] = gpu_attribution["status"]
     sample["execution_gpu_process_count"] = gpu_attribution["process_count"]
     sample["execution_gpu_memory_used_mib"] = gpu_attribution["memory_used_mib"]
-    ps = attribute_process_group_pss(process_group_id, proc_root=proc_root)
     sample["execution_process_memory_status"] = ps["status"]
     sample["execution_process_memory_used_mib"] = ps["memory_used_mib"]
     sample["execution_process_count"] = ps["process_count"]
     return sample
-
 
 def save_runtime_measurements(connection, lock, runtime_id, measurements):
     """Persist one bounded runtime measurement summary.
@@ -299,8 +324,10 @@ def save_runtime_measurements(connection, lock, runtime_id, measurements):
         if cursor.rowcount != 1:
             raise ValueError("Managed runtime not found")
         connection.commit()
-    row = connection.execute("SELECT * FROM managed_runtimes WHERE id=?", (runtime_id,)).fetchone()
-    return dict(row) if row else None
+        row = connection.execute(
+            "SELECT * FROM managed_runtimes WHERE id=?", (runtime_id,)
+        ).fetchone()
+        return dict(row) if row else None
 
 
 def initialize_runtime_lifecycle(connection):
@@ -484,17 +511,24 @@ class ManagedRuntimeLifecycle:
         # Drain measurement collectors during shutdown: stop each collector,
         # persist its final bounded summary, but never stop workloads or
         # release reservations.
+        # Serialize the entire drain and persistence operation. Collectors remain
+        # discoverable until their thread is stopped and the final summary commits.
+        # Sampling callbacks use self.lock, never self._measurement_lock, so joining
+        # while holding this lock cannot deadlock the sampler.
         with self._measurement_lock:
-            collectors = list(self._measurement_collectors.items())
-            self._measurement_collectors.clear()
-        for runtime_id, collector in collectors:
-            try:
-                summary = collector.stop()
-                save_runtime_measurements(self.connection, self.lock, runtime_id, summary)
-            except Exception:
-                logging.getLogger("evo.runtime_lifecycle").exception(
-                    "unable to persist managed-runtime resource measurements during shutdown"
-                )
+            for runtime_id, collector in list(self._measurement_collectors.items()):
+                try:
+                    summary = collector.stop()
+                    save_runtime_measurements(
+                        self.connection, self.lock, runtime_id, summary
+                    )
+                except Exception:
+                    # Retain the handle so a later shutdown attempt can retry.
+                    logging.getLogger("evo.runtime_lifecycle").exception(
+                        "unable to drain/persist managed-runtime measurements during shutdown"
+                    )
+                else:
+                    self._measurement_collectors.pop(runtime_id, None)
 
     def _start_measurement_collector(self, runtime_id):
         """Begin bounded telemetry sampling for a running runtime with verified identity."""
@@ -516,16 +550,24 @@ class ManagedRuntimeLifecycle:
         Collector failures never propagate: telemetry is supplementary and must
         not weaken lifecycle safety or prevent verified stop.
         """
+        # Keep the collector registered until stop AND persistence complete.
+        # The shared lock serializes this with API shutdown and other stop paths.
         with self._measurement_lock:
-            collector = self._measurement_collectors.pop(runtime_id, None)
-        if collector is not None:
+            collector = self._measurement_collectors.get(runtime_id)
+            if collector is None:
+                return
             try:
                 summary = collector.stop()
-                save_runtime_measurements(self.connection, self.lock, runtime_id, summary)
-            except Exception:
-                logging.getLogger("evo.runtime_lifecycle").exception(
-                    "unable to persist managed-runtime resource measurements"
+                save_runtime_measurements(
+                    self.connection, self.lock, runtime_id, summary
                 )
+            except Exception:
+                # A timed-out thread or failed write remains discoverable for retry.
+                logging.getLogger("evo.runtime_lifecycle").exception(
+                    "unable to drain/persist managed-runtime resource measurements"
+                )
+            else:
+                self._measurement_collectors.pop(runtime_id, None)
 
     def list(self, limit=100):
         bounded = min(max(int(limit), 1), 200)

@@ -57,6 +57,16 @@ class RuntimeMeasurementTests(unittest.TestCase):
         initialize_runtime_lifecycle(self.db)
         self.lock = threading.RLock()
         self.created = []
+        self._guardian_identity_patch = patch(
+            "evo_experiments.runtime_lifecycle._verify_guardian", return_value=True
+        )
+        self._runtime_identity_patch = patch(
+            "evo_experiments.runtime_lifecycle._verify_runtime_process", return_value=True
+        )
+        self._guardian_identity_patch.start()
+        self._runtime_identity_patch.start()
+        self.addCleanup(self._guardian_identity_patch.stop)
+        self.addCleanup(self._runtime_identity_patch.stop)
 
     def tearDown(self):
         for runtime_id in self.created:
@@ -320,6 +330,158 @@ class RuntimeMeasurementTests(unittest.TestCase):
         # Process-attributed values are separate fields
         self.assertEqual(result["execution_gpu_memory_used_mib"], 100.0)
         self.assertEqual(result["execution_process_memory_used_mib"], 200.0)
+
+    def _insert_identity_runtime(self, runtime_id):
+        self.db.execute(
+            """INSERT INTO managed_runtimes
+               (id,name,argv_json,working_directory,status,pid,process_start_ticks,
+                process_group_id,guardian_pid,guardian_start_ticks,guardian_exe_device,
+                guardian_exe_inode,created_at,updated_at)
+               VALUES (?,?,?,?,'running',1001,6000,777,777,5000,1,2,'now','now')""",
+            (runtime_id, runtime_id, '["/usr/bin/llama-server"]', "/tmp"),
+        )
+        self.db.commit()
+
+    def test_sampler_refuses_attribution_when_guardian_identity_is_unverified(self):
+        self._insert_identity_runtime("rt-guardian-lost")
+        with patch(
+            "evo_experiments.runtime_lifecycle._verify_guardian", return_value=False
+        ), patch(
+            "evo_experiments.runtime_lifecycle.sample_nvidia_smi",
+            return_value={"gpu_processes": [{"pid": 777, "memory_used_mib": 900}],
+                          "gpu_processes_available": True},
+        ), patch(
+            "evo_experiments.runtime_lifecycle.attribute_gpu_processes_to_group"
+        ) as gpu_attr, patch(
+            "evo_experiments.runtime_lifecycle.attribute_process_group_pss"
+        ) as pss_attr:
+            result = _sample_runtime_resources(
+                self.db, self.lock, "rt-guardian-lost", proc_root="/proc"
+            )
+        gpu_attr.assert_not_called()
+        pss_attr.assert_not_called()
+        self.assertEqual(result["execution_gpu_attribution_status"],
+                         "guardian_identity_unverified")
+        self.assertIsNone(result["execution_gpu_memory_used_mib"])
+        self.assertEqual(result["execution_process_memory_status"],
+                         "guardian_identity_unverified")
+        self.assertIsNone(result["execution_process_memory_used_mib"])
+
+    def test_sampler_invalidates_attribution_if_guardian_changes_mid_sample(self):
+        self._insert_identity_runtime("rt-pgid-reuse")
+        with patch(
+            "evo_experiments.runtime_lifecycle._verify_guardian",
+            side_effect=[True, False],
+        ), patch(
+            "evo_experiments.runtime_lifecycle._verify_runtime_process",
+            return_value=True,
+        ), patch(
+            "evo_experiments.runtime_lifecycle.sample_nvidia_smi",
+            return_value={"gpu_processes": [{"pid": 777, "memory_used_mib": 900}],
+                          "gpu_processes_available": True},
+        ), patch(
+            "evo_experiments.runtime_lifecycle.attribute_gpu_processes_to_group",
+            return_value={"status": "attributed", "process_count": 1,
+                          "memory_used_mib": 900.0},
+        ) as gpu_attr, patch(
+            "evo_experiments.runtime_lifecycle.attribute_process_group_pss",
+            return_value={"status": "attributed", "process_count": 1,
+                          "memory_used_mib": 800.0},
+        ) as pss_attr:
+            result = _sample_runtime_resources(
+                self.db, self.lock, "rt-pgid-reuse", proc_root="/proc"
+            )
+        gpu_attr.assert_called_once()
+        pss_attr.assert_called_once()
+        self.assertEqual(result["execution_gpu_attribution_status"],
+                         "guardian_identity_unverified")
+        self.assertIsNone(result["execution_gpu_memory_used_mib"])
+        self.assertIsNone(result["execution_process_memory_used_mib"])
+        self.assertIsNone(result["execution_gpu_process_count"])
+        self.assertIsNone(result["execution_process_count"])
+
+    def test_save_runtime_measurements_holds_database_lock_through_final_select(self):
+        self.db.execute(
+            """INSERT INTO managed_runtimes
+               (id,name,argv_json,working_directory,status,created_at,updated_at)
+               VALUES ('rt-lock','rt lock','["/usr/bin/llama-server"]','/tmp','running','now','now')"""
+        )
+        self.db.commit()
+        class CheckedLock:
+            def __init__(self):
+                self.lock = threading.RLock()
+                self.held = False
+            def __enter__(self):
+                self.lock.acquire()
+                self.held = True
+                return self
+            def __exit__(self, *_):
+                self.held = False
+                self.lock.release()
+        checked = CheckedLock()
+        class CheckedConnection:
+            def __init__(self, db, checked_lock):
+                self.db, self.checked_lock = db, checked_lock
+            def execute(self, *args):
+                if not self.checked_lock.held:
+                    raise AssertionError("SQLite accessed outside lifecycle lock")
+                return self.db.execute(*args)
+            def commit(self):
+                if not self.checked_lock.held:
+                    raise AssertionError("SQLite committed outside lifecycle lock")
+                return self.db.commit()
+        proxy = CheckedConnection(self.db, checked)
+        result = save_runtime_measurements(proxy, checked, "rt-lock", {"sample_count": 1})
+        self.assertIsNotNone(result)
+
+    def test_shutdown_waits_for_concurrent_collector_drain_and_persistence(self):
+        service = ManagedRuntimeLifecycle(self.db)
+        entered = threading.Event()
+        release = threading.Event()
+        stop_done = threading.Event()
+        shutdown_done = threading.Event()
+        class BlockingCollector:
+            def stop(self):
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError("test release timed out")
+                return {"scope": "system_wide", "sample_count": 1}
+        runtime_id = "rt-drain-race"
+        self.db.execute(
+            """INSERT INTO managed_runtimes
+               (id,name,argv_json,working_directory,status,created_at,updated_at)
+               VALUES (?,'race','["/usr/bin/llama-server"]','/tmp','running','now','now')""",
+            (runtime_id,),
+        )
+        self.db.commit()
+        service._measurement_collectors[runtime_id] = BlockingCollector()
+        def drain():
+            service._stop_measurement_collector(runtime_id)
+            stop_done.set()
+        def shutdown():
+            service.close_health_monitors()
+            shutdown_done.set()
+        stopper = threading.Thread(target=drain)
+        stopper.start()
+        self.assertTrue(entered.wait(2))
+        closer = threading.Thread(target=shutdown)
+        closer.start()
+        time.sleep(0.05)
+        self.assertFalse(shutdown_done.is_set(),
+                         "shutdown returned while another collector drain was active")
+        self.assertIn(runtime_id, service._measurement_collectors,
+                      "collector must remain discoverable until persistence completes")
+        release.set()
+        stopper.join(3)
+        closer.join(3)
+        self.assertTrue(stop_done.is_set())
+        self.assertTrue(shutdown_done.is_set())
+        self.assertNotIn(runtime_id, service._measurement_collectors)
+        stored = self.db.execute(
+            "SELECT resource_measurements_json FROM managed_runtimes WHERE id=?",
+            (runtime_id,),
+        ).fetchone()
+        self.assertEqual(json.loads(stored["resource_measurements_json"])["sample_count"], 1)
 
     # ── Collector lifecycle integration ────────────────────────────────
 
