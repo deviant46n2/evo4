@@ -1,6 +1,6 @@
 # Managed Runtime: pidfd Guardian Ownership Protocol
 
-Status: implementation design for `feature/managed-runtime-pidfd-guardian-v1`
+Status: design plus standalone guardian implementation; lifecycle integration remains pending.
 
 This document defines the next lifecycle architecture. It is deliberately narrower than a general supervisor framework: one Evo API supervisor, one isolated guardian, and one managed workload process tree.
 
@@ -49,6 +49,16 @@ The session-leader boundary is important: unrelated processes in Evo's original 
 - Supervisor exits: guardian detects pidfd death and group-kills itself plus descendants. This protects the case where Evo disappears without executing shutdown hooks.
 - Concurrent stop/recovery: use the existing DB compare-and-swap state transitions so only one caller owns the stop operation. Do not hold SQLite locks while waiting for processes.
 - Failed signal, inconclusive procfs scan, or remaining live members: persist `recovery_required`; keep reservation.
+
+## Fail-closed behavior when group signaling fails
+
+If the guardian's self-pidfd group signal fails after supervisor loss, it reports
+the error when the control channel is still usable, closes the dead supervisor
+channel, and remains alive as the process-group anchor. It does not fall back to
+signaling only the direct workload child: descendants could survive that action
+and become unowned when the guardian exits. This state intentionally requires
+intervention; it is not reported as successful cleanup and no reservation may
+be released on its basis.
 
 ## Explicit limitation (not solved by this design)
 
