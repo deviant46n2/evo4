@@ -233,6 +233,25 @@ class RuntimeGuardianTests(unittest.TestCase):
         # The guardian must monitor supervisor death while waiting for START.
         self.assertEqual(guardian.wait(timeout=5), -9)
 
+    def test_group_signal_failure_never_falls_back_to_direct_child_termination(self):
+        from unittest.mock import patch
+        from evo_experiments.runtime_guardian import _on_supervisor_loss
+
+        left, right = socket.socketpair(AF_UNIX, SOCK_SEQPACKET)
+        workload = object()
+        try:
+            with patch("evo_experiments.runtime_guardian._group_kill",
+                       return_value=OSError("pidfd group signaling unavailable")), \
+                 patch("evo_experiments.runtime_guardian._terminate_process") as terminate, \
+                 patch("evo_experiments.runtime_guardian.signal.pause",
+                       side_effect=RuntimeError("guardian retained")):
+                with self.assertRaisesRegex(RuntimeError, "guardian retained"):
+                    _on_supervisor_loss(None, None, right, workload)
+                terminate.assert_not_called()
+        finally:
+            _close(left)
+            _close(right)
+
     def test_rejects_truncated_ancillary_data(self):
         left, right = socket.socketpair(AF_UNIX, SOCK_SEQPACKET)
         read_fds = []
