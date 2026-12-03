@@ -1,6 +1,6 @@
 # Phase 3.1 — Executable Configuration and Participant Contract Proposal
 
-**Status: approved by the user on 2026-11-24; P3.1 implementation authorized. This does not authorize P3.2 or live Registry-bound dispatch.**
+**Status:** Historical approved proposal. P3.1 and the subsequent Phase 3 sequence are formally accepted within the scope recorded in `ROADMAP.md`. This document preserves the original contract decisions; it is not current implementation authorization or evidence of live dispatch being enabled.
 **Parent plan:** `docs/PHASE-3-TECHNICAL-PLAN.md`
 **Authority:** `ROADMAP.md` governs phase order and acceptance.
 
