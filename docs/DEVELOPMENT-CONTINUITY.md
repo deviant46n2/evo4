@@ -4,7 +4,7 @@ This is the concise handoff record for future development conversations. The aut
 
 ## Vision and operating priority
 
-Evo4's immediate purpose is to become a dependable local-first AI workbench and development system that makes the user's existing hardware more useful. The first product objective is reliable local execution, resource-aware model/runtime management, and a development workflow that can progressively take over the local repository work currently performed by Kilo.
+Evo4's immediate purpose is to become a dependable local-first AI workbench and development system that makes the user's existing hardware more useful. The near-term sequence is safe local execution, operationally accepted hardware/model-runtime management using known validated profiles, and then model deployment discovery: inspecting unfamiliar model artifacts and backend builds, deriving candidate KV/context/offload settings, and validating them through controlled experiments. Evo should progressively take over the local repository work currently performed by Kilo.
 
 The long-term ambition is a user-controlled substrate for increasingly capable AI systems, potentially including superintelligence, through software engineering, memory, context, tools, orchestration, evaluation, and controlled research. This is a distant ambition, not a current capability claim.
 
@@ -17,7 +17,7 @@ Current collaboration:
 
 ## Approved product direction
 
-The chat-first UI/UX vision has been reviewed and approved. `docs/PRODUCT-REDESIGN-PLAN.md` is the product design brief: one continuous assistant identity, chat as the primary interaction surface, project-centered conversations and knowledge, unobtrusive activity, automatic memory synthesis, replaceable models/workflows, and local execution under user control. The first visual/interaction consolidation pass is implemented on the accepted Phase 4 baseline in branch `feat/chat-first-ui-phase4-integration-v1`; local build, full regression, interaction checks, and independent Kilo review remain pending. Future capabilities such as voice, mobile control, extensive background autonomy, multi-user collaboration, and self-development must not be pulled into the initial redesign scope.
+The chat-first UI/UX vision has been reviewed and approved, and the initial working baseline is accepted by the user. `docs/PRODUCT-REDESIGN-PLAN.md` remains the product design brief: one continuous assistant identity, chat as the primary interaction surface, project-centered conversations and knowledge, unobtrusive activity, automatic memory synthesis, replaceable models/workflows, and local execution under user control. Broad redesign is frozen; make targeted UX changes only when real workflows expose a problem. Future capabilities such as voice, mobile control, extensive background autonomy, multi-user collaboration, and self-development must not be pulled into the initial redesign scope.
 
 ## Document authority
 
@@ -34,7 +34,7 @@ If documents conflict, follow this hierarchy and reconcile dependent documents i
 ## Current repository state
 
 - Repository: `deviant46n2/evo4`.
-- GitHub default branch is `main`; the latest observed HEAD during the 2026-11-30 documentation pass was `b7e025c5bfddc07e60d2f60324bbd7d269055d53`. Multiple independent work branches exist. Do not infer the active local implementation branch from this document; verify the actual checkout, branch, HEAD, and worktree state before every implementation handoff.
+- Current development branch: `feature/managed-runtime-lifecycle-v1`. Latest source-validation commit: `6b7b403877a77f176b73689b4f42f03e6ab69c82`. This documentation alignment advanced the branch to `d5b50d324a3e57041ce55d988b5d9ed9c0bbf3f6`; verify the actual branch and HEAD before every subsequent implementation handoff. Multiple independent work branches exist; never infer the user's local checkout from the GitHub integration branch.
 - Original local checkout preservation invariant: branch `local-demo-ready-v1`, HEAD `a8ab59324caceab5b6fb2e5c674276c5ba96d072`; do not modify or clean it unless explicitly authorized.
 - Preserve all existing worktrees and uncommitted changes. Never use destructive Git cleanup/reset operations.
 - Phase 2 isolation was accepted 2026-11-24.
@@ -45,11 +45,22 @@ If documents conflict, follow this hierarchy and reconcile dependent documents i
 
 ## Current priority
 
-Follow `ROADMAP.md`. Phase 4 — Local execution bridge is formally accepted at `056b199bb3642730df0691982f0de903c38c980f`. The immediate product priority is verification and acceptance of the **chat-first UX milestone** on `feat/chat-first-ui-phase4-integration-v1`. Its exit benchmark is the ability to take a GPT-6-authored bounded task and safely inspect, edit, execute, verify, and report work in an explicitly selected local workspace, returning a reviewable diff and reproducible evidence.
+Follow `ROADMAP.md`, which is the sole authority for phase order and acceptance.
 
-The next phases are hardware/model-runtime management, the GPT-6-to-Evo local development loop, measured local intelligence, stronger memory/context, evaluation, and only later advanced cooperative orchestration and controlled autonomy.
+Phase 4 — Local execution bridge is formally accepted at `056b199bb3642730df0691982f0de903c38c980f`. The initial chat-first UX baseline has also been reviewed and accepted; broad redesign is frozen.
 
-Do not resume the live multi-participant cooperative benchmark merely because its design and accounting infrastructure exist. It is deferred to Phase 10 unless the user explicitly changes priority.
+**Phase 5 — Hardware and model-runtime management** is substantially implemented but not yet accepted. The latest independently validated source commit is `6b7b403877a77f176b73689b4f42f03e6ab69c82`: 37/37 lifecycle tests, 7/7 reservation tests, 1,525/1,525 full Python tests, compileall, desktop build (285 modules), diff check, and CI for Python 3.11, Python 3.14, and desktop all passed. A separate real CUDA-backed Qwen2.5-1.5B GGUF E2E exercised proposal, approval, launch, readiness, inference, stop, and cleanup. These are strong foundations, not Phase 5 acceptance.
+
+Remaining Phase 5 acceptance work is consolidated into three outcomes:
+1. One adversarial/operational closure review of material P0/P1 lifecycle, guardian/process ownership, recovery/reservation, and scheduler-accounting risks; fix only demonstrated blockers.
+2. Target-hardware estimate-versus-observed measurements on an explicitly approved representative workload, preserving desktop headroom and all existing custom runtime/model settings.
+3. One complete Personal Alpha E2E: propose, approve, launch, readiness, inference, perform a real project operation, stop, and demonstrate safe interruption/recovery.
+
+Automatic discovery of model/backend/KV settings is **not** a Phase 5 gate. The existing 1.5B run validates known-profile managed execution; it does not validate the user's 27B custom fork or derive its specialized KV configuration. Do not launch or alter the 27B runtime without explicit approval of the exact candidate configuration and resource budget.
+
+**Next major capability after Phase 5:** Phase 6 — Model deployment discovery and configuration optimization. Evo should inspect model weights/metadata, identify installed backend/build capabilities, derive candidate backend/context/KV/offload configurations, run bounded user-approved experiments, compare predictions with observed resource/performance results, and save reproducible evidence-backed profiles. Begin with supported GGUF and llama.cpp-family runtimes, including the user's specialized 27B environment as a high-value target. Preserve existing weights, custom backend, and known-good settings.
+
+The GPT-6-to-Evo local development loop, useful local intelligence, memory/context, evaluation, and later cooperative orchestration follow this new phase sequence. Do not resume the live multi-participant cooperative benchmark merely because its design and accounting infrastructure exist; it is deferred to Phase 11 unless the user explicitly changes priority.
 
 ## Development operating policy
 
