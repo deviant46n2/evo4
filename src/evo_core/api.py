@@ -238,6 +238,7 @@ class RuntimeProfileInput(BaseModel):
     estimated_ram_mib: float | None = Field(default=None, ge=0, le=1000000)
     estimated_cpu_cores: float | None = Field(default=None, ge=0, le=256)
     readiness_probe_port: int | None = Field(default=None, ge=1, le=65535)
+    kv_cache_placement: str = Field(default="gpu", max_length=10)
     gpu_layers: str = Field(default="", max_length=40)
     kv_cache_k: str = Field(default="", max_length=40)
     kv_cache_v: str = Field(default="", max_length=40)

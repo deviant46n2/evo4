@@ -2,7 +2,7 @@ import sqlite3
 import tempfile
 from pathlib import Path
 import unittest
-from evo_experiments.intelligence import assess_workload, discover_runtimes, estimate_runtime, initialize_profiles, kv_cache_estimate_mib, list_profiles, save_profile
+from evo_experiments.intelligence import assess_workload, discover_runtimes, estimate_runtime, initialize_profiles, kv_cache_estimate_mib, compute_placement_estimates, list_profiles, save_profile
 
 class HardwareIntelligenceTests(unittest.TestCase):
     def test_kv_formula_includes_k_and_v_and_margin(self):
@@ -275,5 +275,143 @@ class HardwareIntelligenceTests(unittest.TestCase):
         self.assertEqual(profile["allowed_arguments"],[])
         self.assertIsNone(profile["resident_vram_mib"])
         self.assertIsNone(profile["estimated_ram_mib"])
+
+    def test_profile_schema_migrates_existing_rows_without_data_loss(self):
+        db=sqlite3.connect(":memory:"); db.row_factory = sqlite3.Row
+        db.execute("""CREATE TABLE runtime_profiles (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, model TEXT NOT NULL DEFAULT '',
+            model_file TEXT NOT NULL DEFAULT '', runtime TEXT NOT NULL DEFAULT '', context_size INTEGER,
+            gpu_layers TEXT NOT NULL DEFAULT '', kv_cache_k TEXT NOT NULL DEFAULT '', kv_cache_v TEXT NOT NULL DEFAULT '',
+            batch_size INTEGER, ubatch_size INTEGER, notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+        db.execute("INSERT INTO runtime_profiles (id,name,model,context_size) VALUES ('legacy','Old profile','qwen',4096)")
+        db.commit()
+        initialize_profiles(db)
+        profile=list_profiles(db)[0]
+        self.assertEqual((profile["id"],profile["name"],profile["context_size"]),("legacy","Old profile",4096))
+        self.assertEqual((profile["key_bytes"],profile["value_bytes"]),(2,2))
+        self.assertEqual(profile["executable_path"],"")
+        self.assertEqual(profile["allowed_arguments"],[])
+        self.assertIsNone(profile["resident_vram_mib"])
+        self.assertIsNone(profile["estimated_ram_mib"])
+        self.assertEqual(profile["kv_cache_placement"],"gpu")
+
+    def test_default_placement_is_gpu_when_not_supplied(self):
+        db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)
+        saved=save_profile(db,{"name":"Legacy-style","model":"qwen","resident_vram_mib":1000,"estimated_ram_mib":512})
+        profile=list_profiles(db)[0]
+        self.assertEqual(profile["kv_cache_placement"],"gpu")
+
+    def test_host_placement_persists_and_reloads(self):
+        db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)
+        saved=save_profile(db,{
+            "name":"Host KV","model":"qwen","runtime":"llama.cpp",
+            "context_size":8192,"layers":32,"kv_heads":8,"head_dim":128,
+            "kv_cache_k":"q8_0","kv_cache_v":"q4_0",
+            "resident_vram_mib":4000,"estimated_ram_mib":2048,
+            "kv_cache_placement":"host",
+            "executable_path":"/usr/bin/llama-server",
+            "allowed_arguments":["--model","/m.gguf","--no-kv-offload"],
+        })
+        profile=list_profiles(db)[0]
+        self.assertEqual(profile["kv_cache_placement"],"host")
+        estimate=estimate_runtime(profile,{"gpu_memory_total_mib":16384,"gpu_memory_used_mib":4000,"ram_available_bytes":8*1024**3})
+        self.assertEqual(estimate["kv_cache_placement"],"host")
+        self.assertEqual(estimate["gpu_kv_demand_mib"],0.0)
+        self.assertGreater(estimate["host_kv_demand_mib"],0)
+        self.assertEqual(estimate["estimated_vram_mib"],4000.0)
+        self.assertEqual(estimate["estimated_ram_mib"],2048.0+estimate["host_kv_demand_mib"])
+
+    def test_gpu_placement_adds_kv_demand_to_vram(self):
+        db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)
+        saved=save_profile(db,{
+            "name":"GPU KV","model":"qwen","runtime":"llama.cpp",
+            "context_size":8192,"layers":1,"kv_heads":1,"head_dim":32,
+            "kv_cache_k":"f16","kv_cache_v":"f16",
+            "resident_vram_mib":4000,"estimated_ram_mib":2048,
+            "kv_cache_placement":"gpu",
+        })
+        profile=list_profiles(db)[0]
+        kv=kv_cache_estimate_mib(8192,1,1,32,2,2)
+        estimate=estimate_runtime(profile,{"gpu_memory_total_mib":16384,"gpu_memory_used_mib":4000,"ram_available_bytes":8*1024**3})
+        self.assertEqual(estimate["kv_cache_placement"],"gpu")
+        self.assertEqual(estimate["gpu_kv_demand_mib"],kv)
+        self.assertEqual(estimate["host_kv_demand_mib"],0.0)
+        self.assertEqual(estimate["estimated_vram_mib"],4000.0+kv)
+        self.assertEqual(estimate["estimated_ram_mib"],2048.0)
+
+    def test_host_placement_adds_kv_demand_to_ram_instead(self):
+        db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)
+        saved=save_profile(db,{
+            "name":"Host KV","model":"qwen","runtime":"llama.cpp",
+            "context_size":8192,"layers":1,"kv_heads":1,"head_dim":32,
+            "kv_cache_k":"f16","kv_cache_v":"f16",
+            "resident_vram_mib":4000,"estimated_ram_mib":2048,
+            "kv_cache_placement":"host",
+            "executable_path":"/usr/bin/llama-server",
+            "allowed_arguments":["--model","/m.gguf","--no-kv-offload"],
+        })
+        profile=list_profiles(db)[0]
+        kv=kv_cache_estimate_mib(8192,1,1,32,2,2)
+        estimate=estimate_runtime(profile,{"gpu_memory_total_mib":16384,"gpu_memory_used_mib":4000,"ram_available_bytes":8*1024**3})
+        self.assertEqual(estimate["kv_cache_placement"],"host")
+        self.assertEqual(estimate["gpu_kv_demand_mib"],0.0)
+        self.assertEqual(estimate["host_kv_demand_mib"],kv)
+        self.assertEqual(estimate["estimated_vram_mib"],4000.0)
+        self.assertEqual(estimate["estimated_ram_mib"],2048.0+kv)
+
+    def test_host_placement_without_no_kv_offload_is_rejected(self):
+        db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)
+        with self.assertRaisesRegex(ValueError,"--no-kv-offload"):
+            save_profile(db,{"name":"Host no flag","model":"qwen","runtime":"llama.cpp",
+                             "kv_cache_placement":"host",
+                             "executable_path":"/usr/bin/llama-server",
+                             "allowed_arguments":["--model","/m.gguf"]})
+
+    def test_gpu_placement_with_no_kv_offload_is_rejected(self):
+        db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)
+        with self.assertRaisesRegex(ValueError,"must not include --no-kv-offload"):
+            save_profile(db,{"name":"GPU with flag","model":"qwen","runtime":"llama.cpp",
+                             "kv_cache_placement":"gpu",
+                             "executable_path":"/usr/bin/llama-server",
+                             "allowed_arguments":["--model","/m.gguf","--no-kv-offload"]})
+
+    def test_host_placement_with_non_llama_cpp_runtime_is_rejected(self):
+        db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)
+        with self.assertRaisesRegex(ValueError,"only for llama.cpp"):
+            save_profile(db,{"name":"Host vllm","model":"qwen","runtime":"vllm",
+                             "kv_cache_placement":"host",
+                             "executable_path":"/usr/bin/vllm",
+                             "allowed_arguments":["--model","/m","--no-kv-offload"]})
+
+    def test_invalid_placement_is_rejected(self):
+        db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)
+        with self.assertRaisesRegex(ValueError,"must be 'gpu' or 'host'"):
+            save_profile(db,{"name":"Bad placement","model":"qwen","kv_cache_placement":"offload"})
+
+    def test_host_kv_can_fail_ram_admission_even_when_vram_fits(self):
+        db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)
+        saved=save_profile(db,{
+            "name":"Host tight RAM","model":"qwen","runtime":"llama.cpp",
+            "context_size":131072,"layers":32,"kv_heads":8,"head_dim":128,
+            "kv_cache_k":"q8_0","kv_cache_v":"q4_0",
+            "resident_vram_mib":1000,"estimated_ram_mib":512,
+            "kv_cache_placement":"host",
+            "executable_path":"/usr/bin/llama-server",
+            "allowed_arguments":["--model","/m.gguf","--no-kv-offload"],
+        })
+        profile=list_profiles(db)[0]
+        # Plenty of free VRAM, but host KV pushes RAM demand over reserve.
+        sample={"gpu_memory_total_mib":16384,"gpu_memory_used_mib":1000,"ram_available_bytes":2*1024**3}
+        estimate=estimate_runtime(profile,sample)
+        self.assertEqual(estimate["estimated_vram_mib"],1000.0)
+        self.assertGreater(estimate["estimated_ram_mib"],512.0)
+        self.assertEqual(estimate["fit_assessment"],"insufficient_headroom")
+
+    def test_invalid_placement_keeps_fit_unknown(self):
+        profile={"kv_cache_placement":"nonsense","resident_vram_mib":1000,"estimated_ram_mib":512}
+        estimate=estimate_runtime(profile,{"gpu_memory_total_mib":16384,"gpu_memory_used_mib":1000,"ram_available_bytes":8*1024**3})
+        self.assertEqual(estimate["kv_cache_placement"],"nonsense")
+        self.assertEqual(estimate["fit_assessment"],"unknown")
 
 if __name__=="__main__": unittest.main()

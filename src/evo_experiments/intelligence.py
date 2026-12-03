@@ -88,7 +88,47 @@ def kv_cache_estimate_for_profile(profile):
     method = "KV storage estimate (" + key_method + "; " + value_method + ") with 15% margin"
     return round(total_bytes / 1048576 * 1.15, 1), method
 
+
+def _placement_valid(placement):
+    return placement in ("gpu", "host")
+
+
+def compute_placement_estimates(profile):
+    """Placement-aware KV-cache demand and total VRAM/RAM estimates.
+
+    Returns a dict with keys kv_cache_placement, gpu_kv_demand_mib,
+    host_kv_demand_mib, estimated_vram_mib, estimated_ram_mib. Values may be
+    None when the placement is invalid or the required estimates are missing.
+    """
+    placement = profile.get("kv_cache_placement", "gpu")
+    if not _placement_valid(placement):
+        return {"kv_cache_placement": placement, "gpu_kv_demand_mib": None,
+                "host_kv_demand_mib": None, "estimated_vram_mib": None,
+                "estimated_ram_mib": None}
+    kv, _ = kv_cache_estimate_for_profile(profile)
+    resident_vram = profile.get("resident_vram_mib")
+    ram_demand = profile.get("estimated_ram_mib")
+    if kv is None:
+        return {"kv_cache_placement": placement, "gpu_kv_demand_mib": None,
+                "host_kv_demand_mib": None, "estimated_vram_mib": None,
+                "estimated_ram_mib": None}
+    resident = float(resident_vram) if isinstance(resident_vram, (int, float)) and not isinstance(resident_vram, bool) else None
+    base_ram = float(ram_demand) if isinstance(ram_demand, (int, float)) and not isinstance(ram_demand, bool) else None
+    if placement == "gpu":
+        estimated_vram = (resident + kv) if resident is not None else None
+        estimated_ram = base_ram
+        return {"kv_cache_placement": "gpu", "gpu_kv_demand_mib": float(kv),
+                "host_kv_demand_mib": 0.0, "estimated_vram_mib": estimated_vram,
+                "estimated_ram_mib": estimated_ram}
+    estimated_vram = resident
+    estimated_ram = (base_ram + kv) if base_ram is not None else None
+    return {"kv_cache_placement": "host", "gpu_kv_demand_mib": 0.0,
+            "host_kv_demand_mib": float(kv), "estimated_vram_mib": estimated_vram,
+            "estimated_ram_mib": estimated_ram}
+
+
 def estimate_runtime(profile,sample):
+    placement_estimates = compute_placement_estimates(profile)
     kv, kv_method = kv_cache_estimate_for_profile(profile)
     size=profile.get("model_file_bytes")
     weights=round(size/1048576,1) if isinstance(size,int) and size>0 else None
@@ -99,15 +139,15 @@ def estimate_runtime(profile,sample):
     if not _finite_number(ram) or ram < 0:
         ram = None
     ram_free = round(ram/1048576, 1) if isinstance(ram, (int, float)) else None
-    resident_vram = profile.get("resident_vram_mib")
-    ram_demand = profile.get("estimated_ram_mib")
+    placement = placement_estimates["kv_cache_placement"]
+    estimated_vram = placement_estimates["estimated_vram_mib"]
+    estimated_ram = placement_estimates["estimated_ram_mib"]
     fit_assessment = "unknown"
     fit_reason = "Supply validated resident VRAM and RAM estimates, KV architecture details, and live resource telemetry."
-    if (_finite_number(resident_vram) and resident_vram >= 0
-            and _finite_number(ram_demand) and ram_demand >= 0
+    if (_placement_valid(placement) and estimated_vram is not None and estimated_vram >= 0
+            and estimated_ram is not None and estimated_ram >= 0
             and kv is not None and vram is not None and ram_free is not None):
-        required_vram = resident_vram + kv
-        if required_vram + 1024 > vram or ram_demand + 2048 > ram_free:
+        if estimated_vram + 1024 > vram or estimated_ram + 2048 > ram_free:
             fit_assessment = "insufficient_headroom"
             fit_reason = ("The configured estimate exceeds observed free resources after preserving "
                           "1,024 MiB VRAM and 2,048 MiB RAM reserves.")
@@ -118,6 +158,11 @@ def estimate_runtime(profile,sample):
     return {"model_file_mib":weights,"model_weights_mib":weights,
       "kv_cache_mib_estimate":kv,
       "kv_cache_method":kv_method,
+      "kv_cache_placement":placement,
+      "gpu_kv_demand_mib":placement_estimates["gpu_kv_demand_mib"],
+      "host_kv_demand_mib":placement_estimates["host_kv_demand_mib"],
+      "estimated_vram_mib":estimated_vram,
+      "estimated_ram_mib":estimated_ram,
       "vram_free_mib":vram,"ram_free_mib":ram_free,
       "fit_assessment":fit_assessment,"fit_assessment_reason":fit_reason,
       "warnings":["Weights are not equivalent to GPU residency; runtime buffers, CUDA allocations, fragmentation, offload distribution and overhead are excluded.",
@@ -210,8 +255,8 @@ PROFILE_SCHEMA="""CREATE TABLE IF NOT EXISTS runtime_profiles (
  key_bytes INTEGER NOT NULL DEFAULT 2, value_bytes INTEGER NOT NULL DEFAULT 2,
  resident_vram_mib REAL, estimated_ram_mib REAL, estimated_cpu_cores REAL,
  gpu_layers TEXT NOT NULL DEFAULT '', kv_cache_k TEXT NOT NULL DEFAULT '', kv_cache_v TEXT NOT NULL DEFAULT '',
- batch_size INTEGER, ubatch_size INTEGER, readiness_probe_port INTEGER, notes TEXT NOT NULL DEFAULT '',
- created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"""
+  batch_size INTEGER, ubatch_size INTEGER, readiness_probe_port INTEGER, kv_cache_placement TEXT NOT NULL DEFAULT 'gpu', notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"""
 
 def initialize_profiles(connection):
     connection.execute(PROFILE_SCHEMA)
@@ -228,6 +273,7 @@ def initialize_profiles(connection):
         ("estimated_ram_mib", "REAL"),
         ("estimated_cpu_cores", "REAL"),
         ("readiness_probe_port", "INTEGER"),
+        ("kv_cache_placement", "TEXT NOT NULL DEFAULT 'gpu'"),
         ("executable_path", "TEXT NOT NULL DEFAULT ''"),
         ("allowed_arguments_json", "TEXT NOT NULL DEFAULT '[]'"),
     )
@@ -254,6 +300,7 @@ def save_profile(connection,profile):
       "estimated_ram_mib":profile.get("estimated_ram_mib"),
       "estimated_cpu_cores":profile.get("estimated_cpu_cores"),
       "readiness_probe_port":profile.get("readiness_probe_port"),
+      "kv_cache_placement":profile.get("kv_cache_placement","gpu"),
       "gpu_layers":str(profile.get("gpu_layers",""))[:40],"kv_cache_k":str(profile.get("kv_cache_k",""))[:40],
       "kv_cache_v":str(profile.get("kv_cache_v",""))[:40],"batch_size":profile.get("batch_size"),
       "ubatch_size":profile.get("ubatch_size"),"notes":str(profile.get("notes",""))[:4000]}
@@ -300,11 +347,25 @@ def save_profile(connection,profile):
     probe_port = values["readiness_probe_port"]
     if probe_port is not None and (not isinstance(probe_port, int) or isinstance(probe_port, bool) or not 1 <= probe_port <= 65535):
         raise ValueError("readiness_probe_port must be between 1 and 65535")
+    placement = values["kv_cache_placement"]
+    if placement not in ("gpu", "host"):
+        raise ValueError("kv_cache_placement must be 'gpu' or 'host'")
+    runtime = str(values["runtime"]).strip()
+    has_no_kv_offload = any(
+        argument == "--no-kv-offload" or argument.startswith("--no-kv-offload=")
+        for argument in values["allowed_arguments"])
+    if placement == "host":
+        if runtime != "llama.cpp":
+            raise ValueError("host KV-cache placement is supported only for llama.cpp runtimes")
+        if not has_no_kv_offload:
+            raise ValueError("host KV-cache placement requires --no-kv-offload in allowed_arguments")
+    elif has_no_kv_offload:
+        raise ValueError("GPU KV-cache placement must not include --no-kv-offload")
     connection.execute("""INSERT INTO runtime_profiles
       (id,name,model,model_file,runtime,executable_path,allowed_arguments_json,context_size,layers,kv_heads,head_dim,key_bytes,value_bytes,
-       resident_vram_mib,estimated_ram_mib,estimated_cpu_cores,gpu_layers,kv_cache_k,kv_cache_v,batch_size,ubatch_size,readiness_probe_port,notes)
+       resident_vram_mib,estimated_ram_mib,estimated_cpu_cores,gpu_layers,kv_cache_k,kv_cache_v,batch_size,ubatch_size,readiness_probe_port,kv_cache_placement,notes)
       VALUES (:id,:name,:model,:model_file,:runtime,:executable_path,:allowed_arguments_json,:context_size,:layers,:kv_heads,:head_dim,:key_bytes,:value_bytes,
-       :resident_vram_mib,:estimated_ram_mib,:estimated_cpu_cores,:gpu_layers,:kv_cache_k,:kv_cache_v,:batch_size,:ubatch_size,:readiness_probe_port,:notes)
+       :resident_vram_mib,:estimated_ram_mib,:estimated_cpu_cores,:gpu_layers,:kv_cache_k,:kv_cache_v,:batch_size,:ubatch_size,:readiness_probe_port,:kv_cache_placement,:notes)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,model=excluded.model,model_file=excluded.model_file,
       runtime=excluded.runtime,executable_path=excluded.executable_path,
       allowed_arguments_json=excluded.allowed_arguments_json,context_size=excluded.context_size,layers=excluded.layers,
@@ -312,7 +373,7 @@ def save_profile(connection,profile):
       value_bytes=excluded.value_bytes,resident_vram_mib=excluded.resident_vram_mib,
       estimated_ram_mib=excluded.estimated_ram_mib,estimated_cpu_cores=excluded.estimated_cpu_cores,gpu_layers=excluded.gpu_layers,kv_cache_k=excluded.kv_cache_k,
       kv_cache_v=excluded.kv_cache_v,batch_size=excluded.batch_size,
-      ubatch_size=excluded.ubatch_size,readiness_probe_port=excluded.readiness_probe_port,notes=excluded.notes,updated_at=CURRENT_TIMESTAMP""",values)
+      ubatch_size=excluded.ubatch_size,readiness_probe_port=excluded.readiness_probe_port,kv_cache_placement=excluded.kv_cache_placement,notes=excluded.notes,updated_at=CURRENT_TIMESTAMP""",values)
     connection.commit()
     response = dict(values)
     response.pop("allowed_arguments_json", None)

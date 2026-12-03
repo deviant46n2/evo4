@@ -1688,12 +1688,13 @@ function WorkloadSchedulerPanel() {
 }
 
 type RuntimeProfile = {
-  id: string; name: string; model: string; model_file: string; runtime: string;
-  executable_path: string; allowed_arguments: string[];
-  context_size: number | null; layers: number | null; kv_heads: number | null; head_dim: number | null;
-  key_bytes: number; value_bytes: number; resident_vram_mib: number | null; estimated_ram_mib: number | null; estimated_cpu_cores: number | null;
-  gpu_layers: string; kv_cache_k: string; kv_cache_v: string;
-  batch_size: number | null; ubatch_size: number | null; readiness_probe_port: number | null; notes: string;
+  id:string;name:string;model:string;model_file:string;runtime:string;
+  executable_path:string;allowed_arguments:string[];
+  context_size:number|null;layers:number|null;kv_heads:number|null;head_dim:number|null;
+  key_bytes:number;value_bytes:number;resident_vram_mib:number|null;estimated_ram_mib:number|null;estimated_cpu_cores:number|null;
+  gpu_layers:string;kv_cache_k:string;kv_cache_v:string;
+  batch_size:number|null;ubatch_size:number|null;readiness_probe_port:number|null;notes:string;
+  kv_cache_placement:"gpu"|"host";
 };
 type GgufInspection = {
   format:string; version:number; tensor_count:number; file_size_bytes:number;
@@ -1731,6 +1732,7 @@ function RuntimeProfilesPanel() {
     name:"",model:"",model_file:"",runtime:"llama.cpp",executable_path:"",allowed_arguments:"",context_size:"",layers:"",
     kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",
     kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",readiness_probe_port:"",notes:"",
+    kv_cache_placement:"gpu",
   });
   const [estimate,setEstimate]=useState<RuntimeProfileEstimate|null>(null);
   const [inspection,setInspection]=useState<GgufInspection|null>(null);
@@ -1747,7 +1749,10 @@ function RuntimeProfilesPanel() {
   function selectProfile(id:string) {
     setSelectedId(id);setEstimate(null);setInspection(null);setError("");
     const profile=profiles.find(item=>item.id===id);
-    if(!profile){setForm({name:"",model:"",model_file:"",runtime:"llama.cpp",executable_path:"",allowed_arguments:"",context_size:"",layers:"",kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",readiness_probe_port:"",notes:""});return;}
+    if(!profile){setForm({name:"",model:"",model_file:"",runtime:"llama.cpp",executable_path:"",allowed_arguments:"",context_size:"",layers:"",
+      kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",
+      kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",readiness_probe_port:"",notes:"",
+      kv_cache_placement:"gpu"});return;}
     setForm({
       name:profile.name,model:profile.model,model_file:profile.model_file,runtime:profile.runtime,
       executable_path:profile.executable_path||"",allowed_arguments:(profile.allowed_arguments||[]).join("\n"),
@@ -1760,6 +1765,7 @@ function RuntimeProfilesPanel() {
       gpu_layers:profile.gpu_layers,kv_cache_k:profile.kv_cache_k,
       kv_cache_v:profile.kv_cache_v,batch_size:profile.batch_size==null?"":String(profile.batch_size),
       ubatch_size:profile.ubatch_size==null?"":String(profile.ubatch_size),readiness_probe_port:profile.readiness_probe_port==null?"":String(profile.readiness_probe_port),notes:profile.notes,
+      kv_cache_placement:profile.kv_cache_placement||"gpu",
     });
   }
   function update<K extends keyof typeof form>(key:K,value:string) {
@@ -1777,6 +1783,7 @@ function RuntimeProfilesPanel() {
       estimated_cpu_cores:optionalNumber(form.estimated_cpu_cores),gpu_layers:form.gpu_layers,
       kv_cache_k:form.kv_cache_k,kv_cache_v:form.kv_cache_v,batch_size:optionalNumber(form.batch_size),
       ubatch_size:optionalNumber(form.ubatch_size),readiness_probe_port:optionalNumber(form.readiness_probe_port),notes:form.notes,
+      kv_cache_placement:form.kv_cache_placement,
     };
     if(Object.values(payload).some(value=>typeof value==="number"&&!Number.isFinite(value))) {
       setError("Numeric profile fields must contain valid numbers.");return;
@@ -1828,7 +1835,8 @@ function RuntimeProfilesPanel() {
     const bytes=BigInt(context)*BigInt(projectionInputs[0])*BigInt(projectionInputs[1])*BigInt(keyHeadBytes!+valueHeadBytes!);
     const mibValue=Number(bytes)/1048576*1.15;
     const kvMib=Number.isFinite(mibValue)?mibValue:null;
-    const combinedMib=residentVramValid&&kvMib!=null?residentVramMib+kvMib:null;
+    let combinedMib: number|null = residentVramValid ? residentVramMib : null;
+    if (form.kv_cache_placement === "gpu" && kvMib != null && residentVramValid) combinedMib = residentVramMib + kvMib;
     return {context,kvMib,combinedMib:Number.isFinite(combinedMib)?combinedMib:null};
   }):[];
   const budget=(key:"resident_vram_mib"|"estimated_ram_mib",label:string)=><label>{label}<input type="number" min="0" max="1000000" step="1" value={form[key]} disabled={busy} onChange={event=>update(key,event.target.value)} placeholder="Required for admission"/></label>;
@@ -1855,11 +1863,13 @@ function RuntimeProfilesPanel() {
       {numeric("key_bytes","KV key fallback bytes per element")}
       {numeric("value_bytes","KV value fallback bytes per element")}
       {budget("resident_vram_mib","Estimated resident model VRAM (MiB, excluding KV cache)")}
-      {budget("estimated_ram_mib","Estimated total host RAM (MiB)")}
+      {budget("estimated_ram_mib","Estimated base host RAM (MiB, excluding KV cache)")}
       <label>Estimated CPU demand (core equivalents)<input type="number" min="0" max="256" step="0.1" value={form.estimated_cpu_cores} disabled={busy} onChange={event=>update("estimated_cpu_cores",event.target.value)} placeholder="Optional; reused by scheduler"/></label>
       <label>GPU layers<input value={form.gpu_layers} disabled={busy} onChange={event=>update("gpu_layers",event.target.value)} maxLength={40} placeholder="e.g. all or 40"/></label>
       <label>KV cache K type<input value={form.kv_cache_k} disabled={busy} onChange={event=>update("kv_cache_k",event.target.value)} maxLength={40} placeholder="e.g. q8_0 or f16"/></label>
       <label>KV cache V type<input value={form.kv_cache_v} disabled={busy} onChange={event=>update("kv_cache_v",event.target.value)} maxLength={40} placeholder="e.g. q8_0 or f16"/></label>
+      <label>KV cache placement<select value={form.kv_cache_placement} disabled={busy} onChange={event=>update("kv_cache_placement",event.target.value)}><option value="gpu">GPU-resident KV cache (default)</option><option value="host">Host-resident KV cache (--no-kv-offload; increases host RAM demand)</option></select></label>
+      <small>GPU placement counts the KV cache toward VRAM admission. Host placement keeps the KV cache out of GPU VRAM (llama.cpp --no-kv-offload) so it does not count toward GPU admission; instead it increases host RAM demand by the KV-cache size. Host placement is only supported for llama.cpp and requires the approved arguments to include exactly --no-kv-offload. Evo validates this contract on save and again when you review a launch proposal. No launch arguments are rewritten automatically.</small>
       <small>Known llama.cpp cache types use their actual quantization-block overhead in projections. Unknown labels fall back to the configured bytes per element. Storage estimates do not guarantee backend/kernel support for a K/V combination.</small>
       {projectionIssue&&<small className="workspace-error">{projectionIssue}</small>}
       {numeric("batch_size","Batch size")}
@@ -1895,7 +1905,7 @@ function RuntimeProfilesPanel() {
       <strong>KV cache context planner</strong>
       <span>Estimated cache allocation at common context lengths, using recognized K/V block layouts or the configured bytes-per-element fallback.</span>
       <div className="process-table">
-        <div className="process-row process-header"><span>Context</span><span>KV cache</span><span>Profile budget + KV</span></div>
+        <div className="process-row process-header"><span>Context</span><span>KV cache</span><span>Profile VRAM budget{form.kv_cache_placement==="host"?" (KV to host RAM)":" + KV"}</span></div>
         {kvProjections.map(item=><div className="process-row" key={item.context}>
           <strong>{item.context.toLocaleString()} tokens{item.context===currentContext?" · current":""}</strong>
           <span>{item.kvMib==null?"Outside numeric range":mib(item.kvMib)}</span>
@@ -1908,6 +1918,7 @@ function RuntimeProfilesPanel() {
       <strong>Memory fit assessment: {estimate.assessment==="fits_estimates"?"Fits configured memory estimates":estimate.assessment==="insufficient_headroom"?"Insufficient memory headroom":"Unknown"}</strong>
       <small>{estimate.estimate.fit_assessment_reason}</small>
       <span>KV cache estimate: {mib(estimate.estimate.kv_cache_mib_estimate)} · Model file: {mib(estimate.estimate.model_file_mib)}</span>
+      <span>KV cache placement: {estimate.estimate.kv_cache_placement||"unknown"} · GPU KV demand: {mib(estimate.estimate.gpu_kv_demand_mib)} · host KV demand: {mib(estimate.estimate.host_kv_demand_mib)}</span>
       <small>Observed free VRAM: {mib(estimate.estimate.vram_free_mib)} · Available RAM: {mib(estimate.estimate.ram_free_mib)}</small>
       <small>{estimate.estimate.kv_cache_method}</small>
       <small>Admission estimate: VRAM {mib(estimate.admission_estimate.estimated_vram_mib)} · RAM {mib(estimate.admission_estimate.estimated_ram_mib)} · CPU {estimate.admission_estimate.estimated_cpu_cores==null?"not budgeted":estimate.admission_estimate.estimated_cpu_cores+" cores"} · {estimate.admission_estimate.resource_estimates_complete?"GPU estimate complete":"GPU admission unknown"} · {estimate.admission_estimate.ready_for_cpu_admission?"RAM estimate available for CPU-only work":"RAM estimate missing"}</small>

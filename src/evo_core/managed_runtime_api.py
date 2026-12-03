@@ -9,7 +9,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from evo_experiments.intelligence import kv_cache_estimate_for_profile
+from evo_experiments.intelligence import kv_cache_estimate_for_profile, compute_placement_estimates
 from evo_experiments.monitor import sample_nvidia_smi
 from evo_experiments.runtime_lifecycle import (
     ManagedRuntimeLifecycle, _safe_argv, _validate_readiness_probe, initialize_runtime_lifecycle,
@@ -126,17 +126,43 @@ def build_managed_runtime_router(connection, lock):
                 status_code=422,
                 detail="Configure a valid absolute executable and exact allowed arguments in this runtime profile: " + str(exc),
             ) from exc
-        kv_mib, kv_method = kv_cache_estimate_for_profile(profile)
-        resident = profile.get("resident_vram_mib")
-        ram = profile.get("estimated_ram_mib")
-        if kv_mib is None or not isinstance(resident, (int, float)) or not isinstance(ram, (int, float)):
+        placement = profile.get("kv_cache_placement", "gpu")
+        if placement not in ("gpu", "host"):
+            raise HTTPException(
+                status_code=422,
+                detail="Profile KV-cache placement must be 'gpu' or 'host'",
+            )
+        runtime = str(profile.get("runtime", "")).strip()
+        has_no_kv_offload = any(
+            argument == "--no-kv-offload" or argument.startswith("--no-kv-offload=")
+            for argument in allowed_arguments)
+        if placement == "host":
+            if runtime != "llama.cpp":
+                raise HTTPException(
+                    status_code=422,
+                    detail="host KV-cache placement is supported only for llama.cpp runtimes",
+                )
+            if not has_no_kv_offload:
+                raise HTTPException(
+                    status_code=422,
+                    detail="host KV-cache placement requires --no-kv-offload in allowed_arguments",
+                )
+        elif has_no_kv_offload:
+            raise HTTPException(
+                status_code=422,
+                detail="GPU KV-cache placement must not include --no-kv-offload",
+            )
+        placement_estimates = compute_placement_estimates(profile)
+        if (placement_estimates["estimated_vram_mib"] is None
+                or placement_estimates["estimated_ram_mib"] is None):
             raise HTTPException(
                 status_code=422,
                 detail="The selected profile needs a complete resident VRAM estimate, RAM estimate, and valid KV-cache architecture.",
             )
+        kv_mib, kv_method = kv_cache_estimate_for_profile(profile)
         estimates = {
-            "estimated_vram_mib": float(resident) + kv_mib,
-            "estimated_ram_mib": float(ram),
+            "estimated_vram_mib": placement_estimates["estimated_vram_mib"],
+            "estimated_ram_mib": placement_estimates["estimated_ram_mib"],
             "estimated_cpu_cores": profile.get("estimated_cpu_cores"),
         }
         readiness_probe = (
@@ -154,6 +180,7 @@ def build_managed_runtime_router(connection, lock):
             "profile_updated_at": profile.get("updated_at"),
             "resource_estimates": estimates,
             "readiness_probe": readiness_probe,
+            "kv_cache_placement": placement,
         }
         fingerprint = hashlib.sha256(
             json.dumps(fingerprint_payload, sort_keys=True, separators=(",", ":")).encode()
@@ -183,6 +210,7 @@ def build_managed_runtime_router(connection, lock):
             "working_directory": str(directory.resolve()),
             "profile": {"id": profile["id"], "name": profile["name"],
                         "model": profile["model"], "runtime": profile["runtime"],
+                        "kv_cache_placement": placement,
                         "updated_at": profile.get("updated_at")},
             "resource_estimates": estimates,
             "kv_cache_estimate_mib": kv_mib,

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import sys
 import tempfile
 import unittest
@@ -378,6 +379,84 @@ class HardwareApiTests(unittest.TestCase):
         self.assertEqual(
             self._route("/api/v1/hardware/managed-runtimes", "GET")()["items"], []
         )
+
+    def test_managed_proposal_uses_host_ram_and_gpu_residency_estimates(self):
+        from evo_core.managed_runtime_api import RuntimeLaunchProposal
+        profile = self._route("/api/v1/hardware/profiles", "POST")(RuntimeProfileInput(
+            name="Host KV proposal profile", model="test model", runtime="llama.cpp",
+            context_size=8192, layers=1, kv_heads=1, head_dim=32,
+            kv_cache_k="f16", kv_cache_v="f16",
+            resident_vram_mib=4000, estimated_ram_mib=2048,
+            kv_cache_placement="host",
+            executable_path=sys.executable,
+            allowed_arguments=["-c", "import time; time.sleep(60)", "--no-kv-offload"],
+        ))
+        self.assertEqual(profile["kv_cache_placement"], "host")
+        proposal_route = self._route("/api/v1/hardware/managed-runtimes/proposals", "POST")
+        payload = RuntimeLaunchProposal(
+            name="Host KV proposal",
+            working_directory=str(Path(self.temp.name).resolve()),
+            profile_id=profile["id"],
+        )
+        proposal = proposal_route(payload)
+        self.assertEqual(proposal["profile"]["kv_cache_placement"], "host")
+        self.assertEqual(proposal["resource_estimates"]["estimated_vram_mib"], 4000.0)
+        kv = round(8192*1*1*32*4/1048576*1.15, 1)
+        self.assertEqual(proposal["resource_estimates"]["estimated_ram_mib"], 2048.0 + kv)
+
+    def _insert_inconsistent_profile(self, profile_id, runtime, placement, arguments):
+        conn = self.app.state.lab_db.connection
+        conn.execute(
+            """INSERT INTO runtime_profiles
+            (id,name,model,model_file,runtime,executable_path,allowed_arguments_json,
+             context_size,layers,kv_heads,head_dim,key_bytes,value_bytes,
+             resident_vram_mib,estimated_ram_mib,estimated_cpu_cores,gpu_layers,
+             kv_cache_k,kv_cache_v,batch_size,ubatch_size,readiness_probe_port,
+             kv_cache_placement,notes,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""",
+            (profile_id, "Inconsistent "+profile_id, "test", "", runtime, sys.executable,
+             json.dumps(arguments), 8192, 1, 1, 32, 2, 2, 4000.0, 2048.0, None, "", "",
+             "", "", None, None, placement, "inconsistent profile for contract test"))
+        conn.commit()
+
+    def test_proposal_rejects_host_placement_without_no_kv_offload(self):
+        from evo_core.managed_runtime_api import RuntimeLaunchProposal
+        from fastapi import HTTPException
+        self._insert_inconsistent_profile("host-no-flag", "llama.cpp", "host", ["-c", "import time; time.sleep(60)"])
+        proposal = RuntimeLaunchProposal(
+            name="Rejected",
+            working_directory=str(Path(self.temp.name).resolve()),
+            profile_id="host-no-flag",
+        )
+        with self.assertRaises(HTTPException) as rejected:
+            self._route("/api/v1/hardware/managed-runtimes/proposals", "POST")(proposal)
+        self.assertEqual(rejected.exception.status_code, 422)
+
+    def test_proposal_rejects_gpu_placement_with_no_kv_offload(self):
+        from evo_core.managed_runtime_api import RuntimeLaunchProposal
+        from fastapi import HTTPException
+        self._insert_inconsistent_profile("gpu-with-flag", "llama.cpp", "gpu", ["-c", "import time; time.sleep(60)", "--no-kv-offload"])
+        proposal = RuntimeLaunchProposal(
+            name="Rejected",
+            working_directory=str(Path(self.temp.name).resolve()),
+            profile_id="gpu-with-flag",
+        )
+        with self.assertRaises(HTTPException) as rejected:
+            self._route("/api/v1/hardware/managed-runtimes/proposals", "POST")(proposal)
+        self.assertEqual(rejected.exception.status_code, 422)
+
+    def test_proposal_rejects_host_placement_non_llama_cpp(self):
+        from evo_core.managed_runtime_api import RuntimeLaunchProposal
+        from fastapi import HTTPException
+        self._insert_inconsistent_profile("host-vllm", "vllm", "host", ["-c", "import time; time.sleep(60)", "--no-kv-offload"])
+        proposal = RuntimeLaunchProposal(
+            name="Rejected",
+            working_directory=str(Path(self.temp.name).resolve()),
+            profile_id="host-vllm",
+        )
+        with self.assertRaises(HTTPException) as rejected:
+            self._route("/api/v1/hardware/managed-runtimes/proposals", "POST")(proposal)
+        self.assertEqual(rejected.exception.status_code, 422)
 
     def test_runtime_profile_update_rejects_unknown_or_mismatched_ids(self):
         from fastapi import HTTPException
