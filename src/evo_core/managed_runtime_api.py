@@ -139,12 +139,17 @@ def build_managed_runtime_router(connection, lock):
             "estimated_ram_mib": float(ram),
             "estimated_cpu_cores": profile.get("estimated_cpu_cores"),
         }
+        readiness_probe = (
+            {"type": "llama_cpp_http", "port": profile["readiness_probe_port"]}
+            if profile.get("readiness_probe_port") is not None else None
+        )
         fingerprint_payload = {
             "name": payload.name.strip(), "argv": argv,
             "working_directory": str(directory.resolve()),
             "profile_id": payload.profile_id,
             "profile_updated_at": profile.get("updated_at"),
             "resource_estimates": estimates,
+            "readiness_probe": readiness_probe,
         }
         fingerprint = hashlib.sha256(
             json.dumps(fingerprint_payload, sort_keys=True, separators=(",", ":")).encode()
@@ -178,6 +183,7 @@ def build_managed_runtime_router(connection, lock):
             "resource_estimates": estimates,
             "kv_cache_estimate_mib": kv_mib,
             "kv_cache_method": kv_method,
+            "readiness_probe": readiness_probe,
             "fingerprint": fingerprint,
             "limitations": [
                 "No process is started by creating a proposal.",
@@ -227,6 +233,7 @@ def build_managed_runtime_router(connection, lock):
                 authorized=True, resource_estimates=spec["resource_estimates"],
                 source_profile_id=spec["profile_id"],
                 approval_evidence=approval_evidence,
+                readiness_probe=spec.get("readiness_probe"),
             )
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
