@@ -35,6 +35,34 @@ class HardwareIntelligenceApiTests(unittest.TestCase):
         self.assertEqual(saved["estimated_cpu_cores"],2.5)
         self.assertEqual(self.routes[("/api/v1/hardware/profiles","GET")]()[0]["id"],saved["id"])
 
+    def test_managed_runtime_proposal_includes_profile_readiness_contract(self):
+        from evo_core.managed_runtime_api import RuntimeLaunchProposal
+        executable = Path(self.temp.name) / "llama-server"
+        executable.write_text("#!" + sys.executable + "\npass\n", encoding="utf-8")
+        executable.chmod(0o755)
+        profile = self.routes[("/api/v1/hardware/profiles", "POST")](
+            RuntimeProfileInput(
+                name="probe proposal", runtime="llama.cpp",
+                executable_path=str(executable),
+                allowed_arguments=["--host", "127.0.0.1", "--port", "19000"],
+                context_size=1024, layers=1, kv_heads=1, head_dim=32,
+                resident_vram_mib=512, estimated_ram_mib=512,
+                readiness_probe_port=19000,
+            )
+        )
+        proposal = self.routes[("/api/v1/hardware/managed-runtimes/proposals", "POST")](
+            RuntimeLaunchProposal(
+                name="proposed local server", working_directory=self.temp.name,
+                profile_id=profile["id"],
+            )
+        )
+        self.assertEqual(proposal["readiness_probe"], {
+            "type": "llama_cpp_http", "port": 19000,
+        })
+        self.assertEqual(self.app.state.lab_db.connection.execute(
+            "SELECT COUNT(*) FROM managed_runtimes"
+        ).fetchone()[0], 0)
+
     def test_profile_readiness_port_persists_and_validates(self):
         saved = self.routes[("/api/v1/hardware/profiles", "POST")](
             RuntimeProfileInput(name="llama readiness", readiness_probe_port=19000)
