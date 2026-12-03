@@ -474,14 +474,7 @@ class ManagedRuntimeLifecycle:
             services.add(self)
 
     def check_runtime_health(self, runtime_id):
-        """Refresh one running runtime's persisted process-identity evidence.
-
-        The observer gate serializes health checks against observer shutdown.
-        Once shutdown closes the gate, no health check can begin or continue
-        touching the shared database. This is observation only: a missing or
-        unverifiable child/guardian moves the record to recovery_required but
-        never signals a process or releases its durable reservation.
-        """
+        """Verify ownership and clean a lost guardian only through its retained pidfd."""
         with self._health_monitor_lock:
             if self._health_monitors_closed:
                 return None
@@ -493,17 +486,72 @@ class ManagedRuntimeLifecycle:
                 return None
             record = dict(row)
             guardian_valid = _verify_guardian(record, self.proc_root)
+            if guardian_valid and record["id"] not in self._guardian_pidfds:
+                try:
+                    self._guardian_pidfds[record["id"]] = _open_verified_guardian_pidfd(
+                        record, self.proc_root
+                    )
+                except (OSError, RuntimeError, ValueError):
+                    guardian_valid = False
             runtime_valid = guardian_valid and _verify_runtime_process(record, self.proc_root)
             if guardian_valid and runtime_valid:
                 return "running"
-            reason = (
-                "Guardian identity could not be verified during runtime health monitoring; "
-                "no process action was taken and the resource reservation remains held."
-                if not guardian_valid else
-                "Runtime process exited or its identity could not be verified; "
-                "the process group was not assumed empty, no process action was taken, "
-                "and the resource reservation remains held."
-            )
+
+            if not guardian_valid:
+                group_id = int(record.get("process_group_id") or record.get("guardian_pid") or 0)
+                pidfd = self._guardian_pidfds.get(runtime_id)
+                signal_error = None
+                if pidfd is not None:
+                    try:
+                        _pidfd_signal_process_group(pidfd, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    except (OSError, RuntimeError) as exc:
+                        signal_error = exc
+                remaining = _live_group_members(group_id, self.proc_root) if group_id > 0 else None
+                if remaining == []:
+                    stamp = _now()
+                    with self.lock:
+                        cursor = self.connection.execute(
+                            """UPDATE managed_runtimes SET status='stopped',updated_at=?,
+                               stopped_at=?,error=? WHERE id=? AND status='running'""",
+                            (stamp, stamp,
+                             "Guardian exited; independent process-group scan verified no live members.",
+                             runtime_id),
+                        )
+                        self.connection.commit()
+                    if cursor.rowcount == 1:
+                        self._guardian_pidfds.pop(runtime_id, None)
+                        control = self._guardian_control_sockets.pop(runtime_id, None)
+                        if control is not None:
+                            control.close()
+                        if pidfd is not None:
+                            try:
+                                os.close(pidfd)
+                            except OSError:
+                                pass
+                        if self.release_resources is not None:
+                            try:
+                                self.release_resources(runtime_id, verified_stopped=True)
+                            except Exception:
+                                pass
+                        self._stop_measurement_collector(runtime_id)
+                        return "stopped"
+
+                reason = (
+                    "Guardian identity could not be verified; retained pidfd group cleanup "
+                    "failed or the independent process-group scan was inconclusive. "
+                    "The resource reservation remains held."
+                )
+                if signal_error is not None:
+                    reason += " Signal error: " + type(signal_error).__name__ + "."
+            else:
+                reason = (
+                    "Runtime process exited or its identity could not be verified; "
+                    "the guardian remains available for an explicit pidfd stop. "
+                    "The resource reservation remains held."
+                )
+
             with self.lock:
                 cursor = self.connection.execute(
                     """UPDATE managed_runtimes SET status='recovery_required',
@@ -511,8 +559,6 @@ class ManagedRuntimeLifecycle:
                     (_now(), reason, runtime_id),
                 )
                 self.connection.commit()
-            # Health monitoring detected an issue: stop sampling and persist the
-            # final bounded summary without signaling or releasing resources.
             self._stop_measurement_collector(runtime_id)
             return "recovery_required" if cursor.rowcount == 1 else None
 
