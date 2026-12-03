@@ -722,6 +722,96 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
                 )
             self.assertLess(time.monotonic() - started, 2.0)
 
+    def test_startup_failure_cannot_overwrite_concurrent_successful_stop(self):
+        from evo_experiments import runtime_lifecycle as lifecycle_module
+
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / "llama-server"
+            executable.write_text(
+                "#!" + sys.executable + "\\n"
+                "import time\\n"
+                "time.sleep(60)\\n",
+                encoding="utf-8",
+            )
+            executable.chmod(0o755)
+
+            readiness_entered = threading.Event()
+            release_readiness = threading.Event()
+            errors = []
+            release_events = []
+
+            service = ManagedRuntimeLifecycle(
+                self.db,
+                startup_grace_seconds=0.1,
+                reserve_resources=lambda *_args: {"reserved": True},
+                release_resources=lambda runtime_id, verified_stopped=False: (
+                    release_events.append((runtime_id, verified_stopped))
+                ),
+            )
+            original_scan = lifecycle_module._live_group_members
+
+            def blocked_readiness(*_args, **_kwargs):
+                readiness_entered.set()
+                if not release_readiness.wait(3):
+                    raise AssertionError("readiness failure was not released")
+                raise RuntimeError("injected readiness failure")
+
+            def scan_with_stale_failure(group_id, proc_root="/proc"):
+                if threading.current_thread().name == "phase5-startup-race":
+                    # Model an inconclusive stale observation after stop has
+                    # independently verified and committed terminal cleanup.
+                    return None
+                return original_scan(group_id, proc_root)
+
+            def create_runtime():
+                try:
+                    service.create(
+                        "startup/stop race",
+                        [str(executable), "--host", "127.0.0.1", "--port", "19000"],
+                        directory,
+                        authorized=True,
+                        resource_estimates={
+                            "estimated_vram_mib": 512,
+                            "estimated_ram_mib": 512,
+                        },
+                        readiness_probe={"type": "llama_cpp_http", "port": 19000},
+                    )
+                except Exception as exc:
+                    errors.append(exc)
+
+            with (
+                patch("evo_experiments.runtime_lifecycle._wait_for_readiness",
+                      side_effect=blocked_readiness),
+                patch("evo_experiments.runtime_lifecycle._live_group_members",
+                      side_effect=scan_with_stale_failure),
+            ):
+                worker = threading.Thread(
+                    target=create_runtime, name="phase5-startup-race"
+                )
+                worker.start()
+                self.assertTrue(
+                    readiness_entered.wait(3),
+                    "startup did not reach its bounded readiness phase",
+                )
+                record = service.list()[0]
+                self.assertEqual(record["status"], "starting")
+
+                stopped = service.stop(record["id"], grace_seconds=0.1)
+                self.assertEqual(stopped["status"], "stopped")
+                release_readiness.set()
+                worker.join(timeout=5)
+                self.assertFalse(worker.is_alive(), "startup cleanup did not finish")
+
+            self.assertEqual(len(errors), 1)
+            self.assertIsInstance(errors[0], RuntimeError)
+            final = service.get(record["id"])
+            self.assertEqual(final["status"], "stopped")
+            self.assertIsNotNone(final["stopped_at"])
+            self.assertTrue(release_events)
+            self.assertTrue(all(verified for _runtime_id, verified in release_events))
+            self.created.append(record["id"])
+            service.close_health_monitors()
+
     def test_early_exit_is_recorded_as_failed(self):
         with self.assertRaisesRegex(RuntimeError, "exited before startup"):
             self.service.create(
