@@ -526,6 +526,17 @@ class RuntimeMeasurementTests(unittest.TestCase):
              ), patch(
                  "evo_experiments.runtime_lifecycle._open_verified_guardian_pidfd",
                  side_effect=lambda *_args, **_kwargs: os.open(os.devnull, os.O_RDONLY),
+             ), patch(
+                 "evo_experiments.runtime_lifecycle._send_packet"
+             ), patch(
+                 "evo_experiments.runtime_lifecycle._recv_packet",
+                 side_effect=[
+                     (json.dumps({"type": 2, "version": 1}).encode("utf-8"), []),
+                     (json.dumps({
+                         "type": 4, "version": 1,
+                         "pid": child_pid, "start_ticks": 6000,
+                     }).encode("utf-8"), []),
+                 ],
              ):
             guardian, child = self._make_fake_popen(guardian_pid, child_pid)
             mock_popen.side_effect = [guardian, child]
