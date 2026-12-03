@@ -496,6 +496,7 @@ class ManagedRuntimeLifecycle:
                         key: record[key] for key in (
                             "guardian_pid", "guardian_start_ticks",
                             "guardian_exe_device", "guardian_exe_inode",
+                            "process_group_id",
                         )
                     }
                 except (OSError, RuntimeError, ValueError):
@@ -514,7 +515,7 @@ class ManagedRuntimeLifecycle:
                 if pidfd is not None and pinned is not None and any(
                     record.get(key) != pinned.get(key) for key in (
                         "guardian_pid", "guardian_start_ticks",
-                        "guardian_exe_device", "guardian_exe_inode",
+                        "guardian_exe_device", "guardian_exe_inode", "process_group_id",
                     )
                 ):
                     signal_error = RuntimeError("persisted guardian identity changed after pidfd acquisition")
@@ -937,7 +938,7 @@ class ManagedRuntimeLifecycle:
 
             self._guardians[runtime_id] = guardian
             self._guardian_pidfds[runtime_id] = guardian_pidfd
-            self._guardian_pidfd_identities[runtime_id] = dict(identity)
+            self._guardian_pidfd_identities[runtime_id] = {**identity, "process_group_id": guardian.pid}
             self._guardian_control_sockets[runtime_id] = control_sock
             guardian_pidfd = None
             control_sock = None
@@ -1107,7 +1108,7 @@ class ManagedRuntimeLifecycle:
                     self._guardian_pidfd_identities[record["id"]] = {
                         key: record[key] for key in (
                             "guardian_pid", "guardian_start_ticks",
-                            "guardian_exe_device", "guardian_exe_inode",
+                            "guardian_exe_device", "guardian_exe_inode", "process_group_id",
                         )
                     }
                 except (OSError, RuntimeError, ValueError):
@@ -1267,7 +1268,7 @@ class ManagedRuntimeLifecycle:
         if pidfd is not None and pinned_identity is not None:
             if any(record.get(key) != pinned_identity.get(key) for key in (
                 "guardian_pid", "guardian_start_ticks",
-                "guardian_exe_device", "guardian_exe_inode",
+                "guardian_exe_device", "guardian_exe_inode", "process_group_id",
             )):
                 with self.lock:
                     self.connection.execute(
@@ -1323,6 +1324,7 @@ class ManagedRuntimeLifecycle:
                 key: record[key] for key in (
                     "guardian_pid", "guardian_start_ticks",
                     "guardian_exe_device", "guardian_exe_inode",
+                    "process_group_id",
                 )
             }
 
