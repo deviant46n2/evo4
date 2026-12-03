@@ -17,7 +17,7 @@ If two documents disagree, follow the authority listed above and correct the dep
 ## Active subsystem references
 
 - **Product and interface:** [Product redesign plan](PRODUCT-REDESIGN-PLAN.md), [UI/UX interaction specification](UI-UX-INTERACTION-SPEC.md). Detailed historical implementation notes are archived.
-- **Projects, workspaces, and isolation:** [Platform Registry specification](PLATFORM-REGISTRY-V1-SPEC.md), [isolated workspaces](TASK-ISOLATED-WORKSPACES-V1.md), [Registry implementation design](PLATFORM-REGISTRY-V1-IMPLEMENTATION-DESIGN.md).
+- **Projects, workspaces, and isolation:** [Platform Registry specification](PLATFORM-REGISTRY-V1-SPEC.md), [isolated workspaces](TASK-ISOLATED-WORKSPACES-V1.md). The original Registry implementation design and plan are historical records.
 - **Execution and agents:** [Background agent execution](BACKGROUND-AGENT-EXECUTION.md), [agent orchestration](AGENT-ORCHESTRATION.md), [development control plane](DEVELOPMENT-CONTROL-PLANE.md).
 - **Hardware and runtimes:** [Hardware intelligence](HARDWARE-INTELLIGENCE.md), [managed runtime lifecycle](MANAGED-RUNTIME-LIFECYCLE.md), [pidfd guardian ownership](MANAGED-RUNTIME-PIDFD-OWNERSHIP.md). The version-by-version hardware implementation log is archived.
 - **Memory and experiments:** [Learning and memory](LEARNING-AND-MEMORY.md), [experiment protocol](EXPERIMENT-PROTOCOL.md), [experimental integrity](EXPERIMENTAL-INTEGRITY.md).
