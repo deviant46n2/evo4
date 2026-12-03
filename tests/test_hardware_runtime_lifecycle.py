@@ -904,5 +904,47 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         service.close_health_monitors()
 
 
+    def test_unexpected_guardian_death_marks_recovery_and_retains_reservation(self):
+        releases = []
+        self.service.reserve_resources = lambda *_args: {"reserved": True}
+        self.service.release_resources = lambda runtime_id, verified_stopped=False: releases.append(
+            (runtime_id, verified_stopped)
+        )
+        record = self.start_sleep("guardian loss")
+        guardian = self.service._guardians[record["id"]]
+        child = self.service._children[record["id"]]
+
+        guardian.kill()
+        guardian.wait(timeout=3)
+        deadline = time.monotonic() + 3
+        current = self.service.get(record["id"])
+        while current["status"] == "running" and time.monotonic() < deadline:
+            time.sleep(0.025)
+            current = self.service.get(record["id"])
+
+        self.assertEqual(current["status"], "recovery_required")
+        self.assertIn("Guardian identity could not be verified", current["error"])
+        self.assertIn("resource reservation remains held", current["error"])
+        self.assertEqual(releases, [])
+        # With the guardian gone, the normal stop path must refuse to signal a
+        # process group whose ownership anchor can no longer be verified.
+        with self.assertRaisesRegex(RuntimeError, "ownership is uncertain"):
+            self.service.stop(record["id"], grace_seconds=0.1)
+        self.assertEqual(releases, [])
+        self.assertIsNone(child.poll(), "the fail-closed path must not signal the child")
+
+        # Test-fixture cleanup uses the exact Popen handle created above. It is
+        # deliberately outside Evo's recovery path and proves no leaked child.
+        child.kill()
+        child.wait(timeout=3)
+        self.assertEqual(releases, [])
+        stamp = "2026-12-03T00:00:00+00:00"
+        self.db.execute(
+            "UPDATE managed_runtimes SET status='failed',stopped_at=?,updated_at=? WHERE id=?",
+            (stamp, stamp, record["id"]),
+        )
+        self.db.commit()
+
+
 if __name__ == "__main__":
     unittest.main()
