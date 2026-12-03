@@ -8,6 +8,7 @@ process-tree containment, not a general filesystem/network sandbox.
 """
 from datetime import datetime, timezone
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -42,7 +43,10 @@ CREATE TABLE IF NOT EXISTS managed_runtimes (
  approval_proposal_id TEXT,
  approval_fingerprint TEXT,
  approval_approved_at TEXT,
- approval_provenance_json TEXT NOT NULL DEFAULT '{}'
+ approval_provenance_json TEXT NOT NULL DEFAULT '{}',
+ readiness_probe_json TEXT NOT NULL DEFAULT '{}',
+ readiness_status TEXT NOT NULL DEFAULT 'not_configured',
+ readiness_checked_at TEXT
 )
 """
 TERMINAL = {"stopped", "failed"}
@@ -147,6 +151,67 @@ def _live_group_members(group_id, proc_root="/proc"):
     return members
 
 
+def _validate_readiness_probe(command, probe):
+    """Accept only the supported llama.cpp loopback /health contract."""
+    if probe is None:
+        return None
+    if not isinstance(probe, dict) or set(probe) != {"type", "port"}:
+        raise ValueError("readiness probe must contain only type and port")
+    port = probe.get("port")
+    if probe.get("type") != "llama_cpp_http" or not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
+        raise ValueError("readiness probe must be llama_cpp_http with a valid TCP port")
+    if Path(command[0]).name != "llama-server":
+        raise ValueError("llama.cpp HTTP readiness is supported only for the llama-server executable")
+    def option_values(flag):
+        values = []
+        for index, item in enumerate(command[1:]):
+            if item == flag:
+                if index + 2 >= len(command):
+                    raise ValueError("readiness probe launch option is missing its value: " + flag)
+                values.append(command[index + 2])
+            elif item.startswith(flag + "="):
+                values.append(item[len(flag) + 1:])
+        return values
+    if option_values("--host") != ["127.0.0.1"] or option_values("--port") != [str(port)]:
+        raise ValueError("readiness probe requires exactly one --host 127.0.0.1 and matching --port in the approved argv")
+    return {"type": "llama_cpp_http", "port": port}
+
+
+def _wait_for_readiness(probe, record, proc_root="/proc",
+                        timeout_seconds=60.0, attempt_timeout_seconds=1.0,
+                        retry_interval_seconds=0.25):
+    """Probe only the configured loopback llama.cpp health endpoint."""
+    if probe is None:
+        return None
+    deadline = time.monotonic() + max(1.0, min(float(timeout_seconds), 60.0))
+    last_status = "no response"
+    while time.monotonic() < deadline:
+        if not _verify_guardian(record, proc_root) or not _verify_runtime_process(record, proc_root):
+            raise RuntimeError("runtime ownership or process identity became unverifiable during readiness probing")
+        connection = http.client.HTTPConnection(
+            "127.0.0.1", int(probe["port"]),
+            timeout=max(0.1, min(float(attempt_timeout_seconds), 1.0)),
+        )
+        try:
+            connection.request("GET", "/health", headers={"Accept": "application/json"})
+            response = connection.getresponse()
+            body = response.read(4097)
+            if len(body) > 4096:
+                last_status = "response exceeded 4 KiB"
+            elif response.status == 200:
+                if not _verify_guardian(record, proc_root) or not _verify_runtime_process(record, proc_root):
+                    raise RuntimeError("runtime identity became unverifiable after readiness response")
+                return _now()
+            else:
+                last_status = "HTTP " + str(response.status)
+        except (OSError, http.client.HTTPException, TimeoutError) as exc:
+            last_status = type(exc).__name__
+        finally:
+            connection.close()
+        time.sleep(min(retry_interval_seconds, max(0.0, deadline - time.monotonic())))
+    raise RuntimeError("runtime did not become ready before the 60-second deadline (" + last_status + ")")
+
+
 def _safe_argv(argv):
     if not isinstance(argv, (list, tuple)) or not 1 <= len(argv) <= 128:
         raise ValueError("argv must contain 1-128 arguments")
@@ -186,6 +251,9 @@ def initialize_runtime_lifecycle(connection):
         ("approval_fingerprint", "TEXT"),
         ("approval_approved_at", "TEXT"),
         ("approval_provenance_json", "TEXT NOT NULL DEFAULT '{}'"),
+        ("readiness_probe_json", "TEXT NOT NULL DEFAULT '{}'"),
+        ("readiness_status", "TEXT NOT NULL DEFAULT 'not_configured'"),
+        ("readiness_checked_at", "TEXT"),
     ):
         if column not in columns:
             connection.execute(
@@ -207,6 +275,10 @@ def initialize_runtime_lifecycle(connection):
 def _decode(row):
     item = dict(row)
     item["command"] = Path(json.loads(item.pop("argv_json"))[0]).name
+    try:
+        item["readiness_probe"] = json.loads(item.pop("readiness_probe_json", "{}") or "{}")
+    except (ValueError, TypeError):
+        item["readiness_probe"] = {}
     try:
         item["approval_provenance"] = json.loads(
             item.pop("approval_provenance_json", "{}") or "{}"
@@ -352,13 +424,16 @@ class ManagedRuntimeLifecycle:
         return _decode(row) if row else None
 
     def create(self, name, argv, working_directory, authorized=False,
-               resource_estimates=None, source_profile_id=None, approval_evidence=None):
+               resource_estimates=None, source_profile_id=None, approval_evidence=None,
+               readiness_probe=None):
         if authorized is not True:
             raise PermissionError("explicit user authorization is required to start a runtime")
         label = str(name).strip()
         if not label or len(label) > 120:
             raise ValueError("runtime name must contain 1-120 characters")
         command = _safe_argv(argv)
+        readiness_probe = _validate_readiness_probe(command, readiness_probe)
+        readiness_probe_json = json.dumps(readiness_probe or {}, sort_keys=True, separators=(",", ":"))
         directory = Path(working_directory).expanduser()
         if not directory.is_absolute() or not directory.is_dir():
             raise ValueError("working directory must be an existing absolute directory")
@@ -431,11 +506,12 @@ class ManagedRuntimeLifecycle:
                     """INSERT INTO managed_runtimes
                        (id,name,argv_json,working_directory,status,approval_proposal_id,
                         approval_fingerprint,approval_approved_at,approval_provenance_json,
-                        created_at,updated_at)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                        readiness_probe_json,readiness_status,created_at,updated_at)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (runtime_id, label, json.dumps(command), str(directory.resolve()),
                      "starting", approval_proposal_id, approval_fingerprint,
-                     approval_approved_at, approval_provenance_json, stamp, stamp),
+                     approval_approved_at, approval_provenance_json, readiness_probe_json,
+                     "checking" if readiness_probe else "not_configured", stamp, stamp),
                 )
                 self.connection.commit()
             # The guardian outlives the API process. It has no fixed lifetime:
@@ -521,13 +597,21 @@ class ManagedRuntimeLifecycle:
                     pass
                 guardian.wait(timeout=3)
                 raise RuntimeError("runtime exited before startup grace period elapsed")
+            readiness_checked_at = _wait_for_readiness(
+                readiness_probe,
+                {**identity, "process_group_id": guardian.pid,
+                 "pid": child.pid, "process_start_ticks": child_stat["start_ticks"]},
+                self.proc_root,
+            )
             stamp = _now()
             with self.lock:
                 cur = self.connection.execute(
-                    """UPDATE managed_runtimes SET status='running',started_at=?,updated_at=?,error=''
+                    """UPDATE managed_runtimes SET status='running',started_at=?,updated_at=?,error='',
+                       readiness_status=?,readiness_checked_at=?
                        WHERE id=? AND status='starting' AND pid=? AND process_start_ticks=?
                        AND guardian_pid=? AND guardian_start_ticks=?""",
-                    (stamp, stamp, runtime_id, child.pid, child_stat["start_ticks"],
+                    (stamp, stamp, "ready" if readiness_probe else "not_configured",
+                     readiness_checked_at, runtime_id, child.pid, child_stat["start_ticks"],
                      identity["guardian_pid"], identity["guardian_start_ticks"]),
                 )
                 if cur.rowcount != 1:
@@ -593,7 +677,8 @@ class ManagedRuntimeLifecycle:
                 self.connection.execute(
                     """UPDATE managed_runtimes SET status=?,pid=?,process_start_ticks=?,
                        process_group_id=?,guardian_pid=?,guardian_start_ticks=?,
-                       guardian_exe_device=?,guardian_exe_inode=?,updated_at=?,stopped_at=?,error=?
+                       guardian_exe_device=?,guardian_exe_inode=?,updated_at=?,stopped_at=?,error=?,
+                       readiness_status=?
                        WHERE id=?""",
                     (status,
                      child.pid if child is not None else None,
@@ -603,7 +688,8 @@ class ManagedRuntimeLifecycle:
                      identity["guardian_start_ticks"] if identity is not None else None,
                      identity["guardian_exe_device"] if identity is not None else None,
                      identity["guardian_exe_inode"] if identity is not None else None,
-                     stamp, stamp if cleanup_verified else None, detail[:500], runtime_id),
+                     stamp, stamp if cleanup_verified else None, detail[:500],
+                     "failed" if readiness_probe is not None else "not_configured", runtime_id),
                 )
                 self.connection.commit()
             if cleanup_verified and self.release_resources is not None:
