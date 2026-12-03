@@ -36,6 +36,7 @@ The following documents preserve bounded assessments, approved design decisions,
 - PHASE-4-COOPERATIVE-EXPERIMENT-DESIGN.md
 - PLATFORM-REGISTRY-V1-IMPLEMENTATION-PLAN.md
 - PLATFORM-REGISTRY-V1-IMPLEMENTATION-DESIGN.md
+- LOCAL-HANDOFF.md
 - HARDENING-CONTEXT-VALIDATION.md
 - GEMINI-AUDIT-LEDGER.md
 - [Archived implementation records](archive/README.md)
