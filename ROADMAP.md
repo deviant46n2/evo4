@@ -8,7 +8,7 @@ The near-term product is a reliable personal assistant and coding/development en
 
 The long-term ambition is broader: a user-controlled substrate for increasingly capable AI systems, potentially including superintelligence, developed through software engineering, memory, context, orchestration, tools, evaluation, and controlled research. That ambition is distant and is not a claim about current capability. Evo must earn each expansion through measured usefulness and reliability.
 
-**Priority order:** establish dependable local execution → effective hardware/runtime management → a dependable GPT-6-to-Evo development loop → measured local intelligence → stronger memory and evaluation → advanced cooperation and controlled self-improvement. The initial chat-first UX consolidation is now the working baseline; further UI changes follow demonstrated capability and usability needs rather than a separate redesign campaign.
+**Priority order:** establish dependable local execution → effective hardware/runtime management → evidence-backed model deployment discovery → a dependable GPT-6-to-Evo development loop → measured local intelligence → stronger memory and evaluation → advanced cooperation and controlled self-improvement. The initial chat-first UX consolidation is now the working baseline; further UI changes follow demonstrated capability and usability needs rather than a separate redesign campaign.
 
 ## Binding principles
 
@@ -218,7 +218,7 @@ Build reliable continuity and retrieval across long-running work without dependi
 **Exit benchmark**
 A defined recall/evaluation suite demonstrates reliable retrieval and correct scope handling at increasing archive sizes. Do not claim near-perfect recall without measured evidence.
 
-### Phase 11 — Evaluation and reusable capability library
+### Phase 10 — Evaluation and reusable capability library
 **Status: planned; evaluation foundations exist.**
 
 Make improvements measurable and preserve what works.
@@ -262,10 +262,10 @@ The desktop remains chat-first, but broad UX redesign is no longer the immediate
 - Phase 1 document reconciliation does not authorize unsafe implementation or close itself.
 - Phase 2 isolation and Phase 3 runtime contracts are accepted prerequisites for scoped local and model execution.
 - Phase 4 establishes safe local filesystem/command/process execution. Chat-first UX work can proceed in parallel but must respect the existing Phase 4 authorization and execution boundaries. Phase 5 builds resource/runtime management on that lifecycle and still depends on Phase 4 acceptance.
-- Phase 6 integrates GPT-6-authored work with Evo's local execution; it does not require direct access to a ChatGPT session.
-- Phase 7 uses the execution and resource controls from Phases 4–5; local model use must be measured.
-- Phase 8 improves continuity and retrieval but cannot weaken Phase 2 scope isolation.
-- Phase 9 evaluates capabilities introduced by all earlier phases.
+- Phase 7 integrates GPT-6-authored work with Evo's local execution; it does not require direct access to a ChatGPT session.
+- Phase 8 uses the execution and resource controls from Phases 4–6; local model use must be measured.
+- Phase 9 improves continuity and retrieval but cannot weaken Phase 2 scope isolation.
+- Phase 10 evaluates capabilities introduced by all earlier phases.
 - Phase 11 reuses the experiment ledger and design but is not a gate for local usefulness.
 - Phase 12 depends on all preceding safety, recovery, evaluation, memory, and authorization foundations.
 
