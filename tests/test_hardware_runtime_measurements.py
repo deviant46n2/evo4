@@ -71,6 +71,14 @@ class RuntimeMeasurementTests(unittest.TestCase):
         self._runtime_identity_patch.start()
         self.addCleanup(self._guardian_identity_patch.stop)
         self.addCleanup(self._runtime_identity_patch.stop)
+        # These tests exercise collector behavior with synthetic guardian PIDs.
+        # Supply a harmless descriptor and suppress group signalling; real pidfd
+        # ownership and process-group signalling are covered by lifecycle tests.
+        self._pidfd_signal_patch = patch(
+            "evo_experiments.runtime_lifecycle._pidfd_signal_process_group"
+        )
+        self._pidfd_signal_patch.start()
+        self.addCleanup(self._pidfd_signal_patch.stop)
 
     def tearDown(self):
         for runtime_id in self.created:
@@ -515,6 +523,9 @@ class RuntimeMeasurementTests(unittest.TestCase):
                  },
              ), patch(
                  "evo_experiments.runtime_lifecycle.time.sleep", return_value=None
+             ), patch(
+                 "evo_experiments.runtime_lifecycle._open_verified_guardian_pidfd",
+                 side_effect=lambda *_args, **_kwargs: os.open(os.devnull, os.O_RDONLY),
              ):
             guardian, child = self._make_fake_popen(guardian_pid, child_pid)
             mock_popen.side_effect = [guardian, child]
