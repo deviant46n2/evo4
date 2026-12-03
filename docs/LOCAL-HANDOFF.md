@@ -1,6 +1,8 @@
-# Local handoff and independent review
+# Historical local handoff and independent review
 
-This branch is a substantial early implementation, not a claim of target-machine validation.
+**Status:** Historical handoff for the early `learning-feedback-v1` development branch. Its branch names, setup sequence, and validation suggestions are not current repository instructions.
+
+Use the current [README](../README.md) for setup, [AGENTS.md](../AGENTS.md) for development and validation rules, and [development continuity](DEVELOPMENT-CONTINUITY.md) for a dated handoff snapshot. Preserve this file only as provenance for the original local-review workflow.
 
 ## First local setup
 
