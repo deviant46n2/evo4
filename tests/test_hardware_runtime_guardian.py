@@ -262,12 +262,12 @@ class RuntimeGuardianTests(unittest.TestCase):
         try:
             with patch("evo_experiments.runtime_guardian._group_kill",
                        return_value=OSError("pidfd group signaling unavailable")), \
-                 patch("evo_experiments.runtime_guardian._terminate_process") as terminate, \
+                 patch("evo_experiments.runtime_guardian.os.kill") as numeric_signal, \
                  patch("evo_experiments.runtime_guardian.signal.pause",
                        side_effect=RuntimeError("guardian retained")):
                 with self.assertRaisesRegex(RuntimeError, "guardian retained"):
                     _on_supervisor_loss(None, None, right, workload)
-                terminate.assert_not_called()
+                numeric_signal.assert_not_called()
         finally:
             _close(left)
             _close(right)
