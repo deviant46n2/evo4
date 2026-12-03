@@ -107,41 +107,70 @@ The approved product vision and requirements are defined in `docs/PRODUCT-REDESI
 - This is acceptance of the current baseline, not a claim that every future capability or screen is complete. Continue focused accessibility, responsive, and workflow fixes when evidence warrants them.
 
 ### Phase 5 — Hardware and model-runtime management
-**Status: implementation substantially complete; code-level validation passed, operational acceptance remains open.**
+**Status: implementation substantially complete; operational acceptance remains open. Automated model/backend discovery is explicitly deferred to Phase 6.**
 
-Make local compute use observable, predictable, and efficient without making the desktop unusable.
+Make local compute use observable, predictable, and efficient without making the desktop unusable. This phase establishes safe execution and resource management for known, explicitly configured runtime profiles. It does not require Evo to infer a complete working deployment for an unfamiliar model.
 
 **Scope**
 - Accurate CPU, RAM, GPU, VRAM, temperature, power, process, and runtime telemetry with explicit unknown/stale states.
-- Persistent editable model/runtime profiles with architecture metadata and reproducible context/KV-cache estimates; measured load profiles remain future work.
+- Persistent editable model/runtime profiles with architecture metadata and reproducible context/KV-cache estimates. Estimates must distinguish known inputs, user-supplied values, derived values, and unknowns.
 - Resource admission and scheduling that account for interactive desktop reserves, competing workloads, provider limits, and uncertainty.
-- Managed lifecycle for runtimes Evo explicitly launches: start, readiness checks, health, bounded logs, stop, timeout, and recovery.
-- Runtime profiles and model selection based on measured quality, latency, memory, throughput, and workload needs.
+- Managed lifecycle for runtimes Evo explicitly launches: start, readiness checks, health, bounded logs, stop, timeout, measurement, and fail-closed recovery.
 - Safe context/concurrency selection and graceful defer/reject behavior when capacity is insufficient.
 - User-visible recommendations and reversible controls before any setting is applied.
+- Representative measurements that compare estimates with observed resource use and document measurement quality and attribution limits.
 
-**Current implementation slice (not Phase 5 acceptance)**
-- Runtime profiles can be created, listed, and updated through the API and Hardware workspace; existing profile rows are migrated in place without losing IDs or saved values.
-- Profiles retain context size, layer count, KV-head count, head dimension, and K/V element sizes. Saved profiles can request an architecture-derived KV-cache estimate against current telemetry.
-- Runtime discovery explicitly labels process-name matches as heuristic and ownership as unverified.
-- Saved profiles can now carry explicit user-supplied resident VRAM and host-RAM estimates. Scheduler jobs may reference a profile; missing job estimates are resolved from that profile using resident VRAM plus architecture-derived KV cache and the declared RAM estimate.
-- Job-level estimates take precedence, and the resolved resource snapshot is persisted with the queued job so later profile edits do not silently change an existing reservation.
-- Incomplete architecture or memory estimates remain unknown and cannot reserve GPU-heavy work. Profile-derived admission remains advisory and does not prove future allocations.
-- Resource-profile budgets, queued-job estimates, telemetry inputs, and protected reserves reject or fail closed on non-finite numeric values; malformed measurements are not treated as available capacity.
-- Evo-managed workload executions now collect bounded one-second host telemetry and persist peak GPU-memory, RAM, utilization, temperature, and power observations with sample counts/errors. The record explicitly labels these as system-wide, not process-attributed; short jobs may have insufficient samples, and unrelated concurrent workloads affect the peaks.
-- The Hardware workspace exposes the observed peak VRAM/RAM and CPU/GPU utilization for each managed execution. Scheduler jobs can also declare CPU core-equivalent demand; dispatch accounts for live host CPU utilization, outstanding CPU reservations, and a one-core desktop reserve, while leaving undeclared CPU demand explicitly unbudgeted. These measurements are evidence for later resource-policy calibration, not per-profile calibration or automatic changes to saved estimates.
-- Scheduler admission now writes append-only decision history with the decision/reasons, resolved demand estimates, profile revision evidence, and finite dispatch-time capacity snapshots. Reservation expiry is recorded even when discovered by a queue refresh. The API and Hardware workspace expose this audit trail; snapshots are historical observations, not current guarantees, and do not automatically tune estimates.
-- The profile-estimation/admission slice does not itself launch, stop, or reconfigure runtimes; the separate managed-runtime lifecycle implementation now provides Evo-owned start/stop, fail-closed recovery, and opt-in bounded llama.cpp startup readiness. Kilo independently validated code HEAD `5615e4047543bf65e54f51d856998fea974f39d2` in a fresh detached worktree: 14 hardware-intelligence API tests, 34 runtime-lifecycle tests, and all 1,478 Python tests passed; `compileall`, `git diff --check`, and clean-worktree checks passed. The documentation-only follow-up is branch HEAD `69b13f73999f0e0e2c13c8e9102063b36acf9faa`. Desktop dependency reproducibility is now established: `desktop/package-lock.json` (npm lockfile v3) was generated without changing package manifests, then a clean `npm ci --ignore-scripts --no-audit --no-fund` and `npm run build` passed under Node 24.18.1/npm 11.19.1 in an isolated worktree. CI now has a dedicated Node 24 lockfile-based desktop build job; the workflow run for commit `5cce96337c4967e8775cc0a5af2b1db3c0e28972` was pending at the time of this update. Personal Alpha end-to-end validation, adversarial/operational acceptance, and target-hardware estimate-versus-observed measurements remain open. A prior read-only baseline found only 872 MiB free VRAM, so GPU workload measurement is deferred.
+**Current implementation and evidence (not Phase 5 acceptance)**
+- Runtime profiles support architecture metadata, explicit resident VRAM/host-RAM estimates, and GPU-versus-host KV-cache placement. Architecture-derived estimates preserve unknowns rather than inventing missing model or host-memory facts.
+- Scheduler admission uses reservations, protected desktop headroom, persisted demand snapshots, and append-only decision history. Admission remains advisory; it is not hard resource isolation.
+- Managed workload measurements retain bounded host telemetry with explicit sample-quality and system-wide attribution caveats. Separate managed-runtime measurement records can attribute observations to an owned process group when identity is verified.
+- Evo-owned managed runtimes support proposal/approval, launch, readiness, health monitoring, stop, and startup recovery. Ownership and recovery are fail-closed; Evo does not attach to or reconfigure unrelated services.
+- A real CUDA-backed Qwen2.5-1.5B GGUF run passed through the managed path: propose, approve, launch, readiness, inference, stop, and process/port cleanup. This proves the basic known-profile execution path, not automatic configuration discovery or 27B compatibility.
+- At 6b7b403877a77f176b73689b4f42f03e6ab69c82, independent local validation reported 37/37 lifecycle tests, 7/7 reservation tests, 1,525/1,525 full Python tests, compileall, desktop production build (285 modules), and clean diff check. CI passed Python 3.11, Python 3.14, and desktop build jobs. The small-model live E2E was performed on the earlier validated integration state; it was not rerun as part of this documentation update.
+- Still open: consolidated adversarial/operational review of remaining P0/P1 lifecycle and scheduler risks; target-hardware estimate-versus-observed measurements under an approved representative workload; and the complete Personal Alpha workflow including a real project operation and interruption/recovery.
 
 **Exit benchmark**
-For representative local workloads, Evo can recommend and execute an authorized runtime configuration, explain expected and observed resource use, avoid oversubscription, and preserve an agreed desktop-responsiveness reserve. Results are measured against a documented baseline.
+Using known, explicitly validated runtime profiles, Evo can recommend and execute an authorized representative workload, explain expected and observed resource use with measurement-quality caveats, preserve an agreed desktop-responsiveness reserve, and safely recover from interruption. The complete Personal Alpha demonstration includes a project operation, not merely model inference. Results are measured against a documented baseline.
 
 **Boundaries**
 - Telemetry and recommendations are not proof of hard resource isolation.
 - Runtime control applies only to processes Evo owns or to integrations with an explicit supported control contract and user authorization.
-- No GPU clock/power modification, driver changes, or arbitrary process termination in this phase.
+- No GPU clock/power modification, driver changes, or arbitrary process termination.
+- Automatic discovery of backend compatibility or novel model/KV configurations is not an acceptance requirement here. Existing known configurations—including the user's custom 27B setup—may be preserved and used when explicitly approved, but Evo is not yet expected to derive or optimize them.
+- No universal model/backend compatibility claim.
 
-### Phase 6 — GPT-6 ↔ Evo local development loop
+### Phase 6 — Model deployment discovery and configuration optimization
+**Status: planned; next major capability after Phase 5 acceptance.**
+
+Teach Evo to inspect model artifacts and the available machine/runtime environment, derive plausible deployment configurations, and discover which configurations actually work through controlled, measurable experiments. This is a model-deployment engineering capability, not merely a larger static KV-cache calculator.
+
+**Scope**
+- **Model artifact inspection:** identify supported formats and extract architecture, tensor types/quantization, layer structure, attention/KV-head dimensions, context metadata, and other deployment-relevant facts. Preserve the model fingerprint and distinguish metadata facts from estimates.
+- **Backend capability discovery:** inventory installed runtime binaries/builds and their declared or probed capabilities, versions, architecture support, KV-cache types, offload/streaming features, and relevant constraints. Compatibility must be evidence-backed and version-specific.
+- **Configuration planning:** calculate memory budgets and propose candidate backend, context, GPU-layer/offload, K/V-cache type, batch, and runtime settings from model metadata, hardware telemetry, backend capabilities, and protected desktop reserves. Produce alternatives with explicit assumptions, confidence, and unknowns rather than one unsupported answer.
+- **Controlled configuration experiments:** run only user-approved candidates through the managed-runtime boundary, with strict time/resource budgets, isolated ports/workspaces where applicable, bounded output, and safe stop/recovery. Never modify an existing user-managed runtime or its saved configuration.
+- **Measurement and calibration:** compare predicted and observed VRAM, host RAM, load time, throughput, context behavior, stability, and quality where measurable. Use sample quality and process attribution to decide which observations are suitable for calibration.
+- **Reproducible deployment records:** persist model hash/metadata, backend binary/build identity, driver/runtime environment, exact argv and relevant environment, KV/context/offload settings, resource observations, test outcomes, and known limitations. Successful profiles must be reproducible and version-pinned.
+- **Progressive compatibility:** begin with GGUF and llama.cpp-family runtimes relevant to the user's hardware, then add other formats/backends only through explicit adapters and measured support.
+
+**Development sequence**
+1. Inspect and explain model files and runtime/backend capabilities without launching anything.
+2. Generate candidate configurations and show the resource calculation, assumptions, and safety margin.
+3. Execute a small, user-approved candidate matrix through the managed lifecycle.
+4. Compare estimates with observations; retain failures and narrow the viable configuration space.
+5. Save a reproducible, evidence-backed profile and support later revalidation when model, backend, driver, or hardware changes.
+
+**Exit benchmark**
+For a previously unconfigured but supported model/backend combination, Evo can inspect the artifact and environment, produce justified candidate configurations, run an explicitly approved bounded experiment, identify a working configuration from observed evidence, and save enough provenance to reproduce it. The user's Qwen3.8-27B custom-runtime setup is a high-value target scenario: preserve its existing weights, custom backend, and known-good settings; inspect and derive alternatives without disturbing the running service; test only after explicit approval of the exact candidate and resource budget. A guessed configuration or metadata-only estimate does not count as a working deployment.
+
+**Boundaries**
+- Model weights are read-only inputs; this phase does not train, quantize, rewrite, or modify them.
+- No automatic download, compilation, driver installation, GPU clock/power change, or modification of an existing running service without separate explicit authorization.
+- Unknown backend behavior, unsupported metadata, incomplete telemetry, and uncertain process ownership fail closed.
+- Candidate generation is not permission to execute. Every consequential experiment requires user approval and remains subject to Phase 5 ownership, resource, and recovery controls.
+- A successful configuration is scoped to its exact model fingerprint, backend/build, environment, and tested settings; it is not generalized to all models or hardware.
+
+### Phase 7 — GPT-6 ↔ Evo local development loop
 **Status: planned; depends on Phases 4 and 5.**
 
 Make Evo the dependable local execution partner for the current GPT-6-led engineering workflow. Direct integration with an external ChatGPT session is not assumed; begin with explicit, inspectable task and artifact handoffs.
@@ -158,7 +187,7 @@ Make Evo the dependable local execution partner for the current GPT-6-led engine
 **Exit benchmark**
 Across a representative task suite, Evo reliably completes the local-hands portion of tasks that currently require Kilo: repository discovery, scoped editing, command/test/build execution, artifact capture, and accurate reporting. Measure completion rate, defects, rework, time, resource cost, and human intervention. Do not claim parity based on a single successful task.
 
-### Phase 7 — Useful local intelligence
+### Phase 8 — Useful local intelligence
 **Status: planned; depends on reliable execution and hardware management.**
 
 Use local models where they provide measurable value, without forcing every operation through an LLM.
@@ -174,7 +203,7 @@ Use local models where they provide measurable value, without forcing every oper
 **Exit benchmark**
 Local-model-assisted workflows improve a declared task class over deterministic/tool-only or existing baselines without unacceptable correctness, latency, resource, or safety regressions. Neutral or negative results are retained and do not justify more complexity.
 
-### Phase 8 — Persistent memory and context effectiveness
+### Phase 9 — Persistent memory and context effectiveness
 **Status: planned; existing memory foundations are reusable.**
 
 Build reliable continuity and retrieval across long-running work without depending on stuffing entire histories into a context window.
@@ -189,7 +218,7 @@ Build reliable continuity and retrieval across long-running work without dependi
 **Exit benchmark**
 A defined recall/evaluation suite demonstrates reliable retrieval and correct scope handling at increasing archive sizes. Do not claim near-perfect recall without measured evidence.
 
-### Phase 9 — Evaluation and reusable capability library
+### Phase 11 — Evaluation and reusable capability library
 **Status: planned; evaluation foundations exist.**
 
 Make improvements measurable and preserve what works.
@@ -204,7 +233,7 @@ Make improvements measurable and preserve what works.
 **Exit benchmark**
 A third party can reproduce a reported improvement from retained artifacts and compare it against a declared baseline. Negative and inconclusive results remain accessible.
 
-### Phase 10 — Cooperative intelligence and advanced orchestration
+### Phase 11 — Cooperative intelligence and advanced orchestration
 **Status: deferred until earlier phases establish practical value and safety.**
 
 Resume the proposed cooperative vertical slice only when it answers a concrete need that cannot be met more simply by one model plus tools. Reuse the existing experiment design and accounting work.
@@ -219,7 +248,7 @@ Resume the proposed cooperative vertical slice only when it answers a concrete n
 **Exit benchmark**
 A reproducible task suite shows net benefit for a declared task class without material correctness or safety regression. A tie or loss is a valid finding and does not justify expanding coordination.
 
-### Phase 11 — Progressive autonomy and controlled system research
+### Phase 12 — Progressive autonomy and controlled system research
 **Status: long-term; no present authorization for autonomous self-modification or deployment.**
 
 Only after execution, recovery, evaluation, memory, and authorization are demonstrated may Evo progressively conduct bounded research, design isolated experiments, propose changes, and validate improvements. Each action class requires explicit scope, budget, rollback, independent evidence, and user-governed authorization. Self-assessment alone never promotes a change.
@@ -237,12 +266,12 @@ The desktop remains chat-first, but broad UX redesign is no longer the immediate
 - Phase 7 uses the execution and resource controls from Phases 4–5; local model use must be measured.
 - Phase 8 improves continuity and retrieval but cannot weaken Phase 2 scope isolation.
 - Phase 9 evaluates capabilities introduced by all earlier phases.
-- Phase 10 reuses the experiment ledger and design but is not a gate for local usefulness.
-- Phase 11 depends on all preceding safety, recovery, evaluation, memory, and authorization foundations.
+- Phase 11 reuses the experiment ledger and design but is not a gate for local usefulness.
+- Phase 12 depends on all preceding safety, recovery, evaluation, memory, and authorization foundations.
 
 ## Current disposition of earlier cooperative roadmap work
 
-The Phase 4 cooperative-experiment design, participant/handoff contracts, and experiment accounting implementation are retained. The latest accounting correction at `591126548d08b40e1112690443a9b2688158eb05` passed independent Kilo validation: focused tests 58/58, full tests 978/978, compileall, desktop production build, and diff-check. This validates that accounting change only; it does not accept Phase 4 as a whole or demonstrate live cooperative execution. The cooperative benchmark is deliberately resequenced to Phase 10.
+The Phase 4 cooperative-experiment design, participant/handoff contracts, and experiment accounting implementation are retained. The latest accounting correction at `591126548d08b40e1112690443a9b2688158eb05` passed independent Kilo validation: focused tests 58/58, full tests 978/978, compileall, desktop production build, and diff-check. This validates that accounting change only; it does not accept Phase 4 as a whole or demonstrate live cooperative execution. The cooperative benchmark is deliberately resequenced to Phase 11.
 
 ## Current accepted foundation
 
