@@ -298,6 +298,63 @@ class RuntimeGuardianTests(unittest.TestCase):
                 except OSError:
                     pass
 
+    def test_sigterm_reaches_workload_but_keeps_guardian_as_group_anchor(self):
+        sup_end, guard_end = socket.socketpair(AF_UNIX, SOCK_SEQPACKET)
+        guardian = self._track(_spawn_guardian(guard_end.fileno()))
+        guard_end.close()
+        supervisor_pidfd = os.pidfd_open(os.getpid(), 0)
+        guardian_pidfd = None
+        try:
+            _send_packet_with_fd(
+                sup_end,
+                {"type": TYPE_PIDFD_TRANSFER, "version": PROTOCOL_VERSION},
+                [supervisor_pidfd],
+            )
+            data, _fds = _recv_packet(sup_end)
+            self.assertEqual(json.loads(data.decode("utf-8"))["type"], TYPE_READY)
+            _send_packet(
+                sup_end,
+                {
+                    "type": TYPE_START,
+                    "version": PROTOCOL_VERSION,
+                    "argv": [sys.executable, "-c", "import time; time.sleep(30)"],
+                    "cwd": str(Path.cwd().resolve()),
+                },
+            )
+            data, _fds = _recv_packet(sup_end)
+            started = json.loads(data.decode("utf-8"))
+            child_pid = int(started["pid"])
+            guardian_pidfd = os.pidfd_open(guardian.pid, 0)
+            signal.pidfd_send_signal(guardian_pidfd, signal.SIGTERM, None, 4)
+
+            deadline = time.monotonic() + 3
+            child_state = None
+            while time.monotonic() < deadline:
+                try:
+                    raw = Path("/proc") .joinpath(str(child_pid), "stat").read_text()
+                    child_state = raw[raw.rfind(")") + 2:].split()[0]
+                except OSError:
+                    child_state = None
+                if child_state in (None, "Z"):
+                    break
+                time.sleep(0.02)
+            self.assertIn(child_state, (None, "Z"))
+            self.assertIsNone(guardian.poll(), "SIGTERM must not remove the pidfd group anchor")
+
+            signal.pidfd_send_signal(guardian_pidfd, signal.SIGKILL, None, 4)
+            self.assertEqual(guardian.wait(timeout=5), -9)
+        finally:
+            for fd in (supervisor_pidfd, guardian_pidfd):
+                if fd is not None:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
+            _close(sup_end)
+            if guardian.poll() is None:
+                guardian.kill()
+                guardian.wait(timeout=3)
+
     def test_workload_runs_in_guardian_session_and_dies_on_supervisor_loss(self):
         sup_end, guard_end = socket.socketpair(AF_UNIX, SOCK_SEQPACKET)
         guard_fd = guard_end.fileno()
