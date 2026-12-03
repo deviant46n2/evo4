@@ -457,7 +457,6 @@ class ManagedRuntimeLifecycle:
         self.reserve_resources = reserve_resources
         self.release_resources = release_resources
         self._guardians = {}
-        self._children = {}
         self._guardian_pidfds = {}
         self._guardian_pidfd_identities = {}
         self._guardian_control_sockets = {}
@@ -1393,7 +1392,6 @@ class ManagedRuntimeLifecycle:
             self.connection.commit()
 
         self._guardians.pop(runtime_id, None)
-        self._children.pop(runtime_id, None)
         self._guardian_pidfds.pop(runtime_id, None)
         self._guardian_pidfd_identities.pop(runtime_id, None)
         control_sock = self._guardian_control_sockets.pop(runtime_id, None)
