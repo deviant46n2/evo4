@@ -239,6 +239,50 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(record["process_group_id"], 0)
 
+    def test_startup_recovery_stops_a_persisted_starting_process_group(self):
+        record = self.start_sleep("interrupted startup")
+        self.service.close_health_monitors()
+        self.db.execute(
+            "UPDATE managed_runtimes SET status='starting' WHERE id=?",
+            (record["id"],),
+        )
+        self.db.commit()
+
+        recovered_service = ManagedRuntimeLifecycle(self.db)
+        results = recovered_service.recover(include_starting=True)
+        self.assertEqual(results, [{"id": record["id"], "status": "stopped"}])
+        self.assertEqual(recovered_service.get(record["id"])["status"], "stopped")
+        self.service._children[record["id"]].wait(timeout=3)
+        self.service._guardians[record["id"]].wait(timeout=3)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(record["process_group_id"], 0)
+
+    def test_startup_recovery_closes_starting_row_without_spawned_guardian(self):
+        released = []
+        service = ManagedRuntimeLifecycle(
+            self.db,
+            release_resources=lambda runtime_id, verified_stopped=False: released.append(
+                (runtime_id, verified_stopped)
+            ),
+        )
+        runtime_id = "interrupted-before-guardian"
+        stamp = "2026-12-03T00:00:00+00:00"
+        self.db.execute(
+            """INSERT INTO managed_runtimes
+               (id,name,argv_json,working_directory,status,created_at,updated_at)
+               VALUES (?,?,?,?,?,?,?)""",
+            (runtime_id, "interrupted startup", '["/usr/bin/example"]',
+             str(Path.cwd().resolve()), "starting", stamp, stamp),
+        )
+        self.db.commit()
+
+        results = service.recover(include_starting=True)
+        current = service.get(runtime_id)
+        self.assertEqual(results, [{"id": runtime_id, "status": "failed"}])
+        self.assertEqual(current["status"], "failed")
+        self.assertIsNotNone(current["stopped_at"])
+        self.assertEqual(released, [(runtime_id, True)])
+
     def test_uncertain_guardian_fails_closed_without_signalling(self):
         record = self.start_sleep()
         original_guardian_ticks = record["guardian_start_ticks"]
