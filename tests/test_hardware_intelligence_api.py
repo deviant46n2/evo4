@@ -40,9 +40,20 @@ class HardwareIntelligenceApiTests(unittest.TestCase):
             if path is not None and endpoint is not None:
                 for method in methods:
                     self.routes[(path, method)] = endpoint
+            # FastAPI's deferred _IncludedRouter wrapper does not expose
+            # .routes directly. Its include context points to the included
+            # APIRouter, while original_router is also retained by the wrapper.
+            # Queue only these documented route-container relationships.
             nested_routes = getattr(route, "routes", None)
             if nested_routes:
                 pending.extend(nested_routes)
+            original_router = getattr(route, "original_router", None)
+            if original_router is not None:
+                pending.append(original_router)
+            include_context = getattr(route, "include_context", None)
+            included_router = getattr(include_context, "included_router", None)
+            if included_router is not None:
+                pending.append(included_router)
 
     def tearDown(self):
         self.app.state.assistant.close()
