@@ -284,10 +284,16 @@ class RuntimeGuardianTests(unittest.TestCase):
         guardian_pidfd = None
         try:
             deadline = time.monotonic() + 5
-            while not os.path.exists(result_path) and time.monotonic() < deadline:
-                time.sleep(0.02)
-            self.assertTrue(os.path.exists(result_path), "supervisor did not complete guardian handshake")
-            guardian_pid, workload_pid = map(int, open(result_path).read().split())
+            result_values = []
+            while len(result_values) != 2 and time.monotonic() < deadline:
+                try:
+                    result_values = list(map(int, Path(result_path).read_text().split()))
+                except (OSError, ValueError):
+                    result_values = []
+                if len(result_values) != 2:
+                    time.sleep(0.02)
+            self.assertEqual(len(result_values), 2, "supervisor did not complete guardian handshake")
+            guardian_pid, workload_pid = result_values
             guardian_pidfd = os.pidfd_open(guardian_pid, 0)
             os.write(release_write, b"x")
             os.close(release_write)
@@ -300,10 +306,12 @@ class RuntimeGuardianTests(unittest.TestCase):
                 time.sleep(0.025)
                 remaining = _live_group_members(guardian_pid)
             self.assertEqual(remaining, [])
-            self.assertTrue(
-                not os.path.exists("/proc/%d" % workload_pid)
-                or open("/proc/%d/stat" % workload_pid).read().split(") ", 1)[1][0] == "Z"
-            )
+            try:
+                raw_stat = Path("/proc/%d/stat" % workload_pid).read_text()
+                workload_state = raw_stat[raw_stat.rfind(")") + 2:].split()[0]
+            except OSError:
+                workload_state = None
+            self.assertIn(workload_state, (None, "Z"))
         finally:
             if release_write >= 0:
                 try:
@@ -312,7 +320,8 @@ class RuntimeGuardianTests(unittest.TestCase):
                     pass
             if guardian_pidfd is not None:
                 try:
-                    if _live_group_members(guardian_pid):
+                    remaining = _live_group_members(guardian_pid)
+                    if remaining is None or remaining:
                         signal.pidfd_send_signal(guardian_pidfd, signal.SIGKILL, None, 4)
                 except (OSError, ProcessLookupError):
                     pass
