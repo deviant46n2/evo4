@@ -23,6 +23,11 @@ import time
 import uuid
 import weakref
 
+from .runtime_guardian import (
+    PROTOCOL_VERSION, TYPE_PIDFD_TRANSFER, TYPE_READY, TYPE_START, TYPE_STARTED,
+    ProtocolError, _close_fds, _decode_message, _recv_packet, _send_packet,
+)
+
 from evo_experiments.monitor import sample_nvidia_smi
 from evo_experiments.resource_measurements import (
     ResourceMeasurementCollector,
@@ -717,8 +722,13 @@ class ManagedRuntimeLifecycle:
                 raise RuntimeError("runtime resource admission denied" + (": " + detail if detail else ""))
         stamp = _now()
         guardian = None
-        child = None
+        guardian_sock = None
+        control_sock = None
+        supervisor_pidfd = None
+        guardian_pidfd = None
         identity = None
+        child_pid = None
+        child_stat = None
         try:
             with self.lock:
                 self.connection.execute(
@@ -733,22 +743,46 @@ class ManagedRuntimeLifecycle:
                      "checking" if readiness_probe else "not_configured", stamp, stamp),
                 )
                 self.connection.commit()
-            # The guardian outlives the API process. It has no fixed lifetime:
-            # ownership ends only when the verified group is explicitly stopped.
+
+            # The guardian is a dedicated session leader and launches the
+            # workload itself. Evo never joins or signals a numeric process group.
+            control_sock, guardian_sock = socket.socketpair(
+                socket.AF_UNIX, socket.SOCK_SEQPACKET
+            )
+            control_sock.settimeout(5.0)
+            supervisor_pidfd = os.pidfd_open(os.getpid(), 0)
+            guardian_entry = Path(__file__).with_name("runtime_guardian.py")
             guardian = self.popen(
-                [sys.executable, "-c",
-                 "import signal,sys,threading; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-                 "signal.signal(signal.SIGINT, signal.SIG_IGN); "
-                 "ready=sys.stdin.buffer.read(1); "
-                 "threading.Event().wait() if ready == b'1' else sys.exit(1)"],
-                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, close_fds=True, process_group=0,
+                [sys.executable, str(guardian_entry), str(guardian_sock.fileno())],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, close_fds=True,
+                pass_fds=(guardian_sock.fileno(),), start_new_session=True,
                 env=_safe_environment(),
             )
+            guardian_sock.close()
+            guardian_sock = None
             identity = _guardian_identity(guardian.pid, self.proc_root)
-            # Persist guardian ownership before launching any child. If startup
-            # is interrupted after this commit, recovery can still verify and
-            # terminate the group even when no child identity was recorded.
+            guardian_record = {**identity, "process_group_id": guardian.pid}
+            guardian_pidfd = _open_verified_guardian_pidfd(
+                guardian_record, self.proc_root
+            )
+
+            _send_packet(control_sock, {
+                "type": TYPE_PIDFD_TRANSFER, "version": PROTOCOL_VERSION,
+            }, supervisor_pidfd)
+            os.close(supervisor_pidfd)
+            supervisor_pidfd = None
+
+            data, received_fds = _recv_packet(control_sock)
+            if received_fds:
+                _close_fds(received_fds)
+                raise RuntimeError("guardian READY unexpectedly carried descriptors")
+            ready = _decode_message(data)
+            if ready["type"] != TYPE_READY:
+                raise RuntimeError("guardian did not acknowledge pidfd ownership")
+
+            # Persist guardian identity before START can cause any workload to
+            # exist. A crash before this commit leaves an unarmed guardian.
             stamp = _now()
             with self.lock:
                 cur = self.connection.execute(
@@ -763,64 +797,57 @@ class ManagedRuntimeLifecycle:
                     self.connection.rollback()
                     raise RuntimeError("runtime startup state changed before guardian ownership was recorded")
                 self.connection.commit()
-            # The guardian waits on this pipe until its identity is durable.
-            # If Evo dies in the spawn-to-commit gap, EOF makes the guardian
-            # exit; after the commit, this byte permanently arms its lifetime.
-            guardian.stdin.write(b"1")
-            guardian.stdin.flush()
-            guardian.stdin.close()
-            guardian.stdin = None
-            # The wrapper installs seccomp before exec. It denies setsid(2)
-            # and setpgid(2) for the workload and every descendant, preventing
-            # daemonization from escaping the persisted process-group boundary.
-            # No preexec_fn is used: Python documents it as unsafe in threaded apps.
-            launcher = Path(__file__).with_name("runtime_containment.py")
-            child = self.popen(
-                [sys.executable, str(launcher), "--", *command],
-                cwd=str(directory.resolve()), shell=False,
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, close_fds=True,
-                process_group=guardian.pid, env=_safe_environment(),
-            )
-            # Record child identity immediately, before grace-period waiting.
-            child_stat = _proc_stat(child.pid, self.proc_root)
-            if child_stat["pgrp"] != guardian.pid or child_stat["state"] == "Z":
-                raise RuntimeError("runtime process did not join its verified guardian process group")
+
+            _send_packet(control_sock, {
+                "type": TYPE_START,
+                "version": PROTOCOL_VERSION,
+                "argv": command,
+                "cwd": str(directory.resolve()),
+            })
+            data, received_fds = _recv_packet(control_sock)
+            if received_fds:
+                _close_fds(received_fds)
+                raise RuntimeError("guardian STARTED unexpectedly carried descriptors")
+            started = _decode_message(data)
+            if started["type"] != TYPE_STARTED:
+                raise RuntimeError("guardian did not report workload startup")
+            raw_pid = started.get("pid")
+            raw_ticks = started.get("start_ticks")
+            if (isinstance(raw_pid, bool) or not isinstance(raw_pid, int) or raw_pid <= 0
+                    or isinstance(raw_ticks, bool) or not isinstance(raw_ticks, int)
+                    or raw_ticks < 0):
+                raise RuntimeError("guardian returned invalid workload identity")
+            child_pid = raw_pid
+            child_stat = _proc_stat(child_pid, self.proc_root)
+            if (child_stat["pgrp"] != guardian.pid
+                    or child_stat["session"] != guardian.pid
+                    or child_stat["state"] == "Z"
+                    or child_stat["start_ticks"] != raw_ticks):
+                raise RuntimeError("workload did not join its verified guardian session")
+
             stamp = _now()
             with self.lock:
                 cur = self.connection.execute(
                     """UPDATE managed_runtimes SET pid=?,process_start_ticks=?,updated_at=?
                        WHERE id=? AND status='starting' AND guardian_pid=? AND guardian_start_ticks=?""",
-                    (child.pid, child_stat["start_ticks"], stamp, runtime_id,
+                    (child_pid, child_stat["start_ticks"], stamp, runtime_id,
                      identity["guardian_pid"], identity["guardian_start_ticks"]),
                 )
                 if cur.rowcount != 1:
                     self.connection.rollback()
                     raise RuntimeError("runtime startup state changed before child identity was recorded")
                 self.connection.commit()
+
             time.sleep(self.startup_grace_seconds)
-            if child.poll() is not None:
-                # Even on this immediate startup-failure path, a process-group
-                # signal is safe only while the persisted guardian identity still
-                # proves ownership of this PGID. A dead/reused guardian PID must
-                # never turn into a signal against an unrelated process group.
-                guardian_record = {**identity, "process_group_id": guardian.pid}
-                if not _verify_guardian(guardian_record, self.proc_root):
-                    raise RuntimeError(
-                        "runtime exited before startup grace; guardian identity "
-                        "could not be verified, so no process signal was sent"
-                    )
-                try:
-                    os.killpg(guardian.pid, signal.SIGKILL)
-                except OSError:
-                    pass
-                guardian.wait(timeout=3)
-                raise RuntimeError("runtime exited before startup grace period elapsed")
+            runtime_record = {
+                **identity, "process_group_id": guardian.pid,
+                "pid": child_pid, "process_start_ticks": child_stat["start_ticks"],
+            }
+            if (not _verify_guardian(runtime_record, self.proc_root)
+                    or not _verify_runtime_process(runtime_record, self.proc_root)):
+                raise RuntimeError("runtime exited or ownership changed before startup grace elapsed")
             readiness_checked_at = _wait_for_readiness(
-                readiness_probe,
-                {**identity, "process_group_id": guardian.pid,
-                 "pid": child.pid, "process_start_ticks": child_stat["start_ticks"]},
-                self.proc_root,
+                readiness_probe, runtime_record, self.proc_root
             )
             stamp = _now()
             with self.lock:
@@ -830,66 +857,66 @@ class ManagedRuntimeLifecycle:
                        WHERE id=? AND status='starting' AND pid=? AND process_start_ticks=?
                        AND guardian_pid=? AND guardian_start_ticks=?""",
                     (stamp, stamp, "ready" if readiness_probe else "not_configured",
-                     readiness_checked_at, runtime_id, child.pid, child_stat["start_ticks"],
+                     readiness_checked_at, runtime_id, child_pid, child_stat["start_ticks"],
                      identity["guardian_pid"], identity["guardian_start_ticks"]),
                 )
                 if cur.rowcount != 1:
                     self.connection.rollback()
                     raise RuntimeError("runtime startup state changed before running transition")
                 self.connection.commit()
+
             self._guardians[runtime_id] = guardian
-            self._children[runtime_id] = child
+            self._guardian_pidfds[runtime_id] = guardian_pidfd
+            self._guardian_control_sockets[runtime_id] = control_sock
+            guardian_pidfd = None
+            control_sock = None
             self._start_health_monitor(runtime_id)
             self._start_measurement_collector(runtime_id)
             return self.get(runtime_id)
         except BaseException as exc:
-            # Cancellation (KeyboardInterrupt/SystemExit) must also clean up.
-            child_stat = None
-            if child is not None:
+            if guardian_sock is not None:
+                guardian_sock.close()
+            if supervisor_pidfd is not None:
                 try:
-                    child_stat = _proc_stat(child.pid, self.proc_root)
-                except (OSError, ValueError, TypeError):
-                    pass
-            guardian_verified = False
-            if guardian is not None and identity is not None:
-                try:
-                    guardian_verified = _guardian_identity(guardian.pid, self.proc_root) == identity
-                except (OSError, ValueError, TypeError):
-                    guardian_verified = False
-            # Signal the group only while its guardian identity is proven. If no
-            # runtime child was ever created, the Popen handle is sufficient to
-            # terminate the guardian we just created; otherwise uncertainty
-            # means leave the group untouched and retain its reservation.
-            if guardian is not None and guardian_verified:
-                try:
-                    os.killpg(guardian.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                    os.close(supervisor_pidfd)
                 except OSError:
                     pass
-            elif guardian is not None and child is None:
+
+            signal_error = None
+            if guardian is not None and guardian_pidfd is not None:
+                try:
+                    _pidfd_signal_process_group(guardian_pidfd, signal.SIGKILL)
+                except OSError as signal_exc:
+                    signal_error = signal_exc
+                except RuntimeError as signal_exc:
+                    signal_error = signal_exc
+            elif guardian is not None and child_pid is None:
+                # No START packet was sent, so the guardian cannot own a
+                # workload. The exact Popen handle is safe for this pre-start case.
                 try:
                     if guardian.poll() is None:
                         guardian.kill()
-                except OSError:
-                    pass
-            for handle in (child, guardian):
-                if handle is None:
-                    continue
+                except OSError as signal_exc:
+                    signal_error = signal_exc
+
+            if guardian is not None and signal_error is None:
                 try:
-                    handle.wait(timeout=3)
+                    guardian.wait(timeout=3)
                 except subprocess.TimeoutExpired:
-                    pass
+                    signal_error = RuntimeError("guardian did not exit after group SIGKILL")
+
             group_id = guardian.pid if guardian is not None else None
             remaining = (_live_group_members(group_id, self.proc_root)
                          if group_id is not None else [])
-            cleanup_verified = remaining == []
+            cleanup_verified = remaining == [] and signal_error is None
             status = "failed" if cleanup_verified else "recovery_required"
-            detail = f"{type(exc).__name__}: {str(exc)[:350]}"
+            detail = f"{type(exc).__name__}: {str(exc)[:300]}"
+            if signal_error is not None:
+                detail += " Startup group cleanup failed: " + type(signal_error).__name__
             if not cleanup_verified:
                 if remaining is None:
                     detail += " Startup cleanup could not inspect the managed process group."
-                else:
+                elif remaining:
                     detail += " Startup cleanup left live group members: " + ", ".join(
                         str(pid) for pid in remaining[:20])
             stamp = _now()
@@ -898,10 +925,8 @@ class ManagedRuntimeLifecycle:
                     """UPDATE managed_runtimes SET status=?,pid=?,process_start_ticks=?,
                        process_group_id=?,guardian_pid=?,guardian_start_ticks=?,
                        guardian_exe_device=?,guardian_exe_inode=?,updated_at=?,stopped_at=?,error=?,
-                       readiness_status=?
-                       WHERE id=?""",
-                    (status,
-                     child.pid if child is not None else None,
+                       readiness_status=? WHERE id=?""",
+                    (status, child_pid,
                      child_stat["start_ticks"] if child_stat is not None else None,
                      group_id,
                      identity["guardian_pid"] if identity is not None else None,
@@ -912,13 +937,23 @@ class ManagedRuntimeLifecycle:
                      "failed" if readiness_probe is not None else "not_configured", runtime_id),
                 )
                 self.connection.commit()
-            if cleanup_verified and self.release_resources is not None:
-                try:
-                    self.release_resources(runtime_id, verified_stopped=True)
-                except Exception:
-                    # Keep the reservation if release cannot be committed; it
-                    # is safer to over-account than to admit work optimistically.
-                    pass
+            if cleanup_verified:
+                if guardian_pidfd is not None:
+                    os.close(guardian_pidfd)
+                if control_sock is not None:
+                    control_sock.close()
+                if self.release_resources is not None:
+                    try:
+                        self.release_resources(runtime_id, verified_stopped=True)
+                    except Exception:
+                        pass
+            else:
+                if guardian is not None:
+                    self._guardians[runtime_id] = guardian
+                if guardian_pidfd is not None:
+                    self._guardian_pidfds[runtime_id] = guardian_pidfd
+                if control_sock is not None:
+                    self._guardian_control_sockets[runtime_id] = control_sock
             raise
 
     def recover(self, include_starting=False):
