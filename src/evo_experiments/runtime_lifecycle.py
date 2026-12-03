@@ -1202,6 +1202,15 @@ class ManagedRuntimeLifecycle:
             with self._health_monitor_lock:
                 if self._health_monitors.get(runtime_id) is monitor:
                     self._health_monitors.pop(runtime_id, None)
+        # A health observer may have completed guardian-loss cleanup while
+        # stop() was draining it. Re-read the CAS state after the join.
+        with self.lock:
+            row = self.connection.execute(
+                "SELECT * FROM managed_runtimes WHERE id=?", (runtime_id,)
+            ).fetchone()
+        if row is None:
+            raise KeyError("managed runtime not found")
+        record = dict(row)
         if record["status"] in TERMINAL:
             pidfd = self._guardian_pidfds.pop(runtime_id, None)
             self._guardian_pidfd_identities.pop(runtime_id, None)
