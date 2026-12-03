@@ -392,6 +392,72 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
             unrelated.terminate()
             unrelated.wait(timeout=3)
 
+    def test_loopback_readiness_probe_marks_runtime_ready(self):
+        import socket
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / "llama-server"
+            executable.write_text(
+                "#!" + sys.executable + "\\n"
+                "from http.server import BaseHTTPRequestHandler, HTTPServer\\n"
+                "import sys\\n"
+                "class Handler(BaseHTTPRequestHandler):\\n"
+                " def do_GET(self):\\n"
+                "  self.send_response(200 if self.path == '/health' else 404)\\n"
+                "  self.end_headers()\\n"
+                "  self.wfile.write(b'{\\\"status\\\":\\\"ok\\\"}')\\n"
+                " def log_message(self, *args): pass\\n"
+                "HTTPServer(('127.0.0.1', int(sys.argv[4])), Handler).serve_forever()\\n",
+                encoding="utf-8",
+            )
+            executable.chmod(0o755)
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+            record = self.service.create(
+                "readiness checked",
+                [str(executable), "--host", "127.0.0.1", "--port", str(port)],
+                directory, authorized=True,
+                readiness_probe={"type": "llama_cpp_http", "port": port},
+            )
+            self.created.append(record["id"])
+            self.assertEqual(record["status"], "running")
+            self.assertEqual(record["readiness_status"], "ready")
+            self.assertEqual(record["readiness_probe"], {"type": "llama_cpp_http", "port": port})
+            self.assertIsNotNone(record["readiness_checked_at"])
+            self.service.stop(record["id"], grace_seconds=0.1)
+
+    def test_readiness_probe_rejects_non_loopback_or_mismatched_launch_arguments(self):
+        from evo_experiments.runtime_lifecycle import _validate_readiness_probe
+        valid = ["/usr/bin/llama-server", "--host", "127.0.0.1", "--port", "19000"]
+        self.assertEqual(
+            _validate_readiness_probe(valid, {"type": "llama_cpp_http", "port": 19000}),
+            {"type": "llama_cpp_http", "port": 19000},
+        )
+        for command in (
+            ["/usr/bin/llama-server", "--host", "0.0.0.0", "--port", "19000"],
+            ["/usr/bin/llama-server", "--host", "127.0.0.1", "--port", "19001"],
+            ["/usr/bin/other-server", "--host", "127.0.0.1", "--port", "19000"],
+        ):
+            with self.assertRaises(ValueError):
+                _validate_readiness_probe(command, {"type": "llama_cpp_http", "port": 19000})
+
+    def test_readiness_probe_deadline_is_bounded(self):
+        import socket
+        from evo_experiments.runtime_lifecycle import _wait_for_readiness
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        with patch("evo_experiments.runtime_lifecycle._verify_guardian", return_value=True), \\
+             patch("evo_experiments.runtime_lifecycle._verify_runtime_process", return_value=True):
+            started = time.monotonic()
+            with self.assertRaisesRegex(RuntimeError, "60-second deadline"):
+                _wait_for_readiness(
+                    {"type": "llama_cpp_http", "port": port}, {},
+                    timeout_seconds=1.0, attempt_timeout_seconds=0.1,
+                    retry_interval_seconds=0.05,
+                )
+            self.assertLess(time.monotonic() - started, 2.0)
+
     def test_early_exit_is_recorded_as_failed(self):
         with self.assertRaisesRegex(RuntimeError, "exited before startup"):
             self.service.create(
