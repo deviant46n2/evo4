@@ -232,6 +232,11 @@ def main(argv=None):
     if not (pid == pgid == sid):
         return 3
 
+    # Normal stop sends SIGTERM to the complete group, then SIGKILL after
+    # the grace period. Keep the guardian alive through that interval so its
+    # pidfd remains a valid group-signal anchor for stragglers.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+
     self_pidfd = None
     sup_pidfd = None
     sock = None
