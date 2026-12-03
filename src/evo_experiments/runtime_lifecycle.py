@@ -977,6 +977,11 @@ class ManagedRuntimeLifecycle:
             group_id = guardian.pid if guardian is not None else None
             remaining = (_live_group_members(group_id, self.proc_root)
                          if group_id is not None else [])
+            if remaining == [] and guardian is not None:
+                try:
+                    guardian.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    remaining = [guardian.pid]
             cleanup_verified = remaining == []
             status = "failed" if cleanup_verified else "recovery_required"
             detail = f"{type(exc).__name__}: {str(exc)[:300]}"
