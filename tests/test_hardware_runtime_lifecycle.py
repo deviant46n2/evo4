@@ -98,6 +98,69 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
                                 str(Path.cwd().resolve()), authorized=True)
         self.assertEqual(self.service.list(), [])
 
+    def test_pidfd_group_signal_requires_verified_session_leader(self):
+        from evo_experiments.runtime_lifecycle import (
+            _executable_identity,
+            _open_verified_guardian_pidfd,
+            _pidfd_signal_process_group,
+            _proc_stat,
+        )
+
+        guardian = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True,
+        )
+        pidfd = None
+        try:
+            stat = _proc_stat(guardian.pid)
+            device, inode = _executable_identity(guardian.pid)
+            record = {
+                "guardian_pid": guardian.pid,
+                "guardian_start_ticks": stat["start_ticks"],
+                "guardian_exe_device": device,
+                "guardian_exe_inode": inode,
+                "process_group_id": guardian.pid,
+            }
+            pidfd = _open_verified_guardian_pidfd(record)
+            _pidfd_signal_process_group(pidfd, signal.SIGKILL)
+            self.assertEqual(guardian.wait(timeout=3), -signal.SIGKILL)
+        finally:
+            if pidfd is not None:
+                os.close(pidfd)
+            if guardian.poll() is None:
+                guardian.kill()
+                guardian.wait(timeout=3)
+
+    def test_pidfd_acquisition_rejects_process_group_leader_in_foreign_session(self):
+        from evo_experiments.runtime_lifecycle import (
+            _executable_identity,
+            _open_verified_guardian_pidfd,
+            _proc_stat,
+        )
+
+        guardian = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, process_group=0,
+        )
+        try:
+            stat = _proc_stat(guardian.pid)
+            device, inode = _executable_identity(guardian.pid)
+            record = {
+                "guardian_pid": guardian.pid,
+                "guardian_start_ticks": stat["start_ticks"],
+                "guardian_exe_device": device,
+                "guardian_exe_inode": inode,
+                "process_group_id": guardian.pid,
+            }
+            self.assertNotEqual(stat["session"], guardian.pid)
+            with self.assertRaisesRegex(RuntimeError, "identity or session"):
+                _open_verified_guardian_pidfd(record)
+        finally:
+            guardian.kill()
+            guardian.wait(timeout=3)
+
     def test_seccomp_prevents_workload_and_descendants_leaving_owned_process_group(self):
         helper = (Path(__file__).resolve().parents[1] /
                   "src" / "evo_experiments" / "runtime_containment.py")
