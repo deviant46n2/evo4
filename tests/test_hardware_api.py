@@ -353,9 +353,13 @@ class HardwareApiTests(unittest.TestCase):
         # edit in the same second by changing a launch-relevant field while
         # preserving updated_at exactly.
         with self.app.state.lab_db.lock:
+            original = self.app.state.lab_db.connection.execute(
+                "SELECT updated_at FROM runtime_profiles WHERE id=?",
+                (profile["id"],),
+            ).fetchone()
             self.app.state.lab_db.connection.execute(
                 "UPDATE runtime_profiles SET context_size=?, updated_at=? WHERE id=?",
-                (4096, profile["updated_at"], profile["id"]),
+                (4096, original["updated_at"], profile["id"]),
             )
             self.app.state.lab_db.connection.commit()
 
