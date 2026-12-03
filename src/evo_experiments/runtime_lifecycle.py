@@ -509,6 +509,8 @@ class ManagedRuntimeLifecycle:
                 pidfd = self._guardian_pidfds.get(runtime_id)
                 signal_error = None
                 pinned = self._guardian_pidfd_identities.get(runtime_id)
+                if pidfd is not None and pinned is None:
+                    signal_error = RuntimeError("retained pidfd identity evidence is missing")
                 if pidfd is not None and pinned is not None and any(
                     record.get(key) != pinned.get(key) for key in (
                         "guardian_pid", "guardian_start_ticks",
@@ -1128,6 +1130,10 @@ class ManagedRuntimeLifecycle:
                     pidfd = self._guardian_pidfds.get(record["id"])
                     signal_error = None
                     pinned = self._guardian_pidfd_identities.get(record["id"])
+                    if pidfd is not None and pinned is None:
+                        signal_error = RuntimeError(
+                            "retained pidfd identity evidence is missing"
+                        )
                     if pidfd is not None and pinned is not None and any(
                         record.get(key) != pinned.get(key) for key in (
                             "guardian_pid", "guardian_start_ticks",
@@ -1247,6 +1253,15 @@ class ManagedRuntimeLifecycle:
 
         pidfd = self._guardian_pidfds.get(runtime_id)
         pinned_identity = self._guardian_pidfd_identities.get(runtime_id)
+        if pidfd is not None and pinned_identity is None:
+            with self.lock:
+                self.connection.execute(
+                    "UPDATE managed_runtimes SET status='recovery_required',updated_at=?,error=? WHERE id=?",
+                    (_now(), "Retained guardian pidfd has no matching identity evidence; no signal was sent.",
+                     runtime_id),
+                )
+                self.connection.commit()
+            raise RuntimeError("runtime ownership is uncertain; pidfd identity evidence is missing")
         if pidfd is not None and pinned_identity is not None:
             if any(record.get(key) != pinned_identity.get(key) for key in (
                 "guardian_pid", "guardian_start_ticks",
