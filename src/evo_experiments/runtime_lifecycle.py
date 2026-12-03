@@ -932,6 +932,11 @@ class ManagedRuntimeLifecycle:
                     self._health_monitors.pop(runtime_id, None)
         if record["status"] in TERMINAL:
             return _decode(row)
+        if record["status"] not in {"running", "recovery_required"}:
+            raise RuntimeError(
+                "runtime lifecycle transition is already in progress; "
+                "refresh its status before retrying stop"
+            )
         if not _verify_guardian(record, self.proc_root):
             with self.lock:
                 self.connection.execute(
@@ -942,11 +947,16 @@ class ManagedRuntimeLifecycle:
             raise RuntimeError("runtime ownership is uncertain; no process signal was sent")
         group_id = int(record["process_group_id"] or record["guardian_pid"])
         with self.lock:
-            self.connection.execute(
-                "UPDATE managed_runtimes SET status='stopping',updated_at=? WHERE id=?",
-                (_now(), runtime_id),
+            cursor = self.connection.execute(
+                """UPDATE managed_runtimes SET status='stopping',updated_at=?
+                   WHERE id=? AND status=?""",
+                (_now(), runtime_id, record["status"]),
             )
             self.connection.commit()
+        if cursor.rowcount != 1:
+            raise RuntimeError(
+                "runtime state changed concurrently; no stop signal was sent"
+            )
         # Re-verify immediately before each group signal. The persistent guardian
         # keeps the PGID allocated while this identity remains valid.
         if not _verify_guardian(record, self.proc_root):
