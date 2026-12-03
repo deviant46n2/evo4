@@ -1095,6 +1095,12 @@ class ManagedRuntimeLifecycle:
                     self._guardian_pidfds[record["id"]] = _open_verified_guardian_pidfd(
                         record, self.proc_root
                     )
+                    self._guardian_pidfd_identities[record["id"]] = {
+                        key: record[key] for key in (
+                            "guardian_pid", "guardian_start_ticks",
+                            "guardian_exe_device", "guardian_exe_inode",
+                        )
+                    }
                 except (OSError, RuntimeError, ValueError):
                     guardian_valid = False
             runtime_valid = guardian_valid and _verify_runtime_process(record, self.proc_root)
@@ -1116,7 +1122,17 @@ class ManagedRuntimeLifecycle:
                     group_id = int(record.get("process_group_id") or record.get("guardian_pid") or 0)
                     pidfd = self._guardian_pidfds.get(record["id"])
                     signal_error = None
-                    if pidfd is not None:
+                    pinned = self._guardian_pidfd_identities.get(record["id"])
+                    if pidfd is not None and pinned is not None and any(
+                        record.get(key) != pinned.get(key) for key in (
+                            "guardian_pid", "guardian_start_ticks",
+                            "guardian_exe_device", "guardian_exe_inode",
+                        )
+                    ):
+                        signal_error = RuntimeError(
+                            "persisted guardian identity changed after pidfd acquisition"
+                        )
+                    if pidfd is not None and signal_error is None:
                         try:
                             _pidfd_signal_process_group(pidfd, signal.SIGKILL)
                         except ProcessLookupError:
@@ -1137,6 +1153,7 @@ class ManagedRuntimeLifecycle:
                             self.connection.commit()
                         if cursor.rowcount == 1:
                             self._guardian_pidfds.pop(record["id"], None)
+                            self._guardian_pidfd_identities.pop(record["id"], None)
                             control = self._guardian_control_sockets.pop(record["id"], None)
                             if control is not None:
                                 control.close()
@@ -1199,6 +1216,13 @@ class ManagedRuntimeLifecycle:
                 "guardian_pid", "guardian_start_ticks",
                 "guardian_exe_device", "guardian_exe_inode",
             )):
+                with self.lock:
+                    self.connection.execute(
+                        "UPDATE managed_runtimes SET status='recovery_required',updated_at=?,error=? WHERE id=?",
+                        (_now(), "Persisted guardian identity changed after pidfd acquisition; no signal was sent.",
+                         runtime_id),
+                    )
+                    self.connection.commit()
                 raise RuntimeError("persisted guardian identity changed after pidfd acquisition")
         if pidfd is None:
             try:
