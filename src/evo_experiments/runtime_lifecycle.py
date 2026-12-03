@@ -913,7 +913,7 @@ class ManagedRuntimeLifecycle:
             }
             if (not _verify_guardian(runtime_record, self.proc_root)
                     or not _verify_runtime_process(runtime_record, self.proc_root)):
-                raise RuntimeError("runtime exited or ownership changed before startup grace elapsed")
+                raise RuntimeError("runtime exited before startup grace elapsed or ownership changed")
             readiness_checked_at = _wait_for_readiness(
                 readiness_probe, runtime_record, self.proc_root
             )
@@ -1203,6 +1203,22 @@ class ManagedRuntimeLifecycle:
                 if self._health_monitors.get(runtime_id) is monitor:
                     self._health_monitors.pop(runtime_id, None)
         if record["status"] in TERMINAL:
+            pidfd = self._guardian_pidfds.pop(runtime_id, None)
+            self._guardian_pidfd_identities.pop(runtime_id, None)
+            if pidfd is not None:
+                try:
+                    os.close(pidfd)
+                except OSError:
+                    pass
+            control = self._guardian_control_sockets.pop(runtime_id, None)
+            if control is not None:
+                control.close()
+            guardian = self._guardians.pop(runtime_id, None)
+            if guardian is not None:
+                try:
+                    guardian.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    pass
             return _decode(row)
         if record["status"] not in {"starting", "running", "recovery_required"}:
             raise RuntimeError(
