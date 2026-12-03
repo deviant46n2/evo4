@@ -64,6 +64,19 @@ class ProtocolError(Exception):
         self.message = message[:200]
 
 
+def _pidfd_target_pid(fd):
+    """Read the target PID from Linux pidfd fdinfo; reject ordinary descriptors."""
+    try:
+        with open(f"/proc/self/fdinfo/{int(fd)}", "r", encoding="ascii") as handle:
+            for line in handle:
+                if line.startswith("Pid:"):
+                    value = int(line.split(":", 1)[1].strip())
+                    return value if value > 0 else None
+    except (OSError, ValueError):
+        return None
+    return None
+
+
 def _proc_start_ticks(pid, proc_root=PROC_ROOT):
     """Return /proc/<pid>/stat starttime clock ticks for pid."""
     with open(os.path.join(proc_root, str(pid), "stat"), "r") as handle:
@@ -259,6 +272,11 @@ def main(argv=None):
             transfer = _decode_message(data)
             if transfer["type"] != TYPE_PIDFD_TRANSFER:
                 raise ProtocolError("unexpected_message", "expected supervisor pidfd transfer")
+            if _pidfd_target_pid(fds[0]) != os.getppid():
+                raise ProtocolError(
+                    "invalid_supervisor_pidfd",
+                    "descriptor is not a pidfd for the guardian's parent",
+                )
         except ProtocolError as exc:
             _close_fds(fds)
             _send_error(sock, exc.code, exc.message)
