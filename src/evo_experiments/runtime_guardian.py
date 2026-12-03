@@ -353,7 +353,17 @@ def main(argv=None):
                     # Control-channel EOF => supervisor loss.
                     return _on_supervisor_loss(self_pidfd, sup_pidfd, sock, workload)
     finally:
-        _terminate_process(workload)
+        # Once a workload has been launched, every abnormal guardian exit must
+        # clean the entire group. Direct-child termination is insufficient:
+        # descendants may already have been forked.
+        if workload is not None:
+            err = _group_kill(self_pidfd)
+            if err is not None:
+                _send_error(sock, "group_signal_failed", repr(err))
+                _close_fd(sup_pidfd)
+                _close_socket(sock)
+                while True:
+                    signal.pause()
         _close_fd(sup_pidfd)
         _close_fd(self_pidfd)
         _close_socket(sock)
