@@ -447,8 +447,10 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
-        with patch("evo_experiments.runtime_lifecycle._verify_guardian", return_value=True), \\
-             patch("evo_experiments.runtime_lifecycle._verify_runtime_process", return_value=True):
+        with (
+            patch("evo_experiments.runtime_lifecycle._verify_guardian", return_value=True),
+            patch("evo_experiments.runtime_lifecycle._verify_runtime_process", return_value=True),
+        ):
             started = time.monotonic()
             with self.assertRaisesRegex(RuntimeError, "60-second deadline"):
                 _wait_for_readiness(
