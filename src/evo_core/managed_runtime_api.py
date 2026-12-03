@@ -288,9 +288,13 @@ def build_managed_runtime_router(connection, lock):
     @router.post("/api/v1/hardware/managed-runtimes/recover")
     def managed_runtime_recover():
         with lock:
+            # Retry durable reservation reconciliation on explicit operator
+            # recovery, not only once at API startup. This resolves prior
+            # release-backend failures without guessing process ownership.
+            current_reconciliation = reconcile_runtime_reservations(connection)
             return {
                 "results": service.recover(), "items": service.list(),
-                "reservation_reconciliation": reservation_reconciliation,
+                "reservation_reconciliation": current_reconciliation,
             }
 
     return router
