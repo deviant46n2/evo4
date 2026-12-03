@@ -643,8 +643,11 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
     def test_early_exit_does_not_use_numeric_group_signaling(self):
         from evo_experiments import runtime_lifecycle as lifecycle_module
 
+        from evo_experiments import runtime_lifecycle as lifecycle_module
+        original_pidfd_signal = lifecycle_module._pidfd_signal_process_group
         with patch(
-            "evo_experiments.runtime_lifecycle._pidfd_signal_process_group"
+            "evo_experiments.runtime_lifecycle._pidfd_signal_process_group",
+            side_effect=original_pidfd_signal,
         ) as pidfd_signal, patch(
             "evo_experiments.runtime_lifecycle.os.killpg"
         ) as numeric_signal:
