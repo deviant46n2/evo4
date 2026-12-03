@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from evo_experiments.intelligence import kv_cache_estimate_for_profile
 from evo_experiments.monitor import sample_nvidia_smi
 from evo_experiments.runtime_lifecycle import (
-    ManagedRuntimeLifecycle, _safe_argv, initialize_runtime_lifecycle,
+    ManagedRuntimeLifecycle, _safe_argv, _validate_readiness_probe, initialize_runtime_lifecycle,
 )
 from evo_experiments.scheduler import (
     reserve_runtime_resources, release_runtime_resources, list_runtime_reservations,
@@ -143,6 +143,10 @@ def build_managed_runtime_router(connection, lock):
             {"type": "llama_cpp_http", "port": profile["readiness_probe_port"]}
             if profile.get("readiness_probe_port") is not None else None
         )
+        try:
+            readiness_probe = _validate_readiness_probe(argv, readiness_probe)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         fingerprint_payload = {
             "name": payload.name.strip(), "argv": argv,
             "working_directory": str(directory.resolve()),
