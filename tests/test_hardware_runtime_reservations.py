@@ -108,7 +108,6 @@ class ManagedRuntimeReservationTests(unittest.TestCase):
 
 
     def _insert_runtime_record(self, runtime_id, status, stopped_at=None):
-        initialize_runtime_lifecycle(self.db)
         stamp = datetime.now(timezone.utc).isoformat()
         self.db.execute(
             """INSERT INTO managed_runtimes
@@ -140,6 +139,7 @@ class ManagedRuntimeReservationTests(unittest.TestCase):
             {"estimated_vram_mib": 1000, "estimated_ram_mib": 512},
             self.sample,
         )
+        initialize_runtime_lifecycle(self.db)
         self._insert_runtime_record(
             "verified-terminal", "stopped",
             datetime.now(timezone.utc).isoformat(),
@@ -158,6 +158,7 @@ class ManagedRuntimeReservationTests(unittest.TestCase):
         self.assertEqual([row["runtime_id"] for row in active], ["failed-without-proof"])
 
     def test_reconciliation_retains_starting_and_recovery_required_reservations(self):
+        initialize_runtime_lifecycle(self.db)
         for runtime_id, status in (
             ("starting-runtime", "starting"),
             ("uncertain-runtime", "recovery_required"),
