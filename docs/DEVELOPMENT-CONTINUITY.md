@@ -34,7 +34,7 @@ If documents conflict, follow this hierarchy and reconcile dependent documents i
 ## Current repository state
 
 - Repository: `deviant46n2/evo4`.
-- Current development branch: `feature/managed-runtime-lifecycle-v1`. Latest source-validation commit: `6b7b403877a77f176b73689b4f42f03e6ab69c82`. This documentation alignment advanced the branch to `d5b50d324a3e57041ce55d988b5d9ed9c0bbf3f6`; verify the actual branch and HEAD before every subsequent implementation handoff. Multiple independent work branches exist; never infer the user's local checkout from the GitHub integration branch.
+- Current development branch: `feature/managed-runtime-lifecycle-v1`. Latest source-validation commit: `6b7b403877a77f176b73689b4f42f03e6ab69c82`. Roadmap/architecture/README alignment advanced the branch through documentation commits to `8b64dad754d1970b7231f4fcfd0787f1c56d11e1`; verify the actual branch and HEAD before every subsequent implementation handoff. Multiple independent work branches exist; never infer the user's local checkout from the GitHub integration branch.
 - Original local checkout preservation invariant: branch `local-demo-ready-v1`, HEAD `a8ab59324caceab5b6fb2e5c674276c5ba96d072`; do not modify or clean it unless explicitly authorized.
 - Preserve all existing worktrees and uncommitted changes. Never use destructive Git cleanup/reset operations.
 - Phase 2 isolation was accepted 2026-11-24.
