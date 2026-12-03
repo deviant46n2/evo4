@@ -1057,17 +1057,12 @@ class ManagedRuntimeLifecycle:
         if row is None:
             raise KeyError("managed runtime not found")
         record = dict(row)
-        # A different lifecycle-service instance may already have made this
-        # runtime terminal. Drain this instance's observer even on the
-        # idempotent terminal-stop path, before returning to its caller.
         with self._health_monitor_lock:
             monitor = self._health_monitors.get(runtime_id)
         if monitor is not None:
             monitor[0].set()
             if monitor[1] is not threading.current_thread():
                 monitor[1].join()
-            # Keep the handle discoverable until the thread has actually
-            # returned, so concurrent service-wide shutdown can still drain it.
             with self._health_monitor_lock:
                 if self._health_monitors.get(runtime_id) is monitor:
                     self._health_monitors.pop(runtime_id, None)
@@ -1075,17 +1070,24 @@ class ManagedRuntimeLifecycle:
             return _decode(row)
         if record["status"] not in {"starting", "running", "recovery_required"}:
             raise RuntimeError(
-                "runtime lifecycle transition is already in progress; "
-                "refresh its status before retrying stop"
+                "runtime lifecycle transition is already in progress; refresh its status"
             )
-        if not _verify_guardian(record, self.proc_root):
-            with self.lock:
-                self.connection.execute(
-                    "UPDATE managed_runtimes SET status='recovery_required',updated_at=?,error=? WHERE id=?",
-                    (_now(), "Guardian identity could not be verified; no process signal was sent.", runtime_id),
-                )
-                self.connection.commit()
-            raise RuntimeError("runtime ownership is uncertain; no process signal was sent")
+
+        pidfd = self._guardian_pidfds.get(runtime_id)
+        if pidfd is None:
+            try:
+                pidfd = _open_verified_guardian_pidfd(record, self.proc_root)
+            except (OSError, RuntimeError, ValueError) as exc:
+                with self.lock:
+                    self.connection.execute(
+                        "UPDATE managed_runtimes SET status='recovery_required',updated_at=?,error=? WHERE id=?",
+                        (_now(), "Guardian pidfd ownership could not be verified: " +
+                         type(exc).__name__, runtime_id),
+                    )
+                    self.connection.commit()
+                raise RuntimeError("runtime ownership is uncertain; no process signal was sent") from exc
+            self._guardian_pidfds[runtime_id] = pidfd
+
         group_id = int(record["process_group_id"] or record["guardian_pid"])
         with self.lock:
             cursor = self.connection.execute(
@@ -1095,59 +1097,44 @@ class ManagedRuntimeLifecycle:
             )
             self.connection.commit()
         if cursor.rowcount != 1:
-            raise RuntimeError(
-                "runtime state changed concurrently; no stop signal was sent"
-            )
-        # Re-verify immediately before each group signal. The persistent guardian
-        # keeps the PGID allocated while this identity remains valid.
-        if not _verify_guardian(record, self.proc_root):
-            with self.lock:
-                self.connection.execute(
-                    "UPDATE managed_runtimes SET status='recovery_required',updated_at=?,error=? WHERE id=?",
-                    (_now(), "Guardian identity changed before stop; no process signal was sent.", runtime_id),
-                )
-                self.connection.commit()
-            raise RuntimeError("runtime guardian identity changed before stop; no signal was sent")
+            raise RuntimeError("runtime state changed concurrently; no stop signal was sent")
+
+        signal_error = None
         try:
-            os.killpg(group_id, signal.SIGTERM)
+            _pidfd_signal_process_group(pidfd, signal.SIGTERM)
         except ProcessLookupError:
             pass
-        deadline = time.monotonic() + max(0.1, min(float(grace_seconds), 10.0))
-        while time.monotonic() < deadline:
-            if not _verify_guardian(record, self.proc_root):
-                break
-            time.sleep(0.05)
-        # The guardian identity is checked again immediately before SIGKILL.
-        if _verify_guardian(record, self.proc_root):
+        except (OSError, RuntimeError) as exc:
+            signal_error = exc
+
+        if signal_error is None:
+            deadline = time.monotonic() + max(0.1, min(float(grace_seconds), 10.0))
+            while time.monotonic() < deadline:
+                time.sleep(0.05)
             try:
-                os.killpg(group_id, signal.SIGKILL)
+                _pidfd_signal_process_group(pidfd, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-        else:
-            with self.lock:
-                self.connection.execute(
-                    "UPDATE managed_runtimes SET status='recovery_required',updated_at=?,error=? WHERE id=?",
-                    (_now(), "Guardian identity changed during stop; remaining processes were not signalled.", runtime_id),
-                )
-                self.connection.commit()
-            raise RuntimeError("guardian identity changed during stop; ownership is uncertain")
-        guardian = self._guardians.pop(runtime_id, None)
-        child = self._children.pop(runtime_id, None)
+            except (OSError, RuntimeError) as exc:
+                signal_error = exc
+
+        guardian = self._guardians.get(runtime_id)
         wait_errors = []
-        for label, handle in (("runtime", child), ("guardian", guardian)):
-            if handle is None:
-                continue
+        if guardian is not None and signal_error is None:
             try:
-                handle.wait(timeout=3)
+                guardian.wait(timeout=3)
             except subprocess.TimeoutExpired:
-                wait_errors.append(label + " process did not exit within the reap timeout")
+                wait_errors.append("guardian process did not exit within the reap timeout")
+
         remaining = _live_group_members(group_id, self.proc_root)
         stamp = _now()
         if remaining is None or remaining:
-            detail = ("Could not inspect the managed process group after SIGKILL."
+            detail = ("Could not inspect the managed process group after pidfd signaling."
                       if remaining is None else
-                      "Processes remain in the managed group after SIGKILL: " +
+                      "Processes remain in the managed group after pidfd signaling: " +
                       ", ".join(str(pid) for pid in remaining[:20]))
+            if signal_error is not None:
+                detail += " Group signal failed: " + type(signal_error).__name__
             if wait_errors:
                 detail += " " + "; ".join(wait_errors)
             with self.lock:
@@ -1157,18 +1144,29 @@ class ManagedRuntimeLifecycle:
                 )
                 self.connection.commit()
             raise RuntimeError("managed process group did not fully terminate; recovery is required")
+
         with self.lock:
             self.connection.execute(
                 "UPDATE managed_runtimes SET status='stopped',updated_at=?,stopped_at=?,error='' WHERE id=?",
                 (stamp, stamp, runtime_id),
             )
             self.connection.commit()
+
+        self._guardians.pop(runtime_id, None)
+        self._children.pop(runtime_id, None)
+        self._guardian_pidfds.pop(runtime_id, None)
+        control_sock = self._guardian_control_sockets.pop(runtime_id, None)
+        if control_sock is not None:
+            control_sock.close()
+        try:
+            os.close(pidfd)
+        except OSError:
+            pass
+
         if self.release_resources is not None:
             try:
                 self.release_resources(runtime_id, verified_stopped=True)
             except Exception as exc:
-                # The process group is confirmed empty; retaining an unreleased
-                # reservation is conservative and can be reconciled separately.
                 with self.lock:
                     self.connection.execute(
                         "UPDATE managed_runtimes SET error=? WHERE id=? AND status='stopped'",
