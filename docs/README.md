@@ -16,18 +16,18 @@ If two documents disagree, follow the authority listed above and correct the dep
 
 ## Active subsystem references
 
-- **Product and interface:** [Product redesign plan](PRODUCT-REDESIGN-PLAN.md), [UI/UX interaction specification](UI-UX-INTERACTION-SPEC.md).
+- **Product and interface:** [Product redesign plan](PRODUCT-REDESIGN-PLAN.md), [UI/UX interaction specification](UI-UX-INTERACTION-SPEC.md). Detailed historical implementation notes are archived.
 - **Projects, workspaces, and isolation:** [Platform Registry specification](PLATFORM-REGISTRY-V1-SPEC.md), [isolated workspaces](TASK-ISOLATED-WORKSPACES-V1.md), [Registry implementation design](PLATFORM-REGISTRY-V1-IMPLEMENTATION-DESIGN.md).
 - **Execution and agents:** [Background agent execution](BACKGROUND-AGENT-EXECUTION.md), [agent orchestration](AGENT-ORCHESTRATION.md), [development control plane](DEVELOPMENT-CONTROL-PLANE.md).
-- **Hardware and runtimes:** [Hardware intelligence](HARDWARE-INTELLIGENCE.md), [managed runtime lifecycle](MANAGED-RUNTIME-LIFECYCLE.md), [pidfd guardian ownership](MANAGED-RUNTIME-PIDFD-OWNERSHIP.md).
+- **Hardware and runtimes:** [Hardware intelligence](HARDWARE-INTELLIGENCE.md), [managed runtime lifecycle](MANAGED-RUNTIME-LIFECYCLE.md), [pidfd guardian ownership](MANAGED-RUNTIME-PIDFD-OWNERSHIP.md). The version-by-version hardware implementation log is archived.
 - **Memory and experiments:** [Learning and memory](LEARNING-AND-MEMORY.md), [experiment protocol](EXPERIMENT-PROTOCOL.md), [experimental integrity](EXPERIMENTAL-INTEGRITY.md).
 - **External software evaluation:** [Open-source adoption register](OPEN-SOURCE-ADOPTION-REGISTER.md).
 
 Subsystem references explain contracts and implementation details. Check the source and the roadmap before treating a described behavior as currently implemented or accepted.
 
-## Review and historical records
+## Historical plans and review records
 
-The following documents preserve bounded assessments, implementation plans, or review history. They are evidence about a particular scope and baseline, not evergreen product specifications:
+The following documents preserve bounded assessments, approved design decisions, or implementation history. They are useful for provenance but are not live task lists or evergreen product specifications:
 
 - ARCHITECTURE-READINESS-REVIEW.md
 - PHASE-3-TECHNICAL-PLAN.md
@@ -35,8 +35,10 @@ The following documents preserve bounded assessments, implementation plans, or r
 - PHASE-3.1-CONTRACT-PROPOSAL.md
 - PHASE-4-COOPERATIVE-EXPERIMENT-DESIGN.md
 - PLATFORM-REGISTRY-V1-IMPLEMENTATION-PLAN.md
+- PLATFORM-REGISTRY-V1-IMPLEMENTATION-DESIGN.md
 - HARDENING-CONTEXT-VALIDATION.md
 - GEMINI-AUDIT-LEDGER.md
+- [Archived implementation records](archive/README.md)
 
 The OPEN-SOURCE-ADOPTION-REGISTER is an active decision register; individual entries may be historical.
 
