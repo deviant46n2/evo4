@@ -397,16 +397,16 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             executable = Path(directory) / "llama-server"
             executable.write_text(
-                "#!" + sys.executable + "\\n"
-                "from http.server import BaseHTTPRequestHandler, HTTPServer\\n"
-                "import sys\\n"
-                "class Handler(BaseHTTPRequestHandler):\\n"
-                " def do_GET(self):\\n"
-                "  self.send_response(200 if self.path == '/health' else 404)\\n"
-                "  self.end_headers()\\n"
-                "  self.wfile.write(b'{\\\"status\\\":\\\"ok\\\"}')\\n"
-                " def log_message(self, *args): pass\\n"
-                "HTTPServer(('127.0.0.1', int(sys.argv[4])), Handler).serve_forever()\\n",
+                "#!" + sys.executable + "\n"
+                "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
+                "import sys\n"
+                "class Handler(BaseHTTPRequestHandler):\n"
+                " def do_GET(self):\n"
+                "  self.send_response(200 if self.path == '/health' else 404)\n"
+                "  self.end_headers()\n"
+                "  self.wfile.write(b'ok')\n"
+                " def log_message(self, *args): pass\n"
+                "HTTPServer(('127.0.0.1', int(sys.argv[4])), Handler).serve_forever()\n",
                 encoding="utf-8",
             )
             executable.chmod(0o755)
