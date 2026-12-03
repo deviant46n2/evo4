@@ -21,6 +21,14 @@ from evo_experiments.scheduler import (
 
 MAX_PENDING_PROPOSALS = 100
 
+def _profile_fingerprint(profile):
+    encoded = json.dumps(
+        profile, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+
 
 class RuntimeLaunchProposal(BaseModel):
     name: str = Field(min_length=1, max_length=120)
@@ -178,6 +186,7 @@ def build_managed_runtime_router(connection, lock):
             "working_directory": str(directory.resolve()),
             "profile_id": payload.profile_id,
             "profile_updated_at": profile.get("updated_at"),
+            "profile_fingerprint": _profile_fingerprint(profile),
             "resource_estimates": estimates,
             "readiness_probe": readiness_probe,
             "kv_cache_placement": placement,
@@ -243,9 +252,10 @@ def build_managed_runtime_router(connection, lock):
             raise HTTPException(status_code=409, detail="Runtime proposal integrity check failed")
         with lock:
             row = connection.execute(
-                "SELECT updated_at FROM runtime_profiles WHERE id=?", (spec["profile_id"],)
+                "SELECT * FROM runtime_profiles WHERE id=?", (spec["profile_id"],)
             ).fetchone()
-        if row is None or row["updated_at"] != spec["profile_updated_at"]:
+        if (row is None or row["updated_at"] != spec["profile_updated_at"]
+                or _profile_fingerprint(dict(row)) != spec["profile_fingerprint"]):
             raise HTTPException(status_code=409, detail="Runtime profile changed after proposal; review a new proposal")
         try:
             approval_evidence = {
