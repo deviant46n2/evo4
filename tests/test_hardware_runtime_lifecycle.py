@@ -264,6 +264,73 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         stopped = self.service.stop(record["id"], grace_seconds=0.1)
         self.assertEqual(stopped["status"], "stopped")
 
+    def test_concurrent_stop_is_compare_and_set_and_signals_once(self):
+        from evo_experiments import runtime_lifecycle as lifecycle_module
+
+        releases = []
+        service = ManagedRuntimeLifecycle(
+            self.db,
+            startup_grace_seconds=0.1,
+            reserve_resources=lambda *_args: {"reserved": True},
+            release_resources=lambda runtime_id, verified_stopped=False: releases.append(
+                (runtime_id, verified_stopped)
+            ),
+        )
+        record = service.create(
+            "concurrent stop",
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            str(Path.cwd().resolve()), authorized=True,
+        )
+        self.created.append(record["id"])
+        service.close_health_monitors()
+
+        original_verify = lifecycle_module._verify_guardian
+        initial_checks = threading.Barrier(2)
+        check_lock = threading.Lock()
+        check_count = 0
+
+        def synchronized_verify(*args, **kwargs):
+            nonlocal check_count
+            with check_lock:
+                check_count += 1
+                current = check_count
+            if current <= 2:
+                initial_checks.wait(timeout=3)
+            return original_verify(*args, **kwargs)
+
+        outcomes = []
+        outcome_lock = threading.Lock()
+
+        def stop_runtime():
+            try:
+                result = service.stop(record["id"], grace_seconds=0.1)
+                value = ("stopped", result["status"])
+            except Exception as exc:
+                value = ("error", str(exc))
+            with outcome_lock:
+                outcomes.append(value)
+
+        with patch(
+            "evo_experiments.runtime_lifecycle._verify_guardian",
+            side_effect=synchronized_verify,
+        ):
+            workers = [threading.Thread(target=stop_runtime) for _ in range(2)]
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join(timeout=5)
+                self.assertFalse(worker.is_alive(), "concurrent stop did not finish")
+
+        self.assertEqual(sum(1 for kind, value in outcomes if kind == "stopped"), 1)
+        self.assertEqual(sum(1 for kind, value in outcomes if kind == "error"), 1)
+        self.assertTrue(
+            any("changed concurrently" in value for kind, value in outcomes if kind == "error"),
+            outcomes,
+        )
+        self.assertEqual(service.get(record["id"])["status"], "stopped")
+        self.assertEqual(releases, [(record["id"], True)])
+        service.close_health_monitors()
+
     def test_stop_terminates_descendants_in_managed_group(self):
         with tempfile.TemporaryDirectory() as directory:
             pid_file = Path(directory) / "grandchild.pid"
