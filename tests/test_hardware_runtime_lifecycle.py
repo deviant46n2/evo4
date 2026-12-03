@@ -248,6 +248,10 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         )
         self.db.commit()
 
+        # Exercise the real API startup ordering: schema initialization must
+        # preserve starting so startup-only recovery can stop the owned group.
+        initialize_runtime_lifecycle(self.db)
+        self.assertEqual(self.service.get(record["id"])["status"], "starting")
         recovered_service = ManagedRuntimeLifecycle(self.db)
         results = recovered_service.recover(include_starting=True)
         self.assertEqual(results, [{"id": record["id"], "status": "stopped"}])
@@ -276,6 +280,10 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         )
         self.db.commit()
 
+        # Schema initialization must not rewrite this row before startup-only
+        # recovery can prove that no guardian or workload was ever persisted.
+        initialize_runtime_lifecycle(self.db)
+        self.assertEqual(service.get(runtime_id)["status"], "starting")
         results = service.recover(include_starting=True)
         current = service.get(runtime_id)
         self.assertEqual(results, [{"id": runtime_id, "status": "failed"}])
