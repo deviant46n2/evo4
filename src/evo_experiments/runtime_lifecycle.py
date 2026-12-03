@@ -498,12 +498,6 @@ class ManagedRuntimeLifecycle:
                             "guardian_exe_device", "guardian_exe_inode",
                         )
                     }
-                    self._guardian_pidfd_identities[record["id"]] = {
-                        key: record[key] for key in (
-                            "guardian_pid", "guardian_start_ticks",
-                            "guardian_exe_device", "guardian_exe_inode",
-                        )
-                    }
                 except (OSError, RuntimeError, ValueError):
                     guardian_valid = False
             runtime_valid = guardian_valid and _verify_runtime_process(record, self.proc_root)
@@ -544,6 +538,12 @@ class ManagedRuntimeLifecycle:
                     if cursor.rowcount == 1:
                         self._guardian_pidfds.pop(runtime_id, None)
                         self._guardian_pidfd_identities.pop(runtime_id, None)
+                        guardian = self._guardians.pop(runtime_id, None)
+                        if guardian is not None:
+                            try:
+                                guardian.wait(timeout=1)
+                            except subprocess.TimeoutExpired:
+                                pass
                         control = self._guardian_control_sockets.pop(runtime_id, None)
                         if control is not None:
                             control.close()
@@ -1154,6 +1154,12 @@ class ManagedRuntimeLifecycle:
                         if cursor.rowcount == 1:
                             self._guardian_pidfds.pop(record["id"], None)
                             self._guardian_pidfd_identities.pop(record["id"], None)
+                            guardian = self._guardians.pop(record["id"], None)
+                            if guardian is not None:
+                                try:
+                                    guardian.wait(timeout=1)
+                                except subprocess.TimeoutExpired:
+                                    pass
                             control = self._guardian_control_sockets.pop(record["id"], None)
                             if control is not None:
                                 control.close()
