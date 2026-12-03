@@ -1009,11 +1009,11 @@ class ManagedRuntimeLifecycle:
                         str(pid) for pid in remaining[:20])
             stamp = _now()
             with self.lock:
-                self.connection.execute(
+                cursor = self.connection.execute(
                     """UPDATE managed_runtimes SET status=?,pid=?,process_start_ticks=?,
                        process_group_id=?,guardian_pid=?,guardian_start_ticks=?,
                        guardian_exe_device=?,guardian_exe_inode=?,updated_at=?,stopped_at=?,error=?,
-                       readiness_status=? WHERE id=?""",
+                       readiness_status=? WHERE id=? AND status='starting'""",
                     (status, child_pid,
                      child_stat["start_ticks"] if child_stat is not None else None,
                      group_id,
@@ -1024,6 +1024,17 @@ class ManagedRuntimeLifecycle:
                      stamp, stamp if cleanup_verified else None, detail[:500],
                      "failed" if readiness_probe is not None else "not_configured", runtime_id),
                 )
+                if cursor.rowcount != 1:
+                    # A concurrent explicit stop may have completed while
+                    # startup/readiness was unwinding. Its terminal row is
+                    # stronger evidence than this stale exception path.
+                    current = self.connection.execute(
+                        "SELECT status,stopped_at FROM managed_runtimes WHERE id=?",
+                        (runtime_id,),
+                    ).fetchone()
+                    if (current is not None and current["status"] in TERMINAL
+                            and current["stopped_at"]):
+                        cleanup_verified = True
                 self.connection.commit()
             if cleanup_verified:
                 if guardian_pidfd is not None:
