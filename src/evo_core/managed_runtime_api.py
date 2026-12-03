@@ -39,12 +39,6 @@ class RuntimeLaunchConfirmation(BaseModel):
 def build_managed_runtime_router(connection, lock):
     router = APIRouter()
     initialize_runtime_lifecycle(connection)
-    # Reconcile only reservations whose durable evidence proves no process
-    # could have been launched, or whose runtime already has verified terminal
-    # cleanup. Running/recovery-required reservations remain held.
-    with lock:
-        reservation_reconciliation = reconcile_runtime_reservations(connection)
-
     def reserve(runtime_id, estimates, profile_id):
         try:
             sample = sample_nvidia_smi()
@@ -66,8 +60,11 @@ def build_managed_runtime_router(connection, lock):
         connection, lock=lock, reserve_resources=reserve,
         release_resources=release,
     )
+    # Resolve interrupted startup rows before reconciling reservations.
+    # This runs during router construction, before launch requests are served.
     with lock:
-        service.recover()
+        startup_recovery = service.recover(include_starting=True)
+        reservation_reconciliation = reconcile_runtime_reservations(connection)
 
     # Drain read-only health observers before the application closes the shared
     # lab database. Managed child processes and their durable guardians survive.
@@ -288,12 +285,12 @@ def build_managed_runtime_router(connection, lock):
     @router.post("/api/v1/hardware/managed-runtimes/recover")
     def managed_runtime_recover():
         with lock:
-            # Retry durable reservation reconciliation on explicit operator
-            # recovery, not only once at API startup. This resolves prior
-            # release-backend failures without guessing process ownership.
+            # Recover previously uncertain runtimes first; only then reconcile
+            # reservations from the resulting durable terminal evidence.
+            recovery_results = service.recover()
             current_reconciliation = reconcile_runtime_reservations(connection)
             return {
-                "results": service.recover(), "items": service.list(),
+                "results": recovery_results, "items": service.list(),
                 "reservation_reconciliation": current_reconciliation,
             }
 
