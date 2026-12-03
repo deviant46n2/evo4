@@ -331,6 +331,46 @@ class HardwareApiTests(unittest.TestCase):
             self._route("/api/v1/hardware/managed-runtimes", "GET")()["resource_reservations"], []
         )
 
+    def test_managed_runtime_proposal_rejects_profile_change_with_same_timestamp(self):
+        from evo_core.managed_runtime_api import RuntimeLaunchProposal, RuntimeLaunchConfirmation
+        from fastapi import HTTPException
+        profile = self._route("/api/v1/hardware/profiles", "POST")(RuntimeProfileInput(
+            name="Same timestamp profile", model="test model", runtime="llama.cpp",
+            context_size=2048, layers=8, kv_heads=4, head_dim=64,
+            resident_vram_mib=100, estimated_ram_mib=512,
+            executable_path=sys.executable,
+            allowed_arguments=["-c", "import time; time.sleep(60)"],
+        ))
+        proposal = self._route(
+            "/api/v1/hardware/managed-runtimes/proposals", "POST"
+        )(RuntimeLaunchProposal(
+            name="Stale profile proposal",
+            working_directory=str(Path(self.temp.name).resolve()),
+            profile_id=profile["id"],
+        ))
+
+        # SQLite CURRENT_TIMESTAMP has one-second resolution. Model a profile
+        # edit in the same second by changing a launch-relevant field while
+        # preserving updated_at exactly.
+        with self.app.state.lab_db.lock:
+            self.app.state.lab_db.connection.execute(
+                "UPDATE runtime_profiles SET context_size=?, updated_at=? WHERE id=?",
+                (4096, profile["updated_at"], profile["id"]),
+            )
+            self.app.state.lab_db.connection.commit()
+
+        confirm = self._route(
+            "/api/v1/hardware/managed-runtimes/confirm", "POST"
+        )
+        with self.assertRaises(HTTPException) as raised:
+            confirm(RuntimeLaunchConfirmation(
+                proposal_id=proposal["proposal_id"], approved=True,
+            ))
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(
+            self._route("/api/v1/hardware/managed-runtimes", "GET")()["items"], []
+        )
+
     def test_managed_runtime_proposal_requires_profile_executable_policy(self):
         from evo_core.managed_runtime_api import RuntimeLaunchProposal
         from fastapi import HTTPException
