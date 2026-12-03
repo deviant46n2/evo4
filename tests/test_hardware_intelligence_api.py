@@ -35,6 +35,18 @@ class HardwareIntelligenceApiTests(unittest.TestCase):
         self.assertEqual(saved["estimated_cpu_cores"],2.5)
         self.assertEqual(self.routes[("/api/v1/hardware/profiles","GET")]()[0]["id"],saved["id"])
 
+    def test_profile_readiness_port_persists_and_validates(self):
+        saved = self.routes[("/api/v1/hardware/profiles", "POST")](
+            RuntimeProfileInput(name="llama readiness", readiness_probe_port=19000)
+        )
+        self.assertEqual(saved["readiness_probe_port"], 19000)
+        loaded = self.routes[("/api/v1/hardware/profiles", "GET")]()
+        self.assertEqual(loaded[0]["readiness_probe_port"], 19000)
+        with self.assertRaises(ValueError):
+            save_profile(self.app.state.lab_db.connection, {
+                "name": "invalid readiness port", "readiness_probe_port": 65536,
+            })
+
     def test_profile_cpu_estimate_validation_and_legacy_migration(self):
         with self.assertRaises(ValueError):
             save_profile(self.app.state.lab_db.connection, {"name":"invalid-cpu","estimated_cpu_cores":float("inf")})
