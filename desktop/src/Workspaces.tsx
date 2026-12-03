@@ -1693,7 +1693,7 @@ type RuntimeProfile = {
   context_size: number | null; layers: number | null; kv_heads: number | null; head_dim: number | null;
   key_bytes: number; value_bytes: number; resident_vram_mib: number | null; estimated_ram_mib: number | null; estimated_cpu_cores: number | null;
   gpu_layers: string; kv_cache_k: string; kv_cache_v: string;
-  batch_size: number | null; ubatch_size: number | null; notes: string;
+  batch_size: number | null; ubatch_size: number | null; readiness_probe_port: number | null; notes: string;
 };
 type GgufInspection = {
   format:string; version:number; tensor_count:number; file_size_bytes:number;
@@ -1730,7 +1730,7 @@ function RuntimeProfilesPanel() {
   const [form,setForm]=useState({
     name:"",model:"",model_file:"",runtime:"llama.cpp",executable_path:"",allowed_arguments:"",context_size:"",layers:"",
     kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",
-    kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",notes:"",
+    kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",readiness_probe_port:"",notes:"",
   });
   const [estimate,setEstimate]=useState<RuntimeProfileEstimate|null>(null);
   const [inspection,setInspection]=useState<GgufInspection|null>(null);
@@ -1747,7 +1747,7 @@ function RuntimeProfilesPanel() {
   function selectProfile(id:string) {
     setSelectedId(id);setEstimate(null);setInspection(null);setError("");
     const profile=profiles.find(item=>item.id===id);
-    if(!profile){setForm({name:"",model:"",model_file:"",runtime:"llama.cpp",executable_path:"",allowed_arguments:"",context_size:"",layers:"",kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",notes:""});return;}
+    if(!profile){setForm({name:"",model:"",model_file:"",runtime:"llama.cpp",executable_path:"",allowed_arguments:"",context_size:"",layers:"",kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",readiness_probe_port:"",notes:""});return;}
     setForm({
       name:profile.name,model:profile.model,model_file:profile.model_file,runtime:profile.runtime,
       executable_path:profile.executable_path||"",allowed_arguments:(profile.allowed_arguments||[]).join("\n"),
@@ -1759,7 +1759,7 @@ function RuntimeProfilesPanel() {
       estimated_cpu_cores:profile.estimated_cpu_cores==null?"":String(profile.estimated_cpu_cores),
       gpu_layers:profile.gpu_layers,kv_cache_k:profile.kv_cache_k,
       kv_cache_v:profile.kv_cache_v,batch_size:profile.batch_size==null?"":String(profile.batch_size),
-      ubatch_size:profile.ubatch_size==null?"":String(profile.ubatch_size),notes:profile.notes,
+      ubatch_size:profile.ubatch_size==null?"":String(profile.ubatch_size),readiness_probe_port:profile.readiness_probe_port==null?"":String(profile.readiness_probe_port),notes:profile.notes,
     });
   }
   function update<K extends keyof typeof form>(key:K,value:string) {
@@ -1776,7 +1776,7 @@ function RuntimeProfilesPanel() {
       resident_vram_mib:optionalNumber(form.resident_vram_mib),estimated_ram_mib:optionalNumber(form.estimated_ram_mib),
       estimated_cpu_cores:optionalNumber(form.estimated_cpu_cores),gpu_layers:form.gpu_layers,
       kv_cache_k:form.kv_cache_k,kv_cache_v:form.kv_cache_v,batch_size:optionalNumber(form.batch_size),
-      ubatch_size:optionalNumber(form.ubatch_size),notes:form.notes,
+      ubatch_size:optionalNumber(form.ubatch_size),readiness_probe_port:optionalNumber(form.readiness_probe_port),notes:form.notes,
     };
     if(Object.values(payload).some(value=>typeof value==="number"&&!Number.isFinite(value))) {
       setError("Numeric profile fields must contain valid numbers.");return;
@@ -1864,6 +1864,8 @@ function RuntimeProfilesPanel() {
       {projectionIssue&&<small className="workspace-error">{projectionIssue}</small>}
       {numeric("batch_size","Batch size")}
       {numeric("ubatch_size","Micro-batch size")}
+      <label>Optional llama.cpp readiness port<input type="number" min="1" max="65535" step="1" value={form.readiness_probe_port} disabled={busy} onChange={event=>update("readiness_probe_port",event.target.value)} placeholder="Blank = process-only startup check"/></label>
+      <small>When configured, Evo requires the approved executable to be llama-server with exactly --host 127.0.0.1 and the matching --port. It polls the fixed /health endpoint for up to 60 seconds; no arbitrary host, path, or shell probe is accepted.</small>
       <label className="scheduler-command">Notes<textarea value={form.notes} disabled={busy} onChange={event=>update("notes",event.target.value)} rows={2} maxLength={4000}/></label>
       <div className="inline-actions"><button type="submit" disabled={busy||!form.name.trim()}>{busy?"Saving…":selectedId?"Save profile":"Save new profile"}</button></div>
     </form>
@@ -1918,9 +1920,9 @@ function RuntimeProfilesPanel() {
   </section>;
 }
 
-type ManagedRuntimeRecord = {id:string;name:string;command:string;status:string;pid:number|null;updated_at:string;error:string};
+type ManagedRuntimeRecord = {id:string;name:string;command:string;status:string;pid:number|null;updated_at:string;error:string;readiness_status:string;readiness_checked_at:string|null;readiness_probe:{type:string;port:number}|Record<string,never>};
 type ManagedRuntimeList = {items:ManagedRuntimeRecord[];resource_reservations:Array<{runtime_id:string;estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null}>};
-type ManagedRuntimeProposal = {proposal_id:string;expires_at:string;name:string;command:string;executable_path:string;arguments:string[];working_directory:string;profile:{name:string;model:string;runtime:string};resource_estimates:{estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null};kv_cache_estimate_mib:number;limitations:string[]};
+type ManagedRuntimeProposal = {proposal_id:string;expires_at:string;name:string;command:string;executable_path:string;arguments:string[];working_directory:string;profile:{name:string;model:string;runtime:string};resource_estimates:{estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null};kv_cache_estimate_mib:number;readiness_probe:{type:string;port:number}|null;limitations:string[]};
 function ManagedRuntimePanel() {
   const [profiles,setProfiles]=useState<RuntimeProfile[]>([]);
   const [data,setData]=useState<ManagedRuntimeList|null>(null);
@@ -1963,6 +1965,7 @@ function ManagedRuntimePanel() {
       "\nVRAM estimate: "+mib(proposal.resource_estimates.estimated_vram_mib)+
       "\nRAM estimate: "+mib(proposal.resource_estimates.estimated_ram_mib)+
       "\nExecutable: "+proposal.executable_path+"\nArguments: "+(proposal.arguments.length?proposal.arguments.join(" · "):"(none)")+
+      (proposal.readiness_probe?"\nReadiness: HTTP GET http://127.0.0.1:"+proposal.readiness_probe.port+"/health (60-second deadline)":"\nReadiness: not configured; process survival only")+
       "\n\nEvo will create and own a dedicated process group. The workload cannot create a new session/process group. It will not attach to an existing server."
     ))return;
     setBusy(true);setError("");
@@ -2005,6 +2008,7 @@ function ManagedRuntimePanel() {
       <span>VRAM reservation: {mib(proposal.resource_estimates.estimated_vram_mib)} · RAM reservation: {mib(proposal.resource_estimates.estimated_ram_mib)} · KV cache: {mib(proposal.kv_cache_estimate_mib)}</span>
       <small>Executable: {proposal.executable_path}</small>
       <small>Exact arguments: {proposal.arguments.length?proposal.arguments.join(" · "):"(none)"}</small>
+      <small>Readiness: {proposal.readiness_probe?"Loopback /health on port "+proposal.readiness_probe.port+" · bounded 60-second startup deadline":"Not configured · process survival only"}</small>
       <small>Working directory: {proposal.working_directory}</small>
       <small>Proposal expires {new Date(proposal.expires_at).toLocaleTimeString()}. Fresh resource admission is checked again on confirmation.</small>
       {proposal.limitations.map((item,index)=><small key={index}>{item}</small>)}
@@ -2014,13 +2018,14 @@ function ManagedRuntimePanel() {
       const reservation=reservations.get(runtime.id);
       return <article className="scheduler-job" key={runtime.id}>
         <div className="record-top"><span className={"run-status "+runtime.status}>{runtime.status.replaceAll("_"," ")}</span><span>{runtime.command}</span><span>Updated {new Date(runtime.updated_at).toLocaleTimeString()}</span></div>
+        <small>Application readiness: {runtime.readiness_status==="ready"?"Ready (startup probe passed)":runtime.readiness_status==="checking"?"Checking startup health":runtime.readiness_status==="failed"?"Startup probe failed": "Not configured · process survival only"}{runtime.readiness_checked_at?" · checked "+new Date(runtime.readiness_checked_at).toLocaleTimeString():""}</small>
         <strong>{runtime.name}</strong>
         {reservation&&<small>Durable reservation · VRAM {mib(reservation.estimated_vram_mib)} · RAM {mib(reservation.estimated_ram_mib)} · CPU {reservation.estimated_cpu_cores==null?"not budgeted":reservation.estimated_cpu_cores+" cores"}</small>}
         {runtime.error&&<p className="failed-note">{runtime.error}</p>}
         {["running","recovery_required","stopping","starting"].includes(runtime.status)&&<div className="inline-actions"><button className="quiet-button danger" disabled={busy} onClick={()=>void stopRuntime(runtime)}>Stop owned runtime</button></div>}
       </article>;
     })}{!data?.items.length&&<div className="empty-state">No Evo-managed inference runtimes. External processes are not listed as managed or controllable here.</div>}</div>
-    <small>Reservations remain held while a runtime is starting, running, stopping, or requires recovery. Evo releases capacity only after verifying that the managed process group is empty. A running status confirms process survival, not model-server readiness.</small>
+    <small>Reservations remain held while a runtime is starting, running, stopping, or requires recovery. Evo releases capacity only after verifying that the managed process group is empty. Readiness is an opt-in startup check; it is not a continuous application-health guarantee.</small>
   </section>;
 }
 
