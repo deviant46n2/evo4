@@ -121,6 +121,48 @@ def _verify_runtime_process(record, proc_root="/proc"):
     return stat["state"] != "Z" and stat["pgrp"] == group_id and stat["start_ticks"] == start_ticks
 
 
+def _open_verified_guardian_pidfd(record, proc_root="/proc"):
+    """Open a pidfd only after proving the persisted guardian identity and session."""
+    if not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
+        raise RuntimeError("Linux pidfd process-group signaling is unavailable")
+    try:
+        pid = int(record["guardian_pid"])
+        expected_ticks = int(record["guardian_start_ticks"])
+        expected_device = int(record["guardian_exe_device"])
+        expected_inode = int(record["guardian_exe_inode"])
+        expected_group = int(record["process_group_id"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError("persisted guardian identity is incomplete") from exc
+    if pid <= 0 or expected_group != pid:
+        raise RuntimeError("persisted guardian process-group identity is invalid")
+    try:
+        pidfd = os.pidfd_open(pid, 0)
+    except OSError as exc:
+        raise RuntimeError("guardian pidfd could not be acquired") from exc
+    try:
+        stat = _proc_stat(pid, proc_root)
+        device, inode = _executable_identity(pid, proc_root)
+        if (stat["state"] == "Z" or stat["pgrp"] != pid
+                or stat["session"] != pid
+                or stat["start_ticks"] != expected_ticks
+                or device != expected_device or inode != expected_inode):
+            raise RuntimeError("guardian identity or session could not be verified")
+        return pidfd
+    except BaseException:
+        try:
+            os.close(pidfd)
+        except OSError:
+            pass
+        raise
+
+
+def _pidfd_signal_process_group(pidfd, sig):
+    """Signal the pidfd-anchored process group; never fall back to numeric IDs."""
+    if not hasattr(signal, "pidfd_send_signal"):
+        raise RuntimeError("signal.pidfd_send_signal is unavailable")
+    signal.pidfd_send_signal(pidfd, sig, None, 4)
+
+
 def _verify_guardian(record, proc_root="/proc"):
     try:
         current = _guardian_identity(record["guardian_pid"], proc_root)
