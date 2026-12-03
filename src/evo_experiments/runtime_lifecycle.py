@@ -1034,7 +1034,7 @@ class ManagedRuntimeLifecycle:
                 if guardian_pidfd is not None:
                     self._guardian_pidfds[runtime_id] = guardian_pidfd
                     if identity is not None:
-                        self._guardian_pidfd_identities[runtime_id] = dict(identity)
+                        self._guardian_pidfd_identities[runtime_id] = {**identity, "process_group_id": guardian.pid}
             raise
 
     def recover(self, include_starting=False):
