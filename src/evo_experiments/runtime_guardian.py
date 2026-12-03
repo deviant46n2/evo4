@@ -72,14 +72,30 @@ def _proc_start_ticks(pid, proc_root=PROC_ROOT):
     return int(fields[13])
 
 
+def _close_fds(fds):
+    """Close every descriptor received with SCM_RIGHTS."""
+    for fd in fds:
+        _close_fd(fd)
+
+
 def _recv_packet(sock, max_size=MAX_MESSAGE_SIZE):
-    """Receive one SOCK_SEQPACKET packet, returning (payload, fds)."""
-    data, ancdata, _flags, _addr = sock.recvmsg(max_size, socket.CMSG_SPACE(4 * 16))
+    """Receive one bounded packet; reject truncation without leaking FDs."""
+    data, ancdata, flags, _addr = sock.recvmsg(
+        max_size, socket.CMSG_SPACE(struct.calcsize("i") * 16)
+    )
     fds = []
     for level, ctype, cdata in ancdata:
         if level == socket.SOL_SOCKET and ctype == socket.SCM_RIGHTS:
-            count = len(cdata) // 4
-            fds.extend(struct.unpack("i" * count, cdata[:count * 4]))
+            usable = len(cdata) - (len(cdata) % struct.calcsize("i"))
+            if usable:
+                fds.extend(struct.unpack("i" * (usable // struct.calcsize("i")),
+                                         cdata[:usable]))
+    if flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC):
+        _close_fds(fds)
+        raise ProtocolError("truncated_packet")
+    if len(data) > max_size:
+        _close_fds(fds)
+        raise ProtocolError("message_size")
     return data, fds
 
 
@@ -218,26 +234,49 @@ def main(argv=None):
         sock = socket.fromfd(control_fd, socket.AF_UNIX, socket.SOCK_SEQPACKET)
 
         # First message: exactly one supervisor pidfd via SCM_RIGHTS.
-        data, fds = _recv_packet(sock)
+        try:
+            data, fds = _recv_packet(sock)
+        except ProtocolError as exc:
+            _send_error(sock, exc.code, exc.message)
+            return 4
         if len(fds) != 1:
+            _close_fds(fds)
             _send_error(sock, "descriptor_count", "expected exactly one supervisor pidfd")
             return 4
         try:
             transfer = _decode_message(data)
+            if transfer["type"] != TYPE_PIDFD_TRANSFER:
+                raise ProtocolError("unexpected_message", "expected supervisor pidfd transfer")
         except ProtocolError as exc:
+            _close_fds(fds)
             _send_error(sock, exc.code, exc.message)
-            return 4
-        if transfer["type"] != TYPE_PIDFD_TRANSFER:
-            _send_error(sock, "unexpected_message", "expected supervisor pidfd transfer")
             return 4
         sup_pidfd = fds[0]
 
         # Acknowledge readiness before the supervisor sends START.
         _send_packet(sock, {"type": TYPE_READY, "version": PROTOCOL_VERSION})
 
+        # Wait for START while also observing supervisor death. A dead
+        # supervisor must never leave an unarmed guardian blocked forever.
+        start_selector = selectors.DefaultSelector()
+        start_selector.register(sup_pidfd, selectors.EVENT_READ)
+        start_selector.register(sock, selectors.EVENT_READ)
+        while True:
+            events = start_selector.select()
+            if any(key.fileobj == sup_pidfd for key, _ in events):
+                return _on_supervisor_loss(self_pidfd, sup_pidfd, sock, workload)
+            if any(key.fileobj == sock for key, _ in events):
+                break
+        start_selector.close()
+
         # Bounded START message: approved argv and working directory only.
-        data, fds = _recv_packet(sock)
+        try:
+            data, fds = _recv_packet(sock)
+        except ProtocolError as exc:
+            _send_error(sock, exc.code, exc.message)
+            return 4
         if fds:
+            _close_fds(fds)
             _send_error(sock, "descriptor_count", "START must carry no descriptors")
             return 4
         try:
