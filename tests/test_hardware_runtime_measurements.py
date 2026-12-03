@@ -578,7 +578,11 @@ class RuntimeMeasurementTests(unittest.TestCase):
             self.db, startup_grace_seconds=0.05,
             health_check_interval_seconds=0.05,
         )
-        record = self._create_runtime_with_fake_popen(service)
+        # This test invokes the health check explicitly. Suppress the periodic
+        # monitor so fake PIDs cannot race the deterministic assertion through
+        # real /proc identity verification.
+        with patch.object(service, "_start_health_monitor"):
+            record = self._create_runtime_with_fake_popen(service)
         runtime_id = record["id"]
         self.created.append(runtime_id)
         # Collector is running
