@@ -1,6 +1,6 @@
 # Evo Platform Registry v1 — Implementation Plan
 
-**Status:** Planning baseline — not implementation authorization  
+**Status:** Historical implementation plan. Its milestones describe the original delivery sequence and are not current work items or authorization. Registry v1 delivery and accepted scope are recorded in `ROADMAP.md`.  
 **Baseline:** `docs/PLATFORM-REGISTRY-V1-IMPLEMENTATION-DESIGN.md` at commit `be32d766b5fde3c0e8bc7662a43856859b378d9b`  
 **Authority:** GPT-6 technical lead; Kilo/Beam local implementation and validation  
 **Scope:** Persistent management of AI configurations, software projects, local checkouts, and workspaces.
