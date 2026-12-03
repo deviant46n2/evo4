@@ -1146,7 +1146,7 @@ class ManagedRuntimeLifecycle:
                             _pidfd_signal_process_group(pidfd, signal.SIGKILL)
                         except ProcessLookupError:
                             pass
-                        except (OSError, RuntimeError) as exc:
+                        except Exception as exc:
                             signal_error = exc
                     remaining = _live_group_members(group_id, self.proc_root) if group_id > 0 else None
                     if remaining == []:
