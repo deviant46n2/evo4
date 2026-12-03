@@ -33,7 +33,7 @@ Do not describe Phase 5 as accepted based on unit tests, a small-model inference
 
 ## Repository handoff
 
-At the start of this documentation refresh on 2026-12-03, the active source branch was feature/managed-runtime-pidfd-guardian-v1 at 72d7c28b8c93b30bab5011def6efb1c4e1ab1bf1. That is a dated observation, not a guarantee of the current head; the branch may advance while work continues. Verify GitHub and the local worktree before every implementation or validation handoff. Never infer the user's local checkout from a remote branch.
+At the latest source check for this documentation pass on 2026-12-03, the active source branch was feature/managed-runtime-pidfd-guardian-v1 at 732c363d6119edbf6dbd4ed3594575bce2bd3068. This is a dated observation, not a guarantee of the current head; the branch may advance while work continues. Verify GitHub and the local worktree before every implementation or validation handoff. Never infer the user's local checkout from a remote branch.
 
 Preserve all existing worktrees, uncommitted changes, local configuration, model weights, and running services. Never use destructive reset/clean operations. Work in an isolated branch/worktree. Do not deploy or alter the running Evo instance during ordinary development.
 
