@@ -210,7 +210,7 @@ PROFILE_SCHEMA="""CREATE TABLE IF NOT EXISTS runtime_profiles (
  key_bytes INTEGER NOT NULL DEFAULT 2, value_bytes INTEGER NOT NULL DEFAULT 2,
  resident_vram_mib REAL, estimated_ram_mib REAL, estimated_cpu_cores REAL,
  gpu_layers TEXT NOT NULL DEFAULT '', kv_cache_k TEXT NOT NULL DEFAULT '', kv_cache_v TEXT NOT NULL DEFAULT '',
- batch_size INTEGER, ubatch_size INTEGER, notes TEXT NOT NULL DEFAULT '',
+ batch_size INTEGER, ubatch_size INTEGER, readiness_probe_port INTEGER, notes TEXT NOT NULL DEFAULT '',
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"""
 
 def initialize_profiles(connection):
@@ -227,6 +227,7 @@ def initialize_profiles(connection):
         ("resident_vram_mib", "REAL"),
         ("estimated_ram_mib", "REAL"),
         ("estimated_cpu_cores", "REAL"),
+        ("readiness_probe_port", "INTEGER"),
         ("executable_path", "TEXT NOT NULL DEFAULT ''"),
         ("allowed_arguments_json", "TEXT NOT NULL DEFAULT '[]'"),
     )
@@ -252,6 +253,7 @@ def save_profile(connection,profile):
       "resident_vram_mib":profile.get("resident_vram_mib"),
       "estimated_ram_mib":profile.get("estimated_ram_mib"),
       "estimated_cpu_cores":profile.get("estimated_cpu_cores"),
+      "readiness_probe_port":profile.get("readiness_probe_port"),
       "gpu_layers":str(profile.get("gpu_layers",""))[:40],"kv_cache_k":str(profile.get("kv_cache_k",""))[:40],
       "kv_cache_v":str(profile.get("kv_cache_v",""))[:40],"batch_size":profile.get("batch_size"),
       "ubatch_size":profile.get("ubatch_size"),"notes":str(profile.get("notes",""))[:4000]}
@@ -295,11 +297,14 @@ def save_profile(connection,profile):
     cpu = values["estimated_cpu_cores"]
     if cpu is not None and (not _finite_number(cpu) or not 0 <= cpu <= 256):
         raise ValueError("estimated_cpu_cores must be between 0 and 256")
+    probe_port = values["readiness_probe_port"]
+    if probe_port is not None and (not isinstance(probe_port, int) or isinstance(probe_port, bool) or not 1 <= probe_port <= 65535):
+        raise ValueError("readiness_probe_port must be between 1 and 65535")
     connection.execute("""INSERT INTO runtime_profiles
       (id,name,model,model_file,runtime,executable_path,allowed_arguments_json,context_size,layers,kv_heads,head_dim,key_bytes,value_bytes,
-       resident_vram_mib,estimated_ram_mib,estimated_cpu_cores,gpu_layers,kv_cache_k,kv_cache_v,batch_size,ubatch_size,notes)
+       resident_vram_mib,estimated_ram_mib,estimated_cpu_cores,gpu_layers,kv_cache_k,kv_cache_v,batch_size,ubatch_size,readiness_probe_port,notes)
       VALUES (:id,:name,:model,:model_file,:runtime,:executable_path,:allowed_arguments_json,:context_size,:layers,:kv_heads,:head_dim,:key_bytes,:value_bytes,
-       :resident_vram_mib,:estimated_ram_mib,:estimated_cpu_cores,:gpu_layers,:kv_cache_k,:kv_cache_v,:batch_size,:ubatch_size,:notes)
+       :resident_vram_mib,:estimated_ram_mib,:estimated_cpu_cores,:gpu_layers,:kv_cache_k,:kv_cache_v,:batch_size,:ubatch_size,:readiness_probe_port,:notes)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,model=excluded.model,model_file=excluded.model_file,
       runtime=excluded.runtime,executable_path=excluded.executable_path,
       allowed_arguments_json=excluded.allowed_arguments_json,context_size=excluded.context_size,layers=excluded.layers,
@@ -307,7 +312,7 @@ def save_profile(connection,profile):
       value_bytes=excluded.value_bytes,resident_vram_mib=excluded.resident_vram_mib,
       estimated_ram_mib=excluded.estimated_ram_mib,estimated_cpu_cores=excluded.estimated_cpu_cores,gpu_layers=excluded.gpu_layers,kv_cache_k=excluded.kv_cache_k,
       kv_cache_v=excluded.kv_cache_v,batch_size=excluded.batch_size,
-      ubatch_size=excluded.ubatch_size,notes=excluded.notes,updated_at=CURRENT_TIMESTAMP""",values)
+      ubatch_size=excluded.ubatch_size,readiness_probe_port=excluded.readiness_probe_port,notes=excluded.notes,updated_at=CURRENT_TIMESTAMP""",values)
     connection.commit()
     response = dict(values)
     response.pop("allowed_arguments_json", None)
