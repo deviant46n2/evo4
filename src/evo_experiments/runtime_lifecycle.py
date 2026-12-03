@@ -459,6 +459,7 @@ class ManagedRuntimeLifecycle:
         self._guardians = {}
         self._children = {}
         self._guardian_pidfds = {}
+        self._guardian_pidfd_identities = {}
         self._guardian_control_sockets = {}
         self._health_monitors = {}
         self._health_monitor_lock = threading.RLock()
@@ -913,6 +914,7 @@ class ManagedRuntimeLifecycle:
 
             self._guardians[runtime_id] = guardian
             self._guardian_pidfds[runtime_id] = guardian_pidfd
+            self._guardian_pidfd_identities[runtime_id] = dict(identity)
             self._guardian_control_sockets[runtime_id] = control_sock
             guardian_pidfd = None
             control_sock = None
@@ -998,6 +1000,8 @@ class ManagedRuntimeLifecycle:
                     self._guardians[runtime_id] = guardian
                 if guardian_pidfd is not None:
                     self._guardian_pidfds[runtime_id] = guardian_pidfd
+                    if identity is not None:
+                        self._guardian_pidfd_identities[runtime_id] = dict(identity)
                 if control_sock is not None:
                     self._guardian_control_sockets[runtime_id] = control_sock
             raise
@@ -1168,6 +1172,13 @@ class ManagedRuntimeLifecycle:
             )
 
         pidfd = self._guardian_pidfds.get(runtime_id)
+        pinned_identity = self._guardian_pidfd_identities.get(runtime_id)
+        if pidfd is not None and pinned_identity is not None:
+            if any(record.get(key) != pinned_identity.get(key) for key in (
+                "guardian_pid", "guardian_start_ticks",
+                "guardian_exe_device", "guardian_exe_inode",
+            )):
+                raise RuntimeError("persisted guardian identity changed after pidfd acquisition")
         if pidfd is None:
             try:
                 pidfd = _open_verified_guardian_pidfd(record, self.proc_root)
@@ -1181,6 +1192,12 @@ class ManagedRuntimeLifecycle:
                     self.connection.commit()
                 raise RuntimeError("runtime ownership is uncertain; no process signal was sent") from exc
             self._guardian_pidfds[runtime_id] = pidfd
+            self._guardian_pidfd_identities[runtime_id] = {
+                key: record[key] for key in (
+                    "guardian_pid", "guardian_start_ticks",
+                    "guardian_exe_device", "guardian_exe_inode",
+                )
+            }
 
         group_id = int(record["process_group_id"] or record["guardian_pid"])
         with self.lock:
@@ -1249,6 +1266,7 @@ class ManagedRuntimeLifecycle:
         self._guardians.pop(runtime_id, None)
         self._children.pop(runtime_id, None)
         self._guardian_pidfds.pop(runtime_id, None)
+        self._guardian_pidfd_identities.pop(runtime_id, None)
         control_sock = self._guardian_control_sockets.pop(runtime_id, None)
         if control_sock is not None:
             control_sock.close()
