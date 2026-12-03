@@ -77,6 +77,11 @@ def _pidfd_target_pid(fd):
     return None
 
 
+def _retain_guardian_on_sigterm(_signum, _frame):
+    """Keep the guardian alive; exec resets this caught handler for workloads."""
+    return None
+
+
 def _proc_start_ticks(pid, proc_root=PROC_ROOT):
     """Return /proc/<pid>/stat starttime clock ticks for pid."""
     with open(os.path.join(proc_root, str(pid), "stat"), "r") as handle:
@@ -248,7 +253,7 @@ def main(argv=None):
     # Normal stop sends SIGTERM to the complete group, then SIGKILL after
     # the grace period. Keep the guardian alive through that interval so its
     # pidfd remains a valid group-signal anchor for stragglers.
-    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, _retain_guardian_on_sigterm)
 
     self_pidfd = None
     sup_pidfd = None
