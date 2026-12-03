@@ -85,9 +85,15 @@ def _retain_guardian_on_sigterm(_signum, _frame):
 def _proc_start_ticks(pid, proc_root=PROC_ROOT):
     """Return /proc/<pid>/stat starttime clock ticks for pid."""
     with open(os.path.join(proc_root, str(pid), "stat"), "r") as handle:
-        fields = handle.read().split()
-    # Field 14 (1-indexed) is starttime; zero-based index 13.
-    return int(fields[13])
+        raw = handle.read()
+    close = raw.rfind(")")
+    if close < 0:
+        raise ValueError("malformed proc stat")
+    fields = raw[close + 2:].split()
+    # After the comm field, starttime is field 22 overall (index 19 here).
+    if len(fields) < 20:
+        raise ValueError("incomplete proc stat")
+    return int(fields[19])
 
 
 def _close_fds(fds):
