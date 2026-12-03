@@ -1277,11 +1277,40 @@ class ManagedRuntimeLifecycle:
             try:
                 pidfd = _open_verified_guardian_pidfd(record, self.proc_root)
             except (OSError, RuntimeError, ValueError) as exc:
+                group_id = int(record.get("process_group_id") or record.get("guardian_pid") or 0)
+                remaining = _live_group_members(group_id, self.proc_root) if group_id > 0 else None
+                if remaining == []:
+                    stamp = _now()
+                    with self.lock:
+                        self.connection.execute(
+                            """UPDATE managed_runtimes SET status='stopped',updated_at=?,
+                               stopped_at=?,error=? WHERE id=?""",
+                            (stamp, stamp,
+                             "Guardian pidfd unavailable; independent process-group scan verified no live members.",
+                             runtime_id),
+                        )
+                        self.connection.commit()
+                    control = self._guardian_control_sockets.pop(runtime_id, None)
+                    if control is not None:
+                        control.close()
+                    guardian = self._guardians.pop(runtime_id, None)
+                    if guardian is not None:
+                        try:
+                            guardian.wait(timeout=1)
+                        except subprocess.TimeoutExpired:
+                            pass
+                    if self.release_resources is not None:
+                        try:
+                            self.release_resources(runtime_id, verified_stopped=True)
+                        except Exception:
+                            pass
+                    self._stop_measurement_collector(runtime_id)
+                    return self.get(runtime_id)
                 with self.lock:
                     self.connection.execute(
                         "UPDATE managed_runtimes SET status='recovery_required',updated_at=?,error=? WHERE id=?",
                         (_now(), "Guardian pidfd ownership could not be verified: " +
-                         type(exc).__name__, runtime_id),
+                         type(exc).__name__ + "; reservation retained.", runtime_id),
                     )
                     self.connection.commit()
                 raise RuntimeError("runtime ownership is uncertain; no process signal was sent") from exc
