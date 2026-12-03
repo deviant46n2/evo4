@@ -119,6 +119,7 @@ class ManagedRuntimeReservationTests(unittest.TestCase):
         self.db.commit()
 
     def test_reconciliation_releases_orphan_reservation_idempotently(self):
+        initialize_runtime_lifecycle(self.db)
         reserve_runtime_resources(
             self.db, "orphan-runtime",
             {"estimated_vram_mib": 1000, "estimated_ram_mib": 512},
