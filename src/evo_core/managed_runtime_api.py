@@ -133,7 +133,10 @@ def build_managed_runtime_router(connection, lock):
                 detail="Profile KV-cache placement must be 'gpu' or 'host'",
             )
         runtime = str(profile.get("runtime", "")).strip()
-        has_no_kv_offload = any(
+        has_exact_no_kv_offload = any(
+            argument == "--no-kv-offload"
+            for argument in allowed_arguments)
+        has_any_no_kv_offload_form = any(
             argument == "--no-kv-offload" or argument.startswith("--no-kv-offload=")
             for argument in allowed_arguments)
         if placement == "host":
@@ -142,12 +145,12 @@ def build_managed_runtime_router(connection, lock):
                     status_code=422,
                     detail="host KV-cache placement is supported only for llama.cpp runtimes",
                 )
-            if not has_no_kv_offload:
+            if not has_exact_no_kv_offload:
                 raise HTTPException(
                     status_code=422,
                     detail="host KV-cache placement requires --no-kv-offload in allowed_arguments",
                 )
-        elif has_no_kv_offload:
+        elif has_any_no_kv_offload_form:
             raise HTTPException(
                 status_code=422,
                 detail="GPU KV-cache placement must not include --no-kv-offload",

@@ -1706,8 +1706,8 @@ type GgufInspection = {
   tensor_data_offset_bytes:number|null; tensor_data_section_bytes:number|null; source:string; limitations:string[];
 };
 type RuntimeProfileEstimate = {
-  profile: {id:string;name:string;model:string;runtime:string};
-  estimate: {model_file_mib:number|null;model_weights_mib:number|null;kv_cache_mib_estimate:number|null;kv_cache_method:string;vram_free_mib:number|null;ram_free_mib:number|null;fit_assessment:string;fit_assessment_reason:string;warnings:string[]};
+  profile: {id:string;name:string;model:string;runtime:string;kv_cache_placement:"gpu"|"host"};
+  estimate: {model_file_mib:number|null;model_weights_mib:number|null;kv_cache_mib_estimate:number|null;kv_cache_method:string;kv_cache_placement:"gpu"|"host";gpu_kv_demand_mib:number|null;host_kv_demand_mib:number|null;estimated_vram_mib:number|null;estimated_ram_mib:number|null;vram_free_mib:number|null;ram_free_mib:number|null;fit_assessment:string;fit_assessment_reason:string;warnings:string[]};
   admission_estimate: {estimated_vram_mib:number|null;estimated_ram_mib:number|null;estimated_cpu_cores:number|null;resource_estimates_complete:boolean;ready_for_cpu_admission:boolean;basis:string};
   telemetry_error: string|null; assessment: string; limitations: string[];
 };
@@ -1933,7 +1933,7 @@ function RuntimeProfilesPanel() {
 
 type ManagedRuntimeRecord = {id:string;name:string;command:string;status:string;pid:number|null;updated_at:string;error:string;readiness_status:string;readiness_checked_at:string|null;readiness_probe:{type:string;port:number}|Record<string,never>};
 type ManagedRuntimeList = {items:ManagedRuntimeRecord[];resource_reservations:Array<{runtime_id:string;estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null}>};
-type ManagedRuntimeProposal = {proposal_id:string;expires_at:string;name:string;command:string;executable_path:string;arguments:string[];working_directory:string;profile:{name:string;model:string;runtime:string};resource_estimates:{estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null};kv_cache_estimate_mib:number;readiness_probe:{type:string;port:number}|null;limitations:string[]};
+type ManagedRuntimeProposal = {proposal_id:string;expires_at:string;name:string;command:string;executable_path:string;arguments:string[];working_directory:string;profile:{name:string;model:string;runtime:string;kv_cache_placement:"gpu"|"host"};resource_estimates:{estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null};kv_cache_estimate_mib:number;readiness_probe:{type:string;port:number}|null;limitations:string[]};
 function ManagedRuntimePanel() {
   const [profiles,setProfiles]=useState<RuntimeProfile[]>([]);
   const [data,setData]=useState<ManagedRuntimeList|null>(null);

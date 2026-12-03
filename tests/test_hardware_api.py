@@ -458,6 +458,34 @@ class HardwareApiTests(unittest.TestCase):
             self._route("/api/v1/hardware/managed-runtimes/proposals", "POST")(proposal)
         self.assertEqual(rejected.exception.status_code, 422)
 
+    def test_proposal_rejects_host_placement_with_suffixed_no_kv_offload(self):
+        from evo_core.managed_runtime_api import RuntimeLaunchProposal
+        from fastapi import HTTPException
+        self._insert_inconsistent_profile("host-suffixed", "llama.cpp", "host",
+                                          ["-c", "import time; time.sleep(60)", "--no-kv-offload=yes"])
+        proposal = RuntimeLaunchProposal(
+            name="Rejected",
+            working_directory=str(Path(self.temp.name).resolve()),
+            profile_id="host-suffixed",
+        )
+        with self.assertRaises(HTTPException) as rejected:
+            self._route("/api/v1/hardware/managed-runtimes/proposals", "POST")(proposal)
+        self.assertEqual(rejected.exception.status_code, 422)
+
+    def test_proposal_rejects_gpu_placement_with_suffixed_no_kv_offload(self):
+        from evo_core.managed_runtime_api import RuntimeLaunchProposal
+        from fastapi import HTTPException
+        self._insert_inconsistent_profile("gpu-suffixed", "llama.cpp", "gpu",
+                                          ["-c", "import time; time.sleep(60)", "--no-kv-offload=yes"])
+        proposal = RuntimeLaunchProposal(
+            name="Rejected",
+            working_directory=str(Path(self.temp.name).resolve()),
+            profile_id="gpu-suffixed",
+        )
+        with self.assertRaises(HTTPException) as rejected:
+            self._route("/api/v1/hardware/managed-runtimes/proposals", "POST")(proposal)
+        self.assertEqual(rejected.exception.status_code, 422)
+
     def test_runtime_profile_update_rejects_unknown_or_mismatched_ids(self):
         from fastapi import HTTPException
         update = self._route("/api/v1/hardware/profiles/{profile_id}", "PUT")

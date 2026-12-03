@@ -275,25 +275,6 @@ class HardwareIntelligenceTests(unittest.TestCase):
         self.assertEqual(profile["allowed_arguments"],[])
         self.assertIsNone(profile["resident_vram_mib"])
         self.assertIsNone(profile["estimated_ram_mib"])
-
-    def test_profile_schema_migrates_existing_rows_without_data_loss(self):
-        db=sqlite3.connect(":memory:"); db.row_factory = sqlite3.Row
-        db.execute("""CREATE TABLE runtime_profiles (
-            id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, model TEXT NOT NULL DEFAULT '',
-            model_file TEXT NOT NULL DEFAULT '', runtime TEXT NOT NULL DEFAULT '', context_size INTEGER,
-            gpu_layers TEXT NOT NULL DEFAULT '', kv_cache_k TEXT NOT NULL DEFAULT '', kv_cache_v TEXT NOT NULL DEFAULT '',
-            batch_size INTEGER, ubatch_size INTEGER, notes TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
-        db.execute("INSERT INTO runtime_profiles (id,name,model,context_size) VALUES ('legacy','Old profile','qwen',4096)")
-        db.commit()
-        initialize_profiles(db)
-        profile=list_profiles(db)[0]
-        self.assertEqual((profile["id"],profile["name"],profile["context_size"]),("legacy","Old profile",4096))
-        self.assertEqual((profile["key_bytes"],profile["value_bytes"]),(2,2))
-        self.assertEqual(profile["executable_path"],"")
-        self.assertEqual(profile["allowed_arguments"],[])
-        self.assertIsNone(profile["resident_vram_mib"])
-        self.assertIsNone(profile["estimated_ram_mib"])
         self.assertEqual(profile["kv_cache_placement"],"gpu")
 
     def test_default_placement_is_gpu_when_not_supplied(self):
@@ -375,6 +356,22 @@ class HardwareIntelligenceTests(unittest.TestCase):
                              "kv_cache_placement":"gpu",
                              "executable_path":"/usr/bin/llama-server",
                              "allowed_arguments":["--model","/m.gguf","--no-kv-offload"]})
+
+    def test_host_placement_with_suffixed_no_kv_offload_is_rejected(self):
+        db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)
+        with self.assertRaisesRegex(ValueError,"--no-kv-offload"):
+            save_profile(db,{"name":"Host suffixed flag","model":"qwen","runtime":"llama.cpp",
+                             "kv_cache_placement":"host",
+                             "executable_path":"/usr/bin/llama-server",
+                             "allowed_arguments":["--model","/m.gguf","--no-kv-offload=yes"]})
+
+    def test_gpu_placement_with_suffixed_no_kv_offload_is_rejected(self):
+        db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)
+        with self.assertRaisesRegex(ValueError,"must not include --no-kv-offload"):
+            save_profile(db,{"name":"GPU suffixed flag","model":"qwen","runtime":"llama.cpp",
+                             "kv_cache_placement":"gpu",
+                             "executable_path":"/usr/bin/llama-server",
+                             "allowed_arguments":["--model","/m.gguf","--no-kv-offload=yes"]})
 
     def test_host_placement_with_non_llama_cpp_runtime_is_rejected(self):
         db=sqlite3.connect(":memory:"); db.row_factory=sqlite3.Row; initialize_profiles(db)

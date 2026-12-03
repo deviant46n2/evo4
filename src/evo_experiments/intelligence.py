@@ -351,15 +351,18 @@ def save_profile(connection,profile):
     if placement not in ("gpu", "host"):
         raise ValueError("kv_cache_placement must be 'gpu' or 'host'")
     runtime = str(values["runtime"]).strip()
-    has_no_kv_offload = any(
+    has_exact_no_kv_offload = any(
+        argument == "--no-kv-offload"
+        for argument in values["allowed_arguments"])
+    has_any_no_kv_offload_form = any(
         argument == "--no-kv-offload" or argument.startswith("--no-kv-offload=")
         for argument in values["allowed_arguments"])
     if placement == "host":
         if runtime != "llama.cpp":
             raise ValueError("host KV-cache placement is supported only for llama.cpp runtimes")
-        if not has_no_kv_offload:
+        if not has_exact_no_kv_offload:
             raise ValueError("host KV-cache placement requires --no-kv-offload in allowed_arguments")
-    elif has_no_kv_offload:
+    elif has_any_no_kv_offload_form:
         raise ValueError("GPU KV-cache placement must not include --no-kv-offload")
     connection.execute("""INSERT INTO runtime_profiles
       (id,name,model,model_file,runtime,executable_path,allowed_arguments_json,context_size,layers,kv_heads,head_dim,key_bytes,value_bytes,
