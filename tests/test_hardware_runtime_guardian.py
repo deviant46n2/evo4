@@ -331,7 +331,7 @@ class RuntimeGuardianTests(unittest.TestCase):
             child_state = None
             while time.monotonic() < deadline:
                 try:
-                    raw = Path("/proc") .joinpath(str(child_pid), "stat").read_text()
+                    raw = Path("/proc").joinpath(str(child_pid), "stat").read_text()
                     child_state = raw[raw.rfind(")") + 2:].split()[0]
                 except OSError:
                     child_state = None
