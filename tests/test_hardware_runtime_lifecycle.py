@@ -466,6 +466,66 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         self.assertEqual(releases, [(record["id"], True)])
         service.close_health_monitors()
 
+    def test_recovery_cannot_overwrite_concurrent_successful_stop(self):
+        from evo_experiments import runtime_lifecycle as lifecycle_module
+
+        record = self.start_sleep("recovery stop race")
+        self.service.close_health_monitors()
+        self.db.execute(
+            "UPDATE managed_runtimes SET status='recovery_required' WHERE id=?",
+            (record["id"],),
+        )
+        self.db.commit()
+
+        scan_entered = threading.Event()
+        release_scan = threading.Event()
+        original_scan = lifecycle_module._live_group_members
+        recovery_results = []
+        recovery_errors = []
+
+        def block_recovery_scan(group_id, proc_root="/proc"):
+            if threading.current_thread().name == "phase5-recovery-race":
+                scan_entered.set()
+                if not release_scan.wait(3):
+                    raise AssertionError("recovery scan was not released")
+                # Model a stale/inconclusive observation after stop has
+                # independently verified the group empty.
+                return [999999]
+            return original_scan(group_id, proc_root)
+
+        def run_recovery():
+            try:
+                recovery_results.extend(self.service.recover())
+            except Exception as exc:
+                recovery_errors.append(exc)
+
+        with patch(
+            "evo_experiments.runtime_lifecycle._verify_guardian",
+            return_value=False,
+        ), patch(
+            "evo_experiments.runtime_lifecycle._live_group_members",
+            side_effect=block_recovery_scan,
+        ):
+            worker = threading.Thread(
+                target=run_recovery, name="phase5-recovery-race"
+            )
+            worker.start()
+            self.assertTrue(
+                scan_entered.wait(3),
+                "recovery did not reach its process-group observation",
+            )
+            stopped = self.service.stop(record["id"], grace_seconds=0.1)
+            self.assertEqual(stopped["status"], "stopped")
+            release_scan.set()
+            worker.join(timeout=3)
+            self.assertFalse(worker.is_alive(), "recovery thread did not finish")
+
+        self.assertEqual(recovery_errors, [])
+        self.assertEqual(
+            recovery_results, [{"id": record["id"], "status": "stopped"}]
+        )
+        self.assertEqual(self.service.get(record["id"])["status"], "stopped")
+
     def test_stop_terminates_descendants_in_managed_group(self):
         with tempfile.TemporaryDirectory() as directory:
             pid_file = Path(directory) / "grandchild.pid"
