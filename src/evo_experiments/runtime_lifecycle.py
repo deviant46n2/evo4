@@ -1239,7 +1239,7 @@ class ManagedRuntimeLifecycle:
                          runtime_id),
                     )
                     self.connection.commit()
-                raise RuntimeError("persisted guardian identity changed after pidfd acquisition")
+                raise RuntimeError("runtime ownership is uncertain; persisted guardian identity changed after pidfd acquisition")
         if pidfd is None:
             try:
                 pidfd = _open_verified_guardian_pidfd(record, self.proc_root)
