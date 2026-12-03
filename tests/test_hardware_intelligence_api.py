@@ -22,7 +22,27 @@ class HardwareIntelligenceApiTests(unittest.TestCase):
         self.config=root/"config.toml"
         self.config.write_text(f'[server]\nbase_url="http://127.0.0.1:18997"\nmodel="test-model"\n[experiment]\ndatabase="{root / "evo.sqlite3"}"\n')
         self.app=create_app(self.config)
-        self.routes={(r.path, method):r.endpoint for r in self.app.routes if hasattr(r,"endpoint") for method in (r.methods or [])}
+        # FastAPI may defer included routers behind wrapper objects that do not
+        # expose path/endpoint themselves. Walk nested route collections so
+        # tests can continue invoking registered endpoints directly.
+        self.routes = {}
+        pending = list(self.app.routes)
+        visited = set()
+        while pending:
+            route = pending.pop()
+            route_id = id(route)
+            if route_id in visited:
+                continue
+            visited.add(route_id)
+            path = getattr(route, "path", None)
+            endpoint = getattr(route, "endpoint", None)
+            methods = getattr(route, "methods", None) or []
+            if path is not None and endpoint is not None:
+                for method in methods:
+                    self.routes[(path, method)] = endpoint
+            nested_routes = getattr(route, "routes", None)
+            if nested_routes:
+                pending.extend(nested_routes)
 
     def tearDown(self):
         self.app.state.assistant.close()
