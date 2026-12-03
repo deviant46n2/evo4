@@ -63,7 +63,7 @@ def build_managed_runtime_router(connection, lock):
     # Resolve interrupted startup rows before reconciling reservations.
     # This runs during router construction, before launch requests are served.
     with lock:
-        startup_recovery = service.recover(include_starting=True)
+        service.recover(include_starting=True)
         reservation_reconciliation = reconcile_runtime_reservations(connection)
 
     # Drain read-only health observers before the application closes the shared
