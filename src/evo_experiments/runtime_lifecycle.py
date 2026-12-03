@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import hashlib
 import http.client
 import json
+import logging
 import os
 from pathlib import Path
 import signal
@@ -20,6 +21,14 @@ import threading
 import time
 import uuid
 import weakref
+
+from evo_experiments.monitor import sample_nvidia_smi
+from evo_experiments.resource_measurements import (
+    ResourceMeasurementCollector,
+    attribute_gpu_processes_to_group,
+    attribute_process_group_pss,
+    summarize_resource_samples,
+)
 
 TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS managed_runtimes (
@@ -44,9 +53,10 @@ CREATE TABLE IF NOT EXISTS managed_runtimes (
  approval_fingerprint TEXT,
  approval_approved_at TEXT,
  approval_provenance_json TEXT NOT NULL DEFAULT '{}',
- readiness_probe_json TEXT NOT NULL DEFAULT '{}',
- readiness_status TEXT NOT NULL DEFAULT 'not_configured',
- readiness_checked_at TEXT
+  readiness_probe_json TEXT NOT NULL DEFAULT '{}',
+  readiness_status TEXT NOT NULL DEFAULT 'not_configured',
+  readiness_checked_at TEXT,
+  resource_measurements_json TEXT NOT NULL DEFAULT '{}'
 )
 """
 TERMINAL = {"stopped", "failed"}
@@ -241,6 +251,58 @@ def _safe_environment():
     return result
 
 
+def _sample_runtime_resources(connection, lock, runtime_id, proc_root="/proc"):
+    """Sample telemetry for a managed runtime with verified process-group attribution.
+
+    System-wide telemetry (RAM, GPU memory, CPU) is explicitly labeled as
+    system-wide and is not attributable to the runtime. GPU process memory and
+    process-group PSS are attributed only when the NVIDIA-reported PID or
+    procfs entry is verified to belong to the runtime's owned process group.
+    """
+    with lock:
+        row = connection.execute(
+            "SELECT process_group_id FROM managed_runtimes WHERE id=?", (runtime_id,)
+        ).fetchone()
+    if row is None:
+        raise ValueError("runtime not found")
+    process_group_id = row["process_group_id"]
+    sample = sample_nvidia_smi()
+    gpu_processes = sample.get("gpu_processes") or []
+    gpu_attribution = attribute_gpu_processes_to_group(
+        gpu_processes, process_group_id, proc_root=proc_root,
+        probe_available=sample.get("gpu_processes_available") is True,
+    )
+    sample["execution_gpu_attribution_status"] = gpu_attribution["status"]
+    sample["execution_gpu_process_count"] = gpu_attribution["process_count"]
+    sample["execution_gpu_memory_used_mib"] = gpu_attribution["memory_used_mib"]
+    ps = attribute_process_group_pss(process_group_id, proc_root=proc_root)
+    sample["execution_process_memory_status"] = ps["status"]
+    sample["execution_process_memory_used_mib"] = ps["memory_used_mib"]
+    sample["execution_process_count"] = ps["process_count"]
+    return sample
+
+
+def save_runtime_measurements(connection, lock, runtime_id, measurements):
+    """Persist one bounded runtime measurement summary.
+
+    Only bounded summaries are stored; raw process lists, argv, and environment
+    values are never persisted.
+    """
+    import json as _json
+    if not isinstance(measurements, dict):
+        raise ValueError("resource measurements must be an object")
+    with lock:
+        cursor = connection.execute(
+            "UPDATE managed_runtimes SET resource_measurements_json=? WHERE id=?",
+            (_json.dumps(measurements, ensure_ascii=False, allow_nan=False), runtime_id),
+        )
+        if cursor.rowcount != 1:
+            raise ValueError("Managed runtime not found")
+        connection.commit()
+    row = connection.execute("SELECT * FROM managed_runtimes WHERE id=?", (runtime_id,)).fetchone()
+    return dict(row) if row else None
+
+
 def initialize_runtime_lifecycle(connection):
     connection.execute(TABLE_SQL)
     columns = {row[1] for row in connection.execute("PRAGMA table_info(managed_runtimes)")}
@@ -254,6 +316,7 @@ def initialize_runtime_lifecycle(connection):
         ("readiness_probe_json", "TEXT NOT NULL DEFAULT '{}'"),
         ("readiness_status", "TEXT NOT NULL DEFAULT 'not_configured'"),
         ("readiness_checked_at", "TEXT"),
+        ("resource_measurements_json", "TEXT NOT NULL DEFAULT '{}'"),
     ):
         if column not in columns:
             connection.execute(
@@ -285,6 +348,12 @@ def _decode(row):
         )
     except (ValueError, TypeError):
         item["approval_provenance"] = {}
+    try:
+        item["resource_measurements"] = json.loads(
+            item.pop("resource_measurements_json", "{}") or "{}"
+        )
+    except (ValueError, TypeError):
+        item["resource_measurements"] = {}
     # Do not return full argv: it can disclose local paths or operational details.
     return item
 
@@ -310,6 +379,8 @@ class ManagedRuntimeLifecycle:
         self._health_monitors = {}
         self._health_monitor_lock = threading.RLock()
         self._health_monitors_closed = False
+        self._measurement_collectors = {}
+        self._measurement_lock = threading.RLock()
         with _LIFECYCLE_REGISTRY_LOCK:
             key = id(self.connection)
             services = _LIFECYCLE_SERVICES_BY_CONNECTION.get(key)
@@ -356,6 +427,9 @@ class ManagedRuntimeLifecycle:
                     (_now(), reason, runtime_id),
                 )
                 self.connection.commit()
+            # Health monitoring detected an issue: stop sampling and persist the
+            # final bounded summary without signaling or releasing resources.
+            self._stop_measurement_collector(runtime_id)
             return "recovery_required" if cursor.rowcount == 1 else None
 
     def _start_health_monitor(self, runtime_id):
@@ -407,6 +481,51 @@ class ManagedRuntimeLifecycle:
         for _stop_event, thread in monitors:
             if thread is not threading.current_thread():
                 thread.join()
+        # Drain measurement collectors during shutdown: stop each collector,
+        # persist its final bounded summary, but never stop workloads or
+        # release reservations.
+        with self._measurement_lock:
+            collectors = list(self._measurement_collectors.items())
+            self._measurement_collectors.clear()
+        for runtime_id, collector in collectors:
+            try:
+                summary = collector.stop()
+                save_runtime_measurements(self.connection, self.lock, runtime_id, summary)
+            except Exception:
+                logging.getLogger("evo.runtime_lifecycle").exception(
+                    "unable to persist managed-runtime resource measurements during shutdown"
+                )
+
+    def _start_measurement_collector(self, runtime_id):
+        """Begin bounded telemetry sampling for a running runtime with verified identity."""
+        with self._measurement_lock:
+            if runtime_id in self._measurement_collectors:
+                return
+            collector = ResourceMeasurementCollector(
+                lambda: _sample_runtime_resources(
+                    self.connection, self.lock, runtime_id, self.proc_root
+                ),
+                interval_seconds=1.0,
+            )
+            collector.start()
+            self._measurement_collectors[runtime_id] = collector
+
+    def _stop_measurement_collector(self, runtime_id):
+        """Stop and drain one runtime's collector, persisting its final summary.
+
+        Collector failures never propagate: telemetry is supplementary and must
+        not weaken lifecycle safety or prevent verified stop.
+        """
+        with self._measurement_lock:
+            collector = self._measurement_collectors.pop(runtime_id, None)
+        if collector is not None:
+            try:
+                summary = collector.stop()
+                save_runtime_measurements(self.connection, self.lock, runtime_id, summary)
+            except Exception:
+                logging.getLogger("evo.runtime_lifecycle").exception(
+                    "unable to persist managed-runtime resource measurements"
+                )
 
     def list(self, limit=100):
         bounded = min(max(int(limit), 1), 200)
@@ -621,6 +740,7 @@ class ManagedRuntimeLifecycle:
             self._guardians[runtime_id] = guardian
             self._children[runtime_id] = child
             self._start_health_monitor(runtime_id)
+            self._start_measurement_collector(runtime_id)
             return self.get(runtime_id)
         except BaseException as exc:
             # Cancellation (KeyboardInterrupt/SystemExit) must also clean up.
@@ -720,6 +840,7 @@ class ManagedRuntimeLifecycle:
                     self.connection.commit()
                 if cursor.rowcount == 1:
                     self._start_health_monitor(record["id"])
+                    self._start_measurement_collector(record["id"])
                     result = "running"
                 else:
                     result = "recovery_required"
@@ -856,4 +977,5 @@ class ManagedRuntimeLifecycle:
                          f"{type(exc).__name__}: {str(exc)[:300]}", runtime_id),
                     )
                     self.connection.commit()
+        self._stop_measurement_collector(runtime_id)
         return self.get(runtime_id)
