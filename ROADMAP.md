@@ -59,7 +59,7 @@ P3.1–P3.7 are formally accepted. The cumulative independent P3.7 review passed
 ### Phase 4 — Local execution bridge
 **Status: accepted (2026-11-30) at `056b199bb3642730df0691982f0de903c38c980f`.**
 
-Phase 4 backend execution work continues toward its existing exit benchmark. The chat-first UX milestone may proceed in parallel and must consume the established safety/approval contracts rather than wait for unrelated UI completion. UX work does not imply Phase 4 acceptance.
+The accepted Phase 4 milestone establishes the scoped local-execution foundation recorded in its acceptance evidence. Further product improvements may continue without silently changing that accepted scope; new requirements must be assigned to the appropriate later milestone. The chat-first UX baseline is tracked separately below.
 
 Turn Evo's existing workspace, managed-worker, coding-agent, approval, and task foundations into a dependable local execution capability. The objective is not merely to launch an allowlisted command: Evo must become able to take a bounded task from intent through local repository inspection, proposed edits, execution, verification, and a reviewable result.
 
@@ -107,7 +107,7 @@ The approved product vision and requirements are defined in `docs/PRODUCT-REDESI
 - This is acceptance of the current baseline, not a claim that every future capability or screen is complete. Continue focused accessibility, responsive, and workflow fixes when evidence warrants them.
 
 ### Phase 5 — Hardware and model-runtime management
-**Status: implementation substantially complete; operational acceptance remains open. Automated model/backend discovery is explicitly deferred to Phase 6.**
+**Status: active implementation and operational validation; not accepted. Automated model/backend discovery is explicitly deferred to Phase 6.**
 
 Make local compute use observable, predictable, and efficient without making the desktop unusable. This phase establishes safe execution and resource management for known, explicitly configured runtime profiles. It does not require Evo to infer a complete working deployment for an unfamiliar model.
 
@@ -126,7 +126,8 @@ Make local compute use observable, predictable, and efficient without making the
 - Managed workload measurements retain bounded host telemetry with explicit sample-quality and system-wide attribution caveats. Separate managed-runtime measurement records can attribute observations to an owned process group when identity is verified.
 - Evo-owned managed runtimes support proposal/approval, launch, readiness, health monitoring, stop, and startup recovery. Ownership and recovery are fail-closed; Evo does not attach to or reconfigure unrelated services.
 - A real CUDA-backed Qwen2.5-1.5B GGUF run passed through the managed path: propose, approve, launch, readiness, inference, stop, and process/port cleanup. This proves the basic known-profile execution path, not automatic configuration discovery or 27B compatibility.
-- At 6b7b403877a77f176b73689b4f42f03e6ab69c82, independent local validation reported 37/37 lifecycle tests, 7/7 reservation tests, 1,525/1,525 full Python tests, compileall, desktop production build (285 modules), and clean diff check. CI passed Python 3.11, Python 3.14, and desktop build jobs. The small-model live E2E was performed on the earlier validated integration state; it was not rerun as part of this documentation update.
+- A historical validation snapshot at 6b7b403877a77f176b73689b4f42f03e6ab69c82 reported 37/37 lifecycle tests, 7/7 reservation tests, 1,525/1,525 full Python tests, compileall, a desktop production build (285 modules), a clean diff check, and passing CI jobs for Python 3.11, Python 3.14, and the desktop build. This snapshot predates subsequent guardian-loss recovery and concurrent-stop work; it must not be presented as validation of the current branch head. Re-run the relevant checks against the exact candidate commit before acceptance.
+- Current development is exercising guardian-loss recovery, pidfd-based process-group ownership, stop/recovery concurrency, and reservation retention. A read-only target-hardware preflight is preparatory evidence only; it does not substitute for an approved representative workload measurement.
 - Still open: consolidated adversarial/operational review of remaining P0/P1 lifecycle and scheduler risks; target-hardware estimate-versus-observed measurements under an approved representative workload; and the complete Personal Alpha workflow including a real project operation and interruption/recovery.
 
 **Exit benchmark**
