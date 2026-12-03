@@ -234,6 +234,98 @@ class RuntimeGuardianTests(unittest.TestCase):
         rc = guardian.wait(timeout=5)
         self.assertNotEqual(rc, 0)
 
+    def test_supervisor_process_death_is_detected_by_transferred_pidfd(self):
+        from evo_experiments.runtime_lifecycle import _live_group_members
+
+        sup_end, guard_end = socket.socketpair(AF_UNIX, SOCK_SEQPACKET)
+        release_read, release_write = os.pipe()
+        result_path = os.path.join(
+            tempfile.gettempdir(), "evo_guardian_supervisor_%d" % os.getpid()
+        )
+        try:
+            os.remove(result_path)
+        except OSError:
+            pass
+        supervisor_code = (
+            "import json,os,socket,struct,subprocess,sys;"
+            "sup_fd=int(sys.argv[1]);guard_fd=int(sys.argv[2]);"
+            "release_fd=int(sys.argv[3]);out=sys.argv[4];"
+            "sup=socket.socket(fileno=sup_fd);"
+            "guardian=subprocess.Popen([sys.executable,sys.argv[5],str(guard_fd)],"
+            "stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,"
+            "close_fds=True,pass_fds=(guard_fd,),start_new_session=True);"
+            "os.close(guard_fd);"
+            "pidfd=os.pidfd_open(os.getpid(),0);"
+            "sup.sendmsg([json.dumps({'type':1,'version':1}).encode()],"
+            "[(socket.SOL_SOCKET,socket.SCM_RIGHTS,struct.pack('i',pidfd))]);"
+            "os.close(pidfd);"
+            "ready=json.loads(sup.recv(65536));"
+            "assert ready['type']==2;"
+            "sup.send(json.dumps({'type':3,'version':1,'argv':[sys.executable,'-c',"
+            "'import time; time.sleep(30)'],'cwd':os.getcwd()}).encode());"
+            "started=json.loads(sup.recv(65536));"
+            "assert started['type']==4;"
+            "open(out,'w').write(str(guardian.pid)+' '+str(started['pid']));"
+            "os.read(release_fd,1);"
+            "os._exit(0)"
+        )
+        supervisor = subprocess.Popen(
+            [
+                sys.executable, "-c", supervisor_code,
+                str(sup_end.fileno()), str(guard_end.fileno()),
+                str(release_read), result_path, str(GUARDIAN),
+            ],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            pass_fds=(sup_end.fileno(), guard_end.fileno(), release_read),
+        )
+        guard_end.close()
+        os.close(release_read)
+        guardian_pidfd = None
+        try:
+            deadline = time.monotonic() + 5
+            while not os.path.exists(result_path) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(os.path.exists(result_path), "supervisor did not complete guardian handshake")
+            guardian_pid, workload_pid = map(int, open(result_path).read().split())
+            guardian_pidfd = os.pidfd_open(guardian_pid, 0)
+            os.write(release_write, b"x")
+            os.close(release_write)
+            release_write = -1
+            self.assertEqual(supervisor.wait(timeout=5), 0)
+
+            deadline = time.monotonic() + 5
+            remaining = _live_group_members(guardian_pid)
+            while remaining != [] and time.monotonic() < deadline:
+                time.sleep(0.025)
+                remaining = _live_group_members(guardian_pid)
+            self.assertEqual(remaining, [])
+            self.assertTrue(
+                not os.path.exists("/proc/%d" % workload_pid)
+                or open("/proc/%d/stat" % workload_pid).read().split(") ", 1)[1][0] == "Z"
+            )
+        finally:
+            if release_write >= 0:
+                try:
+                    os.close(release_write)
+                except OSError:
+                    pass
+            if guardian_pidfd is not None:
+                try:
+                    if _live_group_members(guardian_pid):
+                        signal.pidfd_send_signal(guardian_pidfd, signal.SIGKILL, None, 4)
+                except (OSError, ProcessLookupError):
+                    pass
+                os.close(guardian_pidfd)
+            _close(sup_end)
+            try:
+                os.remove(result_path)
+            except OSError:
+                pass
+            if supervisor.poll() is None:
+                supervisor.kill()
+                supervisor.wait(timeout=3)
+
     def test_supervisor_loss_before_start_terminates_guardian(self):
         sup_end, guard_end = socket.socketpair(AF_UNIX, SOCK_SEQPACKET)
         guardian = self._track(_spawn_guardian(guard_end.fileno()))
