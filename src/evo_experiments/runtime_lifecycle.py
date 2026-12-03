@@ -889,15 +889,19 @@ class ManagedRuntimeLifecycle:
                 # With no guardian or child/group identity, a crash could only
                 # have happened before a workload was launchable (the guardian,
                 # if spawned, was still blocked on its EOF-gated arming pipe).
-                if (record.get("guardian_pid") is None
-                        and record.get("pid") is None
-                        and record.get("process_group_id") is None):
+                if all(record.get(field) is None for field in (
+                    "guardian_pid", "guardian_start_ticks", "guardian_exe_device",
+                    "guardian_exe_inode", "pid", "process_start_ticks",
+                    "process_group_id",
+                )):
                     stamp = _now()
                     with self.lock:
                         cursor = self.connection.execute(
                             """UPDATE managed_runtimes SET status='failed',updated_at=?,
                                stopped_at=?,error=? WHERE id=? AND status='starting'
-                               AND guardian_pid IS NULL AND pid IS NULL
+                               AND guardian_pid IS NULL AND guardian_start_ticks IS NULL
+                               AND guardian_exe_device IS NULL AND guardian_exe_inode IS NULL
+                               AND pid IS NULL AND process_start_ticks IS NULL
                                AND process_group_id IS NULL""",
                             (stamp, stamp,
                              "Startup interrupted before guardian ownership was persisted; "
