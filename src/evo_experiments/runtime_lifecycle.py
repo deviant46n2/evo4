@@ -455,6 +455,20 @@ class ManagedRuntimeLifecycle:
         self.health_check_interval_seconds = max(
             0.05, min(float(health_check_interval_seconds), 5.0))
         self.reserve_resources = reserve_resources
+        # Recovery services sharing one live DB connection must retain the
+        # resource-release integration owned by the existing lifecycle service.
+        # Otherwise a replacement service can mark a runtime stopped while
+        # silently leaving its external reservation behind.
+        with _LIFECYCLE_REGISTRY_LOCK:
+            prior_services = list(
+                _LIFECYCLE_SERVICES_BY_CONNECTION.get(id(connection), ())
+            )
+        if release_resources is None:
+            release_resources = next(
+                (service.release_resources for service in prior_services
+                 if service.release_resources is not None),
+                None,
+            )
         self.release_resources = release_resources
         self._guardians = {}
         self._guardian_pidfds = {}
@@ -1250,7 +1264,7 @@ class ManagedRuntimeLifecycle:
             return _decode(row)
         if record["status"] not in {"starting", "running", "recovery_required"}:
             raise RuntimeError(
-                "runtime lifecycle transition is already in progress; refresh its status"
+                "runtime state changed concurrently; another lifecycle transition is already in progress"
             )
 
         pidfd = self._guardian_pidfds.get(runtime_id)

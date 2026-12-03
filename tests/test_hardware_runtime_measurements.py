@@ -617,8 +617,13 @@ class RuntimeMeasurementTests(unittest.TestCase):
         )
         self.db.commit()
         service = ManagedRuntimeLifecycle(self.db, startup_grace_seconds=0.05)
+        pidfd = os.pidfd_open(os.getpid(), 0)
+        self.addCleanup(os.close, pidfd)
         with patch(
             "evo_experiments.runtime_lifecycle._verify_guardian", return_value=True
+        ), patch(
+            "evo_experiments.runtime_lifecycle._open_verified_guardian_pidfd",
+            return_value=pidfd,
         ), patch(
             "evo_experiments.runtime_lifecycle._verify_runtime_process", return_value=True
         ):
@@ -642,6 +647,8 @@ class RuntimeMeasurementTests(unittest.TestCase):
         service = ManagedRuntimeLifecycle(self.db, startup_grace_seconds=0.05)
         with patch(
             "evo_experiments.runtime_lifecycle._verify_guardian", return_value=False
+        ), patch(
+            "evo_experiments.runtime_lifecycle._live_group_members", return_value=None
         ):
             results = service.recover()
         self.assertEqual(results[0]["status"], "recovery_required")

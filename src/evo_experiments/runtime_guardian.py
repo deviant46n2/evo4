@@ -293,6 +293,11 @@ def main(argv=None):
         except ProtocolError as exc:
             _send_error(sock, exc.code, exc.message)
             return 4
+        if not data:
+            # EOF before START is indistinguishable from supervisor loss:
+            # the guardian must tear down its session, not exit cleanly.
+            _close_fds(fds)
+            return _on_supervisor_loss(self_pidfd, sup_pidfd, sock, workload)
         if fds:
             _close_fds(fds)
             _send_error(sock, "descriptor_count", "START must carry no descriptors")
