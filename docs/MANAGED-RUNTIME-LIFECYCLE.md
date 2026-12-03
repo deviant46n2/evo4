@@ -1,6 +1,6 @@
 # Managed Inference Runtime Lifecycle
 
-Status: managed-runtime ownership, fail-closed lifecycle, scheduler reservation accounting, and proposal/approval paths are implemented. Code commit `da501f0d32ecfde971b5b1d1d7fa5c932d2b2d6c` passed Kilo-reported independent validation in a fresh detached worktree: 31 focused lifecycle tests and 1,473 tests in the full Python suite, plus `compileall` and `git diff --check`; the worktree was clean. The integration branch subsequently advanced by a separate docs-only commit (`8149e56394bef3eebd12f054826ae6e94a1b7012`). This is code-level validation, not operational acceptance: the desktop build was not run in this validation; bounded application-readiness probes are not implemented; real Personal Alpha end-to-end validation and target-hardware estimate-versus-observed workload measurements remain open. A read-only baseline found only 872 MiB free VRAM, so GPU workload measurement is deferred.
+Status: managed-runtime ownership, fail-closed lifecycle, scheduler reservation accounting, proposal/approval paths, and opt-in bounded application-readiness probes are implemented. At branch HEAD `5615e4047543bf65e54f51d856998fea974f39d2`, Kilo independently validated a fresh detached worktree: 14 hardware-intelligence API tests, 34 runtime-lifecycle tests, and all 1,478 Python tests passed; `compileall`, `git diff --check`, and worktree cleanliness also passed. The previously failing readiness-proposal API test now passes after correcting test route discovery for FastAPI's deferred included-router wrappers. This is code-level validation, not operational acceptance: the desktop build was not run because `desktop/node_modules` was absent; Personal Alpha end-to-end validation and target-hardware estimate-versus-observed workload measurements remain open. A prior read-only baseline found only 872 MiB free VRAM, so GPU workload measurement remains deferred.
 
 ## Purpose
 
@@ -88,19 +88,20 @@ Managed runtime rows should show name, configured runtime/model label, lifecycle
 
 ## Readiness and diagnostics
 
-Readiness is a separate bounded phase after process creation:
-- A configured probe type and target must be validated against the launch configuration.
-- Probe attempts have a strict overall deadline, per-attempt timeout, bounded response size, and bounded retry interval.
-- A failed probe triggers verified process-group cleanup; inconclusive cleanup leaves `recovery_required` and retains resource reservations.
-- Diagnostics are bounded, redacted, and never include full environment values or credential-shaped arguments.
-- No arbitrary shell command is permitted as a health check.
+Readiness is a separate bounded startup phase after process creation. The currently implemented opt-in probe is deliberately narrow:
+- Runtime profiles may configure a readiness port. A probe is accepted only for the approved `llama-server` executable when the approved argv explicitly binds `127.0.0.1` and the exact configured port; arbitrary hosts, paths, and probe commands are not accepted.
+- The probe performs a fixed HTTP GET to `http://127.0.0.1:<port>/health`. It uses a literal loopback address (no DNS or proxy environment), does not follow redirects, and caps the response at 4 KiB.
+- Startup polling has a 60-second overall deadline, a one-second per-request timeout, and a 250 ms retry interval. Guardian and workload identity are checked before each probe and again after a successful response.
+- A successful probe records readiness separately from lifecycle state and timestamps the check. Profiles without a configured probe retain process-only startup behavior; process survival alone must not be described as application readiness.
+- A failed probe triggers the existing verified process-group cleanup. Inconclusive cleanup leaves `recovery_required` and retains resource reservations.
+- This is a startup readiness check, not continuous health monitoring or a general-purpose health-check framework. Diagnostics remain bounded and redacted; no arbitrary shell command is permitted as a health check.
 
 ## Delivery sequence
 
 1. Process ownership and fail-closed stop/recovery — process-group escape prevention and lifecycle regression coverage are implemented; code commit `da501f0d32ecfde971b5b1d1d7fa5c932d2b2d6c` passed Kilo-reported independent validation (31 focused lifecycle tests; 1,473 full-suite tests; compileall and diff-check clean). Operational/adversarial acceptance remains open.
 2. Durable runtime reservations integrated into scheduler accounting.
 3. Proposal/approval API and lifecycle API wiring.
-4. Bounded readiness and diagnostic capture — design contract documented; implementation remains open. Process survival is not application readiness.
+4. Bounded readiness — opt-in, fixed loopback llama.cpp `/health` startup probe implemented and independently validated at `5615e4047543bf65e54f51d856998fea974f39d2` as part of the 1,478-test full-suite pass. It is not continuous health monitoring; profiles without a probe retain process-only startup behavior.
 5. Hardware UI integration.
 6. End-to-end validation, independent review, then merge/deployment decision.
 
