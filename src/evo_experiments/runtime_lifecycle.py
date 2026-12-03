@@ -1022,14 +1022,18 @@ class ManagedRuntimeLifecycle:
                     except Exception:
                         pass
             else:
+                # Abort any pending START handshake. EOF makes the guardian
+                # enter its own fail-closed group-cleanup path; retain the
+                # pidfd locally so an explicit recovery can retry if needed.
+                if control_sock is not None:
+                    control_sock.close()
+                    control_sock = None
                 if guardian is not None:
                     self._guardians[runtime_id] = guardian
                 if guardian_pidfd is not None:
                     self._guardian_pidfds[runtime_id] = guardian_pidfd
                     if identity is not None:
                         self._guardian_pidfd_identities[runtime_id] = dict(identity)
-                if control_sock is not None:
-                    self._guardian_control_sockets[runtime_id] = control_sock
             raise
 
     def recover(self, include_starting=False):
