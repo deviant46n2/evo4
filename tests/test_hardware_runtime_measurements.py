@@ -36,8 +36,12 @@ class FakePopen:
         return self._returncode
 
     def wait(self, timeout=3):
-        self._returncode = 0
-        return 0
+        if self._returncode is None:
+            self._returncode = 0
+        return self._returncode
+
+    def kill(self):
+        self._returncode = -signal.SIGKILL
 
     @property
     def stdin(self):
