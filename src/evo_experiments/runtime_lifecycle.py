@@ -869,14 +869,64 @@ class ManagedRuntimeLifecycle:
                     pass
             raise
 
-    def recover(self):
+    def recover(self, include_starting=False):
+        """Reconcile interrupted runtime states using persisted ownership evidence.
+
+        include_starting is reserved for API startup, before launch requests can
+        race recovery. Explicit in-process recovery leaves live startup alone.
+        """
         results = []
         with self.lock:
-            rows = self.connection.execute(
+            query = (
                 "SELECT * FROM managed_runtimes WHERE status='recovery_required'"
-            ).fetchall()
+                + (" OR status='starting'" if include_starting else "")
+            )
+            rows = self.connection.execute(query).fetchall()
         for row in rows:
             record = dict(row)
+            if record["status"] == "starting":
+                # Child creation is strictly after guardian identity persistence.
+                # With no guardian or child/group identity, a crash could only
+                # have happened before a workload was launchable (the guardian,
+                # if spawned, was still blocked on its EOF-gated arming pipe).
+                if (record.get("guardian_pid") is None
+                        and record.get("pid") is None
+                        and record.get("process_group_id") is None):
+                    stamp = _now()
+                    with self.lock:
+                        cursor = self.connection.execute(
+                            """UPDATE managed_runtimes SET status='failed',updated_at=?,
+                               stopped_at=?,error=? WHERE id=? AND status='starting'
+                               AND guardian_pid IS NULL AND pid IS NULL
+                               AND process_group_id IS NULL""",
+                            (stamp, stamp,
+                             "Startup interrupted before guardian ownership was persisted; "
+                             "no workload could have been launched.",
+                             record["id"]),
+                        )
+                        self.connection.commit()
+                    if cursor.rowcount == 1 and self.release_resources is not None:
+                        try:
+                            self.release_resources(record["id"], verified_stopped=True)
+                        except Exception:
+                            pass
+                    results.append({
+                        "id": record["id"],
+                        "status": "failed" if cursor.rowcount == 1 else "starting",
+                    })
+                    continue
+                # A persisted guardian is the only authority for signalling the
+                # process group. stop() verifies it and CASes starting->stopping.
+                try:
+                    stopped = self.stop(record["id"], grace_seconds=0.1)
+                    results.append({"id": record["id"], "status": stopped["status"]})
+                except Exception:
+                    current = self.get(record["id"])
+                    results.append({
+                        "id": record["id"],
+                        "status": current["status"] if current else "recovery_required",
+                    })
+                continue
             guardian_valid = _verify_guardian(record, self.proc_root)
             runtime_valid = guardian_valid and _verify_runtime_process(record, self.proc_root)
             if runtime_valid:
@@ -932,7 +982,7 @@ class ManagedRuntimeLifecycle:
                     self._health_monitors.pop(runtime_id, None)
         if record["status"] in TERMINAL:
             return _decode(row)
-        if record["status"] not in {"running", "recovery_required"}:
+        if record["status"] not in {"starting", "running", "recovery_required"}:
             raise RuntimeError(
                 "runtime lifecycle transition is already in progress; "
                 "refresh its status before retrying stop"
