@@ -520,6 +520,16 @@ class RuntimeMeasurementTests(unittest.TestCase):
             )
         return record
 
+    def test_shutdown_gate_prevents_late_collector_attachment(self):
+        service = ManagedRuntimeLifecycle(self.db)
+        service._health_monitors_closed = True
+        with patch(
+            "evo_experiments.runtime_lifecycle.ResourceMeasurementCollector"
+        ) as collector_type:
+            service._start_measurement_collector("late-runtime")
+        collector_type.assert_not_called()
+        self.assertEqual(service._measurement_collectors, {})
+
     def test_collector_starts_immediately_after_running(self):
         service = ManagedRuntimeLifecycle(
             self.db, startup_grace_seconds=0.05,

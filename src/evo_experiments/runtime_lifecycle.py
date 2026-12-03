@@ -532,17 +532,23 @@ class ManagedRuntimeLifecycle:
 
     def _start_measurement_collector(self, runtime_id):
         """Begin bounded telemetry sampling for a running runtime with verified identity."""
-        with self._measurement_lock:
-            if runtime_id in self._measurement_collectors:
+        # Acquire the lifecycle gate before the collector registry lock. Once
+        # shutdown closes the gate, no concurrent create/recovery path may attach
+        # a new sampler after the shutdown drain has completed.
+        with self._health_monitor_lock:
+            if self._health_monitors_closed:
                 return
-            collector = ResourceMeasurementCollector(
-                lambda: _sample_runtime_resources(
-                    self.connection, self.lock, runtime_id, self.proc_root
-                ),
-                interval_seconds=1.0,
-            )
-            collector.start()
-            self._measurement_collectors[runtime_id] = collector
+            with self._measurement_lock:
+                if runtime_id in self._measurement_collectors:
+                    return
+                collector = ResourceMeasurementCollector(
+                    lambda: _sample_runtime_resources(
+                        self.connection, self.lock, runtime_id, self.proc_root
+                    ),
+                    interval_seconds=1.0,
+                )
+                collector.start()
+                self._measurement_collectors[runtime_id] = collector
 
     def _stop_measurement_collector(self, runtime_id):
         """Stop and drain one runtime's collector, persisting its final summary.
