@@ -1,6 +1,6 @@
 # Managed Runtime: pidfd Guardian Ownership Protocol
 
-Status: design plus standalone guardian implementation; lifecycle integration remains pending.
+Status: lifecycle integration implemented on this branch; adversarial runtime validation remains pending.
 
 This document defines the next lifecycle architecture. It is deliberately narrower than a general supervisor framework: one Evo API supervisor, one isolated guardian, and one managed workload process tree.
 
@@ -25,7 +25,8 @@ This document defines the next lifecycle architecture. It is deliberately narrow
 - Guardian launches the existing `runtime_containment.py` wrapper as a child in its own session/process group (no new session or process group). It reports child PID and start ticks to Evo.
 - Evo persists child identity, then performs readiness probing and transitions `starting -> running`.
 - Guardian continuously polls the transferred supervisor pidfd and monitors its control socket. Supervisor pidfd readability or control-channel EOF is supervisor loss; guardian immediately group-kills itself and all descendants using its self pidfd with flag 4.
-- Guardian must not ignore SIGTERM. Evo's normal stop sends SIGTERM to the group via the verified guardian pidfd, waits the grace interval, then sends SIGKILL through the same pidfd if the group remains. Since guardian and workload receive the group signal together, guardian must not rely on a post-SIGTERM cleanup callback.
+- The guardian installs a caught no-op SIGTERM handler, not SIG_IGN. The caught handler keeps the guardian alive as the group anchor, while exec resets that handler to the default disposition for the containment wrapper and workload. Evo sends SIGTERM to the group through the verified guardian pidfd, waits the grace interval, then sends SIGKILL through the same pidfd to remove the guardian and any stragglers.
+- On initial descriptor transfer, the guardian checks /proc/self/fdinfo/<fd> and requires the received pidfd target to match its parent PID. A pipe or unrelated process pidfd is rejected before READY.
 
 ## Required identity checks
 
