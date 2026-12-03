@@ -21,7 +21,7 @@ The first supported target is a user-configured local inference runtime. This fe
 - A runtime is marked stopped only after a procfs scan confirms that no non-zombie process remains in its managed group. The seccomp restriction is what makes process-group membership a meaningful descendant boundary for newly launched workloads; if filter installation fails, the workload is not exec'd. A PID that disappears between directory enumeration and its stat read is a normal exit race; permission failures, malformed stat data, or other unreadable entries make the scan inconclusive and retain `recovery_required` plus the resource reservation.
 - If verification or cleanup is inconclusive, the durable state remains `recovery_required`; Evo must not imply that resources were released.
 - Full argv and environment values are not exposed through status APIs. Credentials must not be placed in argv, and the managed environment is allowlisted.
-- Process survival during a bounded startup grace period is not application readiness. Until a bounded health probe exists, the status is `running`, not `ready`.
+- Process survival during a bounded startup grace period is not application readiness. When a profile configures the supported bounded llama.cpp probe, successful startup records readiness separately from lifecycle state; when no probe is configured, the runtime retains process-only startup semantics and must not be described as application-ready.
 
 ## Resource accounting contract
 
