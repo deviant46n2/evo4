@@ -616,6 +616,9 @@ class RuntimeMeasurementTests(unittest.TestCase):
         # Make the guardian unverifiable: health check will move to recovery_required
         with patch(
             "evo_experiments.runtime_lifecycle._verify_guardian", return_value=False
+        ), patch(
+            "evo_experiments.runtime_lifecycle._live_group_members",
+            return_value=None,
         ):
             result = service.check_runtime_health(runtime_id)
         self.assertEqual(result, "recovery_required")
