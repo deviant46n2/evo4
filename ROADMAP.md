@@ -107,7 +107,7 @@ The approved product vision and requirements are defined in `docs/PRODUCT-REDESI
 - This is acceptance of the current baseline, not a claim that every future capability or screen is complete. Continue focused accessibility, responsive, and workflow fixes when evidence warrants them.
 
 ### Phase 5 — Hardware and model-runtime management
-**Status: implementation underway; persistent architecture-aware runtime profiles and advisory estimates are implemented, with local validation pending.**
+**Status: implementation substantially complete; code-level validation passed, operational acceptance remains open.**
 
 Make local compute use observable, predictable, and efficient without making the desktop unusable.
 
@@ -131,7 +131,7 @@ Make local compute use observable, predictable, and efficient without making the
 - Evo-managed workload executions now collect bounded one-second host telemetry and persist peak GPU-memory, RAM, utilization, temperature, and power observations with sample counts/errors. The record explicitly labels these as system-wide, not process-attributed; short jobs may have insufficient samples, and unrelated concurrent workloads affect the peaks.
 - The Hardware workspace exposes the observed peak VRAM/RAM and CPU/GPU utilization for each managed execution. Scheduler jobs can also declare CPU core-equivalent demand; dispatch accounts for live host CPU utilization, outstanding CPU reservations, and a one-core desktop reserve, while leaving undeclared CPU demand explicitly unbudgeted. These measurements are evidence for later resource-policy calibration, not per-profile calibration or automatic changes to saved estimates.
 - Scheduler admission now writes append-only decision history with the decision/reasons, resolved demand estimates, profile revision evidence, and finite dispatch-time capacity snapshots. Reservation expiry is recorded even when discovered by a queue refresh. The API and Hardware workspace expose this audit trail; snapshots are historical observations, not current guarantees, and do not automatically tune estimates.
-- No runtime is launched, stopped, or reconfigured by this slice. Local focused/full validation is pending.
+- The profile-estimation/admission slice does not itself launch, stop, or reconfigure runtimes; the separate managed-runtime lifecycle implementation now provides Evo-owned start/stop, fail-closed recovery, and opt-in bounded llama.cpp startup readiness. Kilo independently validated code HEAD `5615e4047543bf65e54f51d856998fea974f39d2` in a fresh detached worktree: 14 hardware-intelligence API tests, 34 runtime-lifecycle tests, and all 1,478 Python tests passed; `compileall`, `git diff --check`, and clean-worktree checks passed. The documentation-only follow-up is branch HEAD `69b13f73999f0e0e2c13c8e9102063b36acf9faa`. Desktop production build remains unverified because `desktop/node_modules` was absent; no dependency installation was performed. Personal Alpha end-to-end validation, adversarial/operational acceptance, and target-hardware estimate-versus-observed measurements remain open. A prior read-only baseline found only 872 MiB free VRAM, so GPU workload measurement is deferred.
 
 **Exit benchmark**
 For representative local workloads, Evo can recommend and execute an authorized runtime configuration, explain expected and observed resource use, avoid oversubscription, and preserve an agreed desktop-responsiveness reserve. Results are measured against a documented baseline.
