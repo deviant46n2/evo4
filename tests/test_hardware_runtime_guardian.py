@@ -115,6 +115,26 @@ class RuntimeGuardianTests(unittest.TestCase):
         rc = guardian.wait(timeout=5)
         self.assertNotEqual(rc, 0)
 
+    def test_rejects_single_non_pidfd_descriptor(self):
+        sup_end, guard_end = socket.socketpair(AF_UNIX, SOCK_SEQPACKET)
+        guardian = self._track(_spawn_guardian(guard_end.fileno()))
+        guard_end.close()
+        read_fd, write_fd = os.pipe()
+        try:
+            _send_packet_with_fd(
+                sup_end,
+                {"type": TYPE_PIDFD_TRANSFER, "version": PROTOCOL_VERSION},
+                [read_fd],
+            )
+        finally:
+            _close(sup_end)
+            for fd in (read_fd, write_fd):
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+        self.assertNotEqual(guardian.wait(timeout=5), 0)
+
     def test_rejects_first_message_with_extra_descriptors(self):
         sup_end, guard_end = socket.socketpair(AF_UNIX, SOCK_SEQPACKET)
         guard_fd = guard_end.fileno()
