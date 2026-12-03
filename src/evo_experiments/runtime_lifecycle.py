@@ -633,21 +633,6 @@ class ManagedRuntimeLifecycle:
                 else:
                     self._measurement_collectors.pop(runtime_id, None)
 
-        # Closing the control channels is the supervisor-loss signal. Guardians
-        # then perform their own pidfd group cleanup if this API is exiting.
-        for runtime_id, control in list(self._guardian_control_sockets.items()):
-            try:
-                control.close()
-            except OSError:
-                pass
-            self._guardian_control_sockets.pop(runtime_id, None)
-        for runtime_id, pidfd in list(self._guardian_pidfds.items()):
-            try:
-                os.close(pidfd)
-            except OSError:
-                pass
-            self._guardian_pidfds.pop(runtime_id, None)
-
     def _start_measurement_collector(self, runtime_id):
         """Begin bounded telemetry sampling for a running runtime with verified identity."""
         # Acquire the lifecycle gate before the collector registry lock. Once
