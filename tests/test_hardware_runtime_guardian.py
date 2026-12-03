@@ -214,6 +214,51 @@ class RuntimeGuardianTests(unittest.TestCase):
         rc = guardian.wait(timeout=5)
         self.assertNotEqual(rc, 0)
 
+    def test_supervisor_loss_before_start_terminates_guardian(self):
+        sup_end, guard_end = socket.socketpair(AF_UNIX, SOCK_SEQPACKET)
+        guardian = self._track(_spawn_guardian(guard_end.fileno()))
+        guard_end.close()
+        sup_pidfd = os.pidfd_open(os.getpid(), 0)
+        try:
+            _send_packet_with_fd(
+                sup_end,
+                {"type": TYPE_PIDFD_TRANSFER, "version": PROTOCOL_VERSION},
+                [sup_pidfd],
+            )
+            data, _fds = _recv_packet(sup_end)
+            self.assertEqual(json.loads(data.decode("utf-8"))["type"], TYPE_READY)
+        finally:
+            os.close(sup_pidfd)
+            _close(sup_end)
+        # The guardian must monitor supervisor death while waiting for START.
+        self.assertEqual(guardian.wait(timeout=5), -9)
+
+    def test_rejects_truncated_ancillary_data(self):
+        left, right = socket.socketpair(AF_UNIX, SOCK_SEQPACKET)
+        read_fds = []
+        write_fds = []
+        try:
+            for _ in range(20):
+                rfd, wfd = os.pipe()
+                read_fds.append(rfd)
+                write_fds.append(wfd)
+            _send_packet_with_fd(
+                left,
+                {"type": TYPE_PIDFD_TRANSFER, "version": PROTOCOL_VERSION},
+                read_fds,
+            )
+            from evo_experiments.runtime_guardian import ProtocolError, _recv_packet
+            with self.assertRaises(ProtocolError):
+                _recv_packet(right)
+        finally:
+            _close(left)
+            _close(right)
+            for fd in read_fds + write_fds:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+
     def test_workload_runs_in_guardian_session_and_dies_on_supervisor_loss(self):
         sup_end, guard_end = socket.socketpair(AF_UNIX, SOCK_SEQPACKET)
         guard_fd = guard_end.fileno()

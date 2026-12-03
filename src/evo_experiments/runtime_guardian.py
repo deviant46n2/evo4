@@ -198,10 +198,17 @@ def _on_supervisor_loss(self_pidfd, sup_pidfd, sock, workload):
     """Handle supervisor loss: group-kill via self pidfd, fail closed on error."""
     err = _group_kill(self_pidfd)
     if err is not None:
-        # Fail closed: report the error instead of silently exiting and
-        # orphaning the workload.
+        # No safe fallback exists: a direct-child signal could leave
+        # descendants running, and numeric-PID/killpg fallbacks are forbidden.
+        # Keep the guardian alive as the process-group anchor and retain the
+        # workload rather than exiting and silently orphaning the tree.
         _send_error(sock, "group_signal_failed", repr(err))
-    _terminate_process(workload)
+        _close_fd(sup_pidfd)
+        _close_socket(sock)
+        while True:
+            signal.pause()
+    # Successful group signaling includes this guardian and every contained
+    # descendant. Do not issue a second, weaker direct-child termination.
     _close_fd(sup_pidfd)
     _close_fd(self_pidfd)
     _close_socket(sock)
