@@ -633,6 +633,21 @@ class ManagedRuntimeLifecycle:
                 else:
                     self._measurement_collectors.pop(runtime_id, None)
 
+        # Closing the control channels is the supervisor-loss signal. Guardians
+        # then perform their own pidfd group cleanup if this API is exiting.
+        for runtime_id, control in list(self._guardian_control_sockets.items()):
+            try:
+                control.close()
+            except OSError:
+                pass
+            self._guardian_control_sockets.pop(runtime_id, None)
+        for runtime_id, pidfd in list(self._guardian_pidfds.items()):
+            try:
+                os.close(pidfd)
+            except OSError:
+                pass
+            self._guardian_pidfds.pop(runtime_id, None)
+
     def _start_measurement_collector(self, runtime_id):
         """Begin bounded telemetry sampling for a running runtime with verified identity."""
         # Acquire the lifecycle gate before the collector registry lock. Once
@@ -1080,7 +1095,48 @@ class ManagedRuntimeLifecycle:
                 else:
                     result = "recovery_required"
             else:
-                # No signal, attach, retry, or relaunch when either identity is uncertain.
+                if not guardian_valid:
+                    group_id = int(record.get("process_group_id") or record.get("guardian_pid") or 0)
+                    pidfd = self._guardian_pidfds.get(record["id"])
+                    signal_error = None
+                    if pidfd is not None:
+                        try:
+                            _pidfd_signal_process_group(pidfd, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        except (OSError, RuntimeError) as exc:
+                            signal_error = exc
+                    remaining = _live_group_members(group_id, self.proc_root) if group_id > 0 else None
+                    if remaining == []:
+                        stamp = _now()
+                        with self.lock:
+                            cursor = self.connection.execute(
+                                """UPDATE managed_runtimes SET status='stopped',updated_at=?,
+                                   stopped_at=?,error=? WHERE id=? AND status='recovery_required'""",
+                                (stamp, stamp,
+                                 "Guardian unavailable; independent process-group scan verified no live members.",
+                                 record["id"]),
+                            )
+                            self.connection.commit()
+                        if cursor.rowcount == 1:
+                            self._guardian_pidfds.pop(record["id"], None)
+                            control = self._guardian_control_sockets.pop(record["id"], None)
+                            if control is not None:
+                                control.close()
+                            if pidfd is not None:
+                                try:
+                                    os.close(pidfd)
+                                except OSError:
+                                    pass
+                            if self.release_resources is not None:
+                                try:
+                                    self.release_resources(record["id"], verified_stopped=True)
+                                except Exception:
+                                    pass
+                            results.append({"id": record["id"], "status": "stopped"})
+                            continue
+                # No automatic relaunch or numeric-PID signaling when ownership
+                # is uncertain. Keep the reservation until a conclusive scan.
                 reason = ("Runtime process is no longer present in its owned group; "
                           "guardian remains available for an explicit stop."
                           if guardian_valid else
