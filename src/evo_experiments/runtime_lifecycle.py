@@ -14,6 +14,7 @@ import logging
 import os
 from pathlib import Path
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -101,8 +102,9 @@ def _executable_identity(pid, proc_root="/proc"):
 def _guardian_identity(pid, proc_root="/proc"):
     stat = _proc_stat(pid, proc_root)
     device, inode = _executable_identity(pid, proc_root)
-    if stat["state"] == "Z" or stat["pgrp"] != int(pid):
-        raise ValueError("guardian process group identity mismatch")
+    if (stat["state"] == "Z" or stat["pgrp"] != int(pid)
+            or stat["session"] != int(pid)):
+        raise ValueError("guardian process group/session identity mismatch")
     return {
         "guardian_pid": int(pid),
         "guardian_start_ticks": stat["start_ticks"],
@@ -118,7 +120,9 @@ def _verify_runtime_process(record, proc_root="/proc"):
         start_ticks = int(record["process_start_ticks"])
     except (OSError, ValueError, TypeError, KeyError):
         return False
-    return stat["state"] != "Z" and stat["pgrp"] == group_id and stat["start_ticks"] == start_ticks
+    return (stat["state"] != "Z" and stat["pgrp"] == group_id
+            and stat["session"] == int(record["guardian_pid"])
+            and stat["start_ticks"] == start_ticks)
 
 
 def _open_verified_guardian_pidfd(record, proc_root="/proc"):
@@ -449,6 +453,8 @@ class ManagedRuntimeLifecycle:
         self.release_resources = release_resources
         self._guardians = {}
         self._children = {}
+        self._guardian_pidfds = {}
+        self._guardian_control_sockets = {}
         self._health_monitors = {}
         self._health_monitor_lock = threading.RLock()
         self._health_monitors_closed = False
