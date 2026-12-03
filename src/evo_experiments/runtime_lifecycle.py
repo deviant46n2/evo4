@@ -1209,12 +1209,19 @@ class ManagedRuntimeLifecycle:
                           if guardian_valid else
                           "Guardian ownership could not be verified; no process action was taken.")
                 with self.lock:
-                    self.connection.execute(
-                        "UPDATE managed_runtimes SET status='recovery_required',updated_at=?,error=? WHERE id=?",
+                    cursor = self.connection.execute(
+                        "UPDATE managed_runtimes SET status='recovery_required',updated_at=?,error=? WHERE id=? AND status='recovery_required'",
                         (_now(), reason, record["id"]),
                     )
                     self.connection.commit()
-                result = "recovery_required"
+                if cursor.rowcount == 1:
+                    result = "recovery_required"
+                else:
+                    # A concurrent stop/recovery may have completed while this
+                    # observer was checking procfs. Never resurrect a terminal
+                    # row or overwrite another lifecycle transition.
+                    current = self.get(record["id"])
+                    result = current["status"] if current else "recovery_required"
             results.append({"id": record["id"], "status": result})
         return results
 
