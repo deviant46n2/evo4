@@ -969,7 +969,7 @@ class ManagedRuntimeLifecycle:
             group_id = guardian.pid if guardian is not None else None
             remaining = (_live_group_members(group_id, self.proc_root)
                          if group_id is not None else [])
-            cleanup_verified = remaining == [] and signal_error is None
+            cleanup_verified = remaining == []
             status = "failed" if cleanup_verified else "recovery_required"
             detail = f"{type(exc).__name__}: {str(exc)[:300]}"
             if signal_error is not None:
@@ -1080,6 +1080,13 @@ class ManagedRuntimeLifecycle:
                     })
                 continue
             guardian_valid = _verify_guardian(record, self.proc_root)
+            if guardian_valid and record["id"] not in self._guardian_pidfds:
+                try:
+                    self._guardian_pidfds[record["id"]] = _open_verified_guardian_pidfd(
+                        record, self.proc_root
+                    )
+                except (OSError, RuntimeError, ValueError):
+                    guardian_valid = False
             runtime_valid = guardian_valid and _verify_runtime_process(record, self.proc_root)
             if runtime_valid:
                 with self.lock:
