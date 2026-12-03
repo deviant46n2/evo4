@@ -177,27 +177,6 @@ def _group_kill(self_pidfd):
     return None
 
 
-def _terminate_process(proc):
-    if proc is None:
-        return
-    if proc.poll() is None:
-        try:
-            proc.terminate()
-        except OSError:
-            pass
-        try:
-            proc.wait(timeout=1)
-        except Exception:
-            try:
-                proc.kill()
-            except OSError:
-                pass
-            try:
-                proc.wait(timeout=1)
-            except Exception:
-                pass
-
-
 def _close_fd(fd):
     if fd is None:
         return

@@ -25,7 +25,7 @@ import weakref
 
 from .runtime_guardian import (
     PROTOCOL_VERSION, TYPE_PIDFD_TRANSFER, TYPE_READY, TYPE_START, TYPE_STARTED,
-    ProtocolError, _close_fds, _decode_message, _recv_packet, _send_packet,
+    _close_fds, _decode_message, _recv_packet, _send_packet,
 )
 
 from evo_experiments.monitor import sample_nvidia_smi
