@@ -1,6 +1,6 @@
 # Evo — Platform Registry v1 Technical Specification
 
-**Status:** Approved engineering baseline for implementation planning — not authorization to implement
+**Status:** Approved v1 domain and contract reference. The delivered implementation and accepted scope are recorded in `ROADMAP.md`; this specification is not evidence that every proposed or deferred capability exists.
 **Version:** 0.1  
 **Scope:** Persistent management of AI configurations, software projects, local checkouts, and workspaces.
 
