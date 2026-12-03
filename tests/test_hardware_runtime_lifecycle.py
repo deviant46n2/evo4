@@ -728,9 +728,9 @@ class ManagedRuntimeLifecycleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             executable = Path(directory) / "llama-server"
             executable.write_text(
-                "#!" + sys.executable + "\\n"
-                "import time\\n"
-                "time.sleep(60)\\n",
+                "#!" + sys.executable + "\n"
+                "import time\n"
+                "time.sleep(60)\n",
                 encoding="utf-8",
             )
             executable.chmod(0o755)
