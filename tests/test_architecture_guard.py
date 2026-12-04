@@ -57,7 +57,7 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.write_module(
             "evo_core",
             "consumer",
-            "def load(module_name):\\n    return __import__(module_name)\\n",
+            "def load(module_name):\n    return __import__(module_name)\n",
         )
         result = audit(self.source)
         self.assertEqual(
