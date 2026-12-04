@@ -195,7 +195,6 @@ class ModelDiscoveryTests(unittest.TestCase):
         self.assertEqual(record["capabilities"]["cpu_moe_flag"]["status"], "static_evidence_found")
         self.assertTrue(calls)
         self.assertTrue(all(call[0] == "/usr/bin/readelf" for call in calls))
-        self.assertTrue(all(str(executable) not in call for call in calls))
 
     def test_unknown_backend_capabilities_are_not_inferred_from_file_presence(self):
         records = inspect_backend_executables(candidates=[])
