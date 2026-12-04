@@ -209,6 +209,26 @@ class ProjectCheckoutApiTests(unittest.TestCase):
         status, body = asgi_request(self.app, "POST", f"/api/v1/checkouts/{cid}/unregister", {"expected_version": checkout["version"]})
         self.assertEqual(status, 409)
 
+    def test_conversation_move_api_resolves_existing_project_and_preserves_messages(self):
+        status, project = asgi_request(self.app, "POST", "/api/v1/projects", {"name": "Move target"})
+        self.assertEqual(status, 201)
+        conversation_id = self.store.create_conversation("Move through API")
+        self.store.add_message(conversation_id, "user", "Keep this message")
+
+        status, body = asgi_request(
+            self.app, "POST", f"/api/v1/conversations/{conversation_id}/move",
+            {"project_id": project["project_id"]},
+        )
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["project_id"], project["project_id"])
+        self.assertIsNone(body["workspace_id"])
+        moved = self.store.get_conversation_record(conversation_id)
+        self.assertEqual(moved["project_id"], project["project_id"])
+        self.assertEqual(
+            self.store.get_messages(conversation_id, project_id=project["project_id"])[0]["content"],
+            "Keep this message",
+        )
+
     def test_unknown_checkout(self):
         status, body = asgi_request(self.app, "GET", "/api/v1/checkouts/missing")
         self.assertEqual(status, 404)

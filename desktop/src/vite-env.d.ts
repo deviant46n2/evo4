@@ -1,6 +1,7 @@
 interface ImportMetaEnv {
   readonly DEV: boolean;
   readonly PROD: boolean;
+  readonly VITE_EVO_API_BASE?: string;
 }
 
 interface ImportMeta {

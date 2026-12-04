@@ -339,6 +339,131 @@ class WorkspaceApiTests(unittest.TestCase):
             status, body = asgi_request(self.app, "POST", f"/api/v1/workspaces/{wid}/archive", {"expected_version": value})
             self.assertEqual(status, 422)
 
+    def test_task_workspace_review_api_returns_isolated_bounded_artifact(self):
+        import subprocess
+        from evo_core.task_workspaces import create_task_workspace
+
+        project, checkout, directory, configuration, revision = self._make_fixtures()
+        subprocess.run(["git", "-C", str(directory), "init", "--initial-branch=main"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(directory), "config", "user.name", "Evo Test"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(directory), "config", "user.email", "evo-test@example.invalid"], check=True, capture_output=True)
+        (directory / "README.md").write_text("baseline\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(directory), "add", "README.md"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(directory), "commit", "-m", "baseline"], check=True, capture_output=True)
+        workspace = create_workspace(
+            self.store, "Parent workspace", project["project_id"],
+            configuration["configuration_id"], revision["revision_id"],
+            checkout_id=checkout["checkout_id"],
+        )
+        task = create_task_workspace(
+            self.store, workspace["workspace_id"], "api-review-task", self.root,
+        )
+        task_path = Path(task["canonical_path"])
+        (task_path / "result.txt").write_text("isolated result\n", encoding="utf-8")
+
+        status, body = asgi_request(
+            self.app, "GET",
+            f"/api/v1/task-workspaces/{task['operation_id']}/review",
+        )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body["operation_id"], task["operation_id"])
+        self.assertTrue(body["stable"])
+        self.assertEqual(body["changed_file_count"], 1)
+        self.assertEqual(body["changed_files"], [{"status": "A", "path": "result.txt"}])
+        self.assertIn("+isolated result", body["patch"])
+        self.assertFalse((directory / "result.txt").exists())
+        source_status = subprocess.run(
+            ["git", "-C", str(directory), "status", "--porcelain"],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        self.assertEqual(source_status, "")
+
+    def test_task_workspace_lifecycle_list_and_detail_api(self):
+        import subprocess
+        from evo_core.task_workspaces import create_task_workspace
+
+        project, checkout, directory, configuration, revision = self._make_fixtures()
+        subprocess.run(["git", "-C", str(directory), "init", "--initial-branch=main"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(directory), "config", "user.name", "Evo Test"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(directory), "config", "user.email", "evo-test@example.invalid"], check=True, capture_output=True)
+        (directory / "README.md").write_text("baseline\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(directory), "add", "README.md"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(directory), "commit", "-m", "baseline"], check=True, capture_output=True)
+        parent = create_workspace(
+            self.store, "Parent", project["project_id"],
+            configuration["configuration_id"], revision["revision_id"],
+            checkout_id=checkout["checkout_id"],
+        )
+        task = create_task_workspace(
+            self.store, parent["workspace_id"], "lifecycle-api", self.root,
+        )
+
+        status, body = asgi_request(
+            self.app, "GET",
+            f"/api/v1/task-workspaces?project_id={project['project_id']}&status=completed&limit=10",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(body["total"], 1)
+        self.assertEqual(body["items"][0]["operation_id"], task["operation_id"])
+
+        status, detail = asgi_request(
+            self.app, "GET", f"/api/v1/task-workspaces/{task['operation_id']}",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(detail["status"], "completed")
+        self.assertTrue(detail["filesystem"]["path_exists"])
+        self.assertTrue(detail["filesystem"]["path_is_directory"])
+        self.assertIsNone(detail["recovery_guidance"])
+        self.assertTrue(Path(task["canonical_path"]).is_dir())
+
+    def test_task_workspace_lifecycle_api_validation_and_missing_record(self):
+        status, body = asgi_request(
+            self.app, "GET", "/api/v1/task-workspaces?status=unknown",
+        )
+        self.assertEqual(status, 422)
+        status, body = asgi_request(
+            self.app, "GET", "/api/v1/task-workspaces?limit=501",
+        )
+        self.assertEqual(status, 422)
+        status, body = asgi_request(
+            self.app, "GET", "/api/v1/task-workspaces/missing-operation",
+        )
+        self.assertEqual(status, 404)
+
+    def test_task_workspace_review_api_error_mapping_is_safe(self):
+        from unittest.mock import patch
+        from evo_core.task_workspaces import TaskWorkspaceProvisioningError
+
+        status, body = asgi_request(
+            self.app, "GET", "/api/v1/task-workspaces/missing/review"
+        )
+        self.assertEqual(status, 404)
+
+        with patch(
+            "evo_core.api.get_task_workspace_review",
+            side_effect=TaskWorkspaceProvisioningError(
+                "private git stderr and /home/user/private/path"
+            ),
+        ):
+            status, body = asgi_request(
+                self.app, "GET", "/api/v1/task-workspaces/failure/review"
+            )
+        self.assertEqual(status, 503)
+        self.assertNotIn("private", str(body))
+        self.assertNotIn("/home/user", str(body))
+
+        with patch(
+            "evo_core.api.get_task_workspace_review",
+            side_effect=RuntimeError("secret internal path /private/data"),
+        ):
+            status, body = asgi_request(
+                self.app, "GET", "/api/v1/task-workspaces/unexpected/review"
+            )
+        self.assertEqual(status, 500)
+        self.assertNotIn("secret", str(body))
+        self.assertNotIn("/private/data", str(body))
+
 
 def make_configuration(store):
     from evo_core.ai_configurations import create_configuration

@@ -5,6 +5,7 @@ import json
 import threading
 import os
 import subprocess
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sqlite3
@@ -30,9 +31,17 @@ from .runtime_invocation_snapshots import (
 from .coding_agent import CodingAgent
 from .task_workspaces import (
     create_task_workspace,
+    get_task_workspace_operation_status,
+    list_task_workspace_operations,
+    get_task_workspace_review,
+    get_task_workspace_fingerprint,
     TaskWorkspaceConflictError,
     TaskWorkspaceProvisioningError,
     TaskWorkspaceValidationError,
+)
+from .task_workspace_files import (
+    list_task_workspace_files, read_task_workspace_file,
+    apply_task_workspace_file, list_task_workspace_file_changes,
 )
 from . import background_agent, lifecycle, orchestration
 from . import workspaces as workspace_registry
@@ -45,11 +54,79 @@ from .demo_data import seed_demo_data, demo_data_status, clear_demo_data
 from evo_experiments.monitor import sample_nvidia_smi
 from evo_experiments.db import ResultsDB
 from evo_experiments.intelligence import assess_workload, discover_runtimes, estimate_runtime, initialize_profiles, list_profiles, save_profile
-from evo_experiments.scheduler import initialize_scheduler, create_job, list_jobs, dispatch_jobs, start_job, finish_job, cancel_job
-from evo_experiments.execution import initialize_execution, register_execution, list_executions, run_execution, recover_interrupted_executions
+from evo_experiments.gguf import inspect_gguf
+from evo_experiments.scheduler import initialize_scheduler, create_job, list_jobs, list_decision_history, dispatch_jobs, start_job, finish_job, cancel_job
+from evo_experiments.execution import initialize_execution, register_execution, list_executions, run_execution, recover_interrupted_executions, list_interrupted_execution_reconciliation
+from evo_experiments.execution import save_execution_measurements
+from evo_experiments.resource_measurements import (ResourceMeasurementCollector, ProcessGroupCPUMeter, attribute_gpu_processes_to_group, attribute_process_group_memory)
 
 
+_LOCAL_UI_ORIGINS = {
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+    "http://127.0.0.1:4173",
+    "http://localhost:4173",
+    "http://127.0.0.1:4174",
+    "http://localhost:4174",
+}
 _BACKEND_STARTED_AT = datetime.now(timezone.utc).isoformat()
+
+def _sample_execution_resources(connection, lock, execution_id, cpu_meter=None):
+    """Add narrowly scoped GPU PID attribution for the active Evo-owned process group."""
+    sample = sample_nvidia_smi()
+    with lock:
+        row = connection.execute(
+            "SELECT process_group_id FROM workload_executions WHERE id=?", (execution_id,)
+        ).fetchone()
+    process_group_id = row["process_group_id"] if row is not None else None
+    if cpu_meter is not None:
+        cpu_meter.process_group_id = process_group_id
+    if isinstance(process_group_id, bool) or not isinstance(process_group_id, int) or process_group_id <= 0:
+        attribution = {"status": "owned_process_group_not_recorded", "process_count": None,
+                       "memory_used_mib": None}
+    else:
+        attribution = attribute_gpu_processes_to_group(
+            sample.get("gpu_processes", []), process_group_id,
+            probe_available=sample.get("gpu_processes_available") is True,
+        )
+    process_memory = attribute_process_group_memory(process_group_id)
+    process_cpu = cpu_meter.sample() if cpu_meter is not None else {"status": "cpu_meter_unavailable", "cpu_percent": None, "core_equivalents": None}
+    sample["execution_gpu_attribution_status"] = attribution["status"]
+    sample["execution_gpu_process_count"] = attribution["process_count"]
+    sample["execution_gpu_memory_used_mib"] = attribution["memory_used_mib"]
+    sample["execution_process_memory_status"] = process_memory["status"]
+    sample["execution_process_count"] = process_memory["process_count"]
+    sample["execution_process_memory_used_mib"] = process_memory["memory_used_mib"]
+    sample["execution_process_cpu_status"] = process_cpu["status"]
+    sample["execution_process_cpu_percent"] = process_cpu["cpu_percent"]
+    sample["execution_process_cpu_core_equivalents"] = process_cpu["core_equivalents"]
+    return sample
+
+
+def _run_execution_with_measurements(connection, lock, execution_id):
+    """Run a managed command with host telemetry and qualified GPU process attribution."""
+    cpu_meter = ProcessGroupCPUMeter(None)
+    collector = ResourceMeasurementCollector(
+        lambda: _sample_execution_resources(connection, lock, execution_id, cpu_meter),
+        interval_seconds=1.0,
+    )
+    started = False
+    try:
+        collector.start()
+        started = True
+        return run_execution(connection, lock, execution_id)
+    finally:
+        if started:
+            try:
+                summary = collector.stop()
+                save_execution_measurements(connection, lock, execution_id, summary)
+            except Exception:
+                # Telemetry is supplementary; never change the command's outcome.
+                import logging
+                logging.getLogger("evo.api").exception(
+                    "unable to persist managed-execution resource measurements"
+                )
+
 
 
 def _git_value(args, timeout=2.0):
@@ -96,6 +173,9 @@ class ChatRequest(BaseModel):
 class ConversationUpdate(BaseModel):
     title: str = Field(min_length=1, max_length=120)
 
+class ConversationMove(BaseModel):
+    project_id: str | None = Field(...)
+
 
 class ConversationCreate(BaseModel):
     title: str = Field(default="New conversation", max_length=120)
@@ -121,27 +201,44 @@ class AgentCreate(BaseModel):
     request: str = Field(min_length=1, max_length=20000)
     workspace_id: str = Field(min_length=1, max_length=128)
     isolate_workspace: bool = False
+    conversation_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class AgentApproval(BaseModel):
     approved: bool
 
 
+class TaskWorkspaceFileApply(BaseModel):
+    path: str = Field(min_length=1, max_length=2000)
+    content: str = Field(min_length=0, max_length=1048576)
+    expected_sha256: str | None = None
+    approved: bool = False
+
+
 class AgentPlanCreate(BaseModel):
     request: str = Field(min_length=1, max_length=12000)
     workspace_id: str = Field(min_length=1, max_length=128)
+    conversation_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 class RuntimeProfileInput(BaseModel):
+    id: str | None = Field(default=None, min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=100)
     model: str = Field(default="", max_length=200)
     model_file: str = Field(default="", max_length=1000)
     runtime: str = Field(default="", max_length=100)
+    executable_path: str = Field(default="", max_length=4096)
+    allowed_arguments: list[str] = Field(default_factory=list, max_items=127)
     context_size: int | None = Field(default=None, ge=1, le=10000000)
     layers: int | None = Field(default=None, ge=1, le=10000)
     kv_heads: int | None = Field(default=None, ge=1, le=10000)
     head_dim: int | None = Field(default=None, ge=1, le=10000)
     key_bytes: int = Field(default=2, ge=1, le=16)
     value_bytes: int = Field(default=2, ge=1, le=16)
+    resident_vram_mib: float | None = Field(default=None, ge=0, le=1000000)
+    estimated_ram_mib: float | None = Field(default=None, ge=0, le=1000000)
+    estimated_cpu_cores: float | None = Field(default=None, ge=0, le=256)
+    readiness_probe_port: int | None = Field(default=None, ge=1, le=65535)
+    kv_cache_placement: str = Field(default="gpu", max_length=10)
     gpu_layers: str = Field(default="", max_length=40)
     kv_cache_k: str = Field(default="", max_length=40)
     kv_cache_v: str = Field(default="", max_length=40)
@@ -155,6 +252,7 @@ class WorkloadAssessment(BaseModel):
     gpu_heavy: bool | None = None
     estimated_vram_mib: float | None = Field(default=None, ge=0, le=1000000)
     estimated_ram_mib: float | None = Field(default=None, ge=0, le=1000000)
+    estimated_cpu_cores: float | None = Field(default=None, ge=0, le=256)
 
 
 class SchedulerJobInput(BaseModel):
@@ -165,6 +263,8 @@ class SchedulerJobInput(BaseModel):
     gpu_heavy: bool | None = None
     estimated_vram_mib: float | None = Field(default=None, ge=0, le=1000000)
     estimated_ram_mib: float | None = Field(default=None, ge=0, le=1000000)
+    estimated_cpu_cores: float | None = Field(default=None, ge=0, le=256)
+    runtime_profile_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class SchedulerFinishInput(BaseModel):
@@ -187,9 +287,13 @@ def create_app(config_path="config.toml", provider_name=None):
         raise
     lab_db = ResultsDB(config.database)
     assistant = EvoAssistant(config, store=store)
+    from .settings import initialize_settings
+    initialize_settings(store, assistant)
     app = FastAPI(title="Evo 4 Local API", version="0.1.0")
     from .platform_registry_api import build_configuration_router
     app.include_router(build_configuration_router(store))
+    from .settings_api import build_settings_router
+    app.include_router(build_settings_router(store, assistant))
     from .project_checkouts_api import build_project_checkout_router
     app.include_router(build_project_checkout_router(store))
     from .workspaces_api import build_workspace_router
@@ -202,8 +306,36 @@ def create_app(config_path="config.toml", provider_name=None):
     app.state.assistant = assistant
     backend_identity = _backend_identity()
     app.state.backend_identity = backend_identity
+    @app.post("/api/v1/system/select-directory")
+    def select_local_directory():
+        """Open a native directory chooser in the user desktop session."""
+        chooser = next((name for name in ("zenity", "kdialog", "yad") if shutil.which(name)), None)
+        if chooser is None:
+            raise HTTPException(status_code=501, detail="No native directory chooser is installed. Install zenity or kdialog, or enter the full folder path manually.")
+        commands = {
+            "zenity": [chooser, "--file-selection", "--directory", "--title=Select an existing project folder"],
+            "kdialog": [chooser, "--getexistingdirectory", str(Path.home())],
+            "yad": [chooser, "--file-selection", "--directory", "--title=Select an existing project folder"],
+        }
+        try:
+            result = subprocess.run(commands[chooser], capture_output=True, text=True, timeout=120, check=False)
+        except subprocess.TimeoutExpired as exc:
+            raise HTTPException(status_code=408, detail="The directory chooser timed out") from exc
+        except OSError as exc:
+            raise HTTPException(status_code=503, detail="The native directory chooser could not be started") from exc
+        if result.returncode != 0:
+            return {"cancelled": True, "path": None}
+        selected_path = (result.stdout or "").strip()
+        if not selected_path:
+            return {"cancelled": True, "path": None}
+        path = Path(selected_path).expanduser()
+        if not path.is_dir():
+            raise HTTPException(status_code=422, detail="The selected path is not an existing directory")
+        return {"cancelled": False, "path": str(path.resolve())}
     initialize_profiles(lab_db.connection)
     initialize_scheduler(lab_db.connection)
+    from .managed_runtime_api import build_managed_runtime_router
+    app.include_router(build_managed_runtime_router(lab_db.connection, lab_db.lock))
     initialize_execution(lab_db.connection)
     background_agent.initialize(lab_db.connection)
     orchestration.initialize(lab_db.connection)
@@ -285,11 +417,274 @@ def create_app(config_path="config.toml", provider_name=None):
             raise HTTPException(
                 status_code=503,
                 detail={
-                    "message": str(exc),
+                    "message": "Task workspace provisioning requires recovery",
                     "operation_id": exc.operation_id,
                     "status": exc.status,
                 },
             ) from exc
+
+    @app.get("/api/v1/task-workspaces")
+    def task_workspace_operations(project_id: str | None = None,
+                                  status: str | None = None,
+                                  limit: int = 100):
+        try:
+            items = list_task_workspace_operations(
+                store, project_id=project_id, status=status, limit=limit,
+            )
+            return {"items": items, "total": len(items)}
+        except TaskWorkspaceValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except Exception as exc:
+            import logging
+            logging.getLogger("evo.api").exception("task workspace listing failed")
+            raise HTTPException(status_code=500, detail="internal error") from exc
+
+    @app.get("/api/v1/task-workspaces/{operation_id}")
+    def task_workspace_operation(operation_id: str):
+        try:
+            return get_task_workspace_operation_status(store, operation_id)
+        except TaskWorkspaceValidationError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except Exception as exc:
+            import logging
+            logging.getLogger("evo.api").exception("task workspace inspection failed")
+            raise HTTPException(status_code=500, detail="internal error") from exc
+
+    @app.get("/api/v1/task-workspaces/{operation_id}/files")
+    def task_workspace_files(operation_id: str, path: str = "", limit: int = 200):
+        try:
+            return list_task_workspace_files(store, operation_id, path=path, limit=limit)
+        except TaskWorkspaceValidationError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except Exception as exc:
+            import logging
+            logging.getLogger("evo.api").exception("task workspace file listing failed")
+            raise HTTPException(status_code=500, detail="internal error") from exc
+
+    @app.get("/api/v1/task-workspaces/{operation_id}/file")
+    def task_workspace_file(operation_id: str, path: str, max_bytes: int = 262144):
+        try:
+            return read_task_workspace_file(store, operation_id, path, max_bytes=max_bytes)
+        except TaskWorkspaceValidationError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except Exception as exc:
+            import logging
+            logging.getLogger("evo.api").exception("task workspace file read failed")
+            raise HTTPException(status_code=500, detail="internal error") from exc
+
+    @app.post("/api/v1/task-workspaces/{operation_id}/file")
+    def apply_task_workspace_file_route(operation_id: str, request: TaskWorkspaceFileApply):
+        try:
+            return apply_task_workspace_file(
+                store, operation_id, request.path,
+                request.content, expected_sha256=request.expected_sha256,
+                approved=request.approved,
+            )
+        except TaskWorkspaceValidationError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except Exception as exc:
+            import logging
+            logging.getLogger("evo.api").exception("task workspace file apply failed")
+            raise HTTPException(status_code=500, detail="internal error") from exc
+
+    @app.get("/api/v1/task-workspaces/{operation_id}/changes")
+    def task_workspace_file_changes(operation_id: str, limit: int = 100):
+        try:
+            return list_task_workspace_file_changes(store, operation_id, limit=limit)
+        except TaskWorkspaceValidationError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except Exception as exc:
+            import logging
+            logging.getLogger("evo.api").exception("task workspace file change listing failed")
+            raise HTTPException(status_code=500, detail="internal error") from exc
+
+    def _task_workspace_execution_evidence(operation):
+        """Join isolated-workspace reviews to only the runs and plans that own them."""
+        with store.lock:
+            rows = store.db.execute(
+                """SELECT id,kind,status,started_at,finished_at,summary,metadata_json
+                   FROM agent_runs
+                   WHERE json_valid(metadata_json)
+                     AND json_type(metadata_json, '$')='object'
+                     AND json_extract(metadata_json, '$.task_workspace_operation_id')=?
+                   ORDER BY started_at DESC LIMIT 20""",
+                (operation["operation_id"],),
+            ).fetchall()
+        from evo_experiments.execution import get_execution, managed_executions_for_parent
+
+        def matching_managed_execution(execution_id, command, run_id):
+            if not isinstance(execution_id, str) or not execution_id:
+                return None
+            with lab_db.lock:
+                record = get_execution(lab_db.connection, execution_id)
+            if record is None or (
+                record.get("agent_run_id") != run_id
+                or record.get("workspace_id") != operation.get("task_workspace_id")
+                or record.get("project_id") != operation.get("project_id")
+                or record.get("source_revision") != operation.get("source_revision")
+                or record.get("workspace") != operation.get("destination_path")
+                or record.get("argv") != command
+            ):
+                return None
+            approval = record.get("approval_evidence") or {}
+            return {
+                "id": record["id"],
+                "status": record.get("status"),
+                "argv": record.get("argv"),
+                "effective_command_policy": record.get("allowed_commands"),
+                "working_directory": record.get("workspace"),
+                "source_revision": record.get("source_revision"),
+                "timeout_seconds": record.get("timeout_seconds"),
+                "requested_at": record.get("requested_at"),
+                "started_at": record.get("started_at"),
+                "finished_at": record.get("finished_at"),
+                "returncode": record.get("returncode"),
+                "elapsed_seconds": record.get("elapsed_seconds"),
+                "approval_source": approval.get("approval_source"),
+                "approved_at": approval.get("approved_at"),
+                "argv_sha256": approval.get("argv_sha256"),
+            }
+
+        evidence = []
+        for row in rows:
+            try:
+                metadata = json.loads(row["metadata_json"] or "{}")
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if (
+                metadata.get("task_workspace_operation_id") != operation["operation_id"]
+                or metadata.get("project_id") != operation["project_id"]
+                or metadata.get("workspace_id") != operation.get("task_workspace_id")
+                or metadata.get("task_workspace_source_revision") != operation["source_revision"]
+            ):
+                continue
+            item = {
+                "run_id": row["id"], "kind": row["kind"], "status": row["status"],
+                "started_at": row["started_at"], "finished_at": row["finished_at"],
+                "summary": row["summary"],
+                "verification_state": metadata.get("verification_state", "not_available"),
+                "successful_file_writes": metadata.get("successful_file_writes"),
+                "plan_id": None, "plan_status": None, "verification_summary": None,
+                "managed_executions": [],
+                "steps": [],
+            }
+            # Include only executions whose complete persisted provenance matches
+            # this task workspace and the owning agent run.
+            with lab_db.lock:
+                executions = managed_executions_for_parent(lab_db.connection, row["id"])
+            executions = [
+                execution for execution in executions
+                if (
+                    execution.get("agent_run_id") == row["id"]
+                    and execution.get("workspace_id") == operation.get("task_workspace_id")
+                    and execution.get("project_id") == operation.get("project_id")
+                    and execution.get("source_revision") == operation.get("source_revision")
+                    and execution.get("workspace") == operation.get("destination_path")
+                )
+            ]
+            item["managed_executions_omitted"] = max(0, len(executions) - 10)
+            executions = executions[-10:]
+            def bounded_execution_output(value, limit=8192):
+                data = str(value or "").encode("utf-8", errors="replace")
+                truncated = len(data) > limit
+                if truncated:
+                    data = data[-limit:]
+                return data.decode("utf-8", errors="replace"), truncated
+            for execution in executions:
+                approval = execution.get("approval_evidence") or {}
+                stdout, stdout_truncated = bounded_execution_output(execution.get("stdout", ""))
+                stderr, stderr_truncated = bounded_execution_output(execution.get("stderr", ""))
+                item["managed_executions"].append({
+                    "id": execution["id"],
+                    "status": execution.get("status"),
+                    "argv": execution.get("argv", []),
+                    "effective_command_policy": execution.get("allowed_commands", []),
+                    "working_directory": execution.get("workspace"),
+                    "source_revision": execution.get("source_revision"),
+                    "timeout_seconds": execution.get("timeout_seconds"),
+                    "requested_at": execution.get("requested_at"),
+                    "started_at": execution.get("started_at"),
+                    "finished_at": execution.get("finished_at"),
+                    "returncode": execution.get("returncode"),
+                    "elapsed_seconds": execution.get("elapsed_seconds"),
+                    "stdout": stdout,
+                    "stdout_truncated": stdout_truncated,
+                    "stderr": stderr,
+                    "stderr_truncated": stderr_truncated,
+                    "error": execution.get("error", ""),
+                    "approval_source": approval.get("approval_source"),
+                    "approved_at": approval.get("approved_at"),
+                    "argv_sha256": approval.get("argv_sha256"),
+                    "execution_specification_sha256": approval.get("execution_specification_sha256", execution.get("execution_specification_sha256")),
+                    "working_directory": execution.get("workspace"),
+                    "environment_contract": execution.get("environment_contract", {}),
+                    "environment": execution.get("environment_contract", {}),
+                    "resource_limits": execution.get("resource_limits", {}),
+                    "resource_budget": execution.get("resource_limits", {}),
+                    "expected_artifacts": execution.get("expected_artifacts", []),
+                    "expected_artifact_paths": execution.get("expected_artifacts", []),
+                    "artifacts": execution.get("artifacts", []),
+                    "collected_artifacts": execution.get("artifacts", []),
+                    "output_limit_bytes": execution.get("output_limit_bytes"),
+                })
+            plan_id = metadata.get("plan_id")
+            if isinstance(plan_id, str) and plan_id:
+                with lab_db.lock:
+                    plan = orchestration.get_plan(lab_db.connection, plan_id)
+                if (
+                    plan is not None and plan.get("run_id") == row["id"]
+                    and plan.get("project_id") == operation["project_id"]
+                    and plan.get("workspace_id") == operation.get("parent_workspace_id")
+                    and metadata.get("parent_workspace_id") == operation.get("parent_workspace_id")
+                ):
+                    item["plan_id"] = plan_id
+                    item["plan_status"] = plan["status"]
+                    item["verification_summary"] = plan["verification_summary"]
+                    item["verification_evidence_summary"] = plan["verification_evidence_summary"]
+                    item["verification_state"] = orchestration.plan_verification_state(plan["steps"])
+                    item["steps"] = [{
+                        "step_id": step["id"], "position": step["position"],
+                        "title": step["title"], "status": step["status"],
+                        "verification_status": step["verification_status"],
+                        "verification_checks": [{
+                            "id": check["id"], "command": check["command"],
+                            "status": check["status"], "exit_code": check["exit_code"],
+                            "created_at": check["created_at"],
+                            "execution_id": check.get("execution_id"),
+                            "managed_execution": matching_managed_execution(
+                                check.get("execution_id"), check["command"], row["id"]),
+                            "workspace_fingerprint_before": check.get("workspace_fingerprint_before"),
+                            "workspace_fingerprint_after": check.get("workspace_fingerprint_after"),
+                            "workspace_snapshot_stable": (None if check.get("workspace_snapshot_stable") is None else bool(check.get("workspace_snapshot_stable"))),
+                            "stdout": bounded_execution_output(check.get("stdout", ""))[0],
+                            "stdout_truncated": bool(check.get("stdout_truncated")) or bounded_execution_output(check.get("stdout", ""))[1],
+                            "stderr": bounded_execution_output(check.get("stderr", ""))[0],
+                            "stderr_truncated": bool(check.get("stderr_truncated")) or bounded_execution_output(check.get("stderr", ""))[1],
+                        } for check in step.get("verification_checks", [])],
+                    } for step in plan["steps"]]
+            evidence.append(item)
+        return evidence
+
+    @app.get("/api/v1/task-workspaces/{operation_id}/review")
+    def task_workspace_review(operation_id: str):
+        try:
+            review = get_task_workspace_review(store, operation_id)
+            operation = get_task_workspace_operation_status(store, operation_id)
+            review["execution_evidence"] = _task_workspace_execution_evidence(operation)
+            return review
+        except TaskWorkspaceValidationError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (workspace_registry.WorkspaceNotFoundError,
+                workspace_registry.WorkspaceRelationshipError) as exc:
+            raise HTTPException(status_code=404, detail="Task workspace binding not found") from exc
+        except TaskWorkspaceProvisioningError as exc:
+            import logging
+            logging.getLogger("evo.api").exception("task workspace review provisioning failed")
+            raise HTTPException(status_code=503, detail="Task workspace review is temporarily unavailable") from exc
+        except Exception as exc:
+            import logging
+            logging.getLogger("evo.api").exception("task workspace review failed")
+            raise HTTPException(status_code=500, detail="internal error") from exc
 
     @app.get("/api/v1/workspaces/{workspace_id}/runtime-binding")
     def workspace_runtime_binding_info(workspace_id: str):
@@ -457,17 +852,42 @@ def create_app(config_path="config.toml", provider_name=None):
             )
         return await call_next(request)
 
+    @app.middleware("http")
+    async def csrf_guard(request, call_next):
+        # Every unsafe method requires a non-simple custom header. A browser
+        # cannot add it cross-origin without a successful CORS preflight.
+        # Origin is additionally checked when a browser supplies it. This is
+        # CSRF protection, not authentication against local processes.
+        if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+            origin = request.headers.get("origin")
+            if origin is not None and origin not in _LOCAL_UI_ORIGINS:
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Request origin is not an approved Evo UI origin"},
+                )
+            fetch_site = request.headers.get("sec-fetch-site")
+            if fetch_site == "cross-site":
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Cross-site state-changing requests are not permitted"},
+                )
+            # Modern browsers send Fetch Metadata even in cases where Origin is
+            # absent. Treat either browser signal as evidence that the request
+            # must carry the non-simple marker. Origin-less CLI/local clients
+            # without Fetch Metadata remain compatible.
+            if (origin is not None or fetch_site is not None) and request.headers.get("x-evo-request") != "1":
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Browser state-changing requests require the Evo request header"},
+                )
+        return await call_next(request)
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "http://127.0.0.1:5173",
-            "http://localhost:5173",
-            "http://127.0.0.1:4173",
-            "http://localhost:4173",
-        ],
+        allow_origins=sorted(_LOCAL_UI_ORIGINS),
         allow_credentials=False,
-        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type"],
+        allow_methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Accept", "X-Evo-Request"],
     )
 
     def acquire_conversation_lock(conversation_id):
@@ -511,11 +931,19 @@ def create_app(config_path="config.toml", provider_name=None):
             sample = {"sampled_at": None, "gpu_name": None, "gpu_available": False,
                       "gpu_utilization_percent": None, "gpu_memory_used_mib": None,
                       "gpu_memory_total_mib": None, "gpu_memory_used_percent": None,
-                      "gpu_temperature_c": None, "gpu_power_w": None, "gpu_processes": [],
+                      "gpu_temperature_c": None, "gpu_power_w": None, "gpu_graphics_clock_mhz": None,
+                      "gpu_sm_clock_mhz": None, "gpu_memory_clock_mhz": None,
+                      "gpu_power_limit_w": None, "gpu_memory_controller_utilization_percent": None,
+                      "gpu_clock_event_reasons": None, "gpu_processes": [], "gpu_processes_available": False,
                       "cpu_utilization_percent": None, "cpu_logical_cores": None,
                       "load_average_1m": None, "load_average_5m": None, "load_average_15m": None,
                       "ram_used_mib": None, "ram_used_percent": None,
-                      "ram_total_bytes": None, "ram_available_bytes": None}
+                      "ram_total_bytes": None, "ram_available_bytes": None,
+                      "swap_total_bytes": None, "swap_available_bytes": None,
+                      "swap_used_bytes": None, "swap_used_mib": None, "swap_used_percent": None,
+                      "memory_psi_some_10": None, "memory_psi_some_60": None, "memory_psi_some_300": None,
+                      "memory_psi_full_10": None, "memory_psi_full_60": None, "memory_psi_full_300": None,
+                      "collection_duration_seconds": None}
             telemetry_error = f"{type(exc).__name__}: {str(exc)[:240]}"
         warnings = []
         if sample.get("gpu_available"):
@@ -531,6 +959,10 @@ def create_app(config_path="config.toml", provider_name=None):
         if ram is not None and ram >= 90:
             warnings.append({"level": "warning", "code": "ram_pressure",
                              "message": "System memory is above 90%; defer large background tasks."})
+        memory_full_stall = sample.get("memory_psi_full_10")
+        if isinstance(memory_full_stall, (int, float)) and not isinstance(memory_full_stall, bool) and 1 <= memory_full_stall <= 100:
+            warnings.append({"level": "warning", "code": "memory_stall_pressure",
+                             "message": "Linux PSI reports at least 1% full memory stalls over 10 seconds; defer memory-heavy background work."})
         cpu = sample.get("cpu_utilization_percent")
         if cpu is not None and cpu >= 95:
             warnings.append({"level": "info", "code": "cpu_saturation",
@@ -591,11 +1023,96 @@ def create_app(config_path="config.toml", provider_name=None):
 
     @app.post("/api/v1/hardware/profiles", status_code=201)
     def hardware_profile_create(payload: RuntimeProfileInput):
+        if payload.id is not None:
+            raise HTTPException(status_code=422, detail="New runtime profiles cannot supply an id")
         try:
             with lab_db.lock:
-                return save_profile(lab_db.connection, payload.dict())
+                return save_profile(lab_db.connection, payload.dict(exclude={"id"}))
         except (ValueError, sqlite3.IntegrityError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.put("/api/v1/hardware/profiles/{profile_id}")
+    def hardware_profile_update(profile_id: str, payload: RuntimeProfileInput):
+        if payload.id is not None and payload.id != profile_id:
+            raise HTTPException(status_code=422, detail="Profile id in the body must match the URL")
+        try:
+            with lab_db.lock:
+                exists = lab_db.connection.execute(
+                    "SELECT 1 FROM runtime_profiles WHERE id=?", (profile_id,)).fetchone()
+                if exists is None:
+                    raise HTTPException(status_code=404, detail="Runtime profile not found")
+                values = payload.dict(exclude={"id"})
+                values["id"] = profile_id
+                return save_profile(lab_db.connection, values)
+        except (ValueError, sqlite3.IntegrityError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/api/v1/hardware/profiles/{profile_id}/inspect")
+    def hardware_profile_inspect(profile_id: str):
+        with lab_db.lock:
+            row = lab_db.connection.execute(
+                "SELECT model_file FROM runtime_profiles WHERE id=?", (profile_id,)
+            ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Runtime profile not found")
+        model_file = row["model_file"]
+        if not model_file:
+            raise HTTPException(status_code=422, detail="Save a local model file path in this profile before inspection")
+        try:
+            return inspect_gguf(model_file)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/api/v1/hardware/profiles/{profile_id}/estimate")
+    def hardware_saved_profile_estimate(profile_id: str):
+        with lab_db.lock:
+            row = lab_db.connection.execute(
+                "SELECT * FROM runtime_profiles WHERE id=?", (profile_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Runtime profile not found")
+        profile = dict(row)
+        if profile.get("model_file"):
+            try:
+                model_path = Path(profile["model_file"]).expanduser()
+                profile["model_file_bytes"] = model_path.stat().st_size if model_path.is_file() else None
+            except OSError:
+                profile["model_file_bytes"] = None
+        telemetry_error = None
+        try:
+            sample = sample_nvidia_smi()
+        except Exception as exc:
+            sample = {}
+            telemetry_error = f"{type(exc).__name__}: {str(exc)[:240]}"
+        estimate = estimate_runtime(profile, sample)
+        admission_vram = None
+        resident_vram = profile.get("resident_vram_mib")
+        kv_cache = estimate.get("kv_cache_mib_estimate")
+        if resident_vram is not None and kv_cache is not None:
+            admission_vram = float(resident_vram) + kv_cache
+        admission_ram = profile.get("estimated_ram_mib")
+        return {
+            "profile": {"id": profile["id"], "name": profile["name"],
+                        "model": profile["model"], "runtime": profile["runtime"],
+                        "resident_vram_mib": resident_vram,
+                        "estimated_ram_mib": admission_ram},
+            "admission_estimate": {
+                "estimated_vram_mib": admission_vram,
+                "estimated_ram_mib": admission_ram,
+                "estimated_cpu_cores": profile.get("estimated_cpu_cores"),
+                "resource_estimates_complete": admission_vram is not None and admission_ram is not None,
+                "ready_for_cpu_admission": admission_ram is not None,
+                "basis": "user-supplied resident VRAM estimate plus architecture-derived KV cache; user-supplied RAM and optional CPU core estimate",
+            },
+            "estimate": estimate,
+            "telemetry_error": telemetry_error,
+            "assessment": "unknown" if estimate["fit_assessment"] == "unknown"
+                          else estimate["fit_assessment"],
+            "limitations": [
+                "This estimate is advisory and does not launch or reconfigure a runtime.",
+                "Model file size is not a measurement of GPU residency.",
+                "Runtime buffers, offload distribution, fragmentation, and other allocations are not fully modeled.",
+            ],
+        }
 
     @app.post("/api/v1/hardware/estimate")
     def hardware_estimate(payload: RuntimeProfileInput):
@@ -606,7 +1123,8 @@ def create_app(config_path="config.toml", provider_name=None):
         profile = payload.dict()
         if profile.get("model_file"):
             try:
-                profile["model_file_bytes"] = Path(profile["model_file"]).expanduser().stat().st_size
+                model_path = Path(profile["model_file"]).expanduser()
+                profile["model_file_bytes"] = model_path.stat().st_size if model_path.is_file() else None
             except OSError:
                 profile["model_file_bytes"] = None
         return estimate_runtime(profile, sample)
@@ -623,6 +1141,18 @@ def create_app(config_path="config.toml", provider_name=None):
     def hardware_scheduler():
         with lab_db.lock:
             return list_jobs(lab_db.connection)
+
+    @app.get("/api/v1/hardware/scheduler/decisions")
+    def hardware_scheduler_decisions(limit: int = 100, job_id: str | None = None):
+        with lab_db.lock:
+            return {
+                "decisions": list_decision_history(
+                    lab_db.connection, limit=limit, job_id=job_id
+                ),
+                "history_is_append_only": True,
+                "capacity_snapshots_are_dispatch_time_observations": True,
+                "measurements_are_process_attributed": False,
+            }
 
     @app.post("/api/v1/hardware/scheduler/jobs", status_code=201)
     def hardware_scheduler_create(payload: SchedulerJobInput):
@@ -678,6 +1208,12 @@ def create_app(config_path="config.toml", provider_name=None):
         with lab_db.lock:
             return list_executions(lab_db.connection, limit)
 
+
+    @app.get("/api/v1/hardware/executions/reconciliation")
+    def hardware_execution_reconciliation(limit: int = 50):
+        with lab_db.lock:
+            return list_interrupted_execution_reconciliation(lab_db.connection, limit)
+
     @app.post("/api/v1/hardware/scheduler/jobs/{job_id}/execute", status_code=202)
     def hardware_scheduler_execute(job_id: str, payload: WorkloadExecuteInput):
         if shutting_down.is_set():
@@ -693,7 +1229,7 @@ def create_app(config_path="config.toml", provider_name=None):
             execution_slots.release()
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         try:
-            future = execution_executor.submit(run_execution, lab_db.connection, lab_db.lock, execution["id"])
+            future = execution_executor.submit(_run_execution_with_measurements, lab_db.connection, lab_db.lock, execution["id"])
             future.add_done_callback(lambda _future: execution_slots.release())
         except Exception as exc:
             execution_slots.release()
@@ -715,7 +1251,11 @@ def create_app(config_path="config.toml", provider_name=None):
                     """SELECT rs.id,rs.experiment_id,rs.sampled_at,rs.gpu_utilization_percent,
                        rs.gpu_memory_used_mib,rs.gpu_memory_total_mib,rs.gpu_memory_used_percent,
                        rs.gpu_temperature_c,rs.gpu_power_w,rs.ram_used_mib,rs.ram_used_percent,
-                       rs.cpu_utilization_percent,rs.load_average_1m,
+                       rs.cpu_utilization_percent,rs.cpu_frequency_avg_mhz,rs.cpu_frequency_max_mhz,rs.load_average_1m,
+                       rs.memory_psi_some_10,rs.memory_psi_some_60,rs.memory_psi_some_300,
+                       rs.memory_psi_full_10,rs.memory_psi_full_60,rs.memory_psi_full_300,
+                       rs.swap_used_mib,rs.swap_used_percent,rs.swap_in_mib_per_second,rs.swap_out_mib_per_second,
+                       rs.gpu_graphics_clock_mhz,rs.gpu_sm_clock_mhz,rs.gpu_memory_clock_mhz,rs.gpu_power_limit_w,rs.gpu_memory_controller_utilization_percent,rs.gpu_fan_speed_percent,
                        CASE WHEN json_extract(e.config_json,'$.demo_seed')=1 THEN 1 ELSE 0 END AS is_demo
                        FROM resource_samples rs LEFT JOIN experiments e ON e.id=rs.experiment_id
                        ORDER BY rs.id DESC LIMIT ?""", (bounded,)
@@ -820,9 +1360,11 @@ def create_app(config_path="config.toml", provider_name=None):
             "hardware_runtime_discovery": True,
             "hardware_runtime_profiles": True,
             "hardware_resource_estimates": True,
+            "hardware_profile_backed_admission": True,
             "hardware_workload_admission": True,
             "hardware_workload_scheduler": True,
             "hardware_managed_execution": True,
+            "hardware_execution_resource_measurements": True,
             "hardware_process_control": False,
             "provider_selection": False,
         }
@@ -1040,9 +1582,11 @@ def create_app(config_path="config.toml", provider_name=None):
         result = serialize_run(row)
         with lab_db.lock:
             task = background_agent.get(lab_db.connection, run_id)
-            task_events = background_agent.events(lab_db.connection, run_id, limit=300) if task else []
+            total_task_events = background_agent.event_count(lab_db.connection, run_id) if task else 0
+            task_events = background_agent.recent_events(lab_db.connection, run_id, limit=300) if task else []
         result["background_task"] = task
         result["background_events"] = task_events
+        result["background_events_omitted"] = max(0, total_task_events - len(task_events))
         result["events"] = [{
             "id": event["id"], "tool_name": event["tool_name"],
             "input": json.loads(event["input_json"] or "{}"),
@@ -1076,6 +1620,20 @@ def create_app(config_path="config.toml", provider_name=None):
             raise HTTPException(status_code=503, detail="Evo is shutting down")
         binding = _resolve_workspace_for_execution(payload.workspace_id)
         workspace_id = payload.workspace_id.strip()
+        bound_project_id = binding.get("project_id") if isinstance(binding, dict) else getattr(binding, "project_id", None)
+        if payload.conversation_id is not None and not payload.conversation_id.strip():
+            raise HTTPException(status_code=422, detail="conversation_id must not be blank")
+        if payload.conversation_id is not None and not payload.conversation_id.strip():
+            raise HTTPException(status_code=422, detail="conversation_id must not be blank")
+        conversation_id = payload.conversation_id.strip() if payload.conversation_id else None
+        if conversation_id:
+            conversation = store.get_conversation_record(conversation_id)
+            if (
+                conversation is None
+                or conversation["project_id"] != bound_project_id
+                or conversation["workspace_id"] not in {None, workspace_id}
+            ):
+                raise HTTPException(status_code=404, detail="Conversation not found in the selected project/workspace scope")
         runtime = _build_workspace_runtime_for_request(workspace_id)
         workspace = binding["path"] if isinstance(binding, dict) else binding.path
         try:
@@ -1093,7 +1651,8 @@ def create_app(config_path="config.toml", provider_name=None):
                     lab_db.connection, payload.request, workspace_id, str(workspace), proposal,
                     allowed_commands=effective_allowed_commands,
                     project_id=binding.get("project_id") if isinstance(binding, dict) else getattr(binding, "project_id", None),
-                    store=store, proposal_invocation_id=invocation["invocation_id"])
+                    store=store, proposal_invocation_id=invocation["invocation_id"],
+                    conversation_id=conversation_id)
             return plan
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -1218,6 +1777,16 @@ def create_app(config_path="config.toml", provider_name=None):
             "base_url": runtime.assistant.config.base_url,
             "request": request_text[:2000], "source": "approved-plan", "plan_id": plan_id,
         }
+        conversation_id = plan.get("conversation_id")
+        if conversation_id:
+            conversation = store.get_conversation_record(conversation_id)
+            if (
+                conversation is None
+                or conversation["project_id"] != plan_project_id
+                or conversation["workspace_id"] not in {None, parent_workspace_id}
+            ):
+                raise HTTPException(status_code=409, detail="Originating conversation is no longer available in the approved plan scope")
+            run_metadata["conversation_id"] = conversation_id
         if task_workspace_info is not None:
             run_metadata.update({
                 "parent_workspace_id": parent_workspace_id,
@@ -1272,6 +1841,16 @@ def create_app(config_path="config.toml", provider_name=None):
             raise HTTPException(status_code=503, detail="Evo is shutting down")
         parent_workspace_id = payload.workspace_id.strip()
         binding = _resolve_workspace_for_execution(parent_workspace_id)
+        bound_project_id = binding.get("project_id") if isinstance(binding, dict) else getattr(binding, "project_id", None)
+        conversation_id = payload.conversation_id.strip() if payload.conversation_id else None
+        if conversation_id:
+            conversation = store.get_conversation_record(conversation_id)
+            if (
+                conversation is None
+                or conversation["project_id"] != bound_project_id
+                or conversation["workspace_id"] not in {None, parent_workspace_id}
+            ):
+                raise HTTPException(status_code=404, detail="Conversation not found in the selected project/workspace scope")
         runtime = _build_workspace_runtime_for_request(parent_workspace_id)
         # Record the admission attempt against the parent before enforcing the
         # dispatch gate. A rejected request must not provision a task worktree.
@@ -1299,6 +1878,8 @@ def create_app(config_path="config.toml", provider_name=None):
             "base_url": runtime.assistant.config.base_url,
             "request": payload.request[:2000], "source": "desktop",
         }
+        if conversation_id:
+            run_metadata["conversation_id"] = conversation_id
         if task_workspace_info is not None:
             run_metadata.update({
                 "parent_workspace_id": parent_workspace_id,
@@ -1418,8 +1999,25 @@ def create_app(config_path="config.toml", provider_name=None):
                 agent_futures.pop(run_id, None)
             return
 
-        conversation_project_id = authoritative_project_id
-        conversation_workspace_id = authoritative_workspace_id
+        conversation_id = run_metadata.get("conversation_id")
+        if conversation_id:
+            conversation = store.get_conversation_record(conversation_id)
+            expected_workspace_id = run_metadata.get("parent_workspace_id") or authoritative_workspace_id
+            if (
+                conversation is None
+                or conversation["project_id"] != authoritative_project_id
+                or conversation["workspace_id"] not in {None, expected_workspace_id}
+            ):
+                _finalize_agent_run(run_id, "failed", "Originating conversation scope no longer matches the agent run")
+                with agent_registry_guard:
+                    agent_stop_events.pop(run_id, None)
+                    agent_futures.pop(run_id, None)
+                return
+            conversation_project_id = conversation["project_id"]
+            conversation_workspace_id = conversation["workspace_id"]
+        else:
+            conversation_project_id = authoritative_project_id
+            conversation_workspace_id = authoritative_workspace_id
 
         with lab_db.lock:
             claimed = background_agent.claim(lab_db.connection, run_id, worker_token)
@@ -1461,13 +2059,17 @@ def create_app(config_path="config.toml", provider_name=None):
             return bool(item["approved"]) and not stop_event.is_set() and not shutting_down.is_set()
 
         try:
-            conversation_id = runtime.assistant.new_conversation(
-                "Agent: " + request_text[:80],
-                project_id=conversation_project_id,
-                workspace_id=conversation_workspace_id,
+            if not conversation_id:
+                conversation_id = runtime.assistant.new_conversation(
+                    "Agent: " + request_text[:80],
+                    project_id=conversation_project_id,
+                    workspace_id=conversation_workspace_id,
+                )
+                store.update_agent_run_metadata(run_id, {"conversation_id": conversation_id})
+            agent = CodingAgent(
+                runtime.assistant, workspace, effective_allowed_commands,
+                task_workspace_operation_id=run_metadata.get("task_workspace_operation_id"),
             )
-            store.update_agent_run_metadata(run_id, {"conversation_id": conversation_id})
-            agent = CodingAgent(runtime.assistant, workspace, effective_allowed_commands)
             if plan_id is None:
                 agent.run(conversation_id, request_text, approval, run_id=run_id,
                           source_revision=run_metadata.get("task_workspace_source_revision"),
@@ -1541,12 +2143,31 @@ def create_app(config_path="config.toml", provider_name=None):
                                         source_revision=run_metadata.get("task_workspace_source_revision"),
                                     )
                                 execution_id = execution["id"]
+                                operation_id = run_metadata.get("task_workspace_operation_id")
+                                try:
+                                    snapshot_before = get_task_workspace_fingerprint(store, operation_id)
+                                except Exception as snapshot_error:
+                                    snapshot_before = {"fingerprint": None, "complete": False,
+                                                       "reason": type(snapshot_error).__name__}
                                 result = run_execution(lab_db.connection, lab_db.lock, execution_id)
+                                try:
+                                    snapshot_after = get_task_workspace_fingerprint(store, operation_id)
+                                except Exception as snapshot_error:
+                                    snapshot_after = {"fingerprint": None, "complete": False,
+                                                      "reason": type(snapshot_error).__name__}
+                                snapshot_stable = (
+                                    snapshot_before["complete"] and snapshot_after["complete"]
+                                    and snapshot_before["fingerprint"] == snapshot_after["fingerprint"]
+                                )
                                 status = "passed" if result.get("returncode") == 0 else "failed"
                                 with lab_db.lock:
                                     orchestration.record_verification(
                                         lab_db.connection, plan_id, step["id"], command, status,
-                                        result.get("returncode"), result.get("stdout", ""), result.get("stderr", ""))
+                                        result.get("returncode"), result.get("stdout", ""), result.get("stderr", ""),
+                                        execution_id=execution_id,
+                                        workspace_fingerprint_before=snapshot_before["fingerprint"],
+                                        workspace_fingerprint_after=snapshot_after["fingerprint"],
+                                        workspace_snapshot_stable=snapshot_stable)
                                 if status != "passed":
                                     verification_status = "failed"
                             except Exception as exc:
@@ -1665,18 +2286,30 @@ def create_app(config_path="config.toml", provider_name=None):
         return {"decided": True, "approved": payload.approved}
 
     @app.get("/api/v1/conversations")
-    def conversations(limit: int = 30, q: str | None = None, project_id: str | None = None, workspace_id: str | None = None):
+    def conversations(limit: int = 30, offset: int = 0, q: str | None = None, project_id: str | None = None, workspace_id: str | None = None, include_archived: bool = False, archived_only: bool = False, before_updated_at: str | None = None, before_id: str | None = None):
         try:
             validated_project_id, validated_workspace_id = store.validate_scope(project_id, workspace_id)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        rows = store.list_conversations(min(max(limit, 1), 100), query=q, project_id=validated_project_id, workspace_id=validated_workspace_id)
+        try:
+            rows = store.list_conversations(
+                min(max(limit, 1), 100), query=q, project_id=validated_project_id,
+                workspace_id=validated_workspace_id, include_archived=include_archived,
+                archived_only=archived_only, offset=min(max(offset, 0), 1000000),
+                before_updated_at=before_updated_at, before_id=before_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         return [
             {
                 "id": row["id"],
                 "title": row["title"],
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
+                "message_count": row["message_count"],
+                "project_id": row["project_id"],
+                "workspace_id": row["workspace_id"],
+                "archived_at": row["archived_at"],
             }
             for row in rows
         ]
@@ -1691,7 +2324,12 @@ def create_app(config_path="config.toml", provider_name=None):
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         conversation_id = assistant.new_conversation(data.title or "New conversation", project_id=validated_project_id, workspace_id=validated_workspace_id)
-        return {"id": conversation_id, "title": (data.title or "New conversation")[:120]}
+        return {
+            "id": conversation_id,
+            "title": (data.title or "New conversation")[:120],
+            "project_id": validated_project_id,
+            "workspace_id": validated_workspace_id,
+        }
 
     @app.patch("/api/v1/conversations/{conversation_id}")
     def rename_conversation(conversation_id: str, payload: ConversationUpdate, project_id: str | None = None, workspace_id: str | None = None):
@@ -1708,6 +2346,55 @@ def create_app(config_path="config.toml", provider_name=None):
         if not updated:
             raise HTTPException(status_code=404, detail="Conversation not found")
         return {"id": conversation_id, "title": payload.title.strip()}
+
+    @app.post("/api/v1/conversations/{conversation_id}/move")
+    def move_conversation(conversation_id: str, payload: ConversationMove,
+                          project_id: str | None = None, workspace_id: str | None = None):
+        from . import project_checkouts
+        try:
+            source_project_id, source_workspace_id = store.validate_scope(project_id, workspace_id)
+            target_project_id, _ = store.validate_scope(payload.project_id, None)
+            if target_project_id is not None:
+                target_project = project_checkouts.get_project(store, target_project_id)
+                if target_project["status"] != "active":
+                    raise ValueError("Target project is not active")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        with locks_guard:
+            entry = conversation_locks.get(conversation_id)
+            if entry and entry["users"]:
+                raise HTTPException(status_code=409, detail="Conversation is currently active")
+            if not store.move_conversation(conversation_id, target_project_id,
+                                           project_id=source_project_id,
+                                           workspace_id=source_workspace_id):
+                raise HTTPException(status_code=404, detail="Conversation not found")
+        return {"id": conversation_id, "project_id": target_project_id, "workspace_id": None}
+
+    @app.post("/api/v1/conversations/{conversation_id}/archive")
+    def archive_conversation(conversation_id: str, project_id: str | None = None, workspace_id: str | None = None):
+        try:
+            validated_project_id, validated_workspace_id = store.validate_scope(project_id, workspace_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if store.get_conversation(conversation_id, project_id=validated_project_id, workspace_id=validated_workspace_id) is None:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        with locks_guard:
+            entry = conversation_locks.get(conversation_id)
+            if entry and entry["users"]:
+                raise HTTPException(status_code=409, detail="Conversation is currently active")
+            if not store.archive_conversation(conversation_id, project_id=validated_project_id, workspace_id=validated_workspace_id):
+                raise HTTPException(status_code=404, detail="Conversation not found")
+        return {"id": conversation_id, "archived": True}
+
+    @app.post("/api/v1/conversations/{conversation_id}/restore")
+    def restore_conversation(conversation_id: str, project_id: str | None = None, workspace_id: str | None = None):
+        try:
+            validated_project_id, validated_workspace_id = store.validate_scope(project_id, workspace_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if not store.restore_conversation(conversation_id, project_id=validated_project_id, workspace_id=validated_workspace_id):
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        return {"id": conversation_id, "archived": False}
 
     @app.delete("/api/v1/conversations/{conversation_id}", status_code=204)
     def delete_conversation(conversation_id: str, project_id: str | None = None, workspace_id: str | None = None):
@@ -1727,21 +2414,37 @@ def create_app(config_path="config.toml", provider_name=None):
                 raise HTTPException(status_code=404, detail="Conversation not found")
         return None
 
-    @app.get("/api/v1/conversations/{conversation_id}/messages")
-    def messages(conversation_id: str, project_id: str | None = None, workspace_id: str | None = None):
+    @app.get("/api/v1/conversations/{conversation_id}/turn-status")
+    def conversation_turn_status(conversation_id: str, project_id: str | None = None, workspace_id: str | None = None):
         try:
             validated_project_id, validated_workspace_id = store.validate_scope(project_id, workspace_id)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         if store.get_conversation(conversation_id, project_id=validated_project_id, workspace_id=validated_workspace_id) is None:
             raise HTTPException(status_code=404, detail="Conversation not found")
+        with locks_guard:
+            reservation = conversation_locks.get(conversation_id)
+            active = reservation is not None and reservation["users"] > 0
+        return {"conversation_id": conversation_id, "active": active}
+
+    @app.get("/api/v1/conversations/{conversation_id}/messages")
+    def messages(conversation_id: str, project_id: str | None = None, workspace_id: str | None = None, limit: int = 500, offset: int = 0, before_id: int | None = None):
+        try:
+            validated_project_id, validated_workspace_id = store.validate_scope(project_id, workspace_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if store.get_conversation(conversation_id, project_id=validated_project_id, workspace_id=validated_workspace_id) is None:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        if before_id is not None and before_id < 1:
+            raise HTTPException(status_code=422, detail="before_id must be a positive message ID")
         return [
             {
+                "id": row["id"],
                 "role": row["role"],
                 "content": row["content"],
                 "created_at": row["created_at"],
             }
-            for row in store.get_messages(conversation_id, 500, project_id=validated_project_id, workspace_id=validated_workspace_id)
+            for row in store.get_messages(conversation_id, min(max(limit, 1), 500), project_id=validated_project_id, workspace_id=validated_workspace_id, offset=min(max(offset, 0), 1000000), visible_only=True, before_id=before_id, include_id=True)
             if row["role"] in {"user", "assistant"}
         ]
 
@@ -1787,8 +2490,18 @@ def create_app(config_path="config.toml", provider_name=None):
             # delete can therefore happen either before this check or after the
             # reservation is released, never in the middle.
             with locks_guard:
-                if store.get_conversation(conversation_id, project_id=validated_project_id, workspace_id=validated_workspace_id) is None:
+                conversation = store.get_conversation(
+                    conversation_id,
+                    project_id=validated_project_id,
+                    workspace_id=validated_workspace_id,
+                )
+                if conversation is None:
                     raise HTTPException(status_code=404, detail="Conversation not found")
+                if conversation["archived_at"] is not None:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Conversation is archived; restore it before sending messages",
+                    )
                 reservation = conversation_locks.get(conversation_id)
                 if reservation is None:
                     reservation = {"lock": threading.Lock(), "users": 0}
@@ -1827,6 +2540,7 @@ def create_app(config_path="config.toml", provider_name=None):
                             project_id=validated_project_id,
                             workspace_id=validated_workspace_id,
                             invocation_id=invocation_id,
+                            allow_settings=runtime is None,
                         )
                     publish({
                         "event": "complete",
@@ -1839,6 +2553,7 @@ def create_app(config_path="config.toml", provider_name=None):
                             "tokens_per_second": result.get("tokens_per_second"),
                             "finish_reason": result.get("finish_reason"),
                             "truncated": bool(result.get("truncated", False)),
+                            "control_actions": result.get("control_actions", []),
                         },
                     })
                 except Exception as exc:

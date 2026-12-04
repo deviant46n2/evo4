@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
-const API = "http://127.0.0.1:8765/api/v1";
+const API = (import.meta.env.VITE_EVO_API_BASE || "http://127.0.0.1:8765/api/v1").replace(/\/$/, "");
 
 type Workspace = {
   workspace_id: string;
@@ -54,17 +54,23 @@ type ParticipantDescriptor = {
   adapter_contract_version: number;
   adapter_implementation_version: string;
   capabilities: string[];
+  input_contract_versions: number[];
+  output_contract_versions: number[];
   execution_location: string;
   availability: string;
   availability_observed_at: string | null;
   resource_requirements: Record<string, string>;
   limits: Record<string, string | number>;
+  configuration_id: string;
   configuration_revision_id: string;
   component_key: string;
   component_version: number;
+  compliance_reference?: string | null;
 };
 
 type ParticipantAvailability = {
+  workspace_id: string;
+  participant_id: string;
   availability: "available" | "unavailable" | "unknown";
   metadata_preflight?: string;
   transport_reachable: boolean | null;
@@ -75,8 +81,6 @@ type ParticipantAvailability = {
   ephemeral: boolean;
 };
 
-type ListResult<T> = { items: T[]; total: number };
-
 class ApiError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
@@ -84,7 +88,9 @@ class ApiError extends Error {
 }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(API + path, init);
+  const headers = new Headers(init?.headers ?? {});
+  headers.set("X-Evo-Request", "1");
+  const response = await fetch(API + path, { ...init, headers });
   if (!response.ok) {
     let detail = response.statusText || "Request failed";
     try {
@@ -118,8 +124,87 @@ function date(value: string): string {
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isTimestamp(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0 && Number.isFinite(Date.parse(value));
+}
+
+function isWorkspace(value: unknown): value is Workspace {
+  return isRecord(value) &&
+    typeof value.workspace_id === "string" && value.workspace_id.trim().length > 0 &&
+    typeof value.name === "string" && value.name.trim().length > 0 &&
+    typeof value.description === "string" &&
+    typeof value.project_id === "string" && value.project_id.trim().length > 0 &&
+    (value.checkout_id === null || (typeof value.checkout_id === "string" && value.checkout_id.trim().length > 0)) &&
+    typeof value.configuration_id === "string" && value.configuration_id.trim().length > 0 &&
+    typeof value.configuration_revision_id === "string" && value.configuration_revision_id.trim().length > 0 &&
+    (value.status === "active" || value.status === "archived") &&
+    isTimestamp(value.created_at) && isTimestamp(value.updated_at) &&
+    Number.isInteger(value.version) && (value.version as number) > 0;
+}
+
+function isParticipantDescriptor(value: unknown): value is ParticipantDescriptor {
+  const stringRecord = (item: unknown) => isRecord(item) &&
+    Object.entries(item).every(([key, entry]) => key.trim().length > 0 &&
+      typeof entry === "string" && entry.trim().length > 0);
+  const limitRecord = (item: unknown) => isRecord(item) &&
+    Object.entries(item).every(([key, entry]) => key.trim().length > 0 &&
+      ((typeof entry === "string" && entry.trim().length > 0) ||
+        (typeof entry === "number" && Number.isFinite(entry))));
+  return isRecord(value) &&
+    typeof value.participant_id === "string" && value.participant_id.trim().length > 0 &&
+    typeof value.integration_id === "string" && value.integration_id.trim().length > 0 &&
+    typeof value.participant_type === "string" && value.participant_type.trim().length > 0 &&
+    typeof value.display_name === "string" && value.display_name.trim().length > 0 &&
+    typeof value.adapter_id === "string" && value.adapter_id.trim().length > 0 &&
+    Number.isInteger(value.adapter_contract_version) && (value.adapter_contract_version as number) > 0 &&
+    typeof value.adapter_implementation_version === "string" && value.adapter_implementation_version.trim().length > 0 &&
+    Array.isArray(value.capabilities) && value.capabilities.every(item => typeof item === "string" && item.trim().length > 0) &&
+    new Set(value.capabilities).size === value.capabilities.length &&
+    Array.isArray(value.input_contract_versions) && value.input_contract_versions.every(item => Number.isInteger(item) && item > 0) &&
+    new Set(value.input_contract_versions).size === value.input_contract_versions.length &&
+    Array.isArray(value.output_contract_versions) && value.output_contract_versions.every(item => Number.isInteger(item) && item > 0) &&
+    new Set(value.output_contract_versions).size === value.output_contract_versions.length &&
+    typeof value.execution_location === "string" && value.execution_location.trim().length > 0 &&
+    typeof value.availability === "string" && value.availability.trim().length > 0 &&
+    (value.availability_observed_at === null || isTimestamp(value.availability_observed_at)) &&
+    stringRecord(value.resource_requirements) && limitRecord(value.limits) &&
+    typeof value.configuration_id === "string" && value.configuration_id.trim().length > 0 &&
+    typeof value.configuration_revision_id === "string" && value.configuration_revision_id.trim().length > 0 &&
+    typeof value.component_key === "string" && value.component_key.trim().length > 0 &&
+    Number.isInteger(value.component_version) && (value.component_version as number) > 0 &&
+    (value.compliance_reference === undefined || value.compliance_reference === null ||
+      (typeof value.compliance_reference === "string" && value.compliance_reference.trim().length > 0));
+}
+
+function isParticipantAvailability(value: unknown): value is ParticipantAvailability {
+  const triState = (item: unknown) => item === null || typeof item === "boolean";
+  return isRecord(value) &&
+    typeof value.workspace_id === "string" && value.workspace_id.trim().length > 0 &&
+    typeof value.participant_id === "string" && value.participant_id.trim().length > 0 &&
+    (value.availability === "available" || value.availability === "unavailable" || value.availability === "unknown") &&
+    triState(value.transport_reachable) && triState(value.model_advertised) &&
+    triState(value.completion_verified) &&
+    isTimestamp(value.observed_at_utc) &&
+    typeof value.probe_kind === "string" && value.probe_kind.trim().length > 0 &&
+    typeof value.probe_performed === "boolean" &&
+    (value.probe_performed ? value.probe_kind === "metadata_only" :
+      value.probe_kind === "local_binding" && value.availability === "available") &&
+    (value.timeout_seconds === undefined ||
+      (Number.isInteger(value.timeout_seconds) && (value.timeout_seconds as number) >= 1 && (value.timeout_seconds as number) <= 10)) &&
+    (value.evidence_reference === undefined ||
+      (typeof value.evidence_reference === "string" && value.evidence_reference.trim().length > 0)) &&
+    value.ephemeral === true &&
+    (value.metadata_preflight === undefined ||
+      (typeof value.metadata_preflight === "string" && value.metadata_preflight.trim().length > 0));
+}
+
 export function WorkspaceRegistryWorkspace() {
   const [filter, setFilter] = useState<"active" | "archived">("active");
+  const [search, setSearch] = useState("");
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Workspace | null>(null);
@@ -157,17 +242,30 @@ export function WorkspaceRegistryWorkspace() {
   const savingRef = useRef(false);
 
   const fetchList = useCallback(async (status: "active" | "archived") => {
-    const result = await api<ListResult<Workspace>>(
-      `/workspaces?status=${status}`,
-    );
-    return result.items;
+    const result = await api<unknown>(`/workspaces?status=${status}`);
+    if (!isRecord(result) || !Array.isArray(result.items) ||
+        !Number.isInteger(result.total) || (result.total as number) < result.items.length ||
+        result.items.some(item => !isWorkspace(item) || item.status !== status) ||
+        new Set(result.items.map(item => (item as Workspace).workspace_id)).size !== result.items.length) {
+      throw new Error("Workspace list returned invalid items for the requested status.");
+    }
+    return result.items as Workspace[];
   }, []);
 
-  const loadDetail = useCallback(async (id: string, token: number) => {
-    const result = await api<Workspace>(
-      `/workspaces/${encodeURIComponent(id)}`,
-    );
+  const loadDetail = useCallback(async (id: string, token: number, expected?: Workspace) => {
+    const result = await api<unknown>(`/workspaces/${encodeURIComponent(id)}`);
     if (token !== viewGeneration.current) return null;
+    if (!isWorkspace(result) || result.workspace_id !== id ||
+        (expected && (
+          result.project_id !== expected.project_id ||
+          result.configuration_id !== expected.configuration_id ||
+          result.configuration_revision_id !== expected.configuration_revision_id ||
+          result.checkout_id !== expected.checkout_id ||
+          result.status !== expected.status ||
+          result.version !== expected.version
+        ))) {
+      throw new Error("Workspace detail returned invalid or conflicting registry ownership.");
+    }
     setSelected(result);
     return result;
   }, []);
@@ -182,7 +280,7 @@ export function WorkspaceRegistryWorkspace() {
       if (token !== viewGeneration.current) return;
       setWorkspaces(items);
       if (selectedId && items.some(item => item.workspace_id === selectedId)) {
-        await loadDetail(selectedId, token);
+        await loadDetail(selectedId, token, items.find(item => item.workspace_id === selectedId));
       } else {
         setSelectedId(null);
         setSelected(null);
@@ -205,7 +303,7 @@ export function WorkspaceRegistryWorkspace() {
         if (!alive || token !== viewGeneration.current) return;
         setWorkspaces(items);
         if (selectedId && items.some(item => item.workspace_id === selectedId)) {
-          return loadDetail(selectedId, token);
+          return loadDetail(selectedId, token, items.find(item => item.workspace_id === selectedId));
         }
         setSelectedId(null);
         setSelected(null);
@@ -231,13 +329,28 @@ export function WorkspaceRegistryWorkspace() {
     let alive = true;
     setDependenciesLoading(true);
     Promise.all([
-      api<ListResult<Project>>("/projects?status=active"),
-      api<ListResult<Configuration>>("/configurations?status=active"),
+      api<unknown>("/projects?status=active"),
+      api<unknown>("/configurations?status=active"),
     ])
       .then(([projectResult, configurationResult]) => {
         if (!alive || token !== dependencyGeneration.current) return;
-        setProjects(projectResult.items);
-        setConfigurations(configurationResult.items);
+        if (!isRecord(projectResult) || !Array.isArray(projectResult.items) ||
+            projectResult.items.some(item => !isRecord(item) ||
+              typeof item.project_id !== "string" || !item.project_id.trim() ||
+              typeof item.name !== "string" || !item.name.trim() || item.status !== "active") ||
+            new Set(projectResult.items.map(item => (item as Project).project_id)).size !== projectResult.items.length) {
+          throw new Error("Project options returned an invalid item list.");
+        }
+        if (!isRecord(configurationResult) || !Array.isArray(configurationResult.items) ||
+            configurationResult.items.some(item => !isRecord(item) ||
+              typeof item.configuration_id !== "string" || !item.configuration_id.trim() ||
+              typeof item.name !== "string" || !item.name.trim() || item.status !== "active" ||
+              typeof item.current_revision_id !== "string" || !item.current_revision_id.trim()) ||
+            new Set(configurationResult.items.map(item => (item as Configuration).configuration_id)).size !== configurationResult.items.length) {
+          throw new Error("Configuration options returned an invalid item list.");
+        }
+        setProjects(projectResult.items as Project[]);
+        setConfigurations(configurationResult.items as Configuration[]);
       })
       .catch(e => {
         if (alive && token === dependencyGeneration.current) {
@@ -266,15 +379,23 @@ export function WorkspaceRegistryWorkspace() {
         checkoutGeneration.current += 1;
       };
     }
-    api<ListResult<Checkout>>(
-      `/projects/${encodeURIComponent(projectId)}/checkouts`,
-    )
+    api<unknown>(`/projects/${encodeURIComponent(projectId)}/checkouts`)
       .then(result => {
-        if (alive && token === checkoutGeneration.current) {
-          setCheckouts(
-            result.items.filter(item => item.availability_status === "available"),
-          );
+        if (!alive || token !== checkoutGeneration.current) return;
+        if (!isRecord(result) || !Array.isArray(result.items) ||
+            !Number.isInteger(result.total) || (result.total as number) < result.items.length ||
+            result.items.some(item => !isRecord(item) ||
+              typeof item.checkout_id !== "string" || !item.checkout_id.trim() ||
+              item.project_id !== projectId ||
+              typeof item.canonical_path !== "string" || !item.canonical_path.trim() ||
+              typeof item.availability_status !== "string" ||
+              (item.branch_or_ref !== null && typeof item.branch_or_ref !== "string")) ||
+            new Set(result.items.map(item => (item as Checkout).checkout_id)).size !== result.items.length) {
+          throw new Error("Checkout list returned invalid project ownership or identities.");
         }
+        setCheckouts(
+          (result.items as Checkout[]).filter(item => item.availability_status === "available"),
+        );
       })
       .catch(e => {
         if (alive && token === checkoutGeneration.current) {
@@ -298,20 +419,29 @@ export function WorkspaceRegistryWorkspace() {
         revisionGeneration.current += 1;
       };
     }
-    api<ListResult<Revision>>(
-      `/configurations/${encodeURIComponent(configurationId)}/revisions`,
-    )
+    api<unknown>(`/configurations/${encodeURIComponent(configurationId)}/revisions`)
       .then(result => {
         if (!alive || token !== revisionGeneration.current) return;
-        setRevisions(result.items);
+        if (!isRecord(result) || !Array.isArray(result.items) ||
+            result.items.some(item => !isRecord(item) ||
+              typeof item.revision_id !== "string" || !item.revision_id.trim() ||
+              item.configuration_id !== configurationId ||
+              !Number.isInteger(item.revision_number) || (item.revision_number as number) < 1 ||
+              typeof item.change_summary !== "string" || !isTimestamp(item.created_at)) ||
+            new Set(result.items.map(item => (item as Revision).revision_id)).size !== result.items.length) {
+          throw new Error("Revision list returned invalid configuration ownership.");
+        }
+        const items = result.items as Revision[];
+        setRevisions(items);
         const configuration = configurations.find(
           item => item.configuration_id === configurationId,
         );
         const current = configuration?.current_revision_id;
-        if (current && result.items.some(item => item.revision_id === current)) {
+        if (current && items.some(item => item.revision_id === current)) {
           setRevisionId(current);
-        } else if (result.items.length > 0) {
-          setRevisionId(result.items[0].revision_id);
+        } else {
+          // Require an explicit revision choice; never silently bind an older revision.
+          setRevisionId("");
         }
       })
       .catch(e => {
@@ -334,7 +464,11 @@ export function WorkspaceRegistryWorkspace() {
     setSelected(null);
     setLoading(true);
     try {
-      await loadDetail(id, token);
+      const expected = workspaces.find(item => item.workspace_id === id);
+      if (!expected) {
+        throw new Error("The selected workspace is no longer in the loaded registry. Refresh the list and try again.");
+      }
+      await loadDetail(id, token, expected);
     } catch (e) {
       if (token === viewGeneration.current) {
         setError(errorText(e));
@@ -370,6 +504,20 @@ export function WorkspaceRegistryWorkspace() {
       setError("Name, project, configuration, and exact configuration revision are required.");
       return;
     }
+    const selectedProject = projects.find(item => item.project_id === projectId && item.status === "active");
+    const selectedConfiguration = configurations.find(item =>
+      item.configuration_id === configurationId && item.status === "active");
+    const selectedRevision = revisions.find(item =>
+      item.revision_id === revisionId && item.configuration_id === configurationId);
+    const selectedCheckout = checkoutId
+      ? checkouts.find(item => item.checkout_id === checkoutId &&
+          item.project_id === projectId && item.availability_status === "available")
+      : null;
+    if (!selectedProject || !selectedConfiguration || !selectedRevision ||
+        (checkoutId && !selectedCheckout)) {
+      setError("The selected project, checkout, configuration, or exact revision is no longer available. Reload the options before creating the workspace.");
+      return;
+    }
 
     const token = viewGeneration.current;
     savingRef.current = true;
@@ -377,7 +525,7 @@ export function WorkspaceRegistryWorkspace() {
     setError("");
     setNotice("");
     try {
-      const created = await api<Workspace>(
+      const created = await api<unknown>(
         "/workspaces",
         json("POST", {
           name: name.trim(),
@@ -388,7 +536,15 @@ export function WorkspaceRegistryWorkspace() {
           checkout_id: checkoutId || null,
         }),
       );
+      if (!isWorkspace(created) || created.name !== name.trim() || created.status !== "active" || created.version !== 1 || created.project_id !== projectId || created.configuration_id !== configurationId || created.configuration_revision_id !== revisionId || created.checkout_id !== (checkoutId || null)) {
+        throw new Error("Workspace creation returned mismatched workspace bindings.");
+      }
       if (token === viewGeneration.current) {
+        setWorkspaces(previous => [
+          created,
+          ...previous.filter(item => item.workspace_id !== created.workspace_id),
+        ]);
+        setSearch("");
         setSelectedId(created.workspace_id);
         setSelected(created);
         setMode("view");
@@ -415,10 +571,19 @@ export function WorkspaceRegistryWorkspace() {
     setError("");
     setNotice("");
     try {
-      const updated = await api<Workspace>(
+      const updated = await api<unknown>(
         `/workspaces/${encodeURIComponent(selected.workspace_id)}/${next === "archived" ? "archive" : "reactivate"}`,
         json("POST", { expected_version: selected.version }),
       );
+      if (!isWorkspace(updated) || updated.workspace_id !== selected.workspace_id ||
+          updated.status !== next || updated.version !== selected.version + 1 ||
+          updated.name !== selected.name || updated.description !== selected.description ||
+          updated.project_id !== selected.project_id || updated.configuration_id !== selected.configuration_id ||
+          updated.configuration_revision_id !== selected.configuration_revision_id ||
+          updated.checkout_id !== selected.checkout_id || updated.created_at !== selected.created_at ||
+          updated.updated_at === selected.updated_at) {
+        throw new Error("Workspace status update returned an unexpected identity, version, or immutable workspace snapshot.");
+      }
       if (token === viewGeneration.current) {
         setNotice(`Workspace ${next}.`);
         setWorkspaces(previous => previous.filter(
@@ -444,6 +609,20 @@ export function WorkspaceRegistryWorkspace() {
     configurations.find(item => item.configuration_id === id)?.name || id;
 
   const selectedRevision = revisions.find(item => item.revision_id === revisionId);
+  const searchTerms = search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const visibleWorkspaces = workspaces.filter(item => {
+    const searchable = [
+      item.name,
+      item.description,
+      item.project_id,
+      item.configuration_id,
+      item.configuration_revision_id,
+      item.checkout_id || "",
+      projectName(item.project_id),
+      configurationName(item.configuration_id),
+    ].join(" ").toLocaleLowerCase();
+    return searchTerms.every(term => searchable.includes(term));
+  });
 
   const loadParticipants = useCallback(async () => {
     if (!selected || selected.status !== "active") return;
@@ -451,17 +630,30 @@ export function WorkspaceRegistryWorkspace() {
     setParticipantLoading(true);
     setParticipantError("");
     try {
-      const result = await api<{
-        workspace_id: string;
-        configuration_revision_id: string;
-        dispatch_enabled: boolean;
-        participants: ParticipantDescriptor[];
-      }>(`/workspaces/${encodeURIComponent(selected.workspace_id)}/participants`);
+      const result = await api<unknown>(`/workspaces/${encodeURIComponent(selected.workspace_id)}/participants`);
       if (token !== participantGeneration.current) return;
+      if (!isRecord(result)) {
+        throw new Error("Runtime inspection returned a malformed response.");
+      }
+      if (result.workspace_id !== selected.workspace_id) {
+        throw new Error("Runtime inspection returned a different workspace.");
+      }
+      if (result.project_id !== selected.project_id || result.configuration_id !== selected.configuration_id) {
+        throw new Error("Runtime inspection returned different project or configuration ownership.");
+      }
       if (result.configuration_revision_id !== selected.configuration_revision_id) {
         throw new Error("Runtime inspection returned a different pinned configuration revision.");
       }
-      setParticipants(result.participants);
+      if (typeof result.revision_hash !== "string" || !result.revision_hash ||
+          typeof result.dispatch_enabled !== "boolean" ||
+          !Array.isArray(result.participants) ||
+          result.participants.some(item => !isParticipantDescriptor(item) ||
+            item.configuration_id !== selected.configuration_id ||
+            item.configuration_revision_id !== selected.configuration_revision_id) ||
+          new Set(result.participants.map(item => (item as ParticipantDescriptor).participant_id)).size !== result.participants.length) {
+        throw new Error("Runtime inspection returned invalid participant metadata or duplicate identities.");
+      }
+      setParticipants(result.participants as ParticipantDescriptor[]);
       setAvailability({});
     } catch (e) {
       if (token === participantGeneration.current) {
@@ -493,10 +685,15 @@ export function WorkspaceRegistryWorkspace() {
     setAvailabilityLoadingId(participantId);
     setParticipantError("");
     try {
-      const result = await api<ParticipantAvailability>(
+      const result = await api<unknown>(
         `/workspaces/${encodeURIComponent(selected.workspace_id)}/participants/${encodeURIComponent(participantId)}/availability?timeout_seconds=4`,
       );
       if (token === availabilityGeneration.current) {
+        if (!isParticipantAvailability(result) ||
+            result.workspace_id !== selected.workspace_id ||
+            result.participant_id !== participantId) {
+          throw new Error("Participant availability returned mismatched workspace, participant, or evidence.");
+        }
         setAvailability(previous => ({ ...previous, [participantId]: result }));
       }
     } catch (e) {
@@ -514,29 +711,39 @@ export function WorkspaceRegistryWorkspace() {
           <h1>Workspaces</h1>
           <p>Bind a project to an immutable AI configuration revision, with an optional available checkout.</p>
         </div>
-        <button className="quiet-button" onClick={beginCreate}>＋ New workspace</button>
+        <button className="quiet-button" onClick={beginCreate} disabled={saving}>＋ New workspace</button>
       </div>
 
       {error && <div className="workspace-error" role="alert">{error}</div>}
       {notice && <div className="configuration-notice" role="status">{notice}</div>}
 
       <div className="configuration-layout">
-        <aside className="configuration-list-panel">
+        <aside className="configuration-list-panel" aria-label="Workspace registry" aria-busy={loading || saving}>
           <div className="configuration-list-head">
             <div className="configuration-filters">
-              <button className={filter === "active" ? "selected" : ""} onClick={() => setFilter("active")}>Active</button>
-              <button className={filter === "archived" ? "selected" : ""} onClick={() => setFilter("archived")}>Archived</button>
+              <button type="button" className={filter === "active" ? "selected" : ""} aria-pressed={filter === "active"} onClick={() => setFilter("active")} disabled={saving}>Active</button>
+              <button type="button" className={filter === "archived" ? "selected" : ""} aria-pressed={filter === "archived"} onClick={() => setFilter("archived")} disabled={saving}>Archived</button>
             </div>
-            <span>{workspaces.length}</span>
+            <span role="status" aria-live="polite">{visibleWorkspaces.length === workspaces.length ? workspaces.length : `${visibleWorkspaces.length} / ${workspaces.length}`}</span>
           </div>
 
-          {loading && <div className="empty-state">Loading workspaces…</div>}
+          <div className="checkout-search-row">
+            <label className="checkout-search">
+              <span>Search workspaces</span>
+              <input aria-label="Search workspaces" aria-controls="workspace-registry-results" disabled={saving} value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, project, configuration…" />
+            </label>
+            {search && <button type="button" className="quiet-button search-clear" aria-label="Clear workspace search" onClick={() => setSearch("")} disabled={saving}>Clear</button>}
+          </div>
 
-          {!loading && workspaces.map(item => (
+          <div id="workspace-registry-results" role="region" aria-label="Workspace results" aria-busy={loading || saving}>
+          {loading && <div className="empty-state" role="status">Loading workspaces…</div>}
+
+          {!loading && visibleWorkspaces.map(item => (
             <button
               type="button"
               className={`configuration-list-item ${selectedId === item.workspace_id ? "selected" : ""}`}
               key={item.workspace_id}
+              disabled={saving}
               onClick={() => void selectWorkspace(item.workspace_id)}
             >
               <strong>{item.name}</strong>
@@ -546,14 +753,18 @@ export function WorkspaceRegistryWorkspace() {
           ))}
 
           {!loading && workspaces.length === 0 && (
-            <div className="empty-state">
+            <div className="empty-state" role="status">
               {filter === "active" ? "No active workspaces. Create one to get started." : "No archived workspaces."}
             </div>
           )}
+          {!loading && workspaces.length > 0 && visibleWorkspaces.length === 0 && (
+            <div className="empty-state" role="status">No workspaces match this search.</div>
+          )}
+          </div>
 
           <button
             className="quiet-button configuration-refresh"
-            disabled={loading}
+            disabled={loading || saving}
             onClick={() => void refresh()}
           >
             Refresh list
@@ -577,6 +788,7 @@ export function WorkspaceRegistryWorkspace() {
                   value={name}
                   onChange={e => setName(e.target.value)}
                   maxLength={200}
+                  disabled={saving}
                   required
                 />
               </label>
@@ -587,13 +799,14 @@ export function WorkspaceRegistryWorkspace() {
                   value={description}
                   onChange={e => setDescription(e.target.value)}
                   maxLength={4000}
+                  disabled={saving}
                   rows={3}
                 />
               </label>
 
               <label>
                 Project
-                <select value={projectId} onChange={e => setProjectId(e.target.value)} required>
+                <select value={projectId} onChange={e => setProjectId(e.target.value)} required disabled={saving}>
                   <option value="">Select an active project…</option>
                   {projects.map(item => (
                     <option key={item.project_id} value={item.project_id}>{item.name}</option>
@@ -606,7 +819,7 @@ export function WorkspaceRegistryWorkspace() {
                 <select
                   value={checkoutId}
                   onChange={e => setCheckoutId(e.target.value)}
-                  disabled={!projectId}
+                  disabled={!projectId || saving}
                 >
                   <option value="">No checkout</option>
                   {checkouts.map(item => (
@@ -624,6 +837,7 @@ export function WorkspaceRegistryWorkspace() {
                   value={configurationId}
                   onChange={e => setConfigurationId(e.target.value)}
                   required
+                  disabled={saving}
                 >
                   <option value="">Select an active configuration…</option>
                   {configurations.map(item => (
@@ -637,7 +851,7 @@ export function WorkspaceRegistryWorkspace() {
                 <select
                   value={revisionId}
                   onChange={e => setRevisionId(e.target.value)}
-                  disabled={!configurationId || revisions.length === 0}
+                  disabled={!configurationId || revisions.length === 0 || saving}
                   required
                 >
                   <option value="">Select a revision…</option>
@@ -654,7 +868,7 @@ export function WorkspaceRegistryWorkspace() {
                 )}
               </label>
 
-              {dependenciesLoading && <div className="empty-state">Loading projects and configurations…</div>}
+              {dependenciesLoading && <div className="empty-state" role="status">Loading projects and configurations…</div>}
 
               {!dependenciesLoading && projects.length === 0 && (
                 <div className="empty-state">No active projects are available. Register or reactivate a project first.</div>
@@ -752,7 +966,7 @@ export function WorkspaceRegistryWorkspace() {
                   </button>
                 </div>
                 {participantError && <div className="workspace-error" role="alert">{participantError}</div>}
-                {participantLoading && <div className="empty-state">Resolving the pinned runtime…</div>}
+                {participantLoading && <div className="empty-state" role="status">Resolving the pinned runtime…</div>}
                 {!participantLoading && participants.length === 0 && !participantError && (
                   <div className="empty-state">No executable participants are available for this workspace revision.</div>
                 )}
@@ -797,7 +1011,7 @@ export function WorkspaceRegistryWorkspace() {
               <h2>{loading ? "Loading workspace…" : "Select a workspace"}</h2>
               <p>{loading ? "Retrieving the latest workspace record." : "Choose a workspace from the list, or create a new one."}</p>
               {!loading && (
-                <button className="quiet-button" onClick={beginCreate}>＋ New workspace</button>
+                <button className="quiet-button" onClick={beginCreate} disabled={saving}>＋ New workspace</button>
               )}
             </div>
           )}

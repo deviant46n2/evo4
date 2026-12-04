@@ -4,28 +4,31 @@
 
 Evo4 is a local-first, model-agnostic AI workbench and development system. Its immediate job is to make the user's existing computer more useful: run and manage local AI workloads efficiently, provide dependable local tools and execution, and let the user work with capable models without requiring paid cloud services.
 
-The near-term product is a reliable personal assistant and coding/development environment that can use local models, local tools, and optional external providers. It should progressively take over the local inspection, editing, command execution, testing, build, and evidence-gathering work currently performed by Kilo, while keeping Kilo available as a useful implementation partner, independent challenger, and fallback. GPT-6 remains the current external reasoning and technical-lead partner. These are current operating roles, not permanent architectural dependencies.
+The near-term product is a reliable personal assistant and coding/development environment that can use local models, local tools, and optional external providers. It should progressively take over local inspection, editing, command execution, testing, builds, and evidence-gathering work currently performed with Kilo. GPT-6 is the current technical lead and primary production-code author; Kilo remains available for local execution, validation, independent challenge, and fallback, but is not the default implementation author. These are current operating roles, not permanent architectural dependencies.
 
 The long-term ambition is broader: a user-controlled substrate for increasingly capable AI systems, potentially including superintelligence, developed through software engineering, memory, context, orchestration, tools, evaluation, and controlled research. That ambition is distant and is not a claim about current capability. Evo must earn each expansion through measured usefulness and reliability.
 
-**Priority order:** useful local execution → effective hardware/runtime management → a dependable GPT-6-to-Evo development loop → measured local intelligence → stronger memory and evaluation → advanced cooperation and controlled self-improvement.
+**Priority order:** establish dependable local execution → effective hardware/runtime management → evidence-backed model deployment discovery → a dependable GPT-6-to-Evo development loop → measured local intelligence → stronger memory and evaluation → advanced cooperation and controlled self-improvement. The initial chat-first UX consolidation is now the working baseline; further UI changes follow demonstrated capability and usability needs rather than a separate redesign campaign.
 
 ## Binding principles
 
 - Local usefulness must not depend on a paid cloud subscription, paid model API, or a particular provider. Optional cloud providers and free tiers may extend capability but cannot be required for core operation.
 - Optimize for the user's actual machine and workload first. Preserve desktop responsiveness and reserve enough CPU, RAM, VRAM, and I/O for the operating system and interactive use.
 - Reuse existing implementations and data. Extend the current Registry, workspaces, managed worker, hardware telemetry, scheduler, agent, memory, and experiment foundations rather than replacing them without evidence.
+- **Adopt before building:** before implementing a substantial capability, investigate mature open-source software and existing libraries/services. Prefer adoption when it materially reduces total engineering effort or improves capability, reliability, security, or maintainability. Open source is necessary but not sufficient: assess license compatibility, maturity, maintenance, security, local operation, dependency/operational cost, platform fit, and replaceability.
+- Keep Evo authoritative. External software supplies bounded capabilities behind Evo-owned contracts; it must not take ownership of Evo's projects, configurations, permissions, task history, memory, provenance, or resource policy. Prefer optional components and adapters over wholesale application forks.
+- Record candidate assessments, evidence, and adoption decisions in `docs/OPEN-SOURCE-ADOPTION-REGISTER.md`. A candidate is not approved merely because it is listed or prototyped; production adoption requires an isolated integration, security/license review, measurable comparison, explicit ownership/failure boundaries, and a removal path.
 - Deterministic software and tools should do deterministic work. Use models where reasoning, language understanding, code synthesis, diagnosis, or other measured capabilities add value.
 - Select the least expensive reliable capability for each task. A larger or more numerous model/agent configuration is not automatically better.
 - Keep local and external model/provider integrations interchangeable. No single model family, agent framework, or runtime is a permanent architectural foundation.
 - Preserve user control, project isolation, least privilege, provider compliance, and explicit authorization at execution boundaries.
-- GPT-6 owns technical leadership and architectural coherence in the current development workflow. Kilo remains a valuable local engineering partner; do not disable, remove, or artificially restrict it.
+- GPT-6 owns technical leadership, architectural coherence, and primary production-code authorship in the current development workflow. Kilo provides local environment access, validation, and independent review; do not disable or remove this useful capability.
 - A capability is not complete because it is designed or because an agent reports success. Record reproducible evidence and distinguish implemented, tested, reviewed, and accepted.
 - Do not make autonomous self-modification, self-deployment, or open-ended background research a prerequisite for the useful local product.
 
 ## Document authority and phase status
 
-This file is the sole authority for development sequence, priorities, dependencies, phase status, and acceptance gates. `docs/ARCHITECTURE.md` defines durable architecture and boundaries. `docs/PRODUCT-REDESIGN-PLAN.md` defines UX requirements. `docs/DEVELOPMENT-CONTROL-PLANE.md` defines proposed cooperative-development semantics. None of those documents may create a competing implementation sequence.
+This file is the sole authority for development sequence, priorities, dependencies, phase status, and acceptance gates. `docs/ARCHITECTURE.md` defines durable architecture and boundaries. `docs/OPEN-SOURCE-ADOPTION-REGISTER.md` records external software candidates, evaluation evidence, and component-level adoption decisions; it does not establish a competing roadmap. `docs/PRODUCT-REDESIGN-PLAN.md` defines UX requirements. `docs/DEVELOPMENT-CONTROL-PLANE.md` defines proposed cooperative-development semantics. None of those documents may create a competing implementation sequence.
 
 Phase status is evidence-based. Designed is not implemented; implemented is not tested; tested is not independently reviewed; and none of these alone means accepted.
 
@@ -54,7 +57,9 @@ Formal acceptance covers project/workspace scope, checkout isolation, command-po
 P3.1–P3.7 are formally accepted. The cumulative independent P3.7 review passed at exact target `e65e69afa8e074e52d73b7949b8702eaecd653b5`. Registry-bound runtime construction, participant adapters, deterministic verification, dispatch admission, and participant inspection are established foundations. Dispatch remains disabled by default; acceptance did not enable live dispatch or establish that every provider/model can complete work.
 
 ### Phase 4 — Local execution bridge
-**Status: priority next phase; not accepted.**
+**Status: accepted (2026-11-30) at `056b199bb3642730df0691982f0de903c38c980f`.**
+
+Phase 4 backend execution work continues toward its existing exit benchmark. The chat-first UX milestone may proceed in parallel and must consume the established safety/approval contracts rather than wait for unrelated UI completion. UX work does not imply Phase 4 acceptance.
 
 Turn Evo's existing workspace, managed-worker, coding-agent, approval, and task foundations into a dependable local execution capability. The objective is not merely to launch an allowlisted command: Evo must become able to take a bounded task from intent through local repository inspection, proposed edits, execution, verification, and a reviewable result.
 
@@ -77,29 +82,101 @@ Given a GPT-6-authored, bounded repository task and an explicitly selected works
 - No autonomous merge, deployment, destructive cleanup, or privilege expansion.
 - The existing Phase 4 cooperative-experiment ledger/accounting work is retained as reusable evaluation infrastructure. The live multi-participant benchmark is deferred; it is not a prerequisite for local execution.
 
-### Phase 5 — Hardware and model-runtime management
-**Status: planned; depends on Phase 4 execution lifecycle.**
+### Product UX milestone — Chat-first redesign
+**Status: initial working baseline reviewed and accepted by the user (2026-11-30); broader redesign is frozen.**
 
-Make local compute use observable, predictable, and efficient without making the desktop unusable.
+The approved product vision and requirements are defined in `docs/PRODUCT-REDESIGN-PLAN.md`; the screen-by-screen interaction specification is in `docs/UI-UX-INTERACTION-SPEC.md`. The initial consolidation established a usable chat-first baseline: Chat is the primary interaction surface; projects provide persistent working context; activity, approvals, artifacts, and results remain connected to the initiating conversation. The user has reviewed the current experience and reports that no UI/UX issue is presently blocking everyday use. Do not continue broad redesign or speculative tab planning. Existing tabs and settings may later be removed, combined, or relocated as real capabilities clarify their purpose. Preserve the backend, Registry, execution, approval, and evidence foundations; make targeted interface changes when actual workflows expose a usability problem.
+
+**Scope**
+- Chat is the primary home and task-launch surface. A user working in a project can start a task in that project without hunting through the Agents area or manually understanding Registry internals.
+- Agent/task activity appears inline in chat with status, progress, approvals, cancellation, and links to detailed evidence.
+- Projects provide clear project context, instructions, workspace readiness, and a direct “new task” action. Missing prerequisites must be explained with a clear next step.
+- Memory, hardware/runtime, configurations/Cyberdeck, experiments, and supporting capabilities become coherent views accessible from a minimal, consistent navigation structure.
+- Visual hierarchy, responsive layout, accessibility, empty/error/loading states, and interaction consistency receive a deliberate pass.
+- Preserve project/workspace isolation, explicit approvals, least privilege, and truthful capability status. The redesign must not bypass backend safety controls.
+- Reuse current APIs and components where sound; redesign is not permission for an unnecessary backend rewrite.
+
+
+
+**Implementation progress:** The desktop now supports launching a project-scoped coding task from the project detail view or directly from an existing conversation; project launch creates the conversation and opens the task launcher there. The launcher resolves only active registered workspaces whose active configuration's current revision matches the workspace association and whose registered checkouts are available; selectable workspaces display their configuration name with the checkout path and now reports the specific missing admission prerequisite when no executable workspace is eligible, distinguishes registry failure from an empty registry, clears stale workspace selections on reload, and offers a readiness retry, attaches the run to the conversation, and reuses the existing dispatch and approval boundaries. Conversation activity already exposes run status, approvals, cooperative cancellation, chronologically ordered recent lifecycle updates with expandable earlier entries, explicit disclosure of detail-response truncation, and distinct terminal outcome explanations; activity labels distinguish approval waits and cancellation requests without obscuring the backend status, and inline review summaries for isolated task workspaces, with expandable changed-file inventories and patch evidence, completion summaries, and explicit warnings for unstable snapshots, excluded or unreadable paths, and truncated review output; verification evidence now expands into command-level records with exact argv-array rendering across task, plan, and run detail views that preserves argument boundaries, exit status, duration, bounded stdout/stderr, execution errors, artifacts, and explicit coverage/snapshot gaps; task review also exposes bounded write-history provenance, including before/after content hashes and recorded write failures; changed-file inventories beyond the compact first twelve are explicitly expandable, server-omitted paths remain separately disclosed, and review evidence collections use labelled list semantics for assistive technology; review loading follows task-workspace lifecycle and waits for completion instead of surfacing expected in-progress responses as failures; detailed lifecycle inspection remains available separately. This is a first vertical slice, not completion of the redesign. Recent project task rows now return directly to their originating conversation when that conversation is in the project activity window; task inspection also exposes an explicit return action that resolves the associated conversation across the project's registered workspace scopes and restores its actual scope rather than guessing. Agents run lists/detail views and project task rows now use human-readable task lifecycle labels, and collapsed task review summaries surface recorded verification counts while explicitly identifying missing outcomes. The project overview now reports active execution workspaces, active configurations, and confirmed workspace/configuration links, with direct management actions for missing or unlinked prerequisites and explicit unknown states when inventory cannot be loaded; checkout availability and final scope admission remain the task launcher's responsibility. Task activity now lives inside the conversation transcript's scrollable region rather than as a detached panel below it, keeping progress, approvals, and review evidence within the primary conversation surface. Its collapsed summary distinguishes pending approval, active work, and recent task activity, and includes the latest concise recorded lifecycle update when available so users can understand current state without expanding it. The disclosure opens automatically for pending approvals but otherwise respects the user's expanded/collapsed choice across activity refreshes. Recent and older event/action lists are disjoint, avoiding duplicate history entries. Task review polling now stops at terminal workspace states; unavailable completed review artifacts require an explicit user retry rather than indefinite background polling. Recovery-required task workspaces expose read-only destination filesystem observations and recorded recovery guidance in chat, without attempting automatic cleanup. Completed workspace operations whose review artifacts are unavailable also distinguish workspace creation from review retrieval failure and expose the recorded destination state. Failed workspace operations expose the same destination observation and recorded-error state so users can inspect before retrying. Lifecycle polling pauses while refresh requests are in flight to avoid overlapping slow requests. If a manual refresh fails after a review was loaded, the prior evidence remains visible but is explicitly marked as an earlier snapshot. The review panel also has larger readable details text, visible keyboard focus, wrapping for long evidence paths, and full-width refresh controls on narrow screens. Task-workspace file previews that exceed the bounded read limit are explicitly marked incomplete and made read-only; both the visible apply control and save handler reject truncated content to prevent partial-file overwrite. Unsaved editor drafts are also protected when creating files, the editor locks during apply, and file creation/navigation controls are mutually excluded while writes or listing requests are active. Write-busy ownership is request-scoped and invalidated when the inspected operation changes, preventing stale completions from unlocking a newer operation's editor. Collapsed verification summaries distinguish execution records with unavailable check outcomes from recorded zero counts. The desktop navigation now supports a persistent user-controlled collapsed rail, preserving access to primary tool destinations with labelled icon controls while giving the conversation more room. The first chat-first consolidation pass now groups sidebar destinations into Capabilities and System, improves the shared visual hierarchy and reading/composer ergonomics, and allows users to browse existing conversations or change the destination for future conversations while an existing response is generating. The active turn retains its original conversation/project/workspace scope; sending another message remains serialized until the current response completes, and a first turn without a durable conversation keeps its destination fixed. Intermediate-width layouts automatically use a compact rail while keeping project/workspace destination selectors in the header; the mobile navigation drawer remains independently usable regardless of the saved desktop preference. Remaining work includes the broader visual/accessibility/responsive pass and final review of the end-to-end result experience. Chat responses now retain the provider's completion event in the live transcript and expose reported output/prompt token counts, throughput, time-to-first-token, total duration, and finish reason on demand; output-limit truncation is called out directly instead of silently discarding the backend's completion evidence. Interrupted chat streams now explain that accepted generation may continue in the backend, query a scope-checked server endpoint to distinguish active work from an idle conversation, and reconcile the durable transcript before the user resends, reducing accidental duplicate turns.
+
+**Baseline acceptance**
+- The user has reviewed the current interface and accepted it as a usable working baseline.
+- Chat, project/conversation navigation, Settings UI/API, and conversational settings inspection/change/restore have passed the reported local validation cycle.
+- Project/workspace/task scope and execution approvals remain enforced by backend contracts.
+- This is acceptance of the current baseline, not a claim that every future capability or screen is complete. Continue focused accessibility, responsive, and workflow fixes when evidence warrants them.
+
+### Phase 5 — Hardware and model-runtime management
+**Status: accepted (2026-12-04). Automated model/backend discovery is explicitly deferred to Phase 6.**
+
+Make local compute use observable, predictable, and efficient without making the desktop unusable. This phase establishes safe execution and resource management for known, explicitly configured runtime profiles. It does not require Evo to infer a complete working deployment for an unfamiliar model.
 
 **Scope**
 - Accurate CPU, RAM, GPU, VRAM, temperature, power, process, and runtime telemetry with explicit unknown/stale states.
-- Model/runtime inventory, compatibility metadata, context/KV-cache estimates, and measured load profiles.
+- Persistent editable model/runtime profiles with architecture metadata and reproducible context/KV-cache estimates. Estimates must distinguish known inputs, user-supplied values, derived values, and unknowns.
 - Resource admission and scheduling that account for interactive desktop reserves, competing workloads, provider limits, and uncertainty.
-- Managed lifecycle for runtimes Evo explicitly launches: start, readiness checks, health, bounded logs, stop, timeout, and recovery.
-- Runtime profiles and model selection based on measured quality, latency, memory, throughput, and workload needs.
+- Managed lifecycle for runtimes Evo explicitly launches: start, readiness checks, health, bounded logs, stop, timeout, measurement, and fail-closed recovery.
 - Safe context/concurrency selection and graceful defer/reject behavior when capacity is insufficient.
 - User-visible recommendations and reversible controls before any setting is applied.
+- Representative measurements that compare estimates with observed resource use and document measurement quality and attribution limits.
+
+**Current implementation and evidence (Phase 5 accepted 2026-12-04)**
+- Runtime profiles support architecture metadata, explicit resident VRAM/host-RAM estimates, and GPU-versus-host KV-cache placement. Architecture-derived estimates preserve unknowns rather than inventing missing model or host-memory facts.
+- Scheduler admission uses reservations, protected desktop headroom, persisted demand snapshots, and append-only decision history. Admission remains advisory; it is not hard resource isolation.
+- Managed workload measurements retain bounded host telemetry with explicit sample-quality and system-wide attribution caveats. Separate managed-runtime measurement records can attribute observations to an owned process group when identity is verified.
+- Evo-owned managed runtimes support proposal/approval, launch, readiness, health monitoring, stop, and startup recovery. Ownership and recovery are fail-closed; Evo does not attach to or reconfigure unrelated services.
+- A real CUDA-backed Qwen2.5-1.5B GGUF run passed through the managed path: propose, approve, launch, readiness, inference (40 tokens), stop, and process/port cleanup, with GPU process/VRAM evidence on RTX 5070 Ti (GPU PASS). This proves the basic known-profile GPU execution path, not automatic configuration discovery or 27B compatibility.
+- A Qwen3.8-27B IQ4_XS GGUF run (13 GiB) completed through the managed path via CPU offload, with documented memory-pressure and readiness limitations; the 27B model was not GPU-accelerated, and no universal model compatibility or GPU-acceleration claim is made for it.
+- Independent validation: Python 3.11 and Python 3.14 CI passed; full Python test suite passed (1,544 tests, 0 failures); compileall clean; git diff --check clean; desktop production build passed.
+
+**Remaining scope / known limitations (not acceptance blockers)**
+- Telemetry and recommendations are not proof of hard resource isolation; estimates remain advisory.
+- Automated model/backend discovery and novel KV/context/offload derivation are deferred to Phase 6.
+- The 27B model was validated only via CPU offload under observed memory pressure; GPU acceleration for 27B is not claimed.
+- The complete Personal Alpha workflow (a real project operation with interruption/recovery) remains outside Phase 5 acceptance.
 
 **Exit benchmark**
-For representative local workloads, Evo can recommend and execute an authorized runtime configuration, explain expected and observed resource use, avoid oversubscription, and preserve an agreed desktop-responsiveness reserve. Results are measured against a documented baseline.
+Using known, explicitly validated runtime profiles, Evo can recommend and execute an authorized representative workload, explain expected and observed resource use with measurement-quality caveats, preserve an agreed desktop-responsiveness reserve, and safely recover from interruption. The complete Personal Alpha demonstration includes a project operation, not merely model inference. Results are measured against a documented baseline.
 
 **Boundaries**
 - Telemetry and recommendations are not proof of hard resource isolation.
 - Runtime control applies only to processes Evo owns or to integrations with an explicit supported control contract and user authorization.
-- No GPU clock/power modification, driver changes, or arbitrary process termination in this phase.
+- No GPU clock/power modification, driver changes, or arbitrary process termination.
+- Automatic discovery of backend compatibility or novel model/KV configurations is not an acceptance requirement here. Existing known configurations—including the user's custom 27B setup—may be preserved and used when explicitly approved, but Evo is not yet expected to derive or optimize them.
+- No universal model/backend compatibility claim.
 
-### Phase 6 — GPT-6 ↔ Evo local development loop
+### Phase 6 — Model deployment discovery and configuration optimization
+**Status: planned; next major capability after Phase 5 acceptance.**
+
+Teach Evo to inspect model artifacts and the available machine/runtime environment, derive plausible deployment configurations, and discover which configurations actually work through controlled, measurable experiments. This is a model-deployment engineering capability, not merely a larger static KV-cache calculator.
+
+**Scope**
+- **Model artifact inspection:** identify supported formats and extract architecture, tensor types/quantization, layer structure, attention/KV-head dimensions, context metadata, and other deployment-relevant facts. Preserve the model fingerprint and distinguish metadata facts from estimates.
+- **Backend capability discovery:** inventory installed runtime binaries/builds and their declared or probed capabilities, versions, architecture support, KV-cache types, offload/streaming features, and relevant constraints. Compatibility must be evidence-backed and version-specific.
+- **Configuration planning:** calculate memory budgets and propose candidate backend, context, GPU-layer/offload, K/V-cache type, batch, and runtime settings from model metadata, hardware telemetry, backend capabilities, and protected desktop reserves. Produce alternatives with explicit assumptions, confidence, and unknowns rather than one unsupported answer.
+- **Controlled configuration experiments:** run only user-approved candidates through the managed-runtime boundary, with strict time/resource budgets, isolated ports/workspaces where applicable, bounded output, and safe stop/recovery. Never modify an existing user-managed runtime or its saved configuration.
+- **Measurement and calibration:** compare predicted and observed VRAM, host RAM, load time, throughput, context behavior, stability, and quality where measurable. Use sample quality and process attribution to decide which observations are suitable for calibration.
+- **Reproducible deployment records:** persist model hash/metadata, backend binary/build identity, driver/runtime environment, exact argv and relevant environment, KV/context/offload settings, resource observations, test outcomes, and known limitations. Successful profiles must be reproducible and version-pinned.
+- **Progressive compatibility:** begin with GGUF and llama.cpp-family runtimes relevant to the user's hardware, then add other formats/backends only through explicit adapters and measured support.
+
+**Development sequence**
+1. Inspect and explain model files and runtime/backend capabilities without launching anything.
+2. Generate candidate configurations and show the resource calculation, assumptions, and safety margin.
+3. Execute a small, user-approved candidate matrix through the managed lifecycle.
+4. Compare estimates with observations; retain failures and narrow the viable configuration space.
+5. Save a reproducible, evidence-backed profile and support later revalidation when model, backend, driver, or hardware changes.
+
+**Exit benchmark**
+For a previously unconfigured but supported model/backend combination, Evo can inspect the artifact and environment, produce justified candidate configurations, run an explicitly approved bounded experiment, identify a working configuration from observed evidence, and save enough provenance to reproduce it. The user's Qwen3.8-27B custom-runtime setup is a high-value target scenario: preserve its existing weights, custom backend, and known-good settings; inspect and derive alternatives without disturbing the running service; test only after explicit approval of the exact candidate and resource budget. A guessed configuration or metadata-only estimate does not count as a working deployment.
+
+**Boundaries**
+- Model weights are read-only inputs; this phase does not train, quantize, rewrite, or modify them.
+- No automatic download, compilation, driver installation, GPU clock/power change, or modification of an existing running service without separate explicit authorization.
+- Unknown backend behavior, unsupported metadata, incomplete telemetry, and uncertain process ownership fail closed.
+- Candidate generation is not permission to execute. Every consequential experiment requires user approval and remains subject to Phase 5 ownership, resource, and recovery controls.
+- A successful configuration is scoped to its exact model fingerprint, backend/build, environment, and tested settings; it is not generalized to all models or hardware.
+
+### Phase 7 — GPT-6 ↔ Evo local development loop
 **Status: planned; depends on Phases 4 and 5.**
 
 Make Evo the dependable local execution partner for the current GPT-6-led engineering workflow. Direct integration with an external ChatGPT session is not assumed; begin with explicit, inspectable task and artifact handoffs.
@@ -110,13 +187,13 @@ Make Evo the dependable local execution partner for the current GPT-6-led engine
 - GPT-6 can provide a plan, patch, or bounded implementation instructions; Evo applies or implements only within the approved task scope.
 - Evo runs tests/builds, gathers logs and artifacts, and returns exact revisions, diffs, and evidence.
 - User can inspect, interrupt, redirect, approve, or reject work without losing task history.
-- Kilo can independently inspect, implement alternatives, challenge assumptions, or reproduce validation. It is not removed from the workflow.
+- Kilo can independently inspect, challenge assumptions, and reproduce validation. It may prototype an alternative only when GPT-6 explicitly requests a comparison; GPT-6 remains responsible for integrating accepted production changes.
 - Handoffs are durable and provider-agnostic; Git remains a supported bridge.
 
 **Exit benchmark**
 Across a representative task suite, Evo reliably completes the local-hands portion of tasks that currently require Kilo: repository discovery, scoped editing, command/test/build execution, artifact capture, and accurate reporting. Measure completion rate, defects, rework, time, resource cost, and human intervention. Do not claim parity based on a single successful task.
 
-### Phase 7 — Useful local intelligence
+### Phase 8 — Useful local intelligence
 **Status: planned; depends on reliable execution and hardware management.**
 
 Use local models where they provide measurable value, without forcing every operation through an LLM.
@@ -132,7 +209,7 @@ Use local models where they provide measurable value, without forcing every oper
 **Exit benchmark**
 Local-model-assisted workflows improve a declared task class over deterministic/tool-only or existing baselines without unacceptable correctness, latency, resource, or safety regressions. Neutral or negative results are retained and do not justify more complexity.
 
-### Phase 8 — Persistent memory and context effectiveness
+### Phase 9 — Persistent memory and context effectiveness
 **Status: planned; existing memory foundations are reusable.**
 
 Build reliable continuity and retrieval across long-running work without depending on stuffing entire histories into a context window.
@@ -147,7 +224,7 @@ Build reliable continuity and retrieval across long-running work without dependi
 **Exit benchmark**
 A defined recall/evaluation suite demonstrates reliable retrieval and correct scope handling at increasing archive sizes. Do not claim near-perfect recall without measured evidence.
 
-### Phase 9 — Evaluation and reusable capability library
+### Phase 10 — Evaluation and reusable capability library
 **Status: planned; evaluation foundations exist.**
 
 Make improvements measurable and preserve what works.
@@ -162,7 +239,7 @@ Make improvements measurable and preserve what works.
 **Exit benchmark**
 A third party can reproduce a reported improvement from retained artifacts and compare it against a declared baseline. Negative and inconclusive results remain accessible.
 
-### Phase 10 — Cooperative intelligence and advanced orchestration
+### Phase 11 — Cooperative intelligence and advanced orchestration
 **Status: deferred until earlier phases establish practical value and safety.**
 
 Resume the proposed cooperative vertical slice only when it answers a concrete need that cannot be met more simply by one model plus tools. Reuse the existing experiment design and accounting work.
@@ -177,30 +254,30 @@ Resume the proposed cooperative vertical slice only when it answers a concrete n
 **Exit benchmark**
 A reproducible task suite shows net benefit for a declared task class without material correctness or safety regression. A tie or loss is a valid finding and does not justify expanding coordination.
 
-### Phase 11 — Progressive autonomy and controlled system research
+### Phase 12 — Progressive autonomy and controlled system research
 **Status: long-term; no present authorization for autonomous self-modification or deployment.**
 
 Only after execution, recovery, evaluation, memory, and authorization are demonstrated may Evo progressively conduct bounded research, design isolated experiments, propose changes, and validate improvements. Each action class requires explicit scope, budget, rollback, independent evidence, and user-governed authorization. Self-assessment alone never promotes a change.
 
 ## Cross-cutting product and UX work
 
-The desktop remains chat-first. Projects, memory, runtime state, tasks, approvals, execution evidence, and experiments should appear as coherent views into real backend capabilities. UX improvements may accompany a validated phase when they materially improve its operation; a wholesale visual redesign is not a prerequisite. Frontend and end-to-end test coverage should grow with workflow complexity.
+The desktop remains chat-first, but broad UX redesign is no longer the immediate development priority. Evolve navigation and views alongside real capabilities: remove, combine, or relocate tabs and settings when their actual purpose becomes clear. Projects, memory, runtime state, tasks, approvals, execution evidence, and experiments should remain coherent views into real backend capabilities. Frontend and end-to-end test coverage should grow with workflow complexity.
 
 ## Dependency rules
 
 - Phase 1 document reconciliation does not authorize unsafe implementation or close itself.
 - Phase 2 isolation and Phase 3 runtime contracts are accepted prerequisites for scoped local and model execution.
-- Phase 4 establishes safe local filesystem/command/process execution. Phase 5 builds resource/runtime management on that lifecycle.
-- Phase 6 integrates GPT-6-authored work with Evo's local execution; it does not require direct access to a ChatGPT session.
-- Phase 7 uses the execution and resource controls from Phases 4–5; local model use must be measured.
-- Phase 8 improves continuity and retrieval but cannot weaken Phase 2 scope isolation.
-- Phase 9 evaluates capabilities introduced by all earlier phases.
-- Phase 10 reuses the experiment ledger and design but is not a gate for local usefulness.
-- Phase 11 depends on all preceding safety, recovery, evaluation, memory, and authorization foundations.
+- Phase 4 establishes safe local filesystem/command/process execution. Chat-first UX work can proceed in parallel but must respect the existing Phase 4 authorization and execution boundaries. Phase 5 builds resource/runtime management on that lifecycle and still depends on Phase 4 acceptance.
+- Phase 7 integrates GPT-6-authored work with Evo's local execution; it does not require direct access to a ChatGPT session.
+- Phase 8 uses the execution and resource controls from Phases 4–6; local model use must be measured.
+- Phase 9 improves continuity and retrieval but cannot weaken Phase 2 scope isolation.
+- Phase 10 evaluates capabilities introduced by all earlier phases.
+- Phase 11 reuses the experiment ledger and design but is not a gate for local usefulness.
+- Phase 12 depends on all preceding safety, recovery, evaluation, memory, and authorization foundations.
 
 ## Current disposition of earlier cooperative roadmap work
 
-The Phase 4 cooperative-experiment design, participant/handoff contracts, and experiment accounting implementation are retained. The latest accounting correction at `591126548d08b40e1112690443a9b2688158eb05` passed independent Kilo validation: focused tests 58/58, full tests 978/978, compileall, desktop production build, and diff-check. This validates that accounting change only; it does not accept Phase 4 as a whole or demonstrate live cooperative execution. The cooperative benchmark is deliberately resequenced to Phase 10.
+The Phase 4 cooperative-experiment design, participant/handoff contracts, and experiment accounting implementation are retained. The latest accounting correction at `591126548d08b40e1112690443a9b2688158eb05` passed independent Kilo validation: focused tests 58/58, full tests 978/978, compileall, desktop production build, and diff-check. This validates that accounting change only; it does not accept Phase 4 as a whole or demonstrate live cooperative execution. The cooperative benchmark is deliberately resequenced to Phase 11.
 
 ## Current accepted foundation
 
@@ -209,3 +286,6 @@ The Phase 4 cooperative-experiment design, participant/handoff contracts, and ex
 - Project Provisioning v1: implemented, reviewed, accepted, and closed at `d0b56afee86b208aab738994cee8a13c63bff107`.
 - Existing managed workload execution, hardware telemetry/advisory admission, background agent tasks, plans/approvals/cancellation, memory retrieval, experiment records, and Registry/runtime integration are partial foundations. Consult `README.md` and subsystem specifications for exact current behavior; none should be overstated as a complete local execution or hardware management system.
 - Dispatch remains disabled by default unless separately configured and authorized.
+
+
+**Hardware management increment:** Runtime profiles now accept an optional CPU-core estimate. Profile-linked scheduler jobs inherit that estimate unless a job-level CPU demand explicitly overrides it. The profile migration is additive and preserves existing profile IDs and values; legacy profiles remain CPU-unbudgeted until configured.

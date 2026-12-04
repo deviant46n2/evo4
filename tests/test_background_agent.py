@@ -116,6 +116,15 @@ class BackgroundAgentLedgerTests(unittest.TestCase):
         self.assertEqual([e["type"] for e in all_events], ["queued", "started", "awaiting_approval"])
         self.assertEqual(events(self.db, "run-1", after_id=all_events[1]["id"])[0]["type"], "awaiting_approval")
 
+    def test_recent_events_returns_latest_window_in_chronological_order(self):
+        from evo_core.background_agent import event_count, recent_events
+        for index in range(12):
+            transition(self.db, "run-1", "running", {"sequence": index})
+        recent = recent_events(self.db, "run-1", limit=4)
+        self.assertEqual([event["payload"]["sequence"] for event in recent], [8, 9, 10, 11])
+        self.assertEqual([event["id"] for event in recent], sorted(event["id"] for event in recent))
+        self.assertEqual(event_count(self.db, "run-1"), 13)
+
     def test_restart_marks_nonterminal_as_interrupted_without_resuming(self):
         claim(self.db, "run-1", "worker-a")
         self.assertEqual(recover(self.db), ["run-1"])

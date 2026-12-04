@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
-const API = "http://127.0.0.1:8765/api/v1";
+const API = (import.meta.env.VITE_EVO_API_BASE || "http://127.0.0.1:8765/api/v1").replace(/\/$/, "");
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(API + path, init);
+  const headers = new Headers(init?.headers ?? {});
+  headers.set("X-Evo-Request", "1");
+  const response = await fetch(API + path, { ...init, headers });
   if (!response.ok) {
     let detail = response.statusText || "Request failed";
     try { const body = await response.json(); detail = body.detail || detail; } catch { /* ignore */ }
@@ -12,6 +14,18 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
+function lifecycleEventSummary(payload: Record<string, any>): string {
+  const preferred = ["message", "reason", "error", "tool_name", "path", "outcome", "previous_status", "status"];
+  const entries = Object.entries(payload || {});
+  const selected = preferred
+    .map(key => entries.find(([name]) => name === key))
+    .filter((entry): entry is [string, any] => Boolean(entry))
+    .filter(([, value]) => ["string", "number", "boolean"].includes(typeof value))
+    .slice(0, 2);
+  if (!selected.length) return entries.length ? `${entries.length} additional detail fields` : "No additional details recorded";
+  return selected.map(([key, value]) => `${key.replaceAll("_", " ")}: ${String(value)}`).join(" · ");
+}
+
 const json = (value: unknown): RequestInit => ({
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value),
 });
@@ -48,12 +62,359 @@ type RecallPreview = { query:string; count:number; retrieval:string; matches:Arr
 type MemoryReview = {count:number;analyzed_records:number;method:string;mutates_memory:boolean;note:string;suggestions:Array<{left:{id:string;content:string;category:string;source:string;confidence:number};right:{id:string;content:string;category:string;source:string;confidence:number};similarity:number;jaccard:number;containment:number;shared_terms:string[];reason:string;method:string}>};
 type Run = { id: string; kind: string; status: string; started_at: string; finished_at?: string; summary?: string; metadata: Record<string, any> };
 type RunDetail = Run & { events: Array<{ id: number; tool_name: string; input: Record<string, any>; output: string; status: string; created_at: string }>; pending_approval: null | { id: string; tool_name: string; arguments: Record<string, any> }; background_task?: {status:string;cancel_requested:boolean}; background_events?: Array<{id:number;type:string;payload:Record<string,any>;created_at:string}> };
-type AgentPlanSummary = {id:string;title:string;summary:string;status:string;created_at:string;updated_at:string;run_id:string|null;error:string};
-type AgentPlan = AgentPlanSummary & {request:string;workspace:string;workspace_id?:string|null;steps:Array<{id:string;position:number;title:string;description:string;expected_outcome:string;verification:string;verification_commands?:string[][];verification_status?:string;verification_checks?:Array<{id:number;command:string[];status:string;exit_code:number|null;stdout:string;stderr:string;created_at:string}>;status:string;result:string}>;verification_summary?:{passed:number;failed:number;not_run:number;not_configured:number};events:Array<{id:number;step_id:string|null;type:string;payload:Record<string,any>;created_at:string}>};
+
+function taskStatusLabel(status: string): string {
+  switch (status) {
+    case "queued": return "Queued";
+    case "running": return "Running";
+    case "awaiting_approval": return "Waiting for approval";
+    case "cancel_requested": return "Cancellation requested";
+    case "completed": return "Completed";
+    case "failed": return "Failed";
+    case "cancelled": return "Cancelled";
+    case "interrupted": return "Interrupted";
+    default: return status.replaceAll("_", " ");
+  }
+}
+type AgentPlanSummary = {id:string;title:string;summary:string;status:string;created_at:string;updated_at:string;run_id:string|null;error:string|null};
+type AgentPlan = AgentPlanSummary & {request:string;workspace:string;workspace_id?:string|null;steps:Array<{id:string;position:number;title:string;description:string;expected_outcome:string;verification:string;verification_commands?:string[][];verification_status?:string;verification_checks?:Array<{id:number;command:string[];status:string;exit_code:number|null;stdout:string;stderr:string;created_at:string}>;status:string;result:string}>;verification_summary?:{passed:number;failed:number;not_run:number;not_configured:number;not_required:number};events:Array<{id:number;step_id:string|null;type:string;payload:Record<string,any>;created_at:string}>};
 type RegistryWorkspace = {workspace_id:string;name:string;status:string;project_id:string;checkout_id:string|null;configuration_id:string;configuration_revision_id:string};
 type ProjectSummary = {project_id:string;name:string;status:string};
 type ConfigurationSummary = {configuration_id:string;name:string;status:string};
 type CheckoutSummary = {checkout_id:string;canonical_path:string;availability_status:string};
+type TaskWorkspaceReview = {operation_id:string;status:string;stable:boolean;unstable:boolean;source_revision:string;current_head:string;changed_files:Array<{status:string;path:string}>;changed_file_count:number;file_change_summary:{total:number;applied:number;pending:number;failed:number;indeterminate:number;truncated:boolean;limit:number};file_change_history:Array<{change_id:string;operation_id:string;path:string;before_sha256:string|null;after_sha256:string;size_bytes:number;created_at:string;status:string;error_code:string|null;finalized_at:string|null}>;changed_files_omitted:number;excluded_files:string[];excluded_files_omitted:number;unreadable_files:Array<{path:string;reason:string}>;unreadable_files_omitted:number;patch:string;patch_bytes:number;truncated:boolean;truncation_reason:string|null;max_files:number;max_bytes:number;execution_evidence?:Array<{run_id:string;kind:string;status:string;started_at:string;finished_at:string|null;summary:string|null;verification_state:string;successful_file_writes:number|null;managed_executions:Array<{id:string;status:string;argv:string[];effective_command_policy:string[][];working_directory:string;source_revision:string;timeout_seconds:number;requested_at:string|null;started_at:string|null;finished_at:string|null;returncode:number|null;elapsed_seconds:number|null;stdout:string;stdout_truncated:boolean;stderr:string;stderr_truncated:boolean;error:string;approval_source:string|null;approved_at:string|null;argv_sha256:string|null;execution_specification_sha256?:string|null;artifacts?:Array<{path:string;status:string;size_bytes?:number;sha256?:string;reason?:string}>}>;managed_executions_omitted:number;plan_id:string|null;plan_status:string|null;verification_summary:{passed:number;failed:number;not_run:number;not_configured:number;not_required:number}|null;verification_evidence_summary?:{command_coverage_state:string;workspace_snapshot_state:string;configured_commands:number;recorded_checks:number;unrecorded_commands:number;unmatched_checks:number;passed_checks:number;invalid_checks:number;failed_checks:number;denied_checks:number;error_checks:number;timed_out_checks:number;stable_snapshots:number;changed_or_incomplete_snapshots:number;unavailable_snapshots:number}|null;steps:Array<{step_id:string;position:number;title:string;status:string;verification_status:string;verification_checks:Array<{id:number;command:string[];status:string;exit_code:number|null;created_at:string;execution_id:string|null;managed_execution:{id:string;status:string;argv:string[];effective_command_policy:string[][];working_directory:string;source_revision:string;timeout_seconds:number;requested_at:string|null;started_at:string|null;finished_at:string|null;returncode:number|null;elapsed_seconds:number|null;approval_source:string|null;approved_at:string|null;argv_sha256:string|null}|null;workspace_fingerprint_before:string|null;workspace_fingerprint_after:string|null;workspace_snapshot_stable:boolean|null;stdout:string;stdout_truncated:boolean;stderr:string;stderr_truncated:boolean}>}>}>};
+type TaskWorkspaceOperation = {operation_id:string;task_id:string;parent_workspace_id:string;task_workspace_id:string|null;project_id:string;checkout_id:string|null;source_revision:string;destination_path:string;status:string;created_at:string;updated_at:string;error_recorded:boolean};
+type TaskWorkspaceOperationDetail = TaskWorkspaceOperation & {filesystem:{path_exists:boolean;path_is_directory:boolean;path_is_symlink:boolean};recovery_guidance:string|null};
+type TaskWorkspaceFileItem = {name:string;path:string;kind:"directory"|"file"|"symlink"|"other";size_bytes:number|null;modified_at_ns:number};
+type TaskWorkspaceFileListing = {operation_id:string;source_revision:string;path:string;items:TaskWorkspaceFileItem[];total:number;total_exact:boolean;scan_truncated:boolean;scan_limit:number;omitted_unreadable:number;truncated:boolean;limit:number};
+type TaskWorkspaceFileContent = {operation_id:string;source_revision:string;path:string;size_bytes:number;sha256:string;content:string;truncated:boolean;max_bytes:number};
+type TaskWorkspaceFileChange = {change_id:string;operation_id:string;source_revision?:string;path:string;before_sha256:string|null;after_sha256:string;size_bytes:number;created_at:string;status:"pending"|"applied"|"failed"|"indeterminate";error_code?:string|null;finalized_at?:string|null};
+type TaskWorkspaceFileChanges = {operation_id:string;source_revision:string;items:TaskWorkspaceFileChange[];total:number;truncated:boolean;limit:number};
+function isRunRecord(value: unknown): value is Run {
+  return isTaskWorkspaceRecord(value) &&
+    typeof value.id === "string" && value.id.trim().length > 0 &&
+    typeof value.kind === "string" && value.kind.trim().length > 0 &&
+    typeof value.status === "string" && value.status.trim().length > 0 &&
+    typeof value.started_at === "string" && Number.isFinite(Date.parse(value.started_at)) &&
+    (value.finished_at === null || value.finished_at === undefined ||
+      (typeof value.finished_at === "string" && Number.isFinite(Date.parse(value.finished_at)))) &&
+    (value.summary === null || value.summary === undefined || typeof value.summary === "string") &&
+    isTaskWorkspaceRecord(value.metadata);
+}
+function isRunDetail(value: unknown, runId: string): value is RunDetail {
+  if (!isRunRecord(value) || value.id !== runId) return false;
+  const detail = value as RunDetail;
+  if (!Array.isArray(detail.events) ||
+      !detail.events.every(event => isTaskWorkspaceRecord(event) &&
+        Number.isSafeInteger(event.id) && (event.id as number) > 0 &&
+        typeof event.tool_name === "string" && isTaskWorkspaceRecord(event.input) &&
+        typeof event.output === "string" && typeof event.status === "string" &&
+        typeof event.created_at === "string" && Number.isFinite(Date.parse(event.created_at))) ||
+      (detail.pending_approval !== null && (!isTaskWorkspaceRecord(detail.pending_approval) ||
+        typeof detail.pending_approval.id !== "string" || typeof detail.pending_approval.tool_name !== "string" ||
+        !isTaskWorkspaceRecord(detail.pending_approval.arguments)))) return false;
+  if (detail.background_task !== undefined &&
+      (!isTaskWorkspaceRecord(detail.background_task) || typeof detail.background_task.status !== "string" ||
+        typeof detail.background_task.cancel_requested !== "boolean")) return false;
+  return detail.background_events === undefined || (Array.isArray(detail.background_events) &&
+    detail.background_events.every(event => isTaskWorkspaceRecord(event) &&
+      Number.isSafeInteger(event.id) && typeof event.type === "string" &&
+      isTaskWorkspaceRecord(event.payload) && typeof event.created_at === "string" &&
+      Number.isFinite(Date.parse(event.created_at))));
+}
+function isAgentPlanDetail(value: unknown, planId: string): value is AgentPlan {
+  if (!isAgentPlanSummary(value) || value.id !== planId) return false;
+  const detail = value as AgentPlan;
+  if (typeof detail.request !== "string" || typeof detail.workspace !== "string" ||
+      !Array.isArray(detail.steps) || !Array.isArray(detail.events)) return false;
+  const stepIds = new Set<string>();
+  for (const step of detail.steps) {
+    if (!isTaskWorkspaceRecord(step) || typeof step.id !== "string" || !step.id.trim() ||
+        stepIds.has(step.id) || !Number.isSafeInteger(step.position) || (step.position as number) < 0 ||
+        typeof step.title !== "string" || typeof step.description !== "string" ||
+        typeof step.expected_outcome !== "string" || typeof step.verification !== "string" ||
+        typeof step.status !== "string" || typeof step.result !== "string") return false;
+    stepIds.add(step.id);
+    if (step.verification_commands !== undefined &&
+        (!Array.isArray(step.verification_commands) ||
+          !step.verification_commands.every(command => Array.isArray(command) &&
+            command.every(part => typeof part === "string")))) return false;
+  }
+  const eventIds = new Set<number>();
+  for (const event of detail.events) {
+    if (!isTaskWorkspaceRecord(event) || !Number.isSafeInteger(event.id) ||
+        eventIds.has(event.id as number) || !(event.step_id === null || typeof event.step_id === "string") ||
+        typeof event.type !== "string" || !isTaskWorkspaceRecord(event.payload) ||
+        typeof event.created_at !== "string" || !Number.isFinite(Date.parse(event.created_at))) return false;
+    eventIds.add(event.id as number);
+  }
+  return true;
+}
+function isRunList(value: unknown): value is Run[] {
+  return Array.isArray(value) && value.every(isRunRecord) &&
+    new Set(value.map(item => (item as Run).id)).size === value.length;
+}
+function isAgentPlanSummary(value: unknown): value is AgentPlanSummary {
+  return isTaskWorkspaceRecord(value) &&
+    typeof value.id === "string" && value.id.trim().length > 0 &&
+    typeof value.title === "string" && typeof value.summary === "string" &&
+    typeof value.status === "string" && value.status.trim().length > 0 &&
+    typeof value.created_at === "string" && Number.isFinite(Date.parse(value.created_at)) &&
+    typeof value.updated_at === "string" && Number.isFinite(Date.parse(value.updated_at)) &&
+    (value.run_id === null || typeof value.run_id === "string") &&
+    (value.error === null || typeof value.error === "string");
+}
+function isAgentPlanSummaryList(value: unknown): value is AgentPlanSummary[] {
+  return Array.isArray(value) && value.every(isAgentPlanSummary) &&
+    new Set(value.map(item => (item as AgentPlanSummary).id)).size === value.length;
+}
+function isTaskWorkspaceReview(value: unknown, operationId: string): value is TaskWorkspaceReview {
+  if (!isTaskWorkspaceRecord(value) || value.operation_id !== operationId ||
+      typeof value.status !== "string" || typeof value.stable !== "boolean" ||
+      typeof value.unstable !== "boolean" || typeof value.source_revision !== "string" ||
+      typeof value.current_head !== "string" || !Array.isArray(value.changed_files) ||
+      !value.changed_files.every(file => isTaskWorkspaceRecord(file) &&
+        typeof file.status === "string" && typeof file.path === "string") ||
+      !Number.isSafeInteger(value.changed_file_count) || (value.changed_file_count as number) < value.changed_files.length ||
+      !isTaskWorkspaceRecord(value.file_change_summary) || !Array.isArray(value.file_change_history) ||
+      !Number.isSafeInteger(value.changed_files_omitted) || (value.changed_files_omitted as number) < 0 ||
+      !Array.isArray(value.excluded_files) || !value.excluded_files.every(path => typeof path === "string") ||
+      !Number.isSafeInteger(value.excluded_files_omitted) || (value.excluded_files_omitted as number) < 0 ||
+      !Array.isArray(value.unreadable_files) || !value.unreadable_files.every(file =>
+        isTaskWorkspaceRecord(file) && typeof file.path === "string" && typeof file.reason === "string") ||
+      !Number.isSafeInteger(value.unreadable_files_omitted) || (value.unreadable_files_omitted as number) < 0 ||
+      typeof value.patch !== "string" || !Number.isSafeInteger(value.patch_bytes) ||
+      (value.patch_bytes as number) !== new TextEncoder().encode(value.patch).length ||
+      typeof value.truncated !== "boolean" ||
+      !(value.truncation_reason === null || typeof value.truncation_reason === "string") ||
+      !Number.isSafeInteger(value.max_files) || (value.max_files as number) < 1 ||
+      !Number.isSafeInteger(value.max_bytes) || (value.max_bytes as number) < 1 ||
+      !Array.isArray(value.steps) ||
+      (value.execution_evidence !== undefined && (!Array.isArray(value.execution_evidence) ||
+        value.execution_evidence.length > 20 || !value.execution_evidence.every(isTaskWorkspaceExecutionEvidence)))) return false;
+  const summary = value.file_change_summary;
+  const history = value.file_change_history;
+  if (![summary.total, summary.applied, summary.pending, summary.failed, summary.indeterminate, summary.limit]
+      .every(item => Number.isSafeInteger(item) && (item as number) >= 0) ||
+      (summary.total as number) < history.length || (summary.limit as number) < history.length ||
+      summary.truncated !== ((summary.total as number) > (summary.limit as number)) ||
+      Number(summary.applied) + Number(summary.pending) + Number(summary.failed) + Number(summary.indeterminate) !== history.length ||
+      typeof summary.truncated !== "boolean" ||
+      !history.every(item => isTaskWorkspaceRecord(item) &&
+        typeof item.change_id === "string" && item.change_id.trim().length > 0 && item.operation_id === operationId &&
+        typeof item.path === "string" && typeof item.after_sha256 === "string" &&
+        /^[a-f0-9]{64}$/.test(item.after_sha256) &&
+        (item.before_sha256 === null || (typeof item.before_sha256 === "string" && /^[a-f0-9]{64}$/.test(item.before_sha256))) &&
+        Number.isSafeInteger(item.size_bytes) && (item.size_bytes as number) >= 0 &&
+        typeof item.created_at === "string" && Number.isFinite(Date.parse(item.created_at)) &&
+        ["pending", "applied", "failed", "indeterminate"].includes(String(item.status))) ||
+      new Set(history.map(item => (item as Record<string, unknown>).change_id)).size !== history.length ||
+      (value.patch_bytes as number) > (value.max_bytes as number)) return false;
+  const observedCounts = {applied:0,pending:0,failed:0,indeterminate:0};
+  for (const item of history) observedCounts[String((item as Record<string, unknown>).status) as keyof typeof observedCounts] += 1;
+  return observedCounts.applied === summary.applied && observedCounts.pending === summary.pending &&
+    observedCounts.failed === summary.failed && observedCounts.indeterminate === summary.indeterminate;
+}
+function isTaskWorkspaceExecutionEvidence(value: unknown): value is NonNullable<TaskWorkspaceReview["execution_evidence"]>[number] {
+  const isNullableTimestamp = (item: unknown) => item === null || (typeof item === "string" && Number.isFinite(Date.parse(item)));
+  const isNullableString = (item: unknown) => item === null || typeof item === "string";
+  const isNonNegativeInteger = (item: unknown) => Number.isSafeInteger(item) && (item as number) >= 0;
+  const isNullableInteger = (item: unknown) => item === null || Number.isSafeInteger(item);
+  const isNullableHash = (item: unknown) => item === null || (typeof item === "string" && /^[a-f0-9]{64}$/.test(item));
+  const isStringArray = (item: unknown) => Array.isArray(item) && item.every(part => typeof part === "string");
+  const isCommandPolicy = (item: unknown) => Array.isArray(item) && item.every(isStringArray);
+  const isSummary = (item: unknown) => isTaskWorkspaceRecord(item) &&
+    ["passed", "failed", "not_run", "not_configured", "not_required"].every(key => isNonNegativeInteger(item[key]));
+  const isVerificationEvidenceSummary = (item: unknown) => isTaskWorkspaceRecord(item) &&
+    typeof item.command_coverage_state === "string" && typeof item.workspace_snapshot_state === "string" &&
+    ["configured_commands", "recorded_checks", "unrecorded_commands", "unmatched_checks", "passed_checks",
+      "invalid_checks", "failed_checks", "denied_checks", "error_checks", "timed_out_checks",
+      "stable_snapshots", "changed_or_incomplete_snapshots", "unavailable_snapshots"].every(key => isNonNegativeInteger(item[key]));
+  const isManagedExecution = (item: unknown, detailed: boolean) => {
+    if (!isTaskWorkspaceRecord(item) ||
+        typeof item.id !== "string" || !item.id.trim() ||
+        typeof item.status !== "string" ||
+        !isStringArray(item.argv) || !isCommandPolicy(item.effective_command_policy) ||
+        typeof item.working_directory !== "string" || !item.working_directory ||
+        typeof item.source_revision !== "string" || !item.source_revision ||
+        !Number.isFinite(item.timeout_seconds) || (item.timeout_seconds as number) <= 0 ||
+        !isNullableTimestamp(item.requested_at) || !isNullableTimestamp(item.started_at) ||
+        !isNullableTimestamp(item.finished_at) || !isNullableInteger(item.returncode) ||
+        (detailed && !(item.elapsed_seconds === null || (typeof item.elapsed_seconds === "number" && Number.isFinite(item.elapsed_seconds) && item.elapsed_seconds >= 0))) ||
+        !isNullableString(item.approval_source) || !isNullableTimestamp(item.approved_at) ||
+        !isNullableHash(item.argv_sha256)) return false;
+    if (!detailed) return true;
+    return typeof item.stdout === "string" && typeof item.stdout_truncated === "boolean" &&
+      typeof item.stderr === "string" && typeof item.stderr_truncated === "boolean" &&
+      typeof item.error === "string" &&
+      (item.execution_specification_sha256 === undefined || isNullableHash(item.execution_specification_sha256)) &&
+      (item.artifacts === undefined || (Array.isArray(item.artifacts) && item.artifacts.every(artifact =>
+        isTaskWorkspaceRecord(artifact) && typeof artifact.path === "string" && typeof artifact.status === "string" &&
+        (artifact.size_bytes === undefined || isNonNegativeInteger(artifact.size_bytes)) &&
+        (artifact.sha256 === undefined || isNullableHash(artifact.sha256)) &&
+        (artifact.reason === undefined || typeof artifact.reason === "string"))));
+  };
+  if (!isTaskWorkspaceRecord(value) ||
+      typeof value.run_id !== "string" || !value.run_id.trim() ||
+      typeof value.kind !== "string" || !value.kind.trim() ||
+      typeof value.status !== "string" || !value.status.trim() ||
+      typeof value.started_at !== "string" || !Number.isFinite(Date.parse(value.started_at)) ||
+      !isNullableTimestamp(value.finished_at) || !isNullableString(value.summary) ||
+      typeof value.verification_state !== "string" ||
+      !(value.successful_file_writes === null || isNonNegativeInteger(value.successful_file_writes)) ||
+      !Array.isArray(value.managed_executions) || !value.managed_executions.every(item => isManagedExecution(item, true)) ||
+      !isNonNegativeInteger(value.managed_executions_omitted) ||
+      !isNullableString(value.plan_id) || !isNullableString(value.plan_status) ||
+      !(value.verification_summary === null || isSummary(value.verification_summary)) ||
+      !(value.verification_evidence_summary === undefined || value.verification_evidence_summary === null ||
+        isVerificationEvidenceSummary(value.verification_evidence_summary)) ||
+      !Array.isArray(value.steps)) return false;
+  const executionIds = value.managed_executions.map(item => (item as Record<string, unknown>).id);
+  if (new Set(executionIds).size !== executionIds.length) return false;
+  const stepIds = new Set<string>();
+  for (const step of value.steps) {
+    if (!isTaskWorkspaceRecord(step) || typeof step.step_id !== "string" || !step.step_id.trim() ||
+        stepIds.has(step.step_id) || !Number.isSafeInteger(step.position) || (step.position as number) < 0 ||
+        typeof step.title !== "string" || typeof step.status !== "string" ||
+        typeof step.verification_status !== "string" || !Array.isArray(step.verification_checks)) return false;
+    stepIds.add(step.step_id);
+    const checkIds = new Set<number>();
+    for (const check of step.verification_checks) {
+      if (!isTaskWorkspaceRecord(check) || !Number.isSafeInteger(check.id) || (check.id as number) <= 0 ||
+          checkIds.has(check.id as number) || !isStringArray(check.command) ||
+          typeof check.status !== "string" || !isNullableInteger(check.exit_code) ||
+          typeof check.created_at !== "string" || !Number.isFinite(Date.parse(check.created_at)) ||
+          !isNullableString(check.execution_id) ||
+          !(check.managed_execution === null || isManagedExecution(check.managed_execution, false)) ||
+          !isNullableHash(check.workspace_fingerprint_before) || !isNullableHash(check.workspace_fingerprint_after) ||
+          !(check.workspace_snapshot_stable === null || typeof check.workspace_snapshot_stable === "boolean") ||
+          typeof check.stdout !== "string" || typeof check.stdout_truncated !== "boolean" ||
+          typeof check.stderr !== "string" || typeof check.stderr_truncated !== "boolean") return false;
+      checkIds.add(check.id as number);
+    }
+  }
+  return true;
+}
+function isTaskWorkspaceOperation(value: unknown): value is TaskWorkspaceOperation {
+  if (!isTaskWorkspaceRecord(value)) return false;
+  return typeof value.operation_id === "string" && value.operation_id.trim().length > 0 &&
+    typeof value.task_id === "string" && value.task_id.trim().length > 0 &&
+    typeof value.parent_workspace_id === "string" && value.parent_workspace_id.trim().length > 0 &&
+    (value.task_workspace_id === null || (typeof value.task_workspace_id === "string" && value.task_workspace_id.trim().length > 0)) &&
+    typeof value.project_id === "string" && value.project_id.trim().length > 0 &&
+    (value.checkout_id === null || (typeof value.checkout_id === "string" && value.checkout_id.trim().length > 0)) &&
+    typeof value.source_revision === "string" && value.source_revision.trim().length > 0 &&
+    typeof value.destination_path === "string" && value.destination_path.trim().length > 0 &&
+    ["provisioning", "completed", "recovery_required", "failed"].includes(String(value.status)) &&
+    typeof value.created_at === "string" && Number.isFinite(Date.parse(value.created_at)) &&
+    typeof value.updated_at === "string" && Number.isFinite(Date.parse(value.updated_at)) &&
+    typeof value.error_recorded === "boolean";
+}
+function isTaskWorkspaceOperationList(value: unknown, projectId: string | null): value is {items:TaskWorkspaceOperation[];total:number} {
+  if (!isTaskWorkspaceRecord(value) || !Array.isArray(value.items) ||
+      !Number.isSafeInteger(value.total) || value.total !== value.items.length ||
+      !value.items.every(isTaskWorkspaceOperation)) return false;
+  const ids = value.items.map(item => (item as TaskWorkspaceOperation).operation_id);
+  return new Set(ids).size === ids.length &&
+    (!projectId || value.items.every(item => (item as TaskWorkspaceOperation).project_id === projectId));
+}
+function taskWorkspaceDestinationObservation(detail: TaskWorkspaceOperationDetail): string {
+  const filesystem = detail.filesystem;
+  return filesystem.path_is_symlink ? "is a symbolic link" :
+    filesystem.path_is_directory ? "directory exists" :
+    filesystem.path_exists ? "path exists but is not a directory" : "path is not present";
+}
+function isTaskWorkspaceOperationStatusDetail(value: unknown, operationId: string): value is TaskWorkspaceOperationDetail {
+  if (!isTaskWorkspaceOperation(value) || value.operation_id !== operationId) return false;
+  const detail = value as TaskWorkspaceOperationDetail;
+  return isTaskWorkspaceRecord(detail.filesystem) &&
+    typeof detail.filesystem.path_exists === "boolean" &&
+    typeof detail.filesystem.path_is_directory === "boolean" &&
+    typeof detail.filesystem.path_is_symlink === "boolean" &&
+    (!detail.filesystem.path_is_directory || detail.filesystem.path_exists) &&
+    (!detail.filesystem.path_is_symlink || detail.filesystem.path_exists) &&
+    (detail.recovery_guidance === null || typeof detail.recovery_guidance === "string");
+}
+function isTaskWorkspaceOperationDetail(value: unknown, operationId: string, expected: TaskWorkspaceOperation): value is TaskWorkspaceOperationDetail {
+  if (!isTaskWorkspaceOperation(value) || value.operation_id !== operationId ||
+      value.task_id !== expected.task_id || value.parent_workspace_id !== expected.parent_workspace_id ||
+      (expected.task_workspace_id !== null && value.task_workspace_id !== expected.task_workspace_id) ||
+      value.project_id !== expected.project_id ||
+      (expected.checkout_id !== null && value.checkout_id !== expected.checkout_id) ||
+      value.source_revision !== expected.source_revision ||
+      value.destination_path !== expected.destination_path) return false;
+  const detail = value as TaskWorkspaceOperationDetail;
+  return isTaskWorkspaceRecord(detail.filesystem) &&
+    typeof detail.filesystem.path_exists === "boolean" &&
+    typeof detail.filesystem.path_is_directory === "boolean" &&
+    typeof detail.filesystem.path_is_symlink === "boolean" &&
+    (!detail.filesystem.path_is_directory || detail.filesystem.path_exists) &&
+    (!detail.filesystem.path_is_symlink || detail.filesystem.path_exists) &&
+    (detail.recovery_guidance === null || typeof detail.recovery_guidance === "string");
+}
+function isTaskWorkspaceRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+function isTaskWorkspaceFileItem(value: unknown): value is TaskWorkspaceFileItem {
+  if (!isTaskWorkspaceRecord(value)) return false;
+  return typeof value.name === "string" && value.name.length > 0 &&
+    typeof value.path === "string" && value.path.length > 0 &&
+    ["directory", "file", "symlink", "other"].includes(String(value.kind)) &&
+    (value.size_bytes === null || (Number.isSafeInteger(value.size_bytes) && (value.size_bytes as number) >= 0)) &&
+    typeof value.modified_at_ns === "number" && Number.isFinite(value.modified_at_ns) && Number.isInteger(value.modified_at_ns);
+}
+function isTaskWorkspaceFileListing(value: unknown, operationId: string, path: string): value is TaskWorkspaceFileListing {
+  if (!isTaskWorkspaceRecord(value)) return false;
+  return value.operation_id === operationId && typeof value.source_revision === "string" &&
+    value.path === path && Array.isArray(value.items) && value.items.every(isTaskWorkspaceFileItem) &&
+    Number.isSafeInteger(value.total) && (value.total as number) >= value.items.length &&
+    typeof value.total_exact === "boolean" && typeof value.scan_truncated === "boolean" &&
+    Number.isSafeInteger(value.scan_limit) && (value.scan_limit as number) >= 1 &&
+    Number.isSafeInteger(value.omitted_unreadable) && (value.omitted_unreadable as number) >= 0 &&
+    typeof value.truncated === "boolean" && Number.isSafeInteger(value.limit) &&
+    (value.limit as number) >= value.items.length && value.scan_truncated === !value.total_exact;
+}
+function isTaskWorkspaceFileContent(value: unknown, operationId: string, path: string): value is TaskWorkspaceFileContent {
+  if (!isTaskWorkspaceRecord(value) || value.operation_id !== operationId ||
+      typeof value.source_revision !== "string" || value.path !== path ||
+      !Number.isSafeInteger(value.size_bytes) || (value.size_bytes as number) < 0 ||
+      typeof value.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.sha256) ||
+      typeof value.content !== "string" || typeof value.truncated !== "boolean" ||
+      !Number.isSafeInteger(value.max_bytes) || (value.max_bytes as number) < 1) return false;
+  const contentBytes = new TextEncoder().encode(value.content).length;
+  if (contentBytes > (value.max_bytes as number) || contentBytes > (value.size_bytes as number)) return false;
+  // A complete response must contain the entire file. A truncated response is
+  // valid evidence too, but only as a strictly incomplete, read-only preview.
+  return value.truncated
+    ? contentBytes < (value.size_bytes as number)
+    : contentBytes === value.size_bytes;
+}
+function isTaskWorkspaceFileChange(value: unknown, operationId: string, path: string, expectedSourceRevision?: string): value is TaskWorkspaceFileChange {
+  if (!isTaskWorkspaceRecord(value)) return false;
+  return typeof value.change_id === "string" && value.change_id.length > 0 &&
+    value.operation_id === operationId &&
+    ((typeof value.source_revision === "string" && value.source_revision.length > 0) ||
+      (value.source_revision === undefined && expectedSourceRevision !== undefined)) &&
+    (expectedSourceRevision === undefined || value.source_revision === undefined || value.source_revision === expectedSourceRevision) &&
+    value.path === path && (value.before_sha256 === null || (typeof value.before_sha256 === "string" && /^[a-f0-9]{64}$/.test(value.before_sha256))) &&
+    typeof value.after_sha256 === "string" && /^[a-f0-9]{64}$/.test(value.after_sha256) &&
+    Number.isSafeInteger(value.size_bytes) && (value.size_bytes as number) >= 0 &&
+    typeof value.created_at === "string" && Number.isFinite(Date.parse(value.created_at)) &&
+    ["pending", "applied", "failed", "indeterminate"].includes(String(value.status)) &&
+    (value.error_code === undefined || value.error_code === null || typeof value.error_code === "string") &&
+    (value.finalized_at === undefined || value.finalized_at === null || (typeof value.finalized_at === "string" && Number.isFinite(Date.parse(value.finalized_at))));
+}
+function isTaskWorkspaceFileChanges(value: unknown, operationId: string): value is TaskWorkspaceFileChanges {
+  if (!isTaskWorkspaceRecord(value)) return false;
+  return value.operation_id === operationId && typeof value.source_revision === "string" &&
+    Array.isArray(value.items) && value.items.every(item =>
+      isTaskWorkspaceRecord(item) && isTaskWorkspaceFileChange(item, operationId, String(item.path), String(value.source_revision))
+    ) && new Set(value.items.map(item => (item as TaskWorkspaceFileChange).change_id)).size === value.items.length &&
+    Number.isSafeInteger(value.total) && (value.total as number) >= value.items.length &&
+    typeof value.truncated === "boolean" && value.truncated === ((value.total as number) > (value.limit as number)) &&
+    Number.isSafeInteger(value.limit) && (value.limit as number) >= value.items.length;
+}
+
 
 export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string | null; workspaceId: string | null }) {
   const [items, setItems] = useState<Memory[]>([]);
@@ -217,16 +578,407 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
   </div>;
 }
 
-export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, onScopeChange }: {
+function taskReviewVerificationLabel(review: TaskWorkspaceReview): string {
+  const evidence = review.execution_evidence ?? [];
+  if (evidence.length === 0) return "verification not recorded";
+  const hasSummary = evidence.some(run => run.verification_summary || run.verification_evidence_summary);
+  if (!hasSummary) return `${evidence.length} execution record${evidence.length === 1 ? "" : "s"} · check outcomes unavailable`;
+  const passed = evidence.reduce((total, run) =>
+    total + (run.verification_evidence_summary?.passed_checks ?? run.verification_summary?.passed ?? 0), 0);
+  const failed = evidence.reduce((total, run) =>
+    total + (run.verification_evidence_summary?.failed_checks ?? run.verification_summary?.failed ?? 0), 0);
+  const otherIssues = evidence.reduce((total, run) =>
+    total + (run.verification_evidence_summary?.invalid_checks ?? 0) +
+      (run.verification_evidence_summary?.denied_checks ?? 0) +
+      (run.verification_evidence_summary?.error_checks ?? 0) +
+      (run.verification_evidence_summary?.timed_out_checks ?? 0), 0);
+  const notRun = evidence.reduce((total, run) => run.verification_evidence_summary
+    ? total + run.verification_evidence_summary.unrecorded_commands
+    : total + (run.verification_summary?.not_run ?? 0) + (run.verification_summary?.not_configured ?? 0), 0);
+  const unavailableRuns = evidence.filter(run => !run.verification_summary && !run.verification_evidence_summary).length;
+  return `Verification: ${passed} passed · ${failed} failed · ${otherIssues} other evidence flags · ${notRun} not run/unrecorded · ${unavailableRuns} execution records without check summaries`;
+}
+
+export function ConversationTaskReview({ operationId }: { operationId: string }) {
+  const [review, setReview] = useState<TaskWorkspaceReview | null>(null);
+  const [operationStatus, setOperationStatus] = useState<string | null>(null);
+  const [operationDetail, setOperationDetail] = useState<TaskWorkspaceOperationDetail | null>(null);
+  const [reviewRefreshFailed, setReviewRefreshFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+  const generation = useRef(0);
+  const hasChecked = useRef(false);
+  const refresh = useCallback(async () => {
+    const token = ++generation.current;
+    setRefreshing(true);
+    if (!hasChecked.current) setLoading(true);
+    setError("");
+    try {
+      const operation = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId));
+      if (token !== generation.current) return;
+      if (!isTaskWorkspaceOperationStatusDetail(operation, operationId)) {
+        throw new Error("Task workspace operation returned invalid identity, lifecycle, or filesystem evidence.");
+      }
+      setOperationDetail(operation);
+      setOperationStatus(operation.status);
+      if (operation.status !== "completed") {
+        setReview(null);
+        if (operation.status === "failed") {
+          setError("Task workspace creation failed; no review artifact is available.");
+        }
+        return;
+      }
+      const result = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId) + "/review");
+      if (token !== generation.current) return;
+      if (!isTaskWorkspaceReview(result, operationId)) {
+        throw new Error("Task workspace review returned invalid or mismatched change evidence.");
+      }
+      setReview(result);
+      setReviewRefreshFailed(false);
+    } catch (e) {
+      if (token === generation.current) {
+        setError(e instanceof Error ? e.message : String(e));
+        setReviewRefreshFailed(true);
+      }
+    } finally {
+      if (token === generation.current) { hasChecked.current = true; setLoading(false); setRefreshing(false); }
+    }
+  }, [operationId]);
+  useEffect(() => {
+    void refresh();
+    return () => { generation.current += 1; };
+  }, [refresh]);
+  useEffect(() => {
+    if (refreshing || review || operationStatus === "completed" || operationStatus === "failed" || operationStatus === "recovery_required") return;
+    const interval = window.setInterval(() => void refresh(), 5000);
+    return () => window.clearInterval(interval);
+  }, [refresh, review, operationStatus, refreshing]);
+  return <details className="conversation-task-review">
+    <summary>{loading ? "Checking task workspace…" : review ? "Review changes · " + review.changed_file_count + " files · " + (review.stable ? "stable snapshot" : "snapshot needs attention") + " · " + taskReviewVerificationLabel(review) + (reviewRefreshFailed ? " · earlier snapshot" : "") : operationStatus === "provisioning" ? "Preparing isolated workspace…" : operationStatus === "completed" ? "Review artifact unavailable" : operationStatus === "recovery_required" ? "Task workspace needs recovery" : operationStatus === "failed" ? "Task workspace creation failed" : "Task review unavailable"}</summary>
+    <div className="conversation-task-review-body">
+      <div className="conversation-task-review-toolbar">
+        {review && <small>Source {review.source_revision.slice(0, 12)} · Current HEAD {review.current_head.slice(0, 12)} · {review.patch_bytes.toLocaleString()} patch bytes</small>}
+        <button type="button" className="quiet-button" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh review"}</button>
+      </div>
+      {error && <p className="activity-error" role="status">{error}</p>}
+      {review && reviewRefreshFailed && <p className="conversation-task-review-warning" role="status">Showing previously loaded review evidence; the latest refresh failed. Treat this as an earlier snapshot until a refresh succeeds.</p>}
+      {operationDetail?.operation_id === operationId && operationDetail.status === "recovery_required" && <div className="conversation-task-review-warning conversation-task-review-recovery" role="status">
+        <strong>Recovery inspection required</strong>
+        <p>{operationDetail.recovery_guidance || "Inspect the recorded destination and Git worktree metadata before taking action."}</p>
+        <small>Recorded destination: {taskWorkspaceDestinationObservation(operationDetail)} · {operationDetail.error_recorded ? "an error was recorded" : "no error detail was recorded"}</small>
+      </div>}
+      {operationDetail?.operation_id === operationId && operationDetail.status === "provisioning" && <p className="policy-note" role="status">
+        {operationDetail.filesystem.path_is_symlink ? "The recorded destination is a symbolic link; inspect it before taking action." : operationDetail.filesystem.path_is_directory ? "The destination directory exists while provisioning remains unresolved." : operationDetail.filesystem.path_exists ? "The destination path exists but is not a directory." : "The destination directory has not appeared yet."}
+      </p>}
+      {operationDetail?.operation_id === operationId && operationDetail.status === "failed" && <div className="conversation-task-review-warning conversation-task-review-recovery" role="status">
+        <strong>Workspace creation failed; inspect destination before retrying</strong>
+        <p>The operation is recorded as failed. Check the destination observation and recorded error state before deciding whether another attempt is safe.</p>
+        <small>Recorded destination: {taskWorkspaceDestinationObservation(operationDetail)} · {operationDetail.error_recorded ? "an error was recorded" : "no error detail was recorded"}</small>
+      </div>}
+      {operationDetail?.operation_id === operationId && operationDetail.status === "completed" && !review && <div className="conversation-task-review-warning conversation-task-review-recovery" role="status">
+        <strong>Workspace created; review evidence unavailable</strong>
+        <p>The operation is recorded as completed, but its review artifact could not be loaded. Refresh to retry retrieving the review.</p>
+        <small>Recorded destination: {taskWorkspaceDestinationObservation(operationDetail)} · {operationDetail.error_recorded ? "an error was recorded" : "no error detail was recorded"}</small>
+      </div>}
+      {review && <>
+        {(!review.stable || review.unstable || review.status !== "ok") && <p className="conversation-task-review-warning" role="status">Review evidence needs attention · {review.status.replaceAll("_", " ")}{review.unstable ? " · workspace changed during review" : ""}</p>}
+        <div className="conversation-task-review-files" role="list" aria-label="Changed files">
+          {review.changed_files.slice(0, 12).map(file => <div key={file.path} role="listitem"><span>{file.status}</span><code>{file.path}</code></div>)}
+          {review.changed_files.length > 12 && <details className="conversation-task-review-more-files" role="listitem">
+            <summary>Show {review.changed_files.length - 12} more changed files</summary>
+            <div role="list" aria-label="Additional changed files">{review.changed_files.slice(12).map(file => <div key={file.path} role="listitem"><span>{file.status}</span><code>{file.path}</code></div>)}</div>
+          </details>}
+          {review.changed_files_omitted > 0 && <small role="listitem">{review.changed_files_omitted} additional changed files omitted by the review limit.</small>}
+          {review.changed_files.length === 0 && review.changed_files_omitted === 0 && <small role="listitem">No reviewable file changes were found.</small>}
+        </div>
+        <div className="conversation-task-review-summary">
+          <span>{review.file_change_summary.applied} applied</span>
+          <span>{review.file_change_summary.pending} pending</span>
+          <span>{review.file_change_summary.failed} failed</span>
+          <span>{review.file_change_summary.indeterminate} indeterminate</span>
+        </div>
+        {review.file_change_history.length > 0 && <details className="conversation-task-review-write-history">
+          <summary>Inspect {review.file_change_history.length} recorded file writes{review.file_change_summary.total > review.file_change_history.length ? " · " + (review.file_change_summary.total - review.file_change_history.length) + " additional records omitted" : ""}</summary>
+          <div role="list" aria-label="Recorded file writes">{review.file_change_history.slice(0, 20).map(change => <div className="conversation-task-review-write" key={change.change_id} role="listitem">
+            <div><strong>{change.status.replaceAll("_", " ")}</strong> · <code>{change.path}</code></div>
+            <small>{change.size_bytes.toLocaleString()} bytes · {new Date(change.created_at).toLocaleString()}{change.finalized_at ? " · Finalized " + new Date(change.finalized_at).toLocaleString() : ""}</small>
+            <small>Before: {change.before_sha256 ? change.before_sha256.slice(0, 12) : "new file"} · After: {change.after_sha256.slice(0, 12)}</small>
+            {change.error_code && <small className="conversation-task-review-command-error">Recorded error: {change.error_code.replaceAll("_", " ")}</small>}
+          </div>)}
+          {review.file_change_history.length > 20 && <small role="listitem">{review.file_change_history.length - 20} additional records hidden in this view.</small>}</div>
+        </details>}
+        {(review.excluded_files.length > 0 || review.excluded_files_omitted > 0) && <div className="conversation-task-review-warning">Excluded from patch review: {review.excluded_files.slice(0, 5).join(", ") || "additional paths"}{review.excluded_files_omitted > 0 ? ` · ${review.excluded_files_omitted} more omitted` : ""}</div>}
+        {(review.unreadable_files.length > 0 || review.unreadable_files_omitted > 0) && <div className="conversation-task-review-warning">Some files could not be read: {review.unreadable_files.slice(0, 5).map(file => file.path).join(", ") || "additional paths"}{review.unreadable_files_omitted > 0 ? ` · ${review.unreadable_files_omitted} more omitted` : ""}</div>}
+        {(review.execution_evidence || []).map(run => <section className="conversation-task-review-execution" key={run.run_id} aria-label={"Verification evidence for " + run.kind}>
+          <div className="conversation-task-review-execution-heading">
+            <strong>Verification · {run.status}</strong>
+            <span>{run.verification_state.replaceAll("_", " ")}</span>
+            <small>{run.kind} · Started {new Date(run.started_at).toLocaleString()}{run.finished_at ? " · Finished " + new Date(run.finished_at).toLocaleString() : ""}</small>
+          </div>
+          {run.summary && <p>{run.summary}</p>}
+          {run.verification_summary && <div className="conversation-task-review-summary">
+            <span>{run.verification_summary.passed} passed</span>
+            <span>{run.verification_summary.failed} failed</span>
+            <span>{run.verification_summary.not_run} not run</span>
+            <span>{run.verification_summary.not_configured} not configured</span>
+            <span>{run.verification_summary.not_required} not required</span>
+          </div>}
+          {!run.verification_summary && !run.verification_evidence_summary && <small className="conversation-task-review-unavailable">Verification check outcomes were not recorded for this execution.</small>}
+          {run.verification_evidence_summary && <div className="conversation-task-review-evidence-summary">
+            <strong>Evidence coverage · {run.verification_evidence_summary.command_coverage_state.replaceAll("_", " ")}</strong>
+            <span>{run.verification_evidence_summary.recorded_checks} recorded / {run.verification_evidence_summary.configured_commands} configured commands</span>
+            <span>{run.verification_evidence_summary.unrecorded_commands} unrecorded · {run.verification_evidence_summary.unmatched_checks} unmatched</span>
+            <span>{run.verification_evidence_summary.passed_checks} passed · {run.verification_evidence_summary.failed_checks} failed · {run.verification_evidence_summary.invalid_checks} invalid</span>
+            <span>{run.verification_evidence_summary.denied_checks} denied · {run.verification_evidence_summary.error_checks} errors · {run.verification_evidence_summary.timed_out_checks} timed out</span>
+            <span>Workspace snapshots: {run.verification_evidence_summary.stable_snapshots} stable · {run.verification_evidence_summary.changed_or_incomplete_snapshots} changed/incomplete · {run.verification_evidence_summary.unavailable_snapshots} unavailable</span>
+          </div>}
+          {run.managed_executions.length > 0 && <details className="conversation-task-review-commands">
+            <summary>Inspect {run.managed_executions.length} command executions{run.managed_executions_omitted > 0 ? " · " + run.managed_executions_omitted + " more omitted" : ""}</summary>
+            <div role="list" aria-label="Command executions">{run.managed_executions.map(execution => <details className="conversation-task-review-command" key={execution.id} role="listitem">
+              <summary><strong>{execution.status}</strong> · <code>{execution.argv.length ? JSON.stringify(execution.argv) : "Command unavailable"}</code>{execution.returncode !== null ? " · exit " + execution.returncode : ""}{execution.elapsed_seconds !== null ? " · " + execution.elapsed_seconds.toFixed(2) + "s" : ""}</summary>
+              <div className="conversation-task-review-command-meta">
+                <span>Working directory: <code>{execution.working_directory}</code></span>
+                <span>Source revision: <code>{execution.source_revision.slice(0, 12)}</code></span>
+                <span>Timeout: {execution.timeout_seconds}s</span>
+                {execution.approval_source && <span>Approval: {execution.approval_source}</span>}
+                {execution.error && <span className="conversation-task-review-command-error">{execution.error}</span>}
+              </div>
+              {(execution.stdout || execution.stdout_truncated) && <div><small>Standard output{execution.stdout_truncated ? " · truncated" : ""}</small><pre>{execution.stdout || "Output was truncated before capture."}</pre></div>}
+              {(execution.stderr || execution.stderr_truncated) && <div><small>Standard error{execution.stderr_truncated ? " · truncated" : ""}</small><pre>{execution.stderr || "Error output was truncated before capture."}</pre></div>}
+              {execution.artifacts && execution.artifacts.length > 0 && <div className="conversation-task-review-artifacts" role="list" aria-label="Execution artifacts"><small role="listitem">Execution artifacts</small>{execution.artifacts.map((artifact, index) => <div key={artifact.path + index} role="listitem"><code>{artifact.path}</code> · {artifact.status}{artifact.size_bytes !== undefined ? " · " + artifact.size_bytes + " bytes" : ""}{artifact.reason ? " · " + artifact.reason : ""}</div>)}</div>}
+            </details>)}</div>
+          </details>}
+        </section>)}
+        <details className="conversation-task-review-patch">
+          <summary>View patch ({review.patch_bytes.toLocaleString()} bytes{review.truncated ? " · truncated" : ""})</summary>
+          {review.truncated && <small className="conversation-task-review-warning">Patch is incomplete{review.truncation_reason ? ` · ${review.truncation_reason.replaceAll("_", " ")}` : ""}.</small>}
+          <pre>{review.patch || "No patch content."}</pre>
+        </details>
+      </>}
+    </div>
+  </details>;
+}
+
+type ConversationLaunchWorkspace = {
+  workspace_id: string;
+  name: string;
+  project_id: string;
+  checkout_id: string;
+  configuration_id: string;
+  configuration_revision_id: string;
+};
+type ConversationLaunchProject = { project_id: string; name: string; status: string };
+type ConversationLaunchConfiguration = { configuration_id: string; name: string; status: string; current_revision_id: string };
+type ConversationLaunchCheckout = { checkout_id: string; canonical_path: string; availability_status: string };
+
+export function ConversationTaskLauncher({ projectId, workspaceId: conversationWorkspaceId, conversationId, onStarted, onClose, onOpenWorkspaces }: {
+  projectId: string;
+  workspaceId: string | null;
+  conversationId: string;
+  onStarted: (runId: string) => void;
+  onClose: () => void;
+  onOpenWorkspaces: () => void;
+}) {
+  const [workspaces, setWorkspaces] = useState<Array<ConversationLaunchWorkspace & { checkout_path: string; configuration_name: string }>>([]);
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(conversationWorkspaceId || "");
+  const [request, setRequest] = useState("");
+  const [isolateWorkspace, setIsolateWorkspace] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [readinessMessage, setReadinessMessage] = useState("");
+  const [readinessCheckFailed, setReadinessCheckFailed] = useState(false);
+  const [readinessRefresh, setReadinessRefresh] = useState(0);
+  const generation = useRef(0);
+
+  useEffect(() => {
+    let alive = true;
+    const token = ++generation.current;
+    setLoading(true);
+    setError("");
+    setWorkspaces([]);
+    setSelectedWorkspaceId("");
+    setReadinessMessage("");
+    setReadinessCheckFailed(false);
+    (async () => {
+      try {
+        const [workspaceResult, projectResult, configurationResult] = await Promise.all([
+          api<unknown>("/workspaces?status=active"),
+          api<unknown>("/projects?status=active"),
+          api<unknown>("/configurations?status=active"),
+        ]);
+        const items = (value: unknown, label: string): Record<string, unknown>[] => {
+          if (!isTaskWorkspaceRecord(value) || !Array.isArray(value.items) || !value.items.every(isTaskWorkspaceRecord)) {
+            throw new Error(label + " registry returned invalid data.");
+          }
+          return value.items;
+        };
+        const projects = items(projectResult, "Project").filter(item =>
+          typeof item.project_id === "string" && item.status === "active") as unknown as ConversationLaunchProject[];
+        const configurations = items(configurationResult, "Configuration").filter(item =>
+          typeof item.configuration_id === "string" && typeof item.name === "string" &&
+          item.status === "active" && typeof item.current_revision_id === "string" &&
+          item.current_revision_id.trim().length > 0) as unknown as ConversationLaunchConfiguration[];
+        const projectIds = new Set(projects.map(item => item.project_id));
+        const configurationIds = new Set(configurations.map(item => item.configuration_id));
+        const activeProjectWorkspaces = items(workspaceResult, "Workspace").filter(item =>
+          typeof item.workspace_id === "string" && typeof item.name === "string" &&
+          item.project_id === projectId && item.status === "active");
+        const identityMatchedProjectWorkspaces = activeProjectWorkspaces.filter(item =>
+          typeof item.configuration_id === "string" && configurationIds.has(item.configuration_id));
+        const configuredProjectWorkspaces = identityMatchedProjectWorkspaces.filter(item =>
+          typeof item.configuration_revision_id === "string" &&
+          configurations.some(configuration =>
+            configuration.configuration_id === item.configuration_id &&
+            configuration.current_revision_id === item.configuration_revision_id,
+          ));
+        const scopedWorkspaces = configuredProjectWorkspaces.filter(item =>
+          !conversationWorkspaceId || item.workspace_id === conversationWorkspaceId);
+        const candidates = scopedWorkspaces.filter(item =>
+          typeof item.checkout_id === "string") as unknown as ConversationLaunchWorkspace[];
+        const checkoutIds = [...new Set(candidates.map(item => item.checkout_id))];
+        const checkoutEntries = await Promise.all(checkoutIds.map(async id => {
+          try {
+            const checkout = await api<unknown>("/checkouts/" + encodeURIComponent(id));
+            if (!isTaskWorkspaceRecord(checkout) || checkout.checkout_id !== id ||
+                typeof checkout.canonical_path !== "string" || checkout.availability_status !== "available") return null;
+            return [id, checkout as unknown as ConversationLaunchCheckout] as const;
+          } catch { return null; }
+        }));
+        if (!alive || token !== generation.current) return;
+        const checkouts = new Map(checkoutEntries.filter((entry): entry is readonly [string, ConversationLaunchCheckout] => entry !== null));
+        const configurationNames = new Map(configurations.map(configuration =>
+          [configuration.configuration_id, configuration.name],
+        ));
+        const executable = candidates.filter(item => checkouts.has(item.checkout_id)).map(item => ({
+          ...item,
+          checkout_path: checkouts.get(item.checkout_id)!.canonical_path,
+          configuration_name: configurationNames.get(item.configuration_id) || "Configuration unavailable",
+        }));
+        let readiness = "";
+        if (!projectIds.has(projectId)) readiness = "This project is not active. Reactivate it before starting a coding task.";
+        else if (activeProjectWorkspaces.length === 0) readiness = "No active execution workspace is registered for this project. Create or activate a workspace first.";
+        else if (configurations.length === 0) readiness = "No active configuration is available. Create or activate a configuration, then assign it to a workspace.";
+        else if (configuredProjectWorkspaces.length === 0 && identityMatchedProjectWorkspaces.length > 0) readiness = "A workspace is linked to an active configuration, but not its current revision. Update the workspace configuration association before starting a task.";
+        else if (configuredProjectWorkspaces.length === 0) readiness = "Active workspaces exist, but none is linked to an active configuration.";
+        else if (scopedWorkspaces.length === 0 && conversationWorkspaceId) readiness = "This conversation is scoped to a workspace that is not currently eligible. Switch to a project-wide conversation or update the workspace.";
+        else if (scopedWorkspaces.length > 0 && candidates.length === 0) readiness = "No registered checkout is attached to the eligible workspace. Attach an existing checkout before starting a task.";
+        else if (executable.length === 0) readiness = "The registered checkout is not confirmed available. Refresh its availability or attach another existing checkout.";
+        if (alive && token === generation.current) setReadinessMessage(readiness);
+        setWorkspaces(executable);
+        setSelectedWorkspaceId(current => {
+          if (current && executable.some(item => item.workspace_id === current)) return current;
+          return executable[0]?.workspace_id || "";
+        });
+      } catch (e) {
+        if (alive && token === generation.current) {
+          setError(e instanceof Error ? e.message : String(e));
+          setReadinessMessage("Workspace readiness could not be confirmed because registry data could not be loaded.");
+          setReadinessCheckFailed(true);
+        }
+      } finally {
+        if (alive && token === generation.current) setLoading(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, [projectId, conversationWorkspaceId, readinessRefresh]);
+
+  async function start(event: FormEvent) {
+    event.preventDefault();
+    const selectedWorkspace = workspaces.find(item => item.workspace_id === selectedWorkspaceId);
+    if (!selectedWorkspace || !request.trim() || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api<unknown>("/agents", json({
+        request: request.trim(),
+        workspace_id: selectedWorkspace.workspace_id,
+        isolate_workspace: isolateWorkspace,
+        conversation_id: conversationId,
+      }));
+      if (!isTaskWorkspaceRecord(result) || typeof result.run_id !== "string" || !result.run_id.trim() ||
+          (result.task_workspace_operation_id !== undefined &&
+            (typeof result.task_workspace_operation_id !== "string" || !result.task_workspace_operation_id.trim()))) {
+        throw new Error("Agent start returned invalid run or task workspace identity evidence.");
+      }
+      onStarted(result.run_id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="workspace-panel conversation-task-launcher" aria-label="Start a coding task" aria-busy={loading || busy}>
+    <div className="panel-toolbar">
+      <div><h2>Start a coding task</h2><p>Launch work from this conversation. Progress, approvals, and results will remain attached to this chat.</p></div>
+      <button type="button" className="quiet-button" onClick={onClose} disabled={busy}>Close</button>
+    </div>
+    {error && <div className="workspace-error" role="alert">{error}</div>}
+    {loading ? <p className="policy-note">Checking registered execution workspaces…</p> : <form className="agent-launch" onSubmit={start}>
+      <label className="policy-note" htmlFor="conversation-task-request">What should Evo do?</label>
+      <textarea id="conversation-task-request" value={request} onChange={event => setRequest(event.target.value)} rows={3} placeholder="Describe the coding task. Evo will inspect first and request approval before file writes or commands." disabled={busy}/>
+      <div className="agent-launch-footer">
+        <select aria-label="Execution workspace" value={selectedWorkspaceId} onChange={event => setSelectedWorkspaceId(event.target.value)} disabled={busy || workspaces.length === 0}>
+          <option value="">Select an executable workspace…</option>
+          {workspaces.map(item => <option key={item.workspace_id} value={item.workspace_id}>{item.name} · {item.configuration_name} — {item.checkout_path}</option>)}
+        </select>
+        <button type="submit" disabled={busy || !request.trim() || !selectedWorkspaceId}>{busy ? "Starting…" : "Start task"}</button>
+      </div>
+      <label className="policy-note conversation-task-isolation"><input type="checkbox" checked={isolateWorkspace} onChange={event => setIsolateWorkspace(event.target.checked)} disabled={busy}/> Create a separate, revision-pinned task worktree (requires a clean source checkout)</label>
+      {workspaces.length === 0 && <div className="conversation-task-prerequisite"><p className="policy-note">{readinessMessage || "No executable workspace is available in this conversation’s project scope. An active project, configuration, registered checkout, and workspace are required."}</p>{readinessCheckFailed && <button type="button" className="quiet-button" disabled={loading || busy} onClick={() => setReadinessRefresh(value => value + 1)}>Retry readiness check</button>}<button type="button" className="quiet-button" onClick={onOpenWorkspaces}>Manage workspaces</button></div>}
+    </form>}
+    <p className="policy-note">Inspection is read-only. File writes and allowlisted commands retain their existing approval requirements. Cancellation and recovery remain available in task activity.</p>
+  </section>;
+}
+
+export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conversationId, focusRunId, onScopeChange, onOpenConversation }: {
   projectId: string | null;
   workspaceId: string | null;
+  conversationId?: string | null;
+  focusRunId?: string | null;
   onScopeChange: (projectId: string | null, workspaceId: string | null) => void;
+  onOpenConversation?: (projectId: string, conversationId: string) => void;
 }) {
   const [runs, setRuns] = useState<Run[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<RunDetail | null>(null);
   const [request, setRequest] = useState("");
   const [workspaceId, setWorkspaceId] = useState("");
+  const [isolateWorkspace, setIsolateWorkspace] = useState(false);
+  const [taskReview, setTaskReview] = useState<TaskWorkspaceReview | null>(null);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [taskReviewError, setTaskReviewError] = useState("");
+  const [taskOperations, setTaskOperations] = useState<TaskWorkspaceOperation[]>([]);
+  const [taskOperationDetail, setTaskOperationDetail] = useState<TaskWorkspaceOperationDetail | null>(null);
+  const [taskOperationBusy, setTaskOperationBusy] = useState(false);
+  const [taskOperationError, setTaskOperationError] = useState("");
+  const taskOperationGeneration = useRef(0);
+  const [taskFiles, setTaskFiles] = useState<TaskWorkspaceFileListing | null>(null);
+  const [taskFileContent, setTaskFileContent] = useState<TaskWorkspaceFileContent | null>(null);
+  const [taskFileDraft, setTaskFileDraft] = useState("");
+  const [taskFileChanges, setTaskFileChanges] = useState<TaskWorkspaceFileChanges | null>(null);
+  const taskFileGeneration = useRef(0);
+  const taskFileChangesGeneration = useRef(0);
+  const taskFileWriteGeneration = useRef(0);
+  const [newTaskFilePath, setNewTaskFilePath] = useState("");
+  const [taskFileSaving, setTaskFileSaving] = useState(false);
+  const [taskFilePath, setTaskFilePath] = useState("");
+  const [taskFileBusy, setTaskFileBusy] = useState(false);
+  const [taskFileError, setTaskFileError] = useState("");
+  const taskReviewGeneration = useRef(0);
+  const selectedRunRef = useRef<string | null>(selected);
+  selectedRunRef.current = selected;
+  function resetTaskWorkspaceInspection() {
+    taskReviewGeneration.current += 1;
+    taskFileGeneration.current += 1;
+    taskFileChangesGeneration.current += 1;
+    taskFileWriteGeneration.current += 1;
+    setTaskReview(null); setTaskReviewError(""); setReviewBusy(false);
+    setTaskFiles(null); setTaskFileContent(null); setTaskFileDraft(""); setTaskFileChanges(null);
+    setNewTaskFilePath(""); setTaskFilePath(""); setTaskFileError(""); setTaskFileBusy(false);
+  }
   const [registryWorkspaces, setRegistryWorkspaces] = useState<RegistryWorkspace[]>([]);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [configurations, setConfigurations] = useState<ConfigurationSummary[]>([]);
@@ -257,20 +1009,43 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, onSc
     const requestId = ++runsGeneration.current;
     const requestedScope = scopeKey;
     try {
-      const rows = await api<Run[]>("/agents?limit=100" + scopeSuffix());
-      if (requestId === runsGeneration.current && scopeKeyRef.current === requestedScope) setRuns(rows);
+      const runParams = new URLSearchParams({ limit: "100" });
+      if (projectId) runParams.set("project_id", projectId);
+      if (!focusRunId && scopeWorkspaceId) runParams.set("workspace_id", scopeWorkspaceId);
+      const rows = await api<unknown>("/agents?" + runParams.toString());
+      if (requestId === runsGeneration.current && scopeKeyRef.current === requestedScope) {
+        if (!isRunList(rows)) throw new Error("Agent run list returned invalid or duplicate records.");
+        setRuns(rows);
+      }
+      const taskParams = new URLSearchParams({limit:"100"});
+      if (projectId) taskParams.set("project_id", projectId);
+      try {
+        const taskRows = await api<unknown>("/task-workspaces?" + taskParams.toString());
+        if (requestId === runsGeneration.current && scopeKeyRef.current === requestedScope) {
+          if (!isTaskWorkspaceOperationList(taskRows, projectId)) throw new Error("Task workspace operation list returned invalid, duplicate, or cross-project records.");
+          setTaskOperations(taskRows.items);
+          setTaskOperationError("");
+        }
+      } catch (taskError) {
+        if (requestId === runsGeneration.current && scopeKeyRef.current === requestedScope) {
+          setTaskOperationError(taskError instanceof Error ? taskError.message : String(taskError));
+        }
+      }
     } catch (e) {
       if (requestId === runsGeneration.current && scopeKeyRef.current === requestedScope) {
         setError(e instanceof Error ? e.message : String(e));
       }
     }
-  }, [scopeSuffix, scopeKey]);
+  }, [projectId, scopeWorkspaceId, focusRunId, scopeKey]);
   const refreshPlans = useCallback(async () => {
     const requestId = ++plansGeneration.current;
     const requestedScope = scopeKey;
     try {
-      const rows = await api<AgentPlanSummary[]>("/agents/plans?limit=30" + scopeSuffix());
-      if (requestId === plansGeneration.current && scopeKeyRef.current === requestedScope) setPlans(rows);
+      const rows = await api<unknown>("/agents/plans?limit=30" + scopeSuffix());
+      if (requestId === plansGeneration.current && scopeKeyRef.current === requestedScope) {
+        if (!isAgentPlanSummaryList(rows)) throw new Error("Agent plan list returned invalid or duplicate records.");
+        setPlans(rows);
+      }
     } catch (e) {
       if (requestId === plansGeneration.current && scopeKeyRef.current === requestedScope) {
         setError(e instanceof Error ? e.message : String(e));
@@ -280,25 +1055,31 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, onSc
   const loadPlan = useCallback(async (id: string) => {
     const token = ++planDetailGeneration.current;
     try {
-      const result = await api<AgentPlan>("/agents/plans/" + encodeURIComponent(id) + scopeSuffix());
+      const result = await api<unknown>("/agents/plans/" + encodeURIComponent(id) + scopeSuffix());
       if (token !== planDetailGeneration.current) return;
+      if (!isAgentPlanDetail(result, id)) throw new Error("Agent plan detail returned invalid or mismatched lifecycle evidence.");
       setPlan(result);
     } catch (e) {
       if (token !== planDetailGeneration.current) return;
       setError(e instanceof Error ? e.message : String(e));
     }
   }, [scopeSuffix]);
-  const refreshDetail = useCallback(async (id: string) => {
+  const refreshDetail = useCallback(async (id: string, projectWide = false) => {
     const token = ++runDetailGeneration.current;
     try {
-      const result = await api<RunDetail>("/agents/" + encodeURIComponent(id) + scopeSuffix());
-      if (token !== runDetailGeneration.current) return;
+      const params = new URLSearchParams();
+      if (projectId) params.set("project_id", projectId);
+      if (!projectWide && scopeWorkspaceId) params.set("workspace_id", scopeWorkspaceId);
+      const suffix = params.toString() ? "?" + params.toString() : "";
+      const result = await api<unknown>("/agents/" + encodeURIComponent(id) + suffix);
+      if (token !== runDetailGeneration.current || selectedRunRef.current !== id) return;
+      if (!isRunDetail(result, id)) throw new Error("Agent run detail returned invalid or mismatched event evidence.");
       setDetail(result);
     } catch (e) {
-      if (token !== runDetailGeneration.current) return;
+      if (token !== runDetailGeneration.current || selectedRunRef.current !== id) return;
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, [scopeSuffix]);
+  }, [projectId, scopeWorkspaceId]);
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -327,6 +1108,18 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, onSc
   }, []);
   useEffect(() => {
     if (!selected) runDetailGeneration.current += 1;
+    taskFileGeneration.current += 1;
+    taskFileChangesGeneration.current += 1;
+    taskFileWriteGeneration.current += 1;
+    setTaskFiles(null);
+    setTaskFileContent(null);
+    setTaskFileDraft("");
+    setTaskFileChanges(null);
+    setNewTaskFilePath("");
+    setTaskFilePath("");
+    setTaskFileError("");
+    setTaskFileBusy(false);
+    setTaskFileSaving(false);
   }, [selected]);
   useEffect(() => {
     void refresh(); void refreshPlans();
@@ -335,13 +1128,147 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, onSc
     const handle = window.setInterval(() => { void refresh(); void refreshPlans(); if (selected) void refreshDetail(selected); if (plan) void loadPlan(plan.id); }, 1800);
     return () => {window.clearInterval(handle);window.removeEventListener("evo-demo-data-changed",changed);};
   }, [refresh, refreshDetail, refreshPlans, loadPlan, selected, plan?.id]);
+  async function inspectTaskOperation(operationId: string) {
+    const token = ++taskOperationGeneration.current;
+    const expected = taskOperations.find(item => item.operation_id === operationId);
+    setTaskOperationBusy(true); setTaskOperationError(""); setTaskOperationDetail(null);
+    try {
+      if (!expected) throw new Error("Task workspace operation is no longer present in the loaded project registry; refresh before inspecting it.");
+      const result = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId));
+      if (token !== taskOperationGeneration.current) return;
+      if (!isTaskWorkspaceOperationDetail(result, operationId, expected)) throw new Error("Task workspace operation detail returned invalid, changed, or mismatched lifecycle evidence.");
+      setTaskOperationDetail(result);
+    } catch (e) {
+      if (token === taskOperationGeneration.current) setTaskOperationError(e instanceof Error ? e.message : String(e));
+    } finally { if (token === taskOperationGeneration.current) setTaskOperationBusy(false); }
+  }
+  function confirmTaskFileNavigation(): boolean {
+    if (!taskFileContent || taskFileDraft === taskFileContent.content) return true;
+    return window.confirm("Discard unsaved edits to " + taskFileContent.path + " and continue?");
+  }
+  function navigateTaskFileDirectory(operationId: string, path = "") {
+    if (!confirmTaskFileNavigation()) return;
+    void loadTaskFiles(operationId, path);
+  }
+  function inspectTaskFile(operationId: string, path: string) {
+    if (!confirmTaskFileNavigation()) return;
+    void openTaskFile(operationId, path);
+  }
+  async function loadTaskFiles(operationId: string, path = "") {
+    const token = ++taskFileGeneration.current;
+    const requestedRunId = selectedRunRef.current;
+    setTaskFileBusy(true); setTaskFileError(""); setTaskFileContent(null); setTaskFileDraft("");
+    try {
+      const params = new URLSearchParams({path, limit:"200"});
+      const result = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId) + "/files?" + params.toString());
+      if (token !== taskFileGeneration.current || selectedRunRef.current !== requestedRunId) return;
+      if (!isTaskWorkspaceFileListing(result, operationId, path)) throw new Error("Task workspace file listing returned invalid or mismatched data.");
+      setTaskFiles(result); setTaskFilePath(path); setTaskFileDraft("");
+    } catch (e) {
+      if (token === taskFileGeneration.current && selectedRunRef.current === requestedRunId) setTaskFileError(e instanceof Error ? e.message : String(e));
+    } finally { if (token === taskFileGeneration.current && selectedRunRef.current === requestedRunId) setTaskFileBusy(false); }
+  }
+  async function openTaskFile(operationId: string, path: string) {
+    const token = ++taskFileGeneration.current;
+    const requestedRunId = selectedRunRef.current;
+    setTaskFileBusy(true); setTaskFileError(""); setTaskFileContent(null);
+    try {
+      const params = new URLSearchParams({path, max_bytes:"262144"});
+      const result = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId) + "/file?" + params.toString());
+      if (token !== taskFileGeneration.current || selectedRunRef.current !== requestedRunId) return;
+      if (!isTaskWorkspaceFileContent(result, operationId, path)) throw new Error("Task workspace file content returned invalid or mismatched data.");
+      setTaskFileContent(result); setTaskFileDraft(result.content);
+    } catch (e) {
+      if (token === taskFileGeneration.current && selectedRunRef.current === requestedRunId) setTaskFileError(e instanceof Error ? e.message : String(e));
+    } finally { if (token === taskFileGeneration.current && selectedRunRef.current === requestedRunId) setTaskFileBusy(false); }
+  }
+  async function loadTaskChanges(operationId: string) {
+    const token = ++taskFileChangesGeneration.current;
+    const requestedRunId = selectedRunRef.current;
+    try {
+      const result = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId) + "/changes?limit=100");
+      if (!isTaskWorkspaceFileChanges(result, operationId)) throw new Error("Task workspace file change history returned invalid or mismatched data.");
+      if (token === taskFileChangesGeneration.current && selectedRunRef.current === requestedRunId) setTaskFileChanges(result);
+    } catch (e) {
+      if (token === taskFileChangesGeneration.current && selectedRunRef.current === requestedRunId) setTaskFileError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  async function createTaskFile(operationId: string) {
+    const requestedRunId = selectedRunRef.current;
+    const requestGeneration = taskFileGeneration.current;
+    const path = newTaskFilePath.trim();
+    if (!path || taskFileSaving) return;
+    if (!confirmTaskFileNavigation()) return;
+    if (!window.confirm("Create " + path + " inside this isolated task workspace?")) return;
+    const writeToken = ++taskFileWriteGeneration.current;
+    setTaskFileSaving(true); setTaskFileError("");
+    try {
+      const result = await api<unknown>(
+        "/task-workspaces/" + encodeURIComponent(operationId) + "/file",
+        json({path,content:"",expected_sha256:null,approved:true}),
+      );
+      if (!isTaskWorkspaceFileChange(result, operationId, path)) throw new Error("Task workspace file creation returned invalid or mismatched change evidence; verify the workspace before retrying.");
+      if (selectedRunRef.current !== requestedRunId || taskFileGeneration.current !== requestGeneration) return;
+      setNewTaskFilePath("");
+      await loadTaskFiles(operationId, taskFilePath);
+      await openTaskFile(operationId, result.path);
+      await loadTaskChanges(operationId);
+    } catch (e) { if (selectedRunRef.current === requestedRunId && taskFileGeneration.current === requestGeneration) setTaskFileError(e instanceof Error ? e.message : String(e)); }
+    finally { if (taskFileWriteGeneration.current === writeToken) setTaskFileSaving(false); }
+  }
+  async function saveTaskFile(operationId: string) {
+    const requestedRunId = selectedRunRef.current;
+    const requestGeneration = taskFileGeneration.current;
+    if (!taskFileContent || taskFileContent.operation_id !== operationId || taskFileSaving) return;
+    if (taskFileContent.truncated) {
+      setTaskFileError("This file preview is truncated at " + taskFileContent.max_bytes.toLocaleString() + " bytes. Saving a partial preview could destroy content, so editing is disabled. Use a larger-file workflow before changing this file.");
+      return;
+    }
+    if (!window.confirm("Apply the edited contents of " + taskFileContent.path + " to this isolated task workspace? This changes only the task worktree.")) return;
+    const writeToken = ++taskFileWriteGeneration.current;
+    setTaskFileSaving(true); setTaskFileError("");
+    try {
+      const result = await api<unknown>(
+        "/task-workspaces/" + encodeURIComponent(operationId) + "/file",
+        json({path:taskFileContent.path,content:taskFileDraft,expected_sha256:taskFileContent.sha256,approved:true}),
+      );
+      if (!isTaskWorkspaceFileChange(result, operationId, taskFileContent.path)) throw new Error("Task workspace file save returned invalid or mismatched change evidence; verify the workspace before retrying.");
+      if (selectedRunRef.current !== requestedRunId || taskFileGeneration.current !== requestGeneration) return;
+      await loadTaskFiles(operationId, taskFilePath);
+      await openTaskFile(operationId, result.path);
+      await loadTaskChanges(operationId);
+      await loadTaskReview(operationId);
+    } catch (e) { if (selectedRunRef.current === requestedRunId && taskFileGeneration.current === requestGeneration) setTaskFileError(e instanceof Error ? e.message : String(e)); }
+    finally { if (taskFileWriteGeneration.current === writeToken) setTaskFileSaving(false); }
+  }
+  async function loadTaskReview(operationId: string) {
+    const token = ++taskReviewGeneration.current;
+    const requestedRunId = selectedRunRef.current;
+    setReviewBusy(true); setTaskReviewError(""); setTaskReview(null);
+    try {
+      const result = await api<unknown>("/task-workspaces/" + encodeURIComponent(operationId) + "/review");
+      if (token !== taskReviewGeneration.current || selectedRunRef.current !== requestedRunId) return;
+      if (!isTaskWorkspaceReview(result, operationId)) throw new Error("Task workspace review returned invalid or mismatched change evidence.");
+      setTaskReview(result);
+    } catch (e) {
+      if (token !== taskReviewGeneration.current || selectedRunRef.current !== requestedRunId) return;
+      setTaskReviewError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (token === taskReviewGeneration.current) setReviewBusy(false);
+    }
+  }
   async function start(event: React.FormEvent) {
     event.preventDefault();
     if (!request.trim() || busy || !workspaceId) return;
     setBusy(true); setError("");
     try {
-      const result = await api<{run_id: string}>("/agents", json({ request: request.trim(), workspace_id: workspaceId }));
-      setRequest(""); setSelected(result.run_id); await refresh(); await refreshDetail(result.run_id);
+      const result = await api<unknown>("/agents", json({ request: request.trim(), workspace_id: workspaceId, isolate_workspace: isolateWorkspace, ...(conversationId ? { conversation_id: conversationId } : {}) }));
+      if (!isTaskWorkspaceRecord(result) || typeof result.run_id !== "string" || !result.run_id.trim() ||
+          (result.task_workspace_operation_id !== undefined &&
+            (typeof result.task_workspace_operation_id !== "string" || !result.task_workspace_operation_id.trim()))) {
+        throw new Error("Agent start returned invalid run or task workspace identity evidence.");
+      }
+      setRequest(""); resetTaskWorkspaceInspection(); setSelected(result.run_id); await refresh(); await refreshDetail(result.run_id);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   }
@@ -350,7 +1277,10 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, onSc
     if (!request.trim() || planning || busy || !workspaceId) return;
     setPlanning(true); setError(""); setPlan(null);
     try {
-      const result = await api<AgentPlan>("/agents/plans", json({request:request.trim(),workspace_id:workspaceId}));
+      const result = await api<unknown>("/agents/plans", json({request:request.trim(),workspace_id:workspaceId,...(conversationId?{conversation_id:conversationId}:{})}));
+      if (!isTaskWorkspaceRecord(result) || typeof result.id !== "string" || !isAgentPlanDetail(result, result.id)) {
+        throw new Error("Agent plan proposal returned invalid lifecycle or step evidence.");
+      }
       setPlan(result); await refreshPlans();
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setPlanning(false); }
@@ -361,7 +1291,14 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, onSc
     setBusy(true); setError("");
     try {
       if (plan.status === "proposed") await api("/agents/plans/" + encodeURIComponent(plan.id) + "/approve" + scopeSuffix(), json({}));
-      const result = await api<{plan_id:string;run_id:string}>("/agents/plans/" + encodeURIComponent(plan.id) + "/execute" + scopeSuffix(), json({}));
+      const executeScope = scopeSuffix();
+      const isolateQuery = isolateWorkspace ? (executeScope ? "&" : "?") + "isolate_workspace=true" : "";
+      const result = await api<unknown>("/agents/plans/" + encodeURIComponent(plan.id) + "/execute" + executeScope + isolateQuery, json({}));
+      if (!isTaskWorkspaceRecord(result) || result.plan_id !== plan.id ||
+          typeof result.run_id !== "string" || !result.run_id.trim()) {
+        throw new Error("Agent plan execution returned invalid plan or run identity evidence.");
+      }
+      resetTaskWorkspaceInspection();
       setSelected(result.run_id); await loadPlan(plan.id); await refresh(); await refreshPlans(); await refreshDetail(result.run_id);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); await loadPlan(plan.id); }
     finally { setBusy(false); }
@@ -384,17 +1321,33 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, onSc
   useEffect(() => {
     runsGeneration.current += 1;
     plansGeneration.current += 1;
+    taskOperationGeneration.current += 1;
+    setTaskOperationBusy(false);
     runDetailGeneration.current += 1;
     planDetailGeneration.current += 1;
     setRuns([]);
     setPlans([]);
     setSelected(null);
     setDetail(null);
+    resetTaskWorkspaceInspection();
+    setTaskOperations([]);
+    setTaskOperationDetail(null);
+    setTaskOperationError("");
     setPlan(null);
     setError("");
     void refresh();
     void refreshPlans();
   }, [projectId, scopeWorkspaceId, refresh, refreshPlans]);
+  useEffect(() => {
+    if (!focusRunId) return;
+    resetTaskWorkspaceInspection();
+    setSelected(focusRunId);
+    setDetail(null);
+    setError("");
+    // A conversation may be scoped to the parent workspace while its run
+    // executes in an isolated child workspace. Resolve the run in project scope.
+    void refreshDetail(focusRunId, true);
+  }, [focusRunId, refreshDetail]);
   const executableWorkspaces = registryWorkspaces.filter(workspace => {
     if (projectId && workspace.project_id !== projectId) return false;
     if (scopeWorkspaceId && workspace.workspace_id !== scopeWorkspaceId) return false;
@@ -415,7 +1368,24 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, onSc
     <div className="workspace-heading"><div><div className="eyebrow">APPROVAL-GATED EXECUTION</div><h1>Agents</h1><p>Run Evo's existing coding agent, inspect its tool history, and approve every file write or command.</p></div><span className="workspace-count">{runs.length} runs</span></div>
     {error && <div className="workspace-error" role="alert">{error}</div>}
     <section className="workspace-panel">
+      <div className="panel-toolbar"><div><h2>Isolated task workspaces</h2><p>Provisioning and recovery records are retained for inspection. Evo never removes these worktrees automatically.</p></div><button className="quiet-button" onClick={()=>void refresh()}>Refresh</button></div>
+      {taskOperationError&&<div className="workspace-error" role="alert">{taskOperationError}</div>}
+      <div className="record-list">{taskOperations.map(item=><article className="record-card" key={item.operation_id}>
+        <div className="record-top"><span className={"run-status "+item.status}>{item.status.replaceAll("_"," ")}</span><span>{item.task_id}</span><small>{new Date(item.updated_at).toLocaleString()}</small></div>
+        <small>Source revision {item.source_revision.slice(0,12)} · {item.error_recorded?"Error recorded":"No error recorded"}</small>
+        <div className="inline-actions"><button className="quiet-button" disabled={taskOperationBusy} onClick={()=>void inspectTaskOperation(item.operation_id)}>Inspect lifecycle</button></div>
+        {taskOperationDetail?.operation_id===item.operation_id&&<div className="policy-note">
+          <div>Destination: {taskOperationDetail.destination_path}</div>
+          <div>Filesystem: {taskOperationDetail.filesystem.path_is_symlink?"symlink":taskOperationDetail.filesystem.path_is_directory?"directory":taskOperationDetail.filesystem.path_exists?"present, not a directory":"missing"}</div>
+          {taskOperationDetail.recovery_guidance&&<p>{taskOperationDetail.recovery_guidance}</p>}
+        </div>}
+      </article>)}{taskOperations.length===0&&<div className="empty-state">No isolated task workspace operations recorded.</div>}</div>
+    </section>
+    <section className="workspace-panel">
       <h2>Start a coding task</h2>
+      {conversationId
+        ? <p className="policy-note">Direct coding runs and plan-first executions started here are attached to the active conversation.</p>
+        : <p className="policy-note">Open Agents from an existing conversation to attach a direct coding run to that conversation.</p>}
       <form className="agent-launch" onSubmit={start}>
         <textarea value={request} onChange={e => setRequest(e.target.value)} rows={3} placeholder="Describe the task. Evo will inspect the workspace first, then request approval before writes or commands…"/>
         <div className="agent-launch-footer">
@@ -435,6 +1405,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, onSc
           </select>
           <button disabled={busy || !request.trim() || !workspaceId}>{busy ? "Starting…" : "Start agent"}</button>
         </div>
+        <label className="policy-note" style={{display:"flex",alignItems:"center",gap:8,marginTop:10}}><input type="checkbox" checked={isolateWorkspace} onChange={event=>setIsolateWorkspace(event.target.checked)}/> Use a separate, revision-pinned task workspace for direct runs and plan execution (requires a clean source checkout)</label>
         {executableWorkspaces.length === 0 && <p className="policy-note">No executable registered workspaces are available. Register a project, checkout, configuration, and workspace first.</p>}
       </form>
       <div className="policy-note">Read-only inspection runs automatically. File writes and allowlisted commands require explicit approval. Execution is bounded. Cancellation is cooperative: an active model request or tool action may finish or time out before Evo reaches a safe stop point. Interrupted tasks are recorded, not automatically resumed.</div>
@@ -445,21 +1416,45 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, onSc
       <div className="policy-note">The model's plan is untrusted until reviewed. Approval authorizes the listed sequence only; each file write and command still requires its existing per-action approval. Steps run sequentially. Failed steps stop the plan; interrupted plans are not replayed.</div>
       {plans.length>0&&<div className="run-list">{plans.map(item=><button key={item.id} className={"run-row "+(plan?.id===item.id?"selected":"")} onClick={()=>void loadPlan(item.id)}><span className={"run-status "+item.status}>{item.status}</span><strong>{item.title}</strong><small>{new Date(item.created_at).toLocaleString()}</small></button>)}</div>}
       {plan&&<div className="run-summary"><div className="record-top"><strong>{plan.title}</strong><span className={"run-status "+plan.status}>{plan.status}</span></div><p>{plan.summary}</p>
-        <div className="event-list">{plan.steps.map(step=><article className="event-card" key={step.id}><div className="event-head"><strong>{step.position+1}. {step.title}</strong><span className={"run-status "+step.status}>{step.status}</span></div><p>{step.description}</p><small>Expected: {step.expected_outcome}</small><small>Verify: {step.verification}</small><small>Verification status: {step.verification_status||"unknown"}</small>{(step.verification_commands||[]).length>0&&<small>Verification commands: {(step.verification_commands||[]).map((command:any)=>command.join(" ")).join(" | ")}</small>}{(step.verification_checks||[]).length>0&&<pre>{(step.verification_checks||[]).map((check:any)=>`$ ${Array.isArray(check.command)?check.command.join(" "):""}\nexit ${check.exit_code}\n${check.stdout||""}${check.stderr?`\n${check.stderr}`:""}`).join("\n---\n")}</pre>}{step.result&&<pre>{step.result}</pre>}</article>)}</div>
+        <div className="event-list">{plan.steps.map(step=><article className="event-card" key={step.id}><div className="event-head"><strong>{step.position+1}. {step.title}</strong><span className={"run-status "+step.status}>{step.status}</span></div><p>{step.description}</p><small>Expected: {step.expected_outcome}</small><small>Verify: {step.verification}</small><small>Verification status: {step.verification_status||"unknown"}</small>{(step.verification_commands||[]).length>0&&<small>Verification commands: {(step.verification_commands||[]).map((command:any)=>JSON.stringify(command)).join(" | ")}</small>}{(step.verification_checks||[]).length>0&&<pre>{(step.verification_checks||[]).map((check:any)=>`$ ${Array.isArray(check.command)?JSON.stringify(check.command):""}\nexit ${check.exit_code}\n${check.stdout||""}${check.stderr?`\n${check.stderr}`:""}`).join("\n---\n")}</pre>}{step.result&&<pre>{step.result}</pre>}</article>)}</div>
         <h3>Plan event history</h3><div className="event-list">{plan.events.map(event=><article className="event-card" key={event.id}><div className="event-head"><strong>{event.type.replaceAll("_"," ")}</strong><small>{new Date(event.created_at).toLocaleString()}</small></div>{Object.keys(event.payload).length>0&&<pre>{JSON.stringify(event.payload,null,2)}</pre>}</article>)}</div>
         {plan.error&&<p className="failed-note">{plan.error}</p>}
         {["proposed","approved"].includes(plan.status)&&<button disabled={busy||planning} onClick={()=>void approveAndExecutePlan()}>{plan.status==="proposed"?"Approve plan and execute":"Execute approved plan"}</button>}
-        {plan.run_id&&<button className="quiet-button" onClick={()=>{setSelected(plan.run_id!);void refreshDetail(plan.run_id!);}}>Open execution run</button>}
+        {plan.run_id&&<button className="quiet-button" onClick={()=>{resetTaskWorkspaceInspection();setSelected(plan.run_id!);void refreshDetail(plan.run_id!);}}>Open execution run</button>}
       </div>}
     </section>
     <div className="agent-layout">
       <section className="workspace-panel run-list-panel"><div className="panel-toolbar"><div><h2>Run history</h2><p>Most recent first</p></div><button className="quiet-button" onClick={() => void refresh()}>Refresh</button></div>
-        <div className="run-list">{runs.map(run => <button key={run.id} className={"run-row " + (selected === run.id ? "selected" : "")} onClick={() => { setSelected(run.id); void refreshDetail(run.id); }}><span className={"run-status " + run.status}>{run.status}</span><strong>{String(run.metadata.request || run.summary || "Coding run").slice(0, 90)} {run.metadata.demo_seed&&<span className="demo-tag">SAMPLE</span>}</strong><small>{new Date(run.started_at).toLocaleString()}</small></button>)}{runs.length === 0 && <div className="empty-state">No agent runs yet.</div>}</div>
+        <div className="run-list">{runs.map(run => <button key={run.id} className={"run-row " + (selected === run.id ? "selected" : "")} onClick={() => { resetTaskWorkspaceInspection(); setSelected(run.id); void refreshDetail(run.id, Boolean(focusRunId)); }}><span className={"run-status " + run.status} aria-label={`Task status: ${taskStatusLabel(run.status)}`}>{taskStatusLabel(run.status)}</span><strong>{String(run.metadata.request || run.summary || "Coding run").slice(0, 90)} {run.metadata.demo_seed&&<span className="demo-tag">SAMPLE</span>}</strong><small>{new Date(run.started_at).toLocaleString()}</small></button>)}{runs.length === 0 && <div className="empty-state">No agent runs yet.</div>}</div>
       </section>
-      <section className="workspace-panel run-detail-panel"><div className="panel-toolbar"><div><h2>Execution details</h2><p>{detail ? detail.id : "Select a run to inspect its activity"}</p></div>{detail && <div className="inline-actions"><span className={"run-status " + (detail.background_task?.status || detail.status)}>{detail.background_task?.status || detail.status}</span>{detail.background_task && ["queued","running","awaiting_approval","cancel_requested"].includes(detail.background_task.status) && <button className="quiet-button danger" onClick={()=>void cancelRun()}>Request cancellation</button>}</div>}</div>
+      <section className="workspace-panel run-detail-panel"><div className="panel-toolbar"><div><h2>Execution details</h2><p>{detail ? detail.id : "Select a run to inspect its activity"}</p></div>{detail && <div className="inline-actions">{projectId && typeof detail.metadata.conversation_id === "string" && detail.metadata.conversation_id.trim() && onOpenConversation && <button className="quiet-button" aria-label="Open originating conversation" onClick={() => onOpenConversation(projectId, detail.metadata.conversation_id)}>Open originating conversation</button>}<span className={"run-status " + (detail.background_task?.status || detail.status)} aria-label={`Task status: ${taskStatusLabel(detail.background_task?.status || detail.status)}`}>{taskStatusLabel(detail.background_task?.status || detail.status)}</span>{detail.background_task && ["queued","running","awaiting_approval","cancel_requested"].includes(detail.background_task.status) && <button className="quiet-button danger" onClick={()=>void cancelRun()}>Request cancellation</button>}</div>}</div>
         {detail ? <><div className="run-summary"><strong>{detail.metadata.request || detail.summary || "Coding task"}</strong><small>Workspace: {detail.metadata.workspace || "—"} · Model: {detail.metadata.model || "—"}</small>{detail.summary && <p>{detail.summary}</p>}</div>
+          {detail.metadata.task_workspace_operation_id && <section className="workspace-panel"><div className="panel-toolbar"><div><h3>Task workspace review</h3><p>Read-only snapshot of changes in this task’s isolated worktree.</p></div><button className="quiet-button" disabled={reviewBusy} onClick={()=>void loadTaskReview(String(detail.metadata.task_workspace_operation_id))}>{reviewBusy?"Reviewing…":taskReview?.operation_id===String(detail.metadata.task_workspace_operation_id)?"Refresh review":"Review changes"}</button></div>{taskReviewError&&<p className="workspace-error" role="alert">{taskReviewError}</p>}{taskReview?.operation_id===String(detail.metadata.task_workspace_operation_id)&&<><div className="policy-note">Pinned source {taskReview.source_revision.slice(0,12)} · Current HEAD {taskReview.current_head.slice(0,12)} · {taskReview.changed_file_count} changed files · {taskReview.patch_bytes.toLocaleString()} / {taskReview.max_bytes.toLocaleString()} patch bytes</div><div className="inline-actions"><span className={"run-status "+(taskReview.stable?"completed":"interrupted")}>{taskReview.stable?"Stable snapshot":taskReview.truncated?"Incomplete snapshot":"Snapshot changed during review"}</span>{taskReview.truncated&&<span className="run-status interrupted">Truncated: {taskReview.truncation_reason||"output limit"}</span>}</div>{taskReview.changed_files_omitted>0&&<p className="policy-note">{taskReview.changed_files_omitted} changed file entries omitted by the {taskReview.max_files}-file metadata limit.</p>}{taskReview.excluded_files.length>0&&<p className="policy-note">Excluded files: {taskReview.excluded_files.join(", ")}{taskReview.excluded_files_omitted>0?` · ${taskReview.excluded_files_omitted} more omitted`:""}</p>}{taskReview.unreadable_files.length>0&&<p className="policy-note">Unreadable files: {taskReview.unreadable_files.map(file=>`${file.path} (${file.reason})`).join(", ")}{taskReview.unreadable_files_omitted>0?` · ${taskReview.unreadable_files_omitted} more omitted`:""}</p>}<section className="workspace-panel"><div className="panel-toolbar"><div><h3>Approved file-change history</h3><p>Journal entries from Evo's approval-gated task-workspace write paths, including agent writes; other filesystem edits appear only in the workspace diff.</p></div><span className="workspace-count">{taskReview.file_change_summary.total} recorded</span></div><p className="policy-note">{taskReview.file_change_summary.applied} applied · {taskReview.file_change_summary.pending} pending · {taskReview.file_change_summary.failed} failed · {taskReview.file_change_summary.indeterminate} indeterminate{taskReview.file_change_summary.truncated?" · history truncated":""}</p><div className="event-list">{taskReview.file_change_history.map(change=><div className="event-card" key={change.change_id}><strong>{change.status} · {change.path}</strong><p>{change.before_sha256?"before "+change.before_sha256.slice(0,12):"new file"} → after {change.after_sha256.slice(0,12)} · {change.size_bytes.toLocaleString()} bytes</p>{change.error_code&&<small>{change.error_code}</small>}</div>)}{taskReview.file_change_history.length===0&&<div className="empty-state">No changes through Evo's approved task-workspace write paths are recorded.</div>}</div></section><div className="event-list">{taskReview.changed_files.map(file=><div className="event-card" key={file.path}><strong>{file.status} · {file.path}</strong></div>)}{taskReview.changed_files.length===0&&<div className="empty-state">No reviewable changed files were found.</div>}</div><section className="workspace-panel"><div className="panel-toolbar"><div><h3>Execution and verification evidence</h3><p>Runs are included only when their task workspace, project, and pinned source revision match this review.</p></div></div>{(taskReview.execution_evidence||[]).length===0?<div className="empty-state">No matching agent execution evidence is recorded for this task workspace.</div>:(taskReview.execution_evidence||[]).map(run=><div className="event-card" key={run.run_id}><strong>Run {run.run_id.slice(0,12)} · {run.status}</strong><p>Verification: {run.verification_state}{run.plan_id?` · Plan ${run.plan_id.slice(0,12)} (${run.plan_status||"unknown"})`:""}</p>{(run.managed_executions.length>0||run.managed_executions_omitted>0)&&<details><summary>Managed command executions ({run.managed_executions.length}{run.managed_executions_omitted>0?" · "+run.managed_executions_omitted+" older omitted":""})</summary>{run.managed_executions.map(execution=><div className="policy-note" key={execution.id}><strong>{execution.status} · exit {execution.returncode===null?"—":execution.returncode}</strong><p><code>{JSON.stringify(execution.argv)}</code> · {execution.elapsed_seconds??"—"}s · timeout {execution.timeout_seconds}s</p><small>Working directory: {execution.working_directory} · source {execution.source_revision.slice(0,12)} · approval: {execution.approval_source||"not recorded"}</small>{execution.artifacts&&execution.artifacts.length>0&&<div className="policy-note">Artifacts: {execution.artifacts.map(artifact=>`${artifact.path} (${artifact.status}${artifact.sha256?` · ${artifact.sha256.slice(0,12)}`:""})`).join(", ")}</div>}<details><summary>Bounded command output</summary><pre>{[execution.stdout+(execution.stdout_truncated?"\n[earlier stdout omitted]":""),execution.stderr+(execution.stderr_truncated?"\n[earlier stderr omitted]":""),execution.error].filter(Boolean).join("\n\n")||"No output recorded."}</pre></details></div>)}</details>}{run.verification_summary&&<p>{run.verification_summary.passed} passed · {run.verification_summary.failed} failed · {run.verification_summary.not_run} not run · {run.verification_summary.not_configured} not configured · {run.verification_summary.not_required} not required</p>}{run.verification_evidence_summary&&<><p>Command coverage: {run.verification_evidence_summary.command_coverage_state} · {run.verification_evidence_summary.recorded_checks} / {run.verification_evidence_summary.configured_commands} recorded · {run.verification_evidence_summary.unrecorded_commands} missing · {run.verification_evidence_summary.unmatched_checks} unmatched · {run.verification_evidence_summary.passed_checks} passed · {run.verification_evidence_summary.invalid_checks} invalid · {run.verification_evidence_summary.failed_checks} failed · {run.verification_evidence_summary.denied_checks} denied · {run.verification_evidence_summary.error_checks} errors · {run.verification_evidence_summary.timed_out_checks} timed out</p><p>Workspace snapshots: {run.verification_evidence_summary.workspace_snapshot_state} · {run.verification_evidence_summary.stable_snapshots} stable · {run.verification_evidence_summary.changed_or_incomplete_snapshots} changed/incomplete · {run.verification_evidence_summary.unavailable_snapshots} unavailable</p></>}{run.steps.map(step=><div key={step.step_id}><strong>{step.position+1}. {step.title} · {step.verification_status}</strong>{step.verification_checks.map(check=><div className="policy-note" key={check.id}><code>{JSON.stringify(check.command)}</code> · {check.status} · exit {check.exit_code===null?"—":check.exit_code}{check.execution_id?` · execution ${check.execution_id.slice(0,12)}`:""}{check.workspace_snapshot_stable===true?" · workspace unchanged":check.workspace_snapshot_stable===false?" · workspace changed or snapshot incomplete":" · workspace fingerprint unavailable"}{check.workspace_fingerprint_before&&<small> · before {check.workspace_fingerprint_before.slice(0,12)}</small>}{check.workspace_fingerprint_after&&<small> · after {check.workspace_fingerprint_after.slice(0,12)}</small>}{check.managed_execution&&<details><summary>Managed execution record</summary><pre>{JSON.stringify(check.managed_execution,null,2)}</pre></details>}{check.execution_id&&!check.managed_execution&&<small> · execution record missing or provenance mismatch</small>}<details><summary>Command output</summary><pre>{[check.stdout+(check.stdout_truncated?"\n[earlier stdout omitted]":""),check.stderr+(check.stderr_truncated?"\n[earlier stderr omitted]":"")].filter(Boolean).join("\n\n")||"No output recorded."}</pre></details></div>)}</div>)}</div>)}</section><details><summary>View patch ({taskReview.patch_bytes.toLocaleString()} bytes)</summary><pre>{taskReview.patch||"No patch content."}</pre></details></>}
+          {detail.metadata.task_workspace_operation_id&&<section className="workspace-panel">
+            <div className="panel-toolbar"><div><h3>Browse task files</h3><p>Read-only text inspection. Each response includes the pinned source revision.</p></div><button className="quiet-button" disabled={taskFileBusy||taskFileSaving} onClick={()=>{if(!confirmTaskFileNavigation())return;void loadTaskFiles(String(detail.metadata.task_workspace_operation_id));void loadTaskChanges(String(detail.metadata.task_workspace_operation_id));}}>{taskFileBusy?"Loading…":"Open file browser"}</button></div>
+            {taskFileError&&<p className="workspace-error" role="alert">{taskFileError}</p>}
+            {taskFiles?.operation_id===String(detail.metadata.task_workspace_operation_id)&&<>
+              <div className="inline-actions"><span className="policy-note">/{taskFilePath}</span>{taskFilePath&&<button className="quiet-button" disabled={taskFileBusy||taskFileSaving} onClick={()=>navigateTaskFileDirectory(String(detail.metadata.task_workspace_operation_id),taskFilePath.split("/").slice(0,-1).join("/"))}>Parent directory</button>}<small>{taskFiles.total_exact?taskFiles.total+" entries":"At least "+taskFiles.total+" entries"}{taskFiles.truncated?" · list truncated":""}{taskFiles.scan_truncated?" · scan budget "+taskFiles.scan_limit+" reached":""}{taskFiles.omitted_unreadable>0?" · "+taskFiles.omitted_unreadable+" unreadable entries omitted":""}</small></div>
+              <div className="inline-actions"><input aria-label="New relative file path" disabled={taskFileSaving||taskFileBusy} placeholder="New file path (for example src/module.py)" value={newTaskFilePath} onChange={event=>setNewTaskFilePath(event.target.value)} /><button className="quiet-button" disabled={taskFileSaving||taskFileBusy||!newTaskFilePath.trim()} onClick={()=>void createTaskFile(String(detail.metadata.task_workspace_operation_id))}>Create file</button></div>
+              <div className="event-list">{taskFiles.items.map(item=><div className="event-card" key={item.path}><div className="event-head"><strong>{item.kind==="directory"?"Folder":item.kind==="file"?"File":item.kind==="symlink"?"Symlink":"Other"} · {item.name}</strong><small>{item.size_bytes===null?"":item.size_bytes.toLocaleString()+" bytes"}</small></div>{(item.kind==="directory"||item.kind==="file")&&<button className="quiet-button" disabled={taskFileBusy||taskFileSaving} onClick={()=>item.kind==="directory"?navigateTaskFileDirectory(String(detail.metadata.task_workspace_operation_id),item.path):inspectTaskFile(String(detail.metadata.task_workspace_operation_id),item.path)}>{item.kind==="directory"?"Open folder":"Read text file"}</button>}</div>)}{taskFiles.items.length===0&&<div className="empty-state">This directory is empty.</div>}</div>
+            </>}
+              <section className="workspace-panel">
+                <div className="panel-toolbar"><div><h4>File change history</h4><p>Recorded write attempts and their reconciled outcomes in this isolated task workspace.</p></div><button className="quiet-button" disabled={taskFileSaving} onClick={()=>void loadTaskChanges(String(detail.metadata.task_workspace_operation_id))}>Refresh history</button></div>
+                {taskFileChanges?.operation_id===String(detail.metadata.task_workspace_operation_id)&&<>
+                  <small>{taskFileChanges.total} recorded changes{taskFileChanges.truncated?" · showing latest "+taskFileChanges.limit:""}</small>
+                  <div className="event-list">{taskFileChanges.items.map(change=><article className="event-card" key={change.change_id}>
+                    <div className="event-head"><strong>{change.path}</strong><small>{new Date(change.created_at).toLocaleString()}</small></div>
+                    <div className="inline-actions"><small>{change.before_sha256?"Updated existing file":"Created new file"} · {change.size_bytes.toLocaleString()} bytes</small><span className={"run-status "+(change.status==="applied"?"completed":change.status==="failed"?"failed":"interrupted")}>{change.status}</span></div>
+                    <small>After SHA-256 {change.after_sha256}</small>
+                    {change.error_code&&<small>Recovery note: {change.error_code.replaceAll("_"," ")}</small>}
+                  </article>)}{taskFileChanges.items.length===0&&<div className="empty-state">No file changes recorded yet.</div>}</div>
+                </>}
+              </section>
+            {taskFileContent?.operation_id===String(detail.metadata.task_workspace_operation_id)&&<div className="event-card"><div className="event-head"><strong>{taskFileContent.path}</strong><small>{taskFileContent.size_bytes.toLocaleString()} bytes · SHA-256 {taskFileContent.sha256.slice(0,12)}</small></div>{taskFileContent.truncated&&<p className="failed-note" role="alert">This file is larger than the {taskFileContent.max_bytes.toLocaleString()}-byte preview limit. The displayed text is incomplete and cannot be safely saved. Editing is disabled to prevent accidental truncation.</p>}<textarea aria-label={"Edit "+taskFileContent.path} value={taskFileDraft} onChange={event=>setTaskFileDraft(event.target.value)} rows={16} spellCheck={false} readOnly={taskFileContent.truncated} disabled={taskFileSaving}/><div className="inline-actions"><span className="policy-note">{taskFileContent.truncated?"Read-only partial preview":taskFileDraft===taskFileContent.content?"No unsaved edits":"Unsaved edits · compare-and-swap protected"}</span><button className="quiet-button" disabled={taskFileContent.truncated||taskFileSaving||taskFileDraft===taskFileContent.content} onClick={()=>void saveTaskFile(String(detail.metadata.task_workspace_operation_id))}>{taskFileSaving?"Applying…":"Apply edited file"}</button></div></div>}
+          </section>}
+          </section>}
           {detail.pending_approval && <div className="approval-card"><div className="approval-title">Approval required · {detail.pending_approval.tool_name}</div><pre>{JSON.stringify(detail.pending_approval.arguments, null, 2)}</pre><div className="inline-actions"><button className="quiet-button danger" onClick={() => void decide(false)}>Deny</button><button onClick={() => void decide(true)}>Approve action</button></div></div>}
-          <section className="workspace-panel"><h3>Task lifecycle</h3><div className="event-list">{(detail.background_events || []).map(event => <article className="event-card" key={"task-" + event.id}><div className="event-head"><strong>{event.type.replaceAll("_", " ")}</strong><small>{new Date(event.created_at).toLocaleString()}</small></div><pre>{JSON.stringify(event.payload, null, 2)}</pre></article>)}{!(detail.background_events || []).length && <div className="empty-state">No lifecycle events recorded.</div>}</div></section>
+          <section className="workspace-panel"><h3>Task lifecycle</h3><div className="event-list">{(detail.background_events || []).map(event => <article className="event-card" key={"task-" + event.id}><div className="event-head"><strong>{event.type.replaceAll("_", " ")}</strong><small>{new Date(event.created_at).toLocaleString()}</small></div><p>{lifecycleEventSummary(event.payload)}</p>{Object.keys(event.payload || {}).length > 0 && <details><summary>Event details</summary><pre>{JSON.stringify(event.payload, null, 2)}</pre></details>}</article>)}{!(detail.background_events || []).length && <div className="empty-state">No lifecycle events recorded.</div>}</div></section>
           <div className="event-list">{detail.events.map(event => <article className="event-card" key={event.id}><div className="event-head"><strong>{event.tool_name}</strong><span className={"run-status " + event.status}>{event.status}</span></div><pre>{JSON.stringify(event.input, null, 2)}</pre><p>{event.output}</p><small>{new Date(event.created_at).toLocaleString()}</small></article>)}{detail.events.length === 0 && <div className="empty-state">No tool activity recorded yet.</div>}</div>
         </> : <div className="empty-state detail-empty">Choose an agent run to see its plan, approvals, and recorded tool events.</div>}
       </section>
@@ -469,18 +1464,24 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, onSc
 
 
 type HardwareSample = {
-  sampled_at: string; gpu_name: string | null; gpu_available: boolean;
+  sampled_at: string; collection_duration_seconds: number | null; gpu_name: string | null; gpu_available: boolean;
   gpu_utilization_percent: number | null; gpu_memory_used_mib: number | null;
   gpu_memory_total_mib: number | null; gpu_memory_used_percent: number | null;
   gpu_temperature_c: number | null; gpu_power_w: number | null;
-  gpu_processes: Array<{pid:number;process_name:string;memory_used_mib:number}>;
-  cpu_utilization_percent: number | null; cpu_logical_cores: number | null;
+  gpu_graphics_clock_mhz: number | null; gpu_sm_clock_mhz: number | null; gpu_memory_clock_mhz: number | null;
+  gpu_power_limit_w: number | null; gpu_memory_controller_utilization_percent: number | null; gpu_fan_speed_percent: number | null; gpu_clock_event_reasons: string | null;
+  gpu_processes: Array<{pid:number;process_name:string;memory_used_mib:number}>; gpu_processes_available: boolean;
+  cpu_utilization_percent: number | null; cpu_logical_cores: number | null; cpu_frequency_avg_mhz: number | null; cpu_frequency_max_mhz: number | null;
   load_average_1m: number | null; load_average_5m: number | null; load_average_15m: number | null;
   ram_used_mib: number | null; ram_used_percent: number | null;
   ram_total_bytes: number | null; ram_available_bytes: number | null;
+  swap_total_bytes: number | null; swap_available_bytes: number | null;
+  swap_used_mib: number | null; swap_used_percent: number | null; swap_in_mib_per_second: number | null; swap_out_mib_per_second: number | null;
+  memory_psi_some_10: number | null; memory_psi_some_60: number | null; memory_psi_some_300: number | null;
+  memory_psi_full_10: number | null; memory_psi_full_60: number | null; memory_psi_full_300: number | null;
 };
 type HardwareResponse = {telemetry_error?:string|null;sample:HardwareSample;runtime:{provider:string;model:string;endpoint:string};budget:{vram_free_mib:number|null;ram_free_mib:number|null;background_work:string;reason:string};policy:{mode:string;actions_enabled:boolean;description:string};warnings:Array<{level:string;code:string;message:string}>};
-type HardwareHistory = {id:number;experiment_id:number;is_demo?:boolean;sampled_at:string;gpu_utilization_percent:number|null;gpu_memory_used_mib:number|null;gpu_temperature_c:number|null;ram_used_mib:number|null;cpu_utilization_percent:number|null;ram_used_percent:number|null;gpu_memory_used_percent:number|null};
+type HardwareHistory = {id:number;experiment_id:number;is_demo?:boolean;sampled_at:string;gpu_utilization_percent:number|null;gpu_memory_used_mib:number|null;gpu_temperature_c:number|null;ram_used_mib:number|null;cpu_utilization_percent:number|null;cpu_frequency_avg_mhz:number|null;cpu_frequency_max_mhz:number|null;ram_used_percent:number|null;gpu_memory_used_percent:number|null;memory_psi_some_10:number|null;memory_psi_full_10:number|null;swap_used_mib:number|null;swap_used_percent:number|null;swap_in_mib_per_second:number|null;swap_out_mib_per_second:number|null;gpu_graphics_clock_mhz:number|null;gpu_sm_clock_mhz:number|null;gpu_memory_clock_mhz:number|null;gpu_power_limit_w:number|null;gpu_memory_controller_utilization_percent:number|null;gpu_fan_speed_percent:number|null};
 type ExperimentRun = {id:number;is_demo?:boolean;started_at:string;finished_at:string|null;task_id:string;category:string;repetition:number;model:string;run_label:string|null;status:string;error:string|null;elapsed_seconds:number|null;time_to_first_token_seconds:number|null;prompt_tokens:number|null;completion_tokens:number|null;tokens_per_second:number|null;evaluation_status:string|null;evaluation_passed:number|null;evaluation_total:number|null};
 type ExperimentAggregate = {configuration:string;is_demo?:boolean;model:string;category:string;runs:number;completed:number;failed:number;avg_tokens_per_second:number|null;avg_ttft_seconds:number|null;peak_vram_mib:number|null;peak_ram_mib:number|null};
 
@@ -490,7 +1491,7 @@ function Metric({label,value,detail,percent}:{label:string;value:string;detail?:
 }
 function fmt(value:number|null|undefined,digits=1) { return value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits); }
 function mib(value:number|null|undefined) { return value == null ? "—" : value >= 1024 ? (value/1024).toFixed(1)+" GiB" : Math.round(value)+" MiB"; }
-function HistoryLine({samples,field,label}:{samples:HardwareHistory[];field:"gpu_utilization_percent"|"gpu_memory_used_mib"|"gpu_temperature_c"|"ram_used_mib"|"cpu_utilization_percent";label:string}) {
+function HistoryLine({samples,field,label}:{samples:HardwareHistory[];field:"gpu_utilization_percent"|"gpu_memory_used_mib"|"gpu_temperature_c"|"ram_used_mib"|"cpu_utilization_percent"|"cpu_frequency_avg_mhz"|"cpu_frequency_max_mhz"|"memory_psi_some_10"|"memory_psi_full_10"|"swap_used_mib"|"swap_used_percent"|"swap_in_mib_per_second"|"swap_out_mib_per_second"|"gpu_graphics_clock_mhz"|"gpu_sm_clock_mhz"|"gpu_memory_clock_mhz"|"gpu_power_limit_w"|"gpu_memory_controller_utilization_percent"|"gpu_fan_speed_percent";label:string}) {
   const values=samples.map(item=>item[field]).filter((value):value is number=>value!=null&&Number.isFinite(value));
   const max=Math.max(1,...values);
   const points=values.map((value,index)=>`${values.length<2?0:index/(values.length-1)*600},${92-value/max*82}`).join(" ");
@@ -498,9 +1499,84 @@ function HistoryLine({samples,field,label}:{samples:HardwareHistory[];field:"gpu
 }
 
 
-type ScheduledJob = {id:string;name:string;description:string;kind:string;status:string;priority:number;gpu_heavy:boolean|null;estimated_vram_mib:number|null;estimated_ram_mib:number|null;created_at:string;lease_expires_at:string|null;last_decision: {decision?:string;reasons?:string[]};outcome_note:string};
+type ScheduledJob = {id:string;name:string;description:string;kind:string;status:string;priority:number;gpu_heavy:boolean|null;estimated_vram_mib:number|null;estimated_ram_mib:number|null;estimated_cpu_cores:number|null;runtime_profile_id:string|null;created_at:string;lease_expires_at:string|null;last_decision: {decision?:string;reasons?:string[]};outcome_note:string};
+type ExecutionReconciliationItem = {
+  execution_id:string;job_id:string|null;execution_status:string;recovery_kind:string;
+  created_at:string;recovery_recorded_at:string|null;recorded_pid:number|null;process_group_id:number|null;
+  ownership_observation:string;observation_recorded_at:string;operator_guidance:string;
+  observed_members:Array<{pid:number;state:string}>;observation_complete:boolean;
+  scheduler_job_status:string|null;scheduler_capacity_state:string;scheduler_capacity_held:boolean;
+  scheduler_reserved_resources:Record<string,number>;resolution_allowed:boolean;
+};
+type ExecutionReconciliationResponse = {
+  items:ExecutionReconciliationItem[];total:number;limit:number;read_only:boolean;automatic_resolution:boolean;
+};
 type SchedulerResponse = {jobs:ScheduledJob[];counts:Record<string,number>;lease_seconds:number;process_control:boolean};
-type WorkloadExecution = {id:string;job_id:string;argv:string[];workspace:string;status:string;timeout_seconds:number;pid:number|null;started_at:string|null;finished_at:string|null;returncode:number|null;elapsed_seconds:number|null;stdout:string;stderr:string;error:string};
+type SchedulerDecision = {id:number;job_id:string;decided_at:string;decision:string;reasons:string[];resource_estimates:Record<string,number|string|boolean|null>;capacity_snapshot:Record<string,number|string>;profile_evidence:Record<string,any>};
+type SchedulerProfile = {id:string;name:string;model:string;resident_vram_mib:number|null;estimated_ram_mib:number|null;estimated_cpu_cores:number|null;context_size:number|null;layers:number|null;kv_heads:number|null;head_dim:number|null;key_bytes:number;value_bytes:number};
+type WorkloadExecution = {id:string;job_id:string;argv:string[];workspace:string;status:string;timeout_seconds:number;pid:number|null;started_at:string|null;finished_at:string|null;returncode:number|null;elapsed_seconds:number|null;stdout:string;stderr:string;error:string;resource_measurements?:{scope:string;sample_count:number;sample_errors:number;sample_attempts?:number;sample_success_rate_percent?:number|null;sampling_quality?:string;metric_sample_counts?:Record<string,number>;attribution:string;peaks:Record<string,number|null>;gpu_process_attribution?:{scope:string;method:string;sample_count:number;peak_memory_used_mib:number|null;peak_process_count:number|null;status_counts:Record<string,number>;limitations:string[]};process_memory_attribution?:{scope:string;method:string;sample_count:number;peak_memory_used_mib:number|null;peak_process_count:number|null;status_counts:Record<string,number>;limitations:string[]};process_cpu_attribution?:{scope:string;method:string;sample_count:number;peak_cpu_percent_of_host_capacity:number|null;peak_core_equivalents:number|null;status_counts:Record<string,number>;limitations:string[]};limitations:string[]}};
+function ExecutionReconciliationPanel() {
+  const [data,setData]=useState<ExecutionReconciliationResponse|null>(null);
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const refreshing=useRef(false);
+  const refresh=useCallback(async()=>{
+    if(refreshing.current)return;
+    refreshing.current=true;setBusy(true);setError("");
+    try {
+      const result=await api<ExecutionReconciliationResponse>("/hardware/executions/reconciliation?limit=50");
+      if(!result||result.read_only!==true||result.automatic_resolution!==false||
+        !Array.isArray(result.items)||!Number.isInteger(result.total)||result.total<0||
+        !Number.isInteger(result.limit)||result.limit<1||result.limit>200||
+        result.items.some(item=>!item||typeof item.execution_id!=="string"||
+          typeof item.ownership_observation!=="string"||typeof item.operator_guidance!=="string"||
+          typeof item.observation_recorded_at!=="string"||!Number.isFinite(Date.parse(item.observation_recorded_at))||
+          !Array.isArray(item.observed_members)||typeof item.scheduler_capacity_held!=="boolean"||
+          item.resolution_allowed!==false)) {
+        throw new Error("Execution reconciliation returned an invalid evidence payload.");
+      }
+      setData(result);
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {refreshing.current=false;setBusy(false);}
+  },[]);
+  useEffect(()=>{void refresh();},[refresh]);
+  function capacityLabel(item:ExecutionReconciliationItem) {
+    switch(item.scheduler_capacity_state) {
+      case "held_running": return "Capacity held · running";
+      case "held_reserved": return "Capacity held · reserved";
+      case "reservation_expired_pending_reap": return "Reservation expired · pending scheduler refresh";
+      case "job_missing": return "Scheduler job record missing";
+      default: return "No scheduler capacity hold";
+    }
+  }
+  function resourceSummary(resources:Record<string,number>) {
+    const parts:string[]=[];
+    if(Number.isFinite(resources.estimated_vram_mib))parts.push("VRAM "+mib(resources.estimated_vram_mib));
+    if(Number.isFinite(resources.estimated_ram_mib))parts.push("RAM "+mib(resources.estimated_ram_mib));
+    if(Number.isFinite(resources.estimated_cpu_cores))parts.push("CPU "+fmt(resources.estimated_cpu_cores,1)+" cores");
+    return parts.length?parts.join(" · "):"No valid resource estimates recorded";
+  }
+  return <section className="workspace-panel">
+    <div className="panel-toolbar">
+      <div><h2>Interrupted execution reconciliation</h2><p>Read-only evidence for executions whose process ownership or launch outcome needs review.</p></div>
+      <div className="inline-actions"><span className="run-status">READ ONLY</span><button className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Inspecting…":"Refresh evidence"}</button></div>
+    </div>
+    <p className="policy-copy">This inspection reads process identity and scheduler records only. It never signals or adopts processes, changes execution state, or releases capacity. An idle observation is not permission to stop a process.</p>
+    {error&&<div className="workspace-error" role="alert">{error}</div>}
+    {!data&&!error&&<div className="empty-state">Loading reconciliation evidence…</div>}
+    {data&&<><div className="record-top"><span>{data.total} unresolved records</span><span>{data.items.length} shown · limit {data.limit}</span><span>{data.read_only&&!data.automatic_resolution?"No automatic resolution":"Unexpected action capability state"}</span></div>
+      {data.items.length? <div className="reconciliation-list">{data.items.map(item=><article className="reconciliation-card" key={item.execution_id}>
+        <div className="record-top"><strong>{item.execution_id}</strong><span className="run-status">{item.recovery_kind.replaceAll("_"," ")}</span></div>
+        <div className="reconciliation-meta"><span>Execution: {item.execution_status}</span><span>Ownership: {item.ownership_observation.replaceAll("_"," ")}</span><span>{capacityLabel(item)}</span></div>
+        <p>{item.operator_guidance}</p>
+        <small>Observed {new Date(item.observation_recorded_at).toLocaleString()} · process-group scan {item.observation_complete?"complete":"incomplete"} · {item.observed_members.length} non-zombie members observed</small>
+        <small>{resourceSummary(item.scheduler_reserved_resources)}</small>
+        <small>Resolution actions are unavailable.</small>
+      </article>)}</div>:<div className="empty-state">{data.total===0?"No interrupted or launch-uncertain executions require reconciliation.":"No records are present in this page."}</div>}
+    </>}
+  </section>;
+}
+
 function WorkloadSchedulerPanel() {
   const [data,setData]=useState<SchedulerResponse|null>(null);
   const [name,setName]=useState("");
@@ -509,12 +1585,16 @@ function WorkloadSchedulerPanel() {
   const [gpuHeavy,setGpuHeavy]=useState("auto");
   const [vram,setVram]=useState("");
   const [ram,setRam]=useState("");
+  const [cpuCores,setCpuCores]=useState("");
+  const [runtimeProfileId,setRuntimeProfileId]=useState("");
+  const [profiles,setProfiles]=useState<SchedulerProfile[]>([]);
   const [commandArgs,setCommandArgs]=useState("");
   const [timeout,setTimeout]=useState("300");
   const [executions,setExecutions]=useState<WorkloadExecution[]>([]);
+  const [decisions,setDecisions]=useState<SchedulerDecision[]>([]);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
-  const refresh=useCallback(async()=>{try{const [queue,history]=await Promise.all([api<SchedulerResponse>("/hardware/scheduler"),api<WorkloadExecution[]>("/hardware/executions?limit=30")]);setData(queue);setExecutions(history);setError("");}catch(e){setError(e instanceof Error?e.message:String(e));}},[]);
+  const refresh=useCallback(async()=>{try{const [queue,history,savedProfiles,decisionHistory]=await Promise.all([api<SchedulerResponse>("/hardware/scheduler"),api<WorkloadExecution[]>("/hardware/executions?limit=30"),api<SchedulerProfile[]>("/hardware/profiles"),api<{decisions:SchedulerDecision[]}>("/hardware/scheduler/decisions?limit=40")]);setData(queue);setExecutions(history);setProfiles(savedProfiles);setDecisions(decisionHistory.decisions);setError("");}catch(e){setError(e instanceof Error?e.message:String(e));}},[]);
   useEffect(()=>{void refresh();const id=window.setInterval(()=>void refresh(),5000);return()=>window.clearInterval(id);},[refresh]);
   async function create(event:FormEvent) {
     event.preventDefault();if(!name.trim()||busy)return;setBusy(true);setError("");
@@ -522,7 +1602,9 @@ function WorkloadSchedulerPanel() {
       await api("/hardware/scheduler/jobs",json({name:name.trim(),kind,priority:Number(priority),
         gpu_heavy:gpuHeavy==="auto"?null:gpuHeavy==="true",
         estimated_vram_mib:vram.trim()?Number(vram):null,
-        estimated_ram_mib:ram.trim()?Number(ram):null}));
+        estimated_ram_mib:ram.trim()?Number(ram):null,
+        estimated_cpu_cores:cpuCores.trim()?Number(cpuCores):null,
+        runtime_profile_id:runtimeProfileId||null}));
       setName("");await refresh();
     } catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setBusy(false);}
@@ -555,16 +1637,32 @@ function WorkloadSchedulerPanel() {
       <label>GPU use<select value={gpuHeavy} onChange={e=>setGpuHeavy(e.target.value)}><option value="auto">Assume GPU-heavy</option><option value="true">GPU-heavy</option><option value="false">CPU-only (declared)</option></select></label>
       <label>Estimated VRAM (MiB)<input type="number" min="0" max="1000000" value={vram} onChange={e=>setVram(e.target.value)} placeholder="Required for GPU jobs"/></label>
       <label>Estimated RAM (MiB)<input type="number" min="0" max="1000000" value={ram} onChange={e=>setRam(e.target.value)} placeholder="Required for background jobs"/></label>
+      <label>Estimated CPU (cores)<input type="number" min="0" max="256" step="0.1" value={cpuCores} onChange={e=>setCpuCores(e.target.value)} placeholder="Optional; enables CPU-aware admission"/></label>
+      <small>Declared CPU demand is checked against live logical-core capacity, existing reservations, and a protected one-core desktop reserve. Unknown CPU telemetry leaves CPU-budgeted work queued.</small>
+      <label>Runtime profile<select value={runtimeProfileId} disabled={busy} onChange={e=>setRuntimeProfileId(e.target.value)}><option value="">No saved profile</option>{profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.name} · {profile.model||"model unspecified"}</option>)}</select></label>
+      <small>When selected, the profile supplies missing estimates: explicit resident VRAM plus architecture-derived KV cache, and explicit host RAM. Job-level estimates take precedence. Incomplete profile data remains unknown.</small>
       <label className="scheduler-command">Execution command (one argv item per line)<textarea value={commandArgs} onChange={e=>setCommandArgs(e.target.value)} rows={3} placeholder={"python\n-m\nunittest\ndiscover\n-s\ntests"}/></label>
       <label>Execution timeout (seconds)<input type="number" min="1" max="900" value={timeout} onChange={e=>setTimeout(e.target.value)}/></label>
       <div className="inline-actions"><button className="quiet-button" type="submit" disabled={busy||!name.trim()}>{busy?"Working…":"Add to queue"}</button><button className="quiet-button" type="button" disabled={busy} onClick={()=>void action("/hardware/scheduler/dispatch?limit=5")}>Evaluate queue and reserve</button><button className="quiet-button" type="button" disabled={busy} onClick={()=>void refresh()}>Refresh</button></div>
     </form>
     <p className="policy-copy">Execution uses argv exactly as entered—never a shell string. It is accepted only when it matches a command prefix in workspace.allowed_commands. Launching requires a separate confirmation. Evo runs only its own child process group, captures bounded output, and enforces the timeout. This is not a sandbox: commands run with Evo's user permissions, so execute only commands you trust. It does not attach to your model server.</p>
     <div className="scheduler-counts">{["queued","reserved","running","completed","failed","cancelled"].map(key=><span key={key}><b>{data?.counts[key]||0}</b><small>{key}</small></span>)}</div>
+    <details className="scheduler-decision-history">
+      <summary>Admission decision history · {decisions.length} recent records</summary>
+      <p className="policy-copy">Append-only record of why jobs were reserved, deferred, marked unknown, or expired. Capacity values are snapshots from dispatch time, not guarantees about current availability.</p>
+      <div className="execution-list">{decisions.map(item=><article className="execution-card" key={item.id}>
+        <div className="record-top"><span className={"run-status "+item.decision}>{item.decision}</span><span>{jobs.find(job=>job.id===item.job_id)?.name||("Job "+item.job_id.slice(0,8))}</span><span>{new Date(item.decided_at).toLocaleString()}</span></div>
+        <small>Demand snapshot: VRAM {item.resource_estimates.estimated_vram_mib==null?"unknown":mib(Number(item.resource_estimates.estimated_vram_mib))} · RAM {item.resource_estimates.estimated_ram_mib==null?"unknown":mib(Number(item.resource_estimates.estimated_ram_mib))} · CPU {item.resource_estimates.estimated_cpu_cores==null?"not budgeted":Number(item.resource_estimates.estimated_cpu_cores).toFixed(1)+" cores"}</small>
+        {item.reasons.map((reason,index)=><small key={index}>{reason}</small>)}
+        {Object.keys(item.capacity_snapshot).length>0&&<small>Capacity at decision: CPU {item.capacity_snapshot.cpu_logical_cores==null?"unknown":item.capacity_snapshot.cpu_logical_cores+" logical cores, "+(item.capacity_snapshot.cpu_utilization_percent==null?"utilization unknown":Number(item.capacity_snapshot.cpu_utilization_percent).toFixed(1)+"% used")+", "+(item.capacity_snapshot.scheduler_reserved_cpu_cores==null?"0":Number(item.capacity_snapshot.scheduler_reserved_cpu_cores).toFixed(1))+" reserved"} · {item.capacity_snapshot.gpu_memory_used_mib==null?"GPU usage unknown":mib(Number(item.capacity_snapshot.gpu_memory_used_mib))+" GPU used"} · {item.capacity_snapshot.ram_available_bytes==null?"RAM availability unknown":mib(Number(item.capacity_snapshot.ram_available_bytes)/1048576)+" RAM available"} · existing reservations {mib(Number(item.capacity_snapshot.scheduler_reserved_vram_mib||0))} VRAM / {mib(Number(item.capacity_snapshot.scheduler_reserved_ram_mib||0))} RAM</small>}
+        {item.profile_evidence?.profile_name&&<small>Profile evidence: {item.profile_evidence.profile_name} · updated {item.profile_evidence.profile_updated_at||"unknown"}</small>}
+      </article>)}{!decisions.length&&<div className="empty-state">No admission decisions have been recorded yet. Evaluate the queue to create the first record.</div>}</div>
+    </details>
     <div className="scheduler-jobs">{jobs.map(job=><article className="scheduler-job" key={job.id}>
       <div className="record-top"><span className={"run-status "+job.status}>{job.status}</span><span>{job.kind}</span><span>Priority {job.priority}</span></div>
       <strong>{job.name}</strong>
       <small>VRAM {job.estimated_vram_mib==null?"unknown":mib(job.estimated_vram_mib)} · RAM {job.estimated_ram_mib==null?"unknown":mib(job.estimated_ram_mib)} · GPU {job.gpu_heavy===false?"CPU-only":job.gpu_heavy===true?"yes":"assumed"}</small>
+      {job.runtime_profile_id&&<small>Runtime profile: {profiles.find(profile=>profile.id===job.runtime_profile_id)?.name||"saved profile"} · resource estimates are a dispatch-time snapshot</small>}
       {job.last_decision?.reasons?.map((reason,index)=><small key={index}>{reason}</small>)}
       {job.status==="reserved"&&<small>Reservation expires: {job.lease_expires_at?new Date(job.lease_expires_at).toLocaleTimeString():"—"}</small>}
       {job.status==="running"&&<small>{executions.some(item=>item.job_id===job.id)?"Evo-managed command is supervised; completion is recorded automatically.":"External workload is user-confirmed; Evo does not monitor or control it."}</small>}
@@ -578,13 +1676,389 @@ function WorkloadSchedulerPanel() {
     <div className="panel-toolbar execution-history-head"><div><h3>Managed execution history</h3><p>Commands started by Evo, including captured output and restart recovery.</p></div><span className="workspace-count">{executions.length} records</span></div>
     <div className="execution-list">{executions.map(item=><article className="execution-card" key={item.id}>
       <div className="record-top"><span className={"run-status "+item.status}>{item.status}</span><span>Job {item.job_id.slice(0,8)}</span><span>{item.elapsed_seconds==null?"—":item.elapsed_seconds+"s"}</span>{item.returncode!==null&&<span>Exit {item.returncode}</span>}</div>
-      <code>{item.argv.join(" ")}</code>
+      <code>{JSON.stringify(item.argv)}</code>
       <small>Workspace: {item.workspace} · PID: {item.pid??"—"} · Timeout: {item.timeout_seconds}s</small>
+      {item.resource_measurements&&<div className="execution-measurements"><small>Host measurements · {item.resource_measurements.sample_count} successful samples · {item.resource_measurements.sample_errors} probe errors</small><small>Sampling quality: {({multi_sample_no_probe_errors:"multiple successful samples; no probe errors",single_sample:"only one successful sample",probe_errors:"one or more telemetry probes failed",no_samples:"no telemetry samples"} as Record<string,string>)[item.resource_measurements.sampling_quality||""]||"legacy summary without quality metadata"}{item.resource_measurements.sample_success_rate_percent==null?"":" · "+item.resource_measurements.sample_success_rate_percent+"% probe success"}</small>{item.resource_measurements.metric_sample_counts&&<small>Metric coverage: GPU VRAM {item.resource_measurements.metric_sample_counts.gpu_memory_used_mib??0}/{item.resource_measurements.sample_count} · RAM {item.resource_measurements.metric_sample_counts.ram_used_mib??0}/{item.resource_measurements.sample_count} · GPU utilization {item.resource_measurements.metric_sample_counts.gpu_utilization_percent??0}/{item.resource_measurements.sample_count} · CPU utilization {item.resource_measurements.metric_sample_counts.cpu_utilization_percent??0}/{item.resource_measurements.sample_count}</small>}<small>Scheduler estimate at admission: {(()=>{const decision=decisions.find(record=>record.job_id===item.job_id&&record.decision!=="expired");return decision?("VRAM "+(decision.resource_estimates.estimated_vram_mib==null?"unknown":mib(Number(decision.resource_estimates.estimated_vram_mib)))+" · RAM "+(decision.resource_estimates.estimated_ram_mib==null?"unknown":mib(Number(decision.resource_estimates.estimated_ram_mib)))):"No retained admission decision";})()} · Host peaks below include concurrent workloads and are not process-attributed.</small><small>Peak VRAM {item.resource_measurements.peaks.gpu_memory_used_mib==null?"unknown":mib(item.resource_measurements.peaks.gpu_memory_used_mib)} · Peak RAM {item.resource_measurements.peaks.ram_used_mib==null?"unknown":mib(item.resource_measurements.peaks.ram_used_mib)} · GPU {item.resource_measurements.peaks.gpu_utilization_percent==null?"unknown":fmt(item.resource_measurements.peaks.gpu_utilization_percent,0)+"%"} · CPU {item.resource_measurements.peaks.cpu_utilization_percent==null?"unknown":fmt(item.resource_measurements.peaks.cpu_utilization_percent,0)+"%"}</small><small>{item.resource_measurements.attribution}</small>{item.resource_measurements.process_memory_attribution&&<small>Process-group RAM (summed RSS): {item.resource_measurements.process_memory_attribution.peak_memory_used_mib==null?"unknown":mib(item.resource_measurements.process_memory_attribution.peak_memory_used_mib)} · {item.resource_measurements.process_memory_attribution.sample_count} complete samples · peak {item.resource_measurements.process_memory_attribution.peak_process_count==null?"unknown":item.resource_measurements.process_memory_attribution.peak_process_count+" processes"}. RSS may double-count shared pages; detached children and incomplete procfs samples are excluded. Host RAM remains shown separately above.</small>}{item.resource_measurements.process_cpu_attribution&&<small>Process-group CPU: {item.resource_measurements.process_cpu_attribution.peak_cpu_percent_of_host_capacity==null?"unknown":fmt(item.resource_measurements.process_cpu_attribution.peak_cpu_percent_of_host_capacity,1)+"% of total host CPU capacity"} · {item.resource_measurements.process_cpu_attribution.peak_core_equivalents==null?"unknown":fmt(item.resource_measurements.process_cpu_attribution.peak_core_equivalents,2)+" CPU cores"} · {item.resource_measurements.process_cpu_attribution.sample_count} measured samples. Tick deltas are normalized by logical CPU count; short-lived or detached children may be undercounted. Host CPU remains shown separately above.</small>}{item.resource_measurements.gpu_process_attribution&&<small>GPU memory attributed to Evo-owned process group: {item.resource_measurements.gpu_process_attribution.peak_memory_used_mib==null?"unknown":mib(item.resource_measurements.gpu_process_attribution.peak_memory_used_mib)} · {item.resource_measurements.gpu_process_attribution.sample_count} attributable samples · peak {item.resource_measurements.gpu_process_attribution.peak_process_count==null?"unknown":item.resource_measurements.gpu_process_attribution.peak_process_count+" NVIDIA processes"}. Only NVIDIA PIDs verified in the same owned process group are counted; detached children may be missed. RAM, CPU, GPU utilization, temperature, and power remain host-wide.</small>}<small>Short runs may have too few samples; concurrent workloads contribute to host-wide peaks.</small></div>}
       {item.status==="launch_uncertain"&&<p className="failed-note">Launch outcome unknown: Evo restarted after requesting this subprocess but before recording its PID. Evo did not terminate or retry it. Inspect the process manually before retrying.</p>}
       {item.error&&<p className="failed-note">{item.error}</p>}
       {item.stdout&&<details><summary>Standard output</summary><pre>{item.stdout}</pre></details>}
       {item.stderr&&<details><summary>Standard error</summary><pre>{item.stderr}</pre></details>}
     </article>)}{!executions.length&&<div className="empty-state">No Evo-managed commands have been executed.</div>}</div>
+  </section>;
+}
+
+type RuntimeProfile = {
+  id:string;name:string;model:string;model_file:string;runtime:string;
+  executable_path:string;allowed_arguments:string[];
+  context_size:number|null;layers:number|null;kv_heads:number|null;head_dim:number|null;
+  key_bytes:number;value_bytes:number;resident_vram_mib:number|null;estimated_ram_mib:number|null;estimated_cpu_cores:number|null;
+  gpu_layers:string;kv_cache_k:string;kv_cache_v:string;
+  batch_size:number|null;ubatch_size:number|null;readiness_probe_port:number|null;notes:string;
+  kv_cache_placement:"gpu"|"host";
+};
+type GgufInspection = {
+  format:string; version:number; tensor_count:number; file_size_bytes:number;
+  parameter_count:number; tensor_payload_bytes:number; tensor_payload_complete:boolean;
+  tensor_payload_parameter_coverage_percent:number|null; unsupported_tensor_types:string[];
+  tensor_types:{type:string;tensor_count:number;parameter_count:number;payload_bytes:number|null;parameter_share_percent:number|null}[];
+  architecture:string; layers:number|null; kv_heads:number|null; head_dim:number|null;
+  trained_context_length:number|null; metadata_bytes_read:number; alignment_bytes:number;
+  tensor_data_offset_bytes:number|null; tensor_data_section_bytes:number|null; source:string; limitations:string[];
+};
+type RuntimeProfileEstimate = {
+  profile: {id:string;name:string;model:string;runtime:string;kv_cache_placement:"gpu"|"host"};
+  estimate: {model_file_mib:number|null;model_weights_mib:number|null;kv_cache_mib_estimate:number|null;kv_cache_method:string;kv_cache_placement:"gpu"|"host";gpu_kv_demand_mib:number|null;host_kv_demand_mib:number|null;estimated_vram_mib:number|null;estimated_ram_mib:number|null;vram_free_mib:number|null;ram_free_mib:number|null;fit_assessment:string;fit_assessment_reason:string;warnings:string[]};
+  admission_estimate: {estimated_vram_mib:number|null;estimated_ram_mib:number|null;estimated_cpu_cores:number|null;resource_estimates_complete:boolean;ready_for_cpu_admission:boolean;basis:string};
+  telemetry_error: string|null; assessment: string; limitations: string[];
+};
+const KV_CACHE_BLOCK_LAYOUTS: Record<string, [number, number]> = {
+  f32:[1,4], f16:[1,2], bf16:[1,2], f8_e4m3:[1,1],
+  q8_0:[32,34], q4_0:[32,18], q4_1:[32,20], q5_0:[32,22], q5_1:[32,24], iq4_nl:[32,18],
+};
+function kvCacheBytesPerHead(type:string,headDim:number,fallbackBytes:number):number|null {
+  const label=type.trim().toLowerCase();
+  const layout=label?KV_CACHE_BLOCK_LAYOUTS[label]:undefined;
+  if(label&&!layout)return headDim*fallbackBytes;
+  if(!layout)return headDim*fallbackBytes;
+  if(headDim%layout[0]!==0)return null;
+  return headDim/layout[0]*layout[1];
+}
+const optionalNumber = (value: string): number | null => value.trim() ? Number(value) : null;
+
+function RuntimeProfilesPanel() {
+  const [profiles,setProfiles]=useState<RuntimeProfile[]>([]);
+  const [selectedId,setSelectedId]=useState("");
+  const [form,setForm]=useState({
+    name:"",model:"",model_file:"",runtime:"llama.cpp",executable_path:"",allowed_arguments:"",context_size:"",layers:"",
+    kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",
+    kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",readiness_probe_port:"",notes:"",
+    kv_cache_placement:"gpu",
+  });
+  const [estimate,setEstimate]=useState<RuntimeProfileEstimate|null>(null);
+  const [inspection,setInspection]=useState<GgufInspection|null>(null);
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const refresh=useCallback(async()=>{
+    try {
+      const items=await api<RuntimeProfile[]>("/hardware/profiles");
+      setProfiles(items);
+      if(selectedId&&!items.some(item=>item.id===selectedId))setSelectedId("");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+  },[selectedId]);
+  useEffect(()=>{void refresh();},[refresh]);
+  function selectProfile(id:string) {
+    setSelectedId(id);setEstimate(null);setInspection(null);setError("");
+    const profile=profiles.find(item=>item.id===id);
+    if(!profile){setForm({name:"",model:"",model_file:"",runtime:"llama.cpp",executable_path:"",allowed_arguments:"",context_size:"",layers:"",
+      kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",
+      kv_cache_k:"",kv_cache_v:"",batch_size:"",ubatch_size:"",readiness_probe_port:"",notes:"",
+      kv_cache_placement:"gpu"});return;}
+    setForm({
+      name:profile.name,model:profile.model,model_file:profile.model_file,runtime:profile.runtime,
+      executable_path:profile.executable_path||"",allowed_arguments:(profile.allowed_arguments||[]).join("\n"),
+      context_size:profile.context_size==null?"":String(profile.context_size),
+      layers:profile.layers==null?"":String(profile.layers),kv_heads:profile.kv_heads==null?"":String(profile.kv_heads),
+      head_dim:profile.head_dim==null?"":String(profile.head_dim),key_bytes:String(profile.key_bytes),
+      value_bytes:String(profile.value_bytes),resident_vram_mib:profile.resident_vram_mib==null?"":String(profile.resident_vram_mib),
+      estimated_ram_mib:profile.estimated_ram_mib==null?"":String(profile.estimated_ram_mib),
+      estimated_cpu_cores:profile.estimated_cpu_cores==null?"":String(profile.estimated_cpu_cores),
+      gpu_layers:profile.gpu_layers,kv_cache_k:profile.kv_cache_k,
+      kv_cache_v:profile.kv_cache_v,batch_size:profile.batch_size==null?"":String(profile.batch_size),
+      ubatch_size:profile.ubatch_size==null?"":String(profile.ubatch_size),readiness_probe_port:profile.readiness_probe_port==null?"":String(profile.readiness_probe_port),notes:profile.notes,
+      kv_cache_placement:profile.kv_cache_placement||"gpu",
+    });
+  }
+  function update<K extends keyof typeof form>(key:K,value:string) {
+    setForm(current=>({...current,[key]:value}));setEstimate(null);setInspection(null);
+  }
+  async function save(event:FormEvent) {
+    event.preventDefault();if(busy||!form.name.trim())return;
+    const payload={
+      name:form.name.trim(),model:form.model,model_file:form.model_file,runtime:form.runtime,
+      executable_path:form.executable_path,allowed_arguments:form.allowed_arguments.split(/\r?\n/).filter(item=>item.length>0),
+      context_size:optionalNumber(form.context_size),layers:optionalNumber(form.layers),
+      kv_heads:optionalNumber(form.kv_heads),head_dim:optionalNumber(form.head_dim),
+      key_bytes:Number(form.key_bytes),value_bytes:Number(form.value_bytes),
+      resident_vram_mib:optionalNumber(form.resident_vram_mib),estimated_ram_mib:optionalNumber(form.estimated_ram_mib),
+      estimated_cpu_cores:optionalNumber(form.estimated_cpu_cores),gpu_layers:form.gpu_layers,
+      kv_cache_k:form.kv_cache_k,kv_cache_v:form.kv_cache_v,batch_size:optionalNumber(form.batch_size),
+      ubatch_size:optionalNumber(form.ubatch_size),readiness_probe_port:optionalNumber(form.readiness_probe_port),notes:form.notes,
+      kv_cache_placement:form.kv_cache_placement,
+    };
+    if(Object.values(payload).some(value=>typeof value==="number"&&!Number.isFinite(value))) {
+      setError("Numeric profile fields must contain valid numbers.");return;
+    }
+    setBusy(true);setError("");
+    try {
+      const saved=await api<RuntimeProfile>(selectedId?"/hardware/profiles/"+encodeURIComponent(selectedId):"/hardware/profiles",
+        {...json(payload),method:selectedId?"PUT":"POST"});
+      await refresh();setSelectedId(saved.id);setEstimate(null);setInspection(null);
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  async function runEstimate() {
+    if(!selectedId||busy)return;
+    setBusy(true);setError("");
+    try {setEstimate(await api<RuntimeProfileEstimate>("/hardware/profiles/"+encodeURIComponent(selectedId)+"/estimate"));}
+    catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  async function inspectModel() {
+    if(!selectedId||busy)return;
+    setBusy(true);setError("");setInspection(null);
+    try {setInspection(await api<GgufInspection>("/hardware/profiles/"+encodeURIComponent(selectedId)+"/inspect"));}
+    catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  function applyInspection() {
+    if(!inspection)return;
+    setForm(current=>({...current,
+      model:current.model.trim()||inspection.architecture,
+      layers:inspection.layers==null?current.layers:String(inspection.layers),
+      kv_heads:inspection.kv_heads==null?current.kv_heads:String(inspection.kv_heads),
+      head_dim:inspection.head_dim==null?current.head_dim:String(inspection.head_dim),
+    }));
+    setEstimate(null);
+  }
+  const numeric=(key:keyof typeof form,label:string,step="1")=><label>{label}<input type="number" min="1" step={step} value={form[key]} disabled={busy} onChange={event=>update(key,event.target.value)}/></label>;
+  const projectionInputs=[form.layers,form.kv_heads,form.head_dim,form.key_bytes,form.value_bytes].map(value=>Number(value));
+  const keyHeadBytes=kvCacheBytesPerHead(form.kv_cache_k,projectionInputs[2],projectionInputs[3]);
+  const valueHeadBytes=kvCacheBytesPerHead(form.kv_cache_v,projectionInputs[2],projectionInputs[4]);
+  const projectionIssue=keyHeadBytes===null?("K cache "+form.kv_cache_k+" requires a head dimension divisible by "+KV_CACHE_BLOCK_LAYOUTS[form.kv_cache_k.trim().toLowerCase()][0]+"."):valueHeadBytes===null?("V cache "+form.kv_cache_v+" requires a head dimension divisible by "+KV_CACHE_BLOCK_LAYOUTS[form.kv_cache_v.trim().toLowerCase()][0]+"."):"";
+  const projectionValid=projectionInputs.every(value=>Number.isSafeInteger(value)&&value>0)&&keyHeadBytes!==null&&valueHeadBytes!==null&&Number.isSafeInteger(keyHeadBytes+valueHeadBytes);
+  const projectionContexts=[8192,16384,32768,65536,102400,131072];
+  const currentContext=Number(form.context_size);
+  if(Number.isSafeInteger(currentContext)&&currentContext>0&&!projectionContexts.includes(currentContext))projectionContexts.push(currentContext);
+  const residentVramMib=Number(form.resident_vram_mib);
+  const residentVramValid=form.resident_vram_mib.trim()!==""&&Number.isSafeInteger(residentVramMib)&&residentVramMib>=0;
+  const kvProjections=projectionValid?projectionContexts.sort((a,b)=>a-b).map(context=>{
+    const bytes=BigInt(context)*BigInt(projectionInputs[0])*BigInt(projectionInputs[1])*BigInt(keyHeadBytes!+valueHeadBytes!);
+    const mibValue=Number(bytes)/1048576*1.15;
+    const kvMib=Number.isFinite(mibValue)?mibValue:null;
+    let combinedMib: number|null = residentVramValid ? residentVramMib : null;
+    if (form.kv_cache_placement === "gpu" && kvMib != null && residentVramValid) combinedMib = residentVramMib + kvMib;
+    return {context,kvMib,combinedMib:Number.isFinite(combinedMib)?combinedMib:null};
+  }):[];
+  const budget=(key:"resident_vram_mib"|"estimated_ram_mib",label:string)=><label>{label}<input type="number" min="0" max="1000000" step="1" value={form[key]} disabled={busy} onChange={event=>update(key,event.target.value)} placeholder="Required for admission"/></label>;
+  return <section className="workspace-panel">
+    <div className="panel-toolbar"><div><h2>Runtime profiles</h2><p>Save model architecture and explicit memory budgets so resource estimates can be reused by the scheduler.</p></div><span className="run-status">ADVISORY ONLY</span></div>
+    {error&&<div className="workspace-error" role="alert">{error}</div>}
+    <div className="inline-actions">
+      <label>Saved profile<select value={selectedId} disabled={busy} onChange={event=>selectProfile(event.target.value)}><option value="">New profile…</option>{profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.name} · {profile.model||"model unspecified"}</option>)}</select></label>
+      {selectedId&&<><button className="quiet-button" type="button" disabled={busy} onClick={inspectModel}>Inspect GGUF metadata</button><button className="quiet-button" type="button" disabled={busy} onClick={runEstimate}>Estimate current fit</button></>}
+      <button className="quiet-button" type="button" disabled={busy} onClick={()=>selectProfile("")}>New profile</button>
+    </div>
+    <form className="scheduler-form" onSubmit={save}>
+      <label>Profile name<input value={form.name} disabled={busy} onChange={event=>update("name",event.target.value)} maxLength={100} required/></label>
+      <label>Model<input value={form.model} disabled={busy} onChange={event=>update("model",event.target.value)} maxLength={200} placeholder="e.g. Qwen 27B"/></label>
+      <label>Runtime<input value={form.runtime} disabled={busy} onChange={event=>update("runtime",event.target.value)} maxLength={100} placeholder="e.g. llama.cpp"/></label>
+      <label>Approved executable path<input value={form.executable_path} disabled={busy} onChange={event=>update("executable_path",event.target.value)} maxLength={4096} placeholder="/usr/bin/llama-server"/></label>
+      <label className="scheduler-command">Exact allowed arguments (one argv item per line)<textarea value={form.allowed_arguments} disabled={busy} onChange={event=>update("allowed_arguments",event.target.value)} rows={4} maxLength={32768} placeholder={"--model\n/path/to/model.gguf\n--port\n19000"}/></label>
+      <small>Managed launch proposals use only this saved executable and exact argument list. Each line is one argument; no shell expansion or interpolation occurs. Review the profile revision before approving a launch.</small>
+      <label>Model file path<input value={form.model_file} disabled={busy} onChange={event=>update("model_file",event.target.value)} maxLength={1000} placeholder="Optional local model path"/></label>
+      {numeric("context_size","Context tokens")}
+      {numeric("layers","Model layers")}
+      {numeric("kv_heads","KV heads")}
+      {numeric("head_dim","Head dimension")}
+      {numeric("key_bytes","KV key fallback bytes per element")}
+      {numeric("value_bytes","KV value fallback bytes per element")}
+      {budget("resident_vram_mib","Estimated resident model VRAM (MiB, excluding KV cache)")}
+      {budget("estimated_ram_mib","Estimated base host RAM (MiB, excluding KV cache)")}
+      <label>Estimated CPU demand (core equivalents)<input type="number" min="0" max="256" step="0.1" value={form.estimated_cpu_cores} disabled={busy} onChange={event=>update("estimated_cpu_cores",event.target.value)} placeholder="Optional; reused by scheduler"/></label>
+      <label>GPU layers<input value={form.gpu_layers} disabled={busy} onChange={event=>update("gpu_layers",event.target.value)} maxLength={40} placeholder="e.g. all or 40"/></label>
+      <label>KV cache K type<input value={form.kv_cache_k} disabled={busy} onChange={event=>update("kv_cache_k",event.target.value)} maxLength={40} placeholder="e.g. q8_0 or f16"/></label>
+      <label>KV cache V type<input value={form.kv_cache_v} disabled={busy} onChange={event=>update("kv_cache_v",event.target.value)} maxLength={40} placeholder="e.g. q8_0 or f16"/></label>
+      <label>KV cache placement<select value={form.kv_cache_placement} disabled={busy} onChange={event=>update("kv_cache_placement",event.target.value)}><option value="gpu">GPU-resident KV cache (default)</option><option value="host">Host-resident KV cache (--no-kv-offload; increases host RAM demand)</option></select></label>
+      <small>GPU placement counts the KV cache toward VRAM admission. Host placement keeps the KV cache out of GPU VRAM (llama.cpp --no-kv-offload) so it does not count toward GPU admission; instead it increases host RAM demand by the KV-cache size. Host placement is only supported for llama.cpp and requires the approved arguments to include exactly --no-kv-offload. Evo validates this contract on save and again when you review a launch proposal. No launch arguments are rewritten automatically.</small>
+      <small>Known llama.cpp cache types use their actual quantization-block overhead in projections. Unknown labels fall back to the configured bytes per element. Storage estimates do not guarantee backend/kernel support for a K/V combination.</small>
+      {projectionIssue&&<small className="workspace-error">{projectionIssue}</small>}
+      {numeric("batch_size","Batch size")}
+      {numeric("ubatch_size","Micro-batch size")}
+      <label>Optional llama.cpp readiness port<input type="number" min="1" max="65535" step="1" value={form.readiness_probe_port} disabled={busy} onChange={event=>update("readiness_probe_port",event.target.value)} placeholder="Blank = process-only startup check"/></label>
+      <small>When configured, Evo requires the approved executable to be llama-server with exactly --host 127.0.0.1 and the matching --port. It polls the fixed /health endpoint for up to 60 seconds; no arbitrary host, path, or shell probe is accepted.</small>
+      <label className="scheduler-command">Notes<textarea value={form.notes} disabled={busy} onChange={event=>update("notes",event.target.value)} rows={2} maxLength={4000}/></label>
+      <div className="inline-actions"><button type="submit" disabled={busy||!form.name.trim()}>{busy?"Saving…":selectedId?"Save profile":"Save new profile"}</button></div>
+    </form>
+    {inspection&&<div className="budget-recommendation">
+      <strong>GGUF metadata found: {inspection.architecture} · version {inspection.version}</strong>
+      <span>Layers: {inspection.layers??"unknown"} · KV heads: {inspection.kv_heads??"unknown"} · Head dimension: {inspection.head_dim??"unknown"}</span>
+      <small>Trained context length: {inspection.trained_context_length??"not present"} · {inspection.tensor_count.toLocaleString()} tensors · {(inspection.file_size_bytes/1073741824).toFixed(2)} GiB file · {(inspection.parameter_count/1e9).toFixed(2)}B parameters · {inspection.metadata_bytes_read.toLocaleString()} header bytes read · {inspection.alignment_bytes}-byte alignment · tensor data starts {inspection.tensor_data_offset_bytes==null?"not present":("at byte "+inspection.tensor_data_offset_bytes.toLocaleString())} · data section {inspection.tensor_data_section_bytes==null?"—":(inspection.tensor_data_section_bytes/1048576).toFixed(1)+" MiB"}</small>
+      <small>Tensor type mix (parameter share): {inspection.tensor_types.map(item=>item.type+" "+(item.parameter_share_percent??0).toFixed(1)+"%").join(" · ")||"unavailable"}</small>
+      <small>{inspection.tensor_payload_complete?"Calculated GGUF tensor payload":"Known GGUF tensor payload (partial)"}: {(inspection.tensor_payload_bytes/1048576).toFixed(1)} MiB · {inspection.tensor_payload_parameter_coverage_percent==null?"coverage unknown":inspection.tensor_payload_parameter_coverage_percent.toFixed(1)+"% of parameters covered"}</small>
+      {inspection.unsupported_tensor_types.length>0&&<small>Unestimated tensor encodings or block shapes: {inspection.unsupported_tensor_types.join(", ")}</small>}
+      <details className="tensor-breakdown">
+        <summary>Per-encoding tensor storage (largest 16 groups)</summary>
+        <div className="process-table">
+          {inspection.tensor_types.map(item=><div className="process-row" key={item.type}>
+            <strong>{item.type}</strong>
+            <span>{item.tensor_count.toLocaleString()} tensors · {(item.parameter_count/1e9).toFixed(3)}B parameters · {(item.parameter_share_percent??0).toFixed(1)}% of parameters</span>
+            <span>{item.payload_bytes==null?"Payload unestimated":(item.payload_bytes/1048576).toFixed(1)+" MiB calculated"}</span>
+          </div>)}
+        </div>
+        <small>Groups are ordered by parameter count. A group's payload is shown only when every tensor in that encoding group has a supported, block-aligned layout. The list is limited to the 16 largest groups.</small>
+      </details>
+      <small>Tensor payload bytes account for supported GGML block layouts only; unknown/new encodings are left unestimated. This excludes alignment padding, metadata, runtime overhead, and GPU offload, so it is not a resident-VRAM estimate. These are suggestions only. Applying them updates the editor; save the profile to persist. Active context size and KV cache types are never inferred.</small>
+      <button type="button" className="quiet-button" disabled={busy} onClick={applyInspection}>Apply detected architecture to editor</button>
+      {inspection.limitations.map((item,index)=><small key={index}>{item}</small>)}
+    </div>}
+    {kvProjections.length>0&&<div className="budget-recommendation">
+      <strong>KV cache context planner</strong>
+      <span>Estimated cache allocation at common context lengths, using recognized K/V block layouts or the configured bytes-per-element fallback.</span>
+      <div className="process-table">
+        <div className="process-row process-header"><span>Context</span><span>KV cache</span><span>Profile VRAM budget{form.kv_cache_placement==="host"?" (KV to host RAM)":" + KV"}</span></div>
+        {kvProjections.map(item=><div className="process-row" key={item.context}>
+          <strong>{item.context.toLocaleString()} tokens{item.context===currentContext?" · current":""}</strong>
+          <span>{item.kvMib==null?"Outside numeric range":mib(item.kvMib)}</span>
+          <span>{item.combinedMib==null?"Set resident VRAM budget":mib(item.combinedMib)}</span>
+        </div>)}
+      </div>
+      <small>KV cache uses the existing 15% safety margin. Recognized llama.cpp cache types include quantization-block overhead; unrecognized labels use the configured bytes-per-element fallback. “Profile budget + KV” adds the user-entered resident model VRAM estimate (excluding KV) to that projection; it is a planning sum, not a measured allocation or fit guarantee. Runtime buffers, CUDA allocations, fragmentation, and offload effects are excluded. Context lengths above the model's trained context may not be usable.</small>
+    </div>}
+    {estimate&&<div className="budget-recommendation">
+      <strong>Memory fit assessment: {estimate.assessment==="fits_estimates"?"Fits configured memory estimates":estimate.assessment==="insufficient_headroom"?"Insufficient memory headroom":"Unknown"}</strong>
+      <small>{estimate.estimate.fit_assessment_reason}</small>
+      <span>KV cache estimate: {mib(estimate.estimate.kv_cache_mib_estimate)} · Model file: {mib(estimate.estimate.model_file_mib)}</span>
+      <span>KV cache placement: {estimate.estimate.kv_cache_placement||"unknown"} · GPU KV demand: {mib(estimate.estimate.gpu_kv_demand_mib)} · host KV demand: {mib(estimate.estimate.host_kv_demand_mib)}</span>
+      <small>Observed free VRAM: {mib(estimate.estimate.vram_free_mib)} · Available RAM: {mib(estimate.estimate.ram_free_mib)}</small>
+      <small>{estimate.estimate.kv_cache_method}</small>
+      <small>Admission estimate: VRAM {mib(estimate.admission_estimate.estimated_vram_mib)} · RAM {mib(estimate.admission_estimate.estimated_ram_mib)} · CPU {estimate.admission_estimate.estimated_cpu_cores==null?"not budgeted":estimate.admission_estimate.estimated_cpu_cores+" cores"} · {estimate.admission_estimate.resource_estimates_complete?"GPU estimate complete":"GPU admission unknown"} · {estimate.admission_estimate.ready_for_cpu_admission?"RAM estimate available for CPU-only work":"RAM estimate missing"}</small>
+      <small>{estimate.admission_estimate.basis}</small>
+      {estimate.telemetry_error&&<small>Telemetry warning: {estimate.telemetry_error}</small>}
+      {[...estimate.estimate.warnings,...estimate.limitations].map((warning,index)=><small key={index}>{warning}</small>)}
+      <small>A positive result means the supplied estimates fit the current snapshot after protected reserves; it is not a launch guarantee. Unknown means Evo lacks enough validated information to claim that the profile fits. No runtime is started or changed.</small>
+    </div>}
+    {!profiles.length&&<div className="empty-state">No saved runtime profiles. Add architecture details to enable KV-cache estimates.</div>}
+  </section>;
+}
+
+type ManagedRuntimeMeasurementSummary = {
+  scope?: string;
+  sample_count?: number;
+  sample_errors?: number;
+  sampling_quality?: string;
+  first_sampled_at?: string | null;
+  last_sampled_at?: string | null;
+  peaks?: Record<string, number | null>;
+  gpu_process_attribution?: {sample_count?:number;peak_memory_used_mib?:number|null;status_counts?:Record<string,number>;limitations?:string[]};
+  process_memory_attribution?: {sample_count?:number;peak_memory_used_mib?:number|null;status_counts?:Record<string,number>;limitations?:string[]};
+  process_cpu_attribution?: {sample_count?:number;peak_cpu_percent_of_host_capacity?:number|null;peak_core_equivalents?:number|null;status_counts?:Record<string,number>;limitations?:string[]};
+  limitations?: string[];
+};
+type ManagedRuntimeRecord = {id:string;name:string;command:string;status:string;pid:number|null;updated_at:string;error:string;readiness_status:string;readiness_checked_at:string|null;readiness_probe:{type:string;port:number}|Record<string,never>;resource_measurements?:ManagedRuntimeMeasurementSummary};
+type ManagedRuntimeList = {items:ManagedRuntimeRecord[];resource_reservations:Array<{runtime_id:string;estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null}>};
+type ManagedRuntimeProposal = {proposal_id:string;expires_at:string;name:string;command:string;executable_path:string;arguments:string[];working_directory:string;profile:{name:string;model:string;runtime:string;kv_cache_placement:"gpu"|"host"};resource_estimates:{estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null};kv_cache_estimate_mib:number;readiness_probe:{type:string;port:number}|null;limitations:string[]};
+function ManagedRuntimePanel() {
+  const [profiles,setProfiles]=useState<RuntimeProfile[]>([]);
+  const [data,setData]=useState<ManagedRuntimeList|null>(null);
+  const [name,setName]=useState("");
+  const [profileId,setProfileId]=useState("");
+  const [workingDirectory,setWorkingDirectory]=useState("");
+   const [proposal,setProposal]=useState<ManagedRuntimeProposal|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const refresh=useCallback(async()=>{
+    try {
+      const [managed,saved]=await Promise.all([
+        api<ManagedRuntimeList>("/hardware/managed-runtimes"),
+        api<RuntimeProfile[]>("/hardware/profiles"),
+      ]);
+      setData(managed);setProfiles(saved);
+      if(!profileId&&saved.length)setProfileId(saved[0].id);
+      setError("");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+  },[profileId]);
+  useEffect(()=>{void refresh();const id=window.setInterval(()=>void refresh(),5000);return()=>window.clearInterval(id);},[refresh]);
+  async function propose(event:FormEvent) {
+    event.preventDefault();
+    if(busy)return;
+    const selectedProfile=profiles.find(item=>item.id===profileId);
+    if(!selectedProfile?.executable_path){setError("Configure an approved executable and exact arguments in the selected runtime profile first.");return;}
+    setBusy(true);setError("");setProposal(null);
+    try {
+      const result=await api<ManagedRuntimeProposal>("/hardware/managed-runtimes/proposals",json({
+        name,working_directory:workingDirectory,profile_id:profileId,
+      }));
+      setProposal(result);
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  async function confirmProposal(approved:boolean) {
+    if(!proposal||busy)return;
+    if(approved&&!window.confirm(
+      "Start this Evo-managed runtime?\n\n"+proposal.name+" · "+proposal.command+
+      "\nVRAM estimate: "+mib(proposal.resource_estimates.estimated_vram_mib)+
+      "\nRAM estimate: "+mib(proposal.resource_estimates.estimated_ram_mib)+
+      "\nExecutable: "+proposal.executable_path+"\nArguments: "+(proposal.arguments.length?proposal.arguments.join(" · "):"(none)")+
+      (proposal.readiness_probe?"\nReadiness: HTTP GET http://127.0.0.1:"+proposal.readiness_probe.port+"/health (60-second deadline)":"\nReadiness: not configured; process survival only")+
+      "\n\nEvo will create and own a dedicated process group. The workload cannot create a new session/process group. It will not attach to an existing server."
+    ))return;
+    setBusy(true);setError("");
+    try {
+      await api("/hardware/managed-runtimes/confirm",json({proposal_id:proposal.proposal_id,approved}));
+      setProposal(null);await refresh();
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  async function stopRuntime(runtime:ManagedRuntimeRecord) {
+    if(!window.confirm("Stop Evo-managed runtime '"+runtime.name+"' and its verified process group?"))return;
+    setBusy(true);setError("");
+    try {await api("/hardware/managed-runtimes/"+encodeURIComponent(runtime.id)+"/stop",json({}));await refresh();}
+    catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  async function recover() {
+    setBusy(true);setError("");
+    try {await api("/hardware/managed-runtimes/recover",json({}));await refresh();}
+    catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  const reservations=new Map<string, ManagedRuntimeList["resource_reservations"][number]>((data?.resource_reservations||[]).map(item=>[item.runtime_id,item] as const));
+  const selectedProfile=profiles.find(item=>item.id===profileId);
+  return <section className="workspace-panel">
+    <div className="panel-toolbar"><div><h2>Evo-managed inference runtimes</h2><p>Launch, monitor, and stop only processes created and owned by Evo.</p></div><span className="run-status">EXPLICIT APPROVAL</span></div>
+    <p className="policy-copy">This is separate from the active provider endpoint above. Externally started servers remain read-only and are never adopted or stopped here. A launch proposal does not start anything; confirmation rechecks resource admission using fresh telemetry.</p>
+    {error&&<div className="workspace-error" role="alert">{error}</div>}
+    <form className="scheduler-form" onSubmit={propose}>
+      <label>Runtime name<input value={name} onChange={e=>setName(e.target.value)} maxLength={120} required placeholder="e.g. Local Qwen server"/></label>
+      <label>Resource profile<select value={profileId} onChange={e=>setProfileId(e.target.value)} required><option value="">Select a saved profile</option>{profiles.map(item=><option key={item.id} value={item.id}>{item.name} · {item.model||"model unspecified"}</option>)}</select></label>
+      <label>Working directory<input value={workingDirectory} onChange={e=>setWorkingDirectory(e.target.value)} required placeholder="/absolute/path/to/model-or-runtime"/></label>
+      {selectedProfile&&<div className="budget-recommendation"><strong>Profile-bound launch policy</strong><small>Executable: {selectedProfile.executable_path||"Not configured"}</small><small>Exact arguments: {(selectedProfile.allowed_arguments||[]).length?(selectedProfile.allowed_arguments||[]).join(" · "):"(none)"}</small></div>}
+      <small>The launch proposal uses only the executable and exact argument list saved in this profile. No caller-supplied executable or argument override is accepted.</small>
+      <div className="inline-actions"><button className="quiet-button" type="submit" disabled={busy||!name.trim()||!profileId||!workingDirectory.trim()||!selectedProfile?.executable_path}>{busy?"Working…":"Review launch proposal"}</button><button className="quiet-button" type="button" disabled={busy} onClick={()=>void recover()}>Check recovery state</button><button className="quiet-button" type="button" disabled={busy} onClick={()=>void refresh()}>Refresh</button></div>
+    </form>
+    {proposal&&<div className="budget-recommendation">
+      <strong>Review before starting: {proposal.name}</strong>
+      <span>{proposal.profile.name} · {proposal.profile.model} · {proposal.command}</span>
+      <span>VRAM reservation: {mib(proposal.resource_estimates.estimated_vram_mib)} · RAM reservation: {mib(proposal.resource_estimates.estimated_ram_mib)} · KV cache: {mib(proposal.kv_cache_estimate_mib)}</span>
+      <small>Executable: {proposal.executable_path}</small>
+      <small>Exact arguments: {proposal.arguments.length?proposal.arguments.join(" · "):"(none)"}</small>
+      <small>Readiness: {proposal.readiness_probe?"Loopback /health on port "+proposal.readiness_probe.port+" · bounded 60-second startup deadline":"Not configured · process survival only"}</small>
+      <small>Working directory: {proposal.working_directory}</small>
+      <small>Proposal expires {new Date(proposal.expires_at).toLocaleTimeString()}. Fresh resource admission is checked again on confirmation.</small>
+      {proposal.limitations.map((item,index)=><small key={index}>{item}</small>)}
+      <div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void confirmProposal(true)}>Approve and start</button><button className="quiet-button danger" disabled={busy} onClick={()=>void confirmProposal(false)}>Decline</button></div>
+    </div>}
+    <div className="scheduler-jobs">{(data?.items||[]).map(runtime=>{
+      const reservation=reservations.get(runtime.id);
+      return <article className="scheduler-job" key={runtime.id}>
+        <div className="record-top"><span className={"run-status "+runtime.status}>{runtime.status.replaceAll("_"," ")}</span><span>{runtime.command}</span><span>Updated {new Date(runtime.updated_at).toLocaleTimeString()}</span></div>
+        <small>Application readiness: {runtime.readiness_status==="ready"?"Ready (startup probe passed)":runtime.readiness_status==="checking"?"Checking startup health":runtime.readiness_status==="failed"?"Startup probe failed": "Not configured · process survival only"}{runtime.readiness_checked_at?" · checked "+new Date(runtime.readiness_checked_at).toLocaleTimeString():""}</small>
+        <strong>{runtime.name}</strong>
+        {reservation&&<small>Durable reservation · VRAM {mib(reservation.estimated_vram_mib)} · RAM {mib(reservation.estimated_ram_mib)} · CPU {reservation.estimated_cpu_cores==null?"not budgeted":reservation.estimated_cpu_cores+" cores"}</small>}
+        {runtime.resource_measurements&&runtime.resource_measurements.sample_count!=null&&runtime.resource_measurements.sample_count>0&&<div className="budget-recommendation">
+          <strong>Observed resource summary</strong>
+          <small>{runtime.resource_measurements.sample_count} samples · {runtime.resource_measurements.sampling_quality||"quality unknown"} · {runtime.resource_measurements.first_sampled_at?new Date(runtime.resource_measurements.first_sampled_at).toLocaleString():"start unknown"} to {runtime.resource_measurements.last_sampled_at?new Date(runtime.resource_measurements.last_sampled_at).toLocaleString():"end unknown"}</small>
+          <small>Host-wide peaks (not attributable to this runtime): GPU VRAM {runtime.resource_measurements.peaks?.gpu_memory_used_mib==null?"unknown":mib(runtime.resource_measurements.peaks.gpu_memory_used_mib)} · RAM {runtime.resource_measurements.peaks?.ram_used_mib==null?"unknown":mib(runtime.resource_measurements.peaks.ram_used_mib)} · GPU {runtime.resource_measurements.peaks?.gpu_utilization_percent==null?"unknown":fmt(runtime.resource_measurements.peaks.gpu_utilization_percent,1)+"%"} · CPU {runtime.resource_measurements.peaks?.cpu_utilization_percent==null?"unknown":fmt(runtime.resource_measurements.peaks.cpu_utilization_percent,1)+"%"}</small>
+          <small>Owned-process GPU memory peak: {runtime.resource_measurements.gpu_process_attribution?.peak_memory_used_mib==null?"unknown":mib(runtime.resource_measurements.gpu_process_attribution.peak_memory_used_mib)} ({runtime.resource_measurements.gpu_process_attribution?.sample_count??0} attributed samples)</small>
+          <small>Owned-process RSS peak: {runtime.resource_measurements.process_memory_attribution?.peak_memory_used_mib==null?"unknown":mib(runtime.resource_measurements.process_memory_attribution.peak_memory_used_mib)} · CPU peak: {runtime.resource_measurements.process_cpu_attribution?.peak_core_equivalents==null?"unknown":fmt(runtime.resource_measurements.process_cpu_attribution.peak_core_equivalents,2)+" core-equivalents"}</small>
+          <small>Attribution is limited to verified Evo-owned process-group members. Host-wide peaks include other workloads; RSS can double-count shared pages. Missing or incomplete samples remain unknown.</small>
+          {(runtime.resource_measurements.limitations||[]).map((item,index)=><small key={index}>{item}</small>)}
+        </div>}
+        {runtime.error&&<p className="failed-note">{runtime.error}</p>}
+        {["running","recovery_required","stopping","starting"].includes(runtime.status)&&<div className="inline-actions"><button className="quiet-button danger" disabled={busy} onClick={()=>void stopRuntime(runtime)}>Stop owned runtime</button></div>}
+      </article>;
+    })}{!data?.items.length&&<div className="empty-state">No Evo-managed inference runtimes. External processes are not listed as managed or controllable here.</div>}</div>
+    <small>Reservations remain held while a runtime is starting, running, stopping, or requires recovery. Evo releases capacity only after verifying that the managed process group is empty. Readiness is an opt-in startup check; it is not a continuous application-health guarantee.</small>
   </section>;
 }
 
@@ -621,14 +2095,25 @@ export function HardwareWorkspace() {
       <Metric label="GPU utilization" value={s?.gpu_utilization_percent==null?"—":fmt(s.gpu_utilization_percent,0)+"%"} detail={s?.gpu_name||"NVIDIA telemetry unavailable"} percent={s?.gpu_utilization_percent}/>
       <Metric label="VRAM in use" value={s?.gpu_memory_used_mib==null?"—":mib(s.gpu_memory_used_mib)} detail={s?.gpu_memory_total_mib==null?"No GPU detected":mib(s.gpu_memory_total_mib)+" total"} percent={s?.gpu_memory_used_percent}/>
       <Metric label="GPU temperature" value={s?.gpu_temperature_c==null?"—":fmt(s.gpu_temperature_c,0)+"°C"} detail={s?.gpu_power_w==null?"Power unavailable":fmt(s.gpu_power_w,0)+" W board draw"}/>
-      <Metric label="CPU utilization" value={s?.cpu_utilization_percent==null?"Sampling…":fmt(s.cpu_utilization_percent,0)+"%"} detail={(s?.cpu_logical_cores??"—")+" logical cores"} percent={s?.cpu_utilization_percent}/>
+      <Metric label="GPU clocks" value={s?.gpu_graphics_clock_mhz==null?"—":fmt(s.gpu_graphics_clock_mhz,0)+" MHz"} detail={"SM "+(s?.gpu_sm_clock_mhz==null?"—":fmt(s.gpu_sm_clock_mhz,0)+" MHz")+" · memory "+(s?.gpu_memory_clock_mhz==null?"—":fmt(s.gpu_memory_clock_mhz,0)+" MHz")}/>
+      <Metric label="GPU power limit" value={s?.gpu_power_limit_w==null?"—":fmt(s.gpu_power_limit_w,0)+" W"} detail={s?.gpu_clock_event_reasons||"No clock event reported"}/>
+      <Metric label="GPU fan speed" value={s?.gpu_fan_speed_percent==null?"—":fmt(s.gpu_fan_speed_percent,0)+"%"} detail="Reported fan duty cycle; unavailable on passively cooled GPUs" percent={s?.gpu_fan_speed_percent}/>
+      <Metric label="GPU memory activity" value={s?.gpu_memory_controller_utilization_percent==null?"—":fmt(s.gpu_memory_controller_utilization_percent,0)+"%"} detail="Time global memory was read or written" percent={s?.gpu_memory_controller_utilization_percent}/>
+      <Metric label="CPU utilization" value={s?.cpu_utilization_percent==null?"Sampling…":fmt(s.cpu_utilization_percent,0)+"%"} detail={(s?.cpu_logical_cores??"—")+" logical cores"}/>
+      <Metric label="CPU frequency" value={s?.cpu_frequency_avg_mhz==null?"—":fmt(s.cpu_frequency_avg_mhz,0)+" MHz"} detail={s?.cpu_frequency_max_mhz==null?"Current policy frequency unavailable":"Policy max observed "+fmt(s.cpu_frequency_max_mhz,0)+" MHz"}/>
       <Metric label="System RAM" value={s?.ram_used_mib==null?"—":mib(s.ram_used_mib)} detail={s?.ram_used_percent==null?"Memory unavailable":fmt(s.ram_used_percent,0)+"% used"} percent={s?.ram_used_percent}/>
+      <Metric label="Swap in use" value={s?.swap_used_mib==null?"—":mib(s.swap_used_mib)} detail={s?.swap_total_bytes==null?"Swap telemetry unavailable":mib(s.swap_total_bytes/1048576)+" total · "+(s.swap_available_bytes==null?"available unknown":mib(s.swap_available_bytes/1048576)+" available")} percent={s?.swap_used_percent}/>
+      <Metric label="Swap activity" value={s?.swap_in_mib_per_second==null&&s?.swap_out_mib_per_second==null?"—":"↑ "+fmt(s?.swap_in_mib_per_second,2)+" / ↓ "+fmt(s?.swap_out_mib_per_second,2)+" MiB/s"} detail="Swap-in / swap-out rates; first sample establishes baseline"/>
+      <Metric label="Memory stall (10s)" value={s?.memory_psi_some_10==null?"—":fmt(s.memory_psi_some_10,2)+"%"} detail={s?.memory_psi_full_10==null?"Full stall unavailable":"Full stall "+fmt(s.memory_psi_full_10,2)+"% · 60s some "+fmt(s.memory_psi_some_60,2)+"%"}/>
       <Metric label="Load average" value={fmt(s?.load_average_1m,2)} detail={"5m "+fmt(s?.load_average_5m,2)+" · 15m "+fmt(s?.load_average_15m,2)}/>
+      <Metric label="Probe duration" value={s?.collection_duration_seconds==null?"—":fmt(s.collection_duration_seconds*1000,0)+" ms"} detail="Complete hardware snapshot collection time"/>
     </div>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Active inference runtime</h2><p>Provider identity from Evo configuration; endpoint shown without credentials.</p></div><span className="workspace-count">{data?.runtime.provider||"—"}</span></div><div className="runtime-details"><div><small>MODEL</small><strong>{data?.runtime.model||"—"}</strong></div><div><small>ENDPOINT</small><strong>{data?.runtime.endpoint||"—"}</strong></div></div></section>
+    <ManagedRuntimePanel/>
+    <RuntimeProfilesPanel/>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Resource policy</h2><p>Observe-first guardrails. No process control is enabled in this milestone.</p></div><span className="run-status">ADVISORY ONLY</span></div><p className="policy-copy">{data?.policy.description||"Waiting for telemetry…"}</p><div className="budget-recommendation"><strong>{data?.budget.background_work==="defer"?"Defer background work":"Limited background work"}</strong><span>{data?.budget.reason||"Waiting for telemetry…"}</span><small>Free VRAM: {mib(data?.budget.vram_free_mib)} · Available RAM: {mib(data?.budget.ram_free_mib)}</small></div>{data?.warnings.length?<div className="warning-list">{data.warnings.map(w=><div className={"resource-warning "+w.level} key={w.code}><strong>{w.level.toUpperCase()}</strong><span>{w.message}</span></div>)}</div>:<div className="healthy-state">No resource pressure thresholds currently triggered.</div>}</section>
-    <WorkloadSchedulerPanel/>\n    <div className="history-grid"><HistoryLine samples={history} field="gpu_utilization_percent" label="GPU utilization"/><HistoryLine samples={history} field="gpu_memory_used_mib" label="VRAM allocation"/><HistoryLine samples={history} field="ram_used_mib" label="System RAM"/><HistoryLine samples={history} field="cpu_utilization_percent" label="CPU utilization"/><HistoryLine samples={history} field="gpu_temperature_c" label="GPU temperature"/></div>
-    <section className="workspace-panel"><div className="panel-toolbar"><div><h2>GPU compute processes</h2><p>Process identity, PID, and VRAM reported by NVIDIA's driver. Command-line arguments are intentionally hidden.</p></div><span className="workspace-count">{s?.gpu_processes.length??0} processes</span></div><div className="process-table"><div className="process-row process-header"><span>Process</span><span>PID</span><span>VRAM</span></div>{s?.gpu_processes.map(p=><div className="process-row" key={p.pid}><strong>{p.process_name}</strong><span>{p.pid}</span><span>{mib(p.memory_used_mib)}</span></div>)}{s?.gpu_processes.length===0&&<div className="empty-state">{s?.gpu_available?"No compute processes reported.":"NVIDIA telemetry unavailable; install/use nvidia-smi to expose GPU processes."}</div>}</div></section>
+    <WorkloadSchedulerPanel/>\n    <ExecutionReconciliationPanel/>\n    <div className="history-grid"><HistoryLine samples={history} field="gpu_utilization_percent" label="GPU utilization"/><HistoryLine samples={history} field="gpu_memory_used_mib" label="VRAM allocation"/><HistoryLine samples={history} field="ram_used_mib" label="System RAM"/><HistoryLine samples={history} field="cpu_utilization_percent" label="CPU utilization"/><HistoryLine samples={history} field="cpu_frequency_avg_mhz" label="CPU frequency average"/><HistoryLine samples={history} field="cpu_frequency_max_mhz" label="CPU frequency maximum"/><HistoryLine samples={history} field="gpu_temperature_c" label="GPU temperature"/><HistoryLine samples={history} field="memory_psi_some_10" label="Memory stall · some (10s)"/><HistoryLine samples={history} field="memory_psi_full_10" label="Memory stall · full (10s)"/><HistoryLine samples={history} field="swap_used_mib" label="Swap in use"/><HistoryLine samples={history} field="swap_in_mib_per_second" label="Swap-in rate"/><HistoryLine samples={history} field="swap_out_mib_per_second" label="Swap-out rate"/><HistoryLine samples={history} field="gpu_graphics_clock_mhz" label="GPU graphics clock"/><HistoryLine samples={history} field="gpu_sm_clock_mhz" label="GPU SM clock"/><HistoryLine samples={history} field="gpu_memory_clock_mhz" label="GPU memory clock"/><HistoryLine samples={history} field="gpu_memory_controller_utilization_percent" label="GPU memory activity"/><HistoryLine samples={history} field="gpu_fan_speed_percent" label="GPU fan speed"/></div>
+    <section className="workspace-panel"><div className="panel-toolbar"><div><h2>GPU compute processes</h2><p>Process identity, PID, and VRAM reported by NVIDIA's driver. Command-line arguments are intentionally hidden.</p></div><span className="workspace-count">{s?.gpu_processes_available?`${s.gpu_processes.length} processes`:"Process count unknown"}</span></div><div className="process-table"><div className="process-row process-header"><span>Process</span><span>PID</span><span>VRAM</span></div>{s?.gpu_processes.map(p=><div className="process-row" key={p.pid}><strong>{p.process_name}</strong><span>{p.pid}</span><span>{mib(p.memory_used_mib)}</span></div>)}{s?.gpu_processes.length===0&&<div className="empty-state">{!s?.gpu_available?"NVIDIA telemetry unavailable; install/use nvidia-smi to expose GPU processes.":s?.gpu_processes_available?"No compute processes reported.":"GPU process telemetry unavailable; the process count is unknown."}</div>}</div></section>
     <div className="policy-note">Live metrics come from this machine. Historical charts may include clearly labeled sample experiment data until you run your own Evo Lab experiments.</div>
   </div>;
 }

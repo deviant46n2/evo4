@@ -5,11 +5,13 @@ import sys
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 from evo_experiments.execution import (
-    get_execution, initialize_execution, recover_interrupted_executions, register_execution,
-    run_execution,
+    get_execution, initialize_execution, inspect_persisted_keeper_group,
+    recover_interrupted_executions, register_execution, run_execution,
+    list_interrupted_execution_reconciliation,
 )
 from evo_experiments.scheduler import create_job, dispatch_jobs, get_job, initialize_scheduler
 
@@ -60,7 +62,7 @@ class ExecutionRecoveryTests(unittest.TestCase):
         initialize_scheduler(self.db)
         initialize_execution(self.db)
         self.allowed = [(sys.executable, "-c")]
-        self.sample = {"ram_available_bytes": 8 * 1024 ** 3, "ram_used_percent": 40}
+        self.sample = {"ram_available_bytes": 8 * 1024 ** 3, "ram_used_percent": 40, "sampled_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}
 
     def tearDown(self):
         self.db.close()
@@ -99,7 +101,9 @@ class ExecutionRecoveryTests(unittest.TestCase):
                 raise RuntimeError("pid persistence failed")
             return original_persist(connection, lock, execution_id, **values)
 
-        with patch("evo_experiments.execution.subprocess.Popen", FakeProcess), \
+        with patch("evo_experiments.execution._read_process_identity", return_value={
+                 "pid": 999999, "process_group_id": 999999, "started_ticks": 123,
+                 "exe_device": 1, "exe_inode": 2}), patch("evo_experiments.execution.subprocess.Popen", FakeProcess), \
              patch("evo_experiments.execution._persist", side_effect=failing_persist), \
              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
              patch("evo_experiments.execution.os.killpg"), \
@@ -126,7 +130,7 @@ class ExecutionRecoveryTests(unittest.TestCase):
         self.assertEqual(result["status"], "launch_uncertain")
         self.assertIsNone(result["pid"])
         self.assertIn("did not signal", result["error"])
-        self.assertEqual(get_job(self.db, job["id"])["status"], "failed")
+        self.assertEqual(get_job(self.db, job["id"])["status"], "running")
         kill.assert_not_called()
 
     def test_recovery_of_running_execution_preserves_pid(self):
@@ -140,7 +144,7 @@ class ExecutionRecoveryTests(unittest.TestCase):
         result = get_execution(self.db, record["id"])
         self.assertEqual(result["status"], "interrupted")
         self.assertEqual(result["pid"], 424242)
-        self.assertEqual(get_job(self.db, job["id"])["status"], "failed")
+        self.assertEqual(get_job(self.db, job["id"])["status"], "running")
 
     def test_launch_intent_persistence_failure_does_not_call_popen(self):
         job = self.reserve("launch-intent")
@@ -178,7 +182,9 @@ class ExecutionRecoveryTests(unittest.TestCase):
                     raise __import__("subprocess").TimeoutExpired(cmd="x", timeout=timeout)
                 return 0
 
-        with patch("evo_experiments.execution.subprocess.Popen", PermissionProcess),              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
+        with patch("evo_experiments.execution._read_process_identity", return_value={
+                 "pid": 999999, "process_group_id": 999999, "started_ticks": 123,
+                 "exe_device": 1, "exe_inode": 2}), patch("evo_experiments.execution.subprocess.Popen", PermissionProcess),              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
              patch("evo_experiments.execution.os.killpg"), \
              patch("evo_experiments.execution.os.killpg", side_effect=PermissionError("not permitted")):
             run_execution(self.db, self.lock, record["id"])
@@ -230,7 +236,9 @@ class ExecutionRecoveryTests(unittest.TestCase):
             def poll(self):
                 return None
 
-        with patch("evo_experiments.execution.subprocess.Popen", MissingProcess),              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
+        with patch("evo_experiments.execution._read_process_identity", return_value={
+                 "pid": 999999, "process_group_id": 999999, "started_ticks": 123,
+                 "exe_device": 1, "exe_inode": 2}), patch("evo_experiments.execution.subprocess.Popen", MissingProcess),              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
              patch("evo_experiments.execution.os.killpg", side_effect=ProcessLookupError("gone")):
             run_execution(self.db, self.lock, record["id"])
         result = get_execution(self.db, record["id"])
@@ -253,7 +261,9 @@ class ExecutionRecoveryTests(unittest.TestCase):
             def poll(self):
                 return None
 
-        with patch("evo_experiments.execution.subprocess.Popen", GenericOsProcess),              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
+        with patch("evo_experiments.execution._read_process_identity", return_value={
+                 "pid": 999999, "process_group_id": 999999, "started_ticks": 123,
+                 "exe_device": 1, "exe_inode": 2}), patch("evo_experiments.execution.subprocess.Popen", GenericOsProcess),              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
              patch("evo_experiments.execution.os.killpg"), \
              patch("evo_experiments.execution.os.killpg", side_effect=OSError("permission-ish")):
             run_execution(self.db, self.lock, record["id"])
@@ -297,8 +307,8 @@ class ExecutionRecoveryTests(unittest.TestCase):
         self.assertEqual(len(recovered_again), 1)
         self.assertEqual(get_execution(self.db, record_one["id"])["status"], "launch_uncertain")
         self.assertEqual(get_execution(self.db, record_two["id"])["status"], "launch_uncertain")
-        self.assertEqual(get_job(self.db, job_one["id"])["status"], "failed")
-        self.assertEqual(get_job(self.db, job_two["id"])["status"], "failed")
+        self.assertEqual(get_job(self.db, job_one["id"])["status"], "running")
+        self.assertEqual(get_job(self.db, job_two["id"])["status"], "running")
 
 
     def test_finalization_rolls_back_when_scheduler_update_fails(self):
@@ -413,11 +423,16 @@ class ExecutionRecoveryTests(unittest.TestCase):
         db.execute("""CREATE TABLE workload_executions (
             id TEXT PRIMARY KEY, job_id TEXT NOT NULL UNIQUE, argv_json TEXT NOT NULL,
             policy_json TEXT NOT NULL DEFAULT '[]', workspace TEXT NOT NULL, status TEXT NOT NULL,
-            timeout_seconds INTEGER NOT NULL, pid INTEGER, process_started_at TEXT, started_at TEXT,
-            finished_at TEXT, returncode INTEGER, elapsed_seconds REAL, stdout TEXT NOT NULL DEFAULT '',
+            timeout_seconds INTEGER NOT NULL, pid INTEGER, process_group_id INTEGER,
+            keeper_started_ticks INTEGER, keeper_exe_device INTEGER, keeper_exe_inode INTEGER,
+            process_started_at TEXT, started_at TEXT, finished_at TEXT, returncode INTEGER,
+            elapsed_seconds REAL, stdout TEXT NOT NULL DEFAULT '',
             stderr TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
-        db.execute("""INSERT INTO workload_executions(id,job_id,argv_json,policy_json,workspace,status,timeout_seconds,created_at)
-                      VALUES('legacy-exec','legacy-job','["echo","ok"]','[]','/tmp','completed',5,'2026-01-01T00:00:00Z')""")
+        db.execute("""INSERT INTO workload_executions(
+                      id,job_id,argv_json,policy_json,workspace,status,timeout_seconds,
+                      process_group_id,keeper_started_ticks,keeper_exe_device,keeper_exe_inode,created_at)
+                      VALUES('legacy-exec','legacy-job','["echo","ok"]','[]','/tmp','completed',5,
+                             4242,12345,8,99,'2026-01-01T00:00:00Z')""")
         db.commit()
         from evo_experiments.execution import initialize_execution
         initialize_execution(db)
@@ -429,6 +444,10 @@ class ExecutionRecoveryTests(unittest.TestCase):
         self.assertEqual(row["job_id"], "legacy-job")
         self.assertEqual(row["status"], "completed")
         self.assertEqual(row["cancel_requested"], 0)
+        self.assertEqual(row["process_group_id"], 4242)
+        self.assertEqual(row["keeper_started_ticks"], 12345)
+        self.assertEqual(row["keeper_exe_device"], 8)
+        self.assertEqual(row["keeper_exe_inode"], 99)
         # idempotent
         initialize_execution(db)
         self.assertEqual(db.execute("SELECT COUNT(*) FROM workload_executions").fetchone()[0], 1)
@@ -526,7 +545,9 @@ class ExecutionRecoveryTests(unittest.TestCase):
                 return 0
 
         CompletingProcess.db = self.db
-        with patch("evo_experiments.execution.subprocess.Popen", CompletingProcess), \
+        with patch("evo_experiments.execution._read_process_identity", return_value={
+                 "pid": 999999, "process_group_id": 999999, "started_ticks": 123,
+                 "exe_device": 1, "exe_inode": 2}), patch("evo_experiments.execution.subprocess.Popen", CompletingProcess), \
              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
              patch("evo_experiments.execution.os.killpg") as kill:
             run_execution(self.db, self.lock, record["id"])
@@ -559,7 +580,9 @@ class ExecutionRecoveryTests(unittest.TestCase):
         def fake_killpg(pid, sig):
             RunningProcess.cancelled.set()
 
-        with patch("evo_experiments.execution.subprocess.Popen", RunningProcess), \
+        with patch("evo_experiments.execution._read_process_identity", return_value={
+                 "pid": 999999, "process_group_id": 999999, "started_ticks": 123,
+                 "exe_device": 1, "exe_inode": 2}), patch("evo_experiments.execution.subprocess.Popen", RunningProcess), \
              patch("evo_experiments.execution.os.getpgid", return_value=999999), \
              patch("evo_experiments.execution.os.killpg"), \
              patch("evo_experiments.execution.os.killpg", side_effect=fake_killpg) as kill:
@@ -1191,20 +1214,313 @@ class ExecutionRecoveryTests(unittest.TestCase):
         record = self.register(job)
         original_popen = __import__("evo_experiments.execution", fromlist=["subprocess"]).subprocess.Popen
         calls = {"n": 0}
+        keeper_ref = {"process": None}
+        cleanup_calls = {"n": 0}
 
         def failing_popen(*args, **kwargs):
             calls["n"] += 1
             if calls["n"] == 1:
-                return original_popen(*args, **kwargs)
+                keeper_ref["process"] = original_popen(*args, **kwargs)
+                return keeper_ref["process"]
             raise RuntimeError("command popen failed")
 
+        from evo_experiments.execution import _cleanup_keeper as original_cleanup
+        def fail_once_then_cleanup(*args, **kwargs):
+            cleanup_calls["n"] += 1
+            if cleanup_calls["n"] == 1:
+                return "keeper cleanup failed"
+            return original_cleanup(*args, **kwargs)
+
         with patch("evo_experiments.execution.subprocess.Popen", side_effect=failing_popen), \
-             patch("evo_experiments.execution._cleanup_keeper", return_value="keeper cleanup failed"):
+             patch("evo_experiments.execution._cleanup_keeper", side_effect=fail_once_then_cleanup):
             run_execution(self.db, self.lock, record["id"])
+        self.assertEqual(cleanup_calls["n"], 2)
+        self.assertIsNotNone(keeper_ref["process"].poll())
         result = get_execution(self.db, record["id"])
         self.assertEqual(result["status"], "failed")
         self.assertIn("command popen failed", result["error"])
         self.assertIn("keeper cleanup failed", result["error"])
+
+    def test_keeper_reap_uses_final_descendant_snapshot_without_rescan(self):
+        from evo_experiments.execution import _bounded_group_cleanup
+
+        class Fake:
+            pid = 999999
+            _evo_group_pid = 999999
+            _evo_cleanup_done = False
+            _evo_cleanup_error = None
+            def __init__(self):
+                self._evo_keeper = Keeper()
+                self._evo_cleanup_lock = threading.Lock()
+
+        class Keeper:
+            pid = 999999
+            def __init__(self):
+                self.killed = 0
+                self.waited = 0
+            def poll(self):
+                return None
+            def kill(self):
+                self.killed += 1
+            def wait(self, timeout=None):
+                self.waited += 1
+                return 0
+
+        fake = Fake()
+        # First snapshot requires SIGKILL; the next two establish that the
+        # descendants are gone. A redundant fourth scan would race and lie.
+        with patch("evo_experiments.execution._owned_group_is_live", return_value=True), \
+             patch("evo_experiments.execution.os.killpg"), \
+             patch("evo_experiments.execution._remaining_descendants", side_effect=[1, 0, 0, 1]) as remaining:
+            error = _bounded_group_cleanup(fake, grace_seconds=0)
+
+        self.assertEqual(error, "")
+        self.assertEqual(remaining.call_count, 3)
+        self.assertEqual(fake._evo_keeper.killed, 1)
+        self.assertEqual(fake._evo_keeper.waited, 1)
+
+
+    def test_keeper_group_inspection_classifies_verified_workload_without_signalling(self):
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as proc_root:
+            root = Path(proc_root)
+            for pid, state, pgrp, start in ((4100, "S", 4100, 111), (4101, "S", 4100, 222)):
+                directory = root / str(pid)
+                directory.mkdir()
+                fields = [state, "1", str(pgrp)] + ["0"] * 16 + [str(start)]
+                (directory / "stat").write_text(f"{pid} (test-process) " + " ".join(fields))
+                (directory / "exe").write_text("executable")
+            keeper_stat = os.stat(root / "4100" / "exe")
+            record = {
+                "process_group_id": 4100,
+                "keeper_started_ticks": 111,
+                "keeper_exe_device": keeper_stat.st_dev,
+                "keeper_exe_inode": keeper_stat.st_ino,
+            }
+            result = inspect_persisted_keeper_group(record, proc_root=proc_root)
+        self.assertEqual(result["status"], "verified_keeper_with_workload")
+        self.assertEqual(result["members"], [{"pid": 4101, "state": "S"}])
+        self.assertTrue(result["complete"])
+
+    def test_keeper_group_inspection_classifies_idle_verified_keeper(self):
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as proc_root:
+            directory = Path(proc_root) / "4200"
+            directory.mkdir()
+            fields = ["S", "1", "4200"] + ["0"] * 16 + ["333"]
+            (directory / "stat").write_text("4200 (keeper) " + " ".join(fields))
+            (directory / "exe").write_text("executable")
+            executable = os.stat(directory / "exe")
+            record = {
+                "process_group_id": 4200,
+                "keeper_started_ticks": 333,
+                "keeper_exe_device": executable.st_dev,
+                "keeper_exe_inode": executable.st_ino,
+            }
+            result = inspect_persisted_keeper_group(record, proc_root=proc_root)
+        self.assertEqual(result["status"], "verified_keeper_idle")
+        self.assertEqual(result["members"], [])
+        self.assertTrue(result["complete"])
+
+    def test_keeper_group_inspection_fails_closed_for_missing_or_mismatched_identity(self):
+        from pathlib import Path
+        self.assertEqual(
+            inspect_persisted_keeper_group({"process_group_id": 4300})["status"],
+            "identity_missing",
+        )
+        with tempfile.TemporaryDirectory() as proc_root:
+            directory = Path(proc_root) / "4300"
+            directory.mkdir()
+            fields = ["S", "1", "4300"] + ["0"] * 16 + ["444"]
+            (directory / "stat").write_text("4300 (reused-pid) " + " ".join(fields))
+            (directory / "exe").write_text("different executable")
+            executable = os.stat(directory / "exe")
+            record = {
+                "process_group_id": 4300,
+                "keeper_started_ticks": 1,
+                "keeper_exe_device": executable.st_dev,
+                "keeper_exe_inode": executable.st_ino,
+            }
+            result = inspect_persisted_keeper_group(record, proc_root=proc_root)
+        self.assertEqual(result["status"], "identity_unverified")
+        self.assertFalse(result["complete"])
+
+
+
+    def test_keeper_group_inspection_reverifies_identity_after_proc_scan(self):
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as proc_root:
+            directory = Path(proc_root) / "4400"
+            directory.mkdir()
+            fields = ["S", "1", "4400"] + ["0"] * 16 + ["555"]
+            (directory / "stat").write_text("4400 (keeper) " + " ".join(fields))
+            (directory / "exe").write_text("executable")
+            executable = os.stat(directory / "exe")
+            record = {
+                "process_group_id": 4400,
+                "keeper_started_ticks": 555,
+                "keeper_exe_device": executable.st_dev,
+                "keeper_exe_inode": executable.st_ino,
+            }
+            with patch("evo_experiments.execution._verify_persisted_keeper_identity",
+                       side_effect=[True, False]):
+                result = inspect_persisted_keeper_group(record, proc_root=proc_root)
+        self.assertEqual(result["status"], "identity_unverified")
+        self.assertFalse(result["complete"])
+
+
+    def test_interrupted_execution_reconciliation_is_read_only_and_retains_capacity_evidence(self):
+        job = self.reserve("reconcile-view")
+        record = self.register(job)
+        self.db.execute(
+            "UPDATE workload_jobs SET status='running',estimated_vram_mib=-1,estimated_cpu_cores=-2 WHERE id=?",
+            (job["id"],),
+        )
+        self.db.execute(
+            "UPDATE workload_executions SET status='interrupted',finished_at=?,pid=424242,process_group_id=424242 WHERE id=?",
+            (datetime.now(timezone.utc).isoformat(timespec="seconds"), record["id"]),
+        )
+        self.db.commit()
+        before_execution = get_execution(self.db, record["id"])
+        before_job = get_job(self.db, job["id"])
+        with patch("evo_experiments.execution.inspect_persisted_keeper_group", return_value={
+            "status": "identity_missing", "members": [], "complete": False,
+        }) as inspect:
+            result = list_interrupted_execution_reconciliation(self.db, limit=10)
+        inspect.assert_called_once()
+        self.assertTrue(result["read_only"])
+        self.assertFalse(result["automatic_resolution"])
+        self.assertEqual(result["total"], 1)
+        item = result["items"][0]
+        self.assertEqual(item["execution_id"], record["id"])
+        self.assertEqual(item["ownership_observation"], "identity_missing")
+        self.assertIsNotNone(datetime.fromisoformat(item["observation_recorded_at"].replace("Z", "+00:00")))
+        self.assertEqual(item["recovery_kind"], "previously_running_execution_interrupted")
+        self.assertIsNotNone(item["recovery_recorded_at"])
+        self.assertEqual(item["scheduler_capacity_state"], "held_running")
+        self.assertTrue(item["scheduler_capacity_held"])
+        self.assertEqual(item["scheduler_reserved_resources"], {"estimated_ram_mib": 128})
+        self.assertFalse(item["resolution_allowed"])
+        self.assertNotIn("argv", item)
+        self.assertEqual(get_execution(self.db, record["id"])["status"], before_execution["status"])
+        self.assertEqual(get_job(self.db, job["id"])["status"], before_job["status"])
+
+
+
+    def test_interrupted_execution_reconciliation_reports_reserved_job_capacity(self):
+        job = self.reserve("reconcile-reserved")
+        record = self.register(job)
+        self.db.execute(
+            "UPDATE workload_executions SET status='launch_uncertain' WHERE id=?",
+            (record["id"],),
+        )
+        # Registration starts the scheduler job. Restore a live reservation to
+        # exercise the reconciliation view's reserved-capacity branch.
+        self.db.execute("UPDATE workload_jobs SET status='reserved' WHERE id=?", (job["id"],))
+        self.db.commit()
+        with patch("evo_experiments.execution.inspect_persisted_keeper_group", return_value={
+            "status": "identity_missing", "members": [], "complete": False,
+        }):
+            result = list_interrupted_execution_reconciliation(self.db)
+        self.assertEqual(result["items"][0]["scheduler_job_status"], "reserved")
+        self.assertEqual(result["items"][0]["scheduler_capacity_state"], "held_reserved")
+        self.assertEqual(result["items"][0]["recovery_kind"], "launch_outcome_uncertain")
+        self.assertTrue(result["items"][0]["scheduler_capacity_held"])
+        self.assertEqual(result["items"][0]["scheduler_reserved_resources"]["estimated_ram_mib"], 128)
+
+
+
+    def test_interrupted_execution_reconciliation_does_not_claim_capacity_for_nonheld_jobs(self):
+        fixtures = []
+        # Register every execution before assigning the terminal/non-held job
+        # states. reserve() dispatches queued work, so assigning "queued" inside
+        # this loop would let a later reserve() dispatch it again.
+        for status in ("queued", "cancelled", "completed", "failed"):
+            job = self.reserve("reconcile-" + status)
+            record = self.register(job)
+            fixtures.append((status, job, record))
+        for status, job, record in fixtures:
+            self.db.execute("UPDATE workload_jobs SET status=? WHERE id=?", (status, job["id"]))
+            self.db.execute(
+                "UPDATE workload_executions SET status='interrupted' WHERE id=?",
+                (record["id"],),
+            )
+        self.db.commit()
+        with patch("evo_experiments.execution.inspect_persisted_keeper_group", return_value={
+            "status": "identity_missing", "members": [], "complete": False,
+        }):
+            result = list_interrupted_execution_reconciliation(self.db, limit=20)
+        by_status = {item["scheduler_job_status"]: item for item in result["items"]}
+        self.assertEqual(set(by_status), {"queued", "cancelled", "completed", "failed"})
+        for status in ("queued", "cancelled", "completed", "failed"):
+            self.assertFalse(by_status[status]["scheduler_capacity_held"])
+            self.assertEqual(by_status[status]["scheduler_capacity_state"], "not_held")
+            self.assertEqual(by_status[status]["scheduler_reserved_resources"], {})
+
+    def test_interrupted_execution_reconciliation_reports_missing_job_without_capacity(self):
+        job = self.reserve("reconcile-missing-job")
+        record = self.register(job)
+        self.db.execute("UPDATE workload_executions SET status='interrupted',job_id='missing-job' WHERE id=?", (record["id"],))
+        self.db.commit()
+        with patch("evo_experiments.execution.inspect_persisted_keeper_group", return_value={
+            "status": "identity_missing", "members": [], "complete": False,
+        }):
+            result = list_interrupted_execution_reconciliation(self.db)
+        item = result["items"][0]
+        self.assertIsNone(item["scheduler_job_status"])
+        self.assertEqual(item["scheduler_capacity_state"], "job_missing")
+        self.assertFalse(item["scheduler_capacity_held"])
+
+
+
+    def test_interrupted_execution_reconciliation_never_treats_idle_observation_as_authority(self):
+        job = self.reserve("reconcile-idle-observation")
+        record = self.register(job)
+        self.db.execute(
+            "UPDATE workload_executions SET status='interrupted' WHERE id=?",
+            (record["id"],),
+        )
+        self.db.commit()
+        with patch("evo_experiments.execution.inspect_persisted_keeper_group", return_value={
+            "status": "verified_keeper_idle", "process_group_id": 424242,
+            "members": [], "complete": True,
+        }):
+            result = list_interrupted_execution_reconciliation(self.db)
+        item = result["items"][0]
+        self.assertIn("does not authorize termination", item["operator_guidance"])
+        self.assertFalse(item["resolution_allowed"])
+        self.assertFalse(result["automatic_resolution"])
+        self.assertTrue(result["read_only"])
+
+
+
+    def test_interrupted_execution_reconciliation_excludes_expired_reserved_lease_without_reaping_it(self):
+        job = self.reserve("reconcile-expired-reservation")
+        record = self.register(job)
+        self.db.execute(
+            "UPDATE workload_executions SET status='launch_uncertain' WHERE id=?",
+            (record["id"],),
+        )
+        # Recreate a reserved lease after registration's normal start_job().
+        self.db.execute("UPDATE workload_jobs SET status='reserved' WHERE id=?", (job["id"],))
+        self.db.execute(
+            "UPDATE workload_jobs SET lease_expires_at='2000-01-01T00:00:00+00:00' WHERE id=?",
+            (job["id"],),
+        )
+        self.db.commit()
+        with patch("evo_experiments.execution.inspect_persisted_keeper_group", return_value={
+            "status": "identity_missing", "members": [], "complete": False,
+        }):
+            result = list_interrupted_execution_reconciliation(self.db)
+        item = result["items"][0]
+        self.assertEqual(item["scheduler_job_status"], "reserved")
+        self.assertEqual(item["scheduler_capacity_state"], "reservation_expired_pending_reap")
+        self.assertFalse(item["scheduler_capacity_held"])
+        self.assertEqual(item["scheduler_reserved_resources"], {})
+        # The reconciliation endpoint must not perform the scheduler's lazy reap.
+        self.assertEqual(get_job(self.db, job["id"])["status"], "reserved")
+
+
 
 if __name__ == "__main__":
     unittest.main()

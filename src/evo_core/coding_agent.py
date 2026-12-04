@@ -1,5 +1,6 @@
 import json
 import threading
+from pathlib import Path
 from .workspace import Workspace, WorkspaceError, is_test_path
 from .provider import InvalidToolCallError
 from . import workspaces as workspace_registry
@@ -34,7 +35,7 @@ TOOL_SPECS = [
  {"type":"function","function":{"name":"read_file","description":"Read a UTF-8 text file beneath the configured project workspace.","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":False}}},
  {"type":"function","function":{"name":"search_text","description":"Search file contents for a literal text string beneath the workspace. Result includes whether matches or file scope were truncated.","parameters":{"type":"object","properties":{"query":{"type":"string"},"path":{"type":"string","default":"."}},"required":["query"],"additionalProperties":False}}},
  {"type":"function","function":{"name":"write_file","description":"Create or replace a text file. Requires explicit user approval.","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"},"overwrite":{"type":"boolean","default":False}},"required":["path","content"],"additionalProperties":False}}},
- {"type":"function","function":{"name":"run_command","description":"Run an argv command that matches the user's explicit workspace command allowlist. Requires explicit user approval.","parameters":{"type":"object","properties":{"argv":{"type":"array","items":{"type":"string"},"minItems":1},"timeout_seconds":{"type":"integer","default":120}},"required":["argv"],"additionalProperties":False}}}
+ {"type":"function","function":{"name":"run_command","description":"Run an allowlisted argv command. Optional execution_contract fields are validated and shown in the approval request.","parameters":{"type":"object","properties":{"argv":{"type":"array","items":{"type":"string"},"minItems":1},"timeout_seconds":{"type":"integer","default":120},"execution_contract":{"type":"object"}},"required":["argv"],"additionalProperties":False}}}
 ]
 
 def is_test_command(argv):
@@ -70,11 +71,12 @@ class WorkspaceBindingInvalidatedError(RuntimeError):
 
 class CodingAgent:
     """Bounded tool-using coding assistant. Writes and commands require per-action approval."""
-    def __init__(self, assistant, workspace_root=None, allowed_commands=(), max_tool_rounds=8):
+    def __init__(self, assistant, workspace_root=None, allowed_commands=(), max_tool_rounds=8, task_workspace_operation_id=None):
         self.assistant=assistant
         root=workspace_root if workspace_root is not None else "."
         self.workspace=Workspace(root,allowed_commands=allowed_commands)
         self.max_tool_rounds=max(1,min(int(max_tool_rounds),20))
+        self.task_workspace_operation_id = task_workspace_operation_id
         self._workspace_binding_id = None
         self._workspace_binding_snapshot = None
         original_workspace_run = self.workspace.run
@@ -136,8 +138,80 @@ class CodingAgent:
                 "Workspace binding changed during execution; refusing further workspace actions"
             )
 
-    def _execute(self, name, args, test_approval=None):
+    def _assert_task_workspace_operation_binding(self):
+        """Ensure task-scoped writes and commands target their owning workspace."""
+        if not self.task_workspace_operation_id:
+            return
+        from .task_workspaces import get_task_workspace_operation
+
+        try:
+            operation = get_task_workspace_operation(
+                self.assistant.store, self.task_workspace_operation_id
+            )
+            workspace_path = str(Path(self.workspace.root).resolve(strict=True))
+        except Exception as exc:
+            raise WorkspaceBindingInvalidatedError(
+                "Task workspace operation is no longer available; refusing further actions"
+            ) from exc
+
+        bound_workspace_id = getattr(self, "_workspace_id", None)
+        bound_project_id = getattr(self, "_project_id", None)
+        bound_source_revision = getattr(self, "_source_revision", None)
+        if (
+            operation.get("status") != "completed"
+            or (
+                bound_workspace_id is not None
+                and operation.get("task_workspace_id") != bound_workspace_id
+            )
+            or (
+                bound_project_id is not None
+                and operation.get("project_id") != bound_project_id
+            )
+            or (
+                bound_source_revision is not None
+                and operation.get("source_revision") != bound_source_revision
+            )
+            or operation.get("destination_path") != workspace_path
+        ):
+            raise WorkspaceBindingInvalidatedError(
+                "Task workspace operation does not match the agent's bound workspace; refusing further actions"
+            )
+
+    def _execution_specification(self, args):
+        import json
+        from evo_experiments.execution import (
+            MAX_TIMEOUT_SECONDS, OUTPUT_LIMIT, _canonical_execution_specification,
+            _sanitize_environment_contract, _validate_expected_artifacts,
+            _validate_resource_limits,
+        )
+        timeout = min(max(int(args.get("timeout_seconds", 120)), 1), MAX_TIMEOUT_SECONDS)
+        contract = args.get("execution_contract") or {}
+        if not isinstance(contract, dict):
+            raise ValueError("execution_contract must be an object")
+        unknown = set(contract) - {"output_limit_bytes", "environment_contract", "resource_limits", "expected_artifacts"}
+        if unknown:
+            raise ValueError("unsupported execution_contract fields: " + ", ".join(sorted(unknown)))
+        output_limit = contract.get("output_limit_bytes", OUTPUT_LIMIT)
+        if isinstance(output_limit, bool) or not isinstance(output_limit, int) or not 1 <= output_limit <= 100 * 1024 * 1024:
+            raise ValueError("output_limit_bytes must be between 1 and 104857600")
+        environment_contract = _sanitize_environment_contract(contract.get("environment_contract"))
+        resource_limits = _validate_resource_limits(contract.get("resource_limits"))
+        expected_artifacts = _validate_expected_artifacts(contract.get("expected_artifacts"))
+        text, digest = _canonical_execution_specification(
+            list(args["argv"]), str(self.workspace.root), environment_contract,
+            timeout, output_limit, resource_limits, expected_artifacts,
+            self.workspace.allowed_commands,
+        )
+        return {
+            "specification": json.loads(text), "sha256": digest,
+            "timeout_seconds": timeout, "output_limit_bytes": output_limit,
+            "environment_contract": environment_contract,
+            "resource_limits": resource_limits, "expected_artifacts": expected_artifacts,
+        }
+
+    def _execute(self, name, args, test_approval=None, execution_specification=None):
         self.assert_workspace_binding()
+        self._assert_task_workspace_operation_binding()
         if name=="inspect_project":
             return self.workspace.project_overview()
         if name=="list_files":
@@ -147,19 +221,33 @@ class CodingAgent:
         if name=="search_text":
             return self.workspace.search_text(args["query"],args.get("path","."),include_status=True)
         if name=="write_file":
+            if self.task_workspace_operation_id:
+                if is_test_path(args["path"]):
+                    approved = self.workspace._test_write_approvals.pop(id(test_approval), None) if test_approval is not None else None
+                    expected = self.workspace.resolve(args["path"])
+                    if not approved or approved[0] is not test_approval or approved[1] != expected:
+                        raise WorkspaceError("Test/spec files are protected. A fresh, path-specific user approval is required.")
+                from .task_workspace_files import apply_task_workspace_file
+                result = apply_task_workspace_file(
+                    self.assistant.store, self.task_workspace_operation_id,
+                    args["path"], args["content"],
+                    overwrite=bool(args.get("overwrite", False)), approved=True,
+                )
+                return {"written": result["path"], "file_change": result}
             return {"written":self.workspace.write_file(args["path"],args["content"],bool(args.get("overwrite",False)),test_approval=test_approval)}
         if name == "run_command":
             import hashlib
             import json
             from datetime import datetime, timezone
-            from evo_experiments.execution import register_managed_execution, run_execution
+            from evo_experiments.execution import get_execution, register_managed_execution, run_execution
 
             store = self.assistant.store
             from evo_experiments.execution import initialize_execution
             with store.lock:
                 initialize_execution(store.db)
             argv = list(args["argv"])
-            timeout_seconds = args.get("timeout_seconds", 120)
+            execution_specification = execution_specification or self._execution_specification(args)
+            timeout_seconds = execution_specification["timeout_seconds"]
             approval_evidence = {
                 "approval": "approved",
                 "approval_source": "user_approval_callback",
@@ -168,6 +256,7 @@ class CodingAgent:
                     json.dumps(argv, sort_keys=True).encode("utf-8")
                 ).hexdigest(),
                 "policy": [list(prefix) for prefix in self.workspace.allowed_commands],
+                "execution_specification_sha256": execution_specification["sha256"],
             }
             with store.lock:
                 execution = register_managed_execution(
@@ -181,11 +270,20 @@ class CodingAgent:
                     project_id=getattr(self, "_project_id", None),
                     approval_evidence=approval_evidence,
                     source_revision=self._source_revision,
+                    environment_contract=execution_specification["environment_contract"],
+                    resource_limits=execution_specification["resource_limits"],
+                    expected_artifacts=execution_specification["expected_artifacts"],
+                    output_limit_bytes=execution_specification["output_limit_bytes"],
                 )
             # Do not hold the application store lock while the managed worker
             # supervises a process. The worker must be able to persist lifecycle
             # updates and other threads must be able to request cancellation.
-            result = run_execution(store.db, store.lock, execution["id"])
+            run_execution(store.db, store.lock, execution["id"])
+            # The supervisor persists lifecycle state; retrieve the authoritative
+            # record after it returns instead of relying on a return value.
+            result = get_execution(store.db, execution["id"])
+            if result is None:
+                raise WorkspaceError("Managed execution record disappeared before result retrieval")
             return {
                 "execution_id": result.get("id"),
                 "argv": result.get("argv", argv),
@@ -757,7 +855,16 @@ class CodingAgent:
                                 output = None
                                 status = None
 
-                            if status is None and not approval(name, args):
+                            execution_specification = None
+                            approval_arguments = args
+                            if status is None and name == "run_command":
+                                execution_specification = self._execution_specification(args)
+                                approval_arguments = {
+                                    **args,
+                                    "execution_specification": execution_specification["specification"],
+                                    "execution_specification_sha256": execution_specification["sha256"],
+                                }
+                            if status is None and not approval(name, approval_arguments):
                                 output = {
                                     "error": (
                                         "User denied this action; no changes "
@@ -784,7 +891,8 @@ class CodingAgent:
                                     )
 
                                 output = self._execute(
-                                    name, args, test_approval=test_approval
+                                    name, args, test_approval=test_approval,
+                                    execution_specification=execution_specification,
                                 )
                                 status = "completed"
                         else:

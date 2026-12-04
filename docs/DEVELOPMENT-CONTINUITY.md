@@ -4,21 +4,26 @@ This is the concise handoff record for future development conversations. The aut
 
 ## Vision and operating priority
 
-Evo4's immediate purpose is to become a dependable local-first AI workbench and development system that makes the user's existing hardware more useful. The first product objective is reliable local execution, resource-aware model/runtime management, and a development workflow that can progressively take over the local repository work currently performed by Kilo.
+Evo4's immediate purpose is to become a dependable local-first AI workbench and development system that makes the user's existing hardware more useful. The near-term sequence is safe local execution, operationally accepted hardware/model-runtime management using known validated profiles, and then model deployment discovery: inspecting unfamiliar model artifacts and backend builds, deriving candidate KV/context/offload settings, and validating them through controlled experiments. Evo should progressively take over the local repository work currently performed by Kilo.
 
 The long-term ambition is a user-controlled substrate for increasingly capable AI systems, potentially including superintelligence, through software engineering, memory, context, tools, orchestration, evaluation, and controlled research. This is a distant ambition, not a current capability claim.
 
 Current collaboration:
 - The user is the Vision Officer and retains authority over goals, priorities, consequential risk, permissions, and acceptance.
-- GPT-6 is the technical lead: it owns architectural coherence, sequencing, implementation strategy, source review, and engineering decisions.
-- Kilo is the local engineering partner: it provides local repository/environment access, implementation, independent challenge, tests, builds, and runtime evidence. Keep it useful; do not disable or remove it.
-- Evo's goal is to progressively take over Kilo's local-hands work. Kilo remains a valuable fallback and independent reviewer even after Evo can perform that work.
+- GPT-6 is the technical lead and primary production-code author: it owns architecture, sequencing, implementation, source review, and engineering decisions.
+- Kilo provides local repository/environment access, test/build/runtime execution, and independent adversarial review. It is not the default production-code implementer; GPT-6 integrates accepted corrections.
+- Evo's goal is to progressively take over the local-hands work currently supplied by Kilo. Kilo remains a valuable fallback and independent reviewer even after Evo can perform that work.
 - GitHub is the current shared engineering source of truth and handoff mechanism. Evo does not currently directly control external GPT-6 or Kilo sessions.
+
+## Approved product direction
+
+The chat-first UI/UX vision has been reviewed and approved, and the initial working baseline is accepted by the user. `docs/PRODUCT-REDESIGN-PLAN.md` remains the product design brief: one continuous assistant identity, chat as the primary interaction surface, project-centered conversations and knowledge, unobtrusive activity, automatic memory synthesis, replaceable models/workflows, and local execution under user control. Broad redesign is frozen; make targeted UX changes only when real workflows expose a problem. Future capabilities such as voice, mobile control, extensive background autonomy, multi-user collaboration, and self-development must not be pulled into the initial redesign scope.
 
 ## Document authority
 
 - `ROADMAP.md`: sole authority for priorities, sequence, phase status, dependencies, and acceptance gates.
 - `docs/ARCHITECTURE.md`: durable system architecture, entities, and boundaries.
+- `docs/OPEN-SOURCE-ADOPTION-REGISTER.md`: external software candidates, evidence, adoption decisions, and reasons for deferral/rejection; it does not supersede the roadmap.
 - `docs/PRODUCT-REDESIGN-PLAN.md`: UX requirements only; no competing phase sequence.
 - `docs/DEVELOPMENT-CONTROL-PLANE.md`: proposed cooperative development-control semantics, not an implementation schedule.
 - `README.md`: user-facing implemented capabilities and limitations.
@@ -29,7 +34,7 @@ If documents conflict, follow this hierarchy and reconcile dependent documents i
 ## Current repository state
 
 - Repository: `deviant46n2/evo4`.
-- The active development branch for the current roadmap work is `agent-p4-selected-participant-admission-v1`. Always verify the branch and HEAD before a new handoff; this value may become stale.
+- Accepted Phase 5 baseline: `0deff852f9864b8473b02423afa7d57d08170140`. Integration candidate: `integration/phase5-accepted-to-main`, tracked in PR #25 targeting `main`. The integration branch is a review candidate, not proof of the user's active local checkout; inspect the actual branch, HEAD, worktree, and worktrees before any local operation.
 - Original local checkout preservation invariant: branch `local-demo-ready-v1`, HEAD `a8ab59324caceab5b6fb2e5c674276c5ba96d072`; do not modify or clean it unless explicitly authorized.
 - Preserve all existing worktrees and uncommitted changes. Never use destructive Git cleanup/reset operations.
 - Phase 2 isolation was accepted 2026-11-24.
@@ -40,20 +45,40 @@ If documents conflict, follow this hierarchy and reconcile dependent documents i
 
 ## Current priority
 
-Follow `ROADMAP.md`. The immediate next implementation phase is **Phase 4 — Local execution bridge**. Its exit benchmark is the ability to take a GPT-6-authored bounded task and safely inspect, edit, execute, verify, and report work in an explicitly selected local workspace, returning a reviewable diff and reproducible evidence.
+Follow `ROADMAP.md`, which is the sole authority for phase order and acceptance.
 
-The next phases are hardware/model-runtime management, the GPT-6-to-Evo local development loop, measured local intelligence, stronger memory/context, evaluation, and only later advanced cooperative orchestration and controlled autonomy.
+Phase 4 — Local execution bridge is formally accepted at `056b199bb3642730df0691982f0de903c38c980f`. The initial chat-first UX baseline has also been reviewed and accepted; broad redesign is frozen.
 
-Do not resume the live multi-participant cooperative benchmark merely because its design and accounting infrastructure exist. It is deferred to Phase 10 unless the user explicitly changes priority.
+**Phase 5 — Hardware and model-runtime management** is accepted (2026-12-04). Independent validation on the accepted baseline: Python 3.11 and Python 3.14 CI passed; full Python test suite passed (1,544 tests, 0 failures); compileall clean; git diff --check clean; desktop production build passed. Target-hardware validation: a real CUDA-backed Qwen2.5-1.5B GGUF run passed through the managed path (propose, approve, launch, readiness, inference, stop, process/port cleanup) with GPU process/VRAM evidence on RTX 5070 Ti (GPU PASS); a Qwen3.8-27B IQ4_XS GGUF run completed via CPU offload with documented memory-pressure and readiness limitations (no GPU-acceleration or universal-compatibility claim for 27B).
+
+Operational acceptance evidence is recorded in `ROADMAP.md` Phase 5. Phase 5 is closed; do not reopen its acceptance gate for deferred work. Follow-up work outside acceptance includes the complete Personal Alpha E2E (real project operation with safe interruption/recovery) and automatic model/backend/KV discovery in Phase 6. The existing 1.5B run validates known-profile managed execution; it does not validate the user's 27B custom fork or derive its specialized KV configuration. Do not launch or alter the 27B runtime without explicit approval of the exact candidate configuration and resource budget.
+
+**Next major capability after Phase 5:** Phase 6 — Model deployment discovery and configuration optimization. Evo should inspect model weights/metadata, identify installed backend/build capabilities, derive candidate backend/context/KV/offload configurations, run bounded user-approved experiments, compare predictions with observed resource/performance results, and save reproducible evidence-backed profiles. Begin with supported GGUF and llama.cpp-family runtimes, including the user's specialized 27B environment as a high-value target. Preserve existing weights, custom backend, and known-good settings.
+
+The GPT-6-to-Evo local development loop, useful local intelligence, memory/context, evaluation, and later cooperative orchestration follow this new phase sequence. Do not resume the live multi-participant cooperative benchmark merely because its design and accounting infrastructure exist; it is deferred to Phase 11 unless the user explicitly changes priority.
+
+## Development operating policy
+
+The binding collaboration rules live in `AGENTS.md`. The current operating agreement is:
+- The user is the Vision Officer and retains product direction, consequential decisions, and formal phase acceptance.
+- GPT-6 is technical lead and primary production-code author. It investigates, designs, implements, tests, documents, integrates, reviews, and commits directly through the repository whenever source access permits.
+- Kilo is used for local validation, runtime/environment access, and independent adversarial review—not as the default implementation author. GPT-6 integrates any accepted corrections.
+- Work is organized around complete, outcome-oriented capabilities and coherent implementation batches, not streams of micro-commits.
+- Focused checks are used during implementation. Full regression, compilation, affected application builds, and broader independent review happen at meaningful integration/milestone boundaries, with stronger scrutiny for security, persistence, isolation, lifecycle, recovery, and authorization changes.
+- Every substantial batch reports the capability advanced, exact branch/SHA, observed validation evidence, remaining limitations, and next deliverable.
+- Optimize for accepted capabilities, shorter design-to-working-feature time, reduced rework, proportionate validation overhead, and user-visible progress—not commit volume or test count.
+
+This policy supersedes older descriptions in this document that imply Kilo is a routine production-code implementer. It remains in force unless the user explicitly changes it.
 
 ## Engineering workflow
 
-1. GPT-6 investigates source, architecture, constraints, and current branch state.
-2. GPT-6 chooses implementation ownership deliberately. It authors critical code directly when that is the better engineering choice and source access permits; Kilo implements when local access or comparative advantage makes it preferable.
-3. Kilo receives complete, copy-paste-ready prompts for local tasks. Prompts specify exact branch/SHA, scope, allowed actions, tests, preservation requirements, and expected evidence.
-4. The implementing participant does not solely certify its own consequential work. The other participant reviews source and evidence where practical.
-5. GPT-6 inspects the exact resulting diff/commit and validation report, resolves technical disagreements, and makes the engineering acceptance decision.
-6. The user makes product-direction, consequential-risk, permission, and formal phase-acceptance decisions.
+1. GPT-6 verifies the active branch/HEAD and investigates source, architecture, constraints, and roadmap dependencies.
+2. GPT-6 defines a bounded, coherent capability batch with acceptance criteria and risk-appropriate verification.
+3. GPT-6 authors and integrates production code, tests, and documentation directly.
+4. GPT-6 uses focused checks while implementing; it avoids unnecessary full-suite repetition.
+5. At a meaningful integration boundary, GPT-6 runs the relevant broad checks and requests Kilo's independent local validation/review when justified.
+6. GPT-6 examines the exact resulting source, commit, and evidence; resolves findings and makes engineering acceptance decisions.
+7. The user makes product-direction, consequential-risk, permission, and formal phase-acceptance decisions.
 
 ## Safety and evidence invariants
 

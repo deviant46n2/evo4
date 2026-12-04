@@ -23,7 +23,7 @@ class HardwareTelemetryTests(unittest.TestCase):
     def test_sample_timestamp_is_recorded_after_collection(self):
         fixed = datetime(2026, 11, 25, 12, 0, 0, tzinfo=timezone.utc)
         with patch.object(monitor, "datetime") as clock, \
-             patch.object(monitor.time, "monotonic", side_effect=[10.0, 10.375]), \
+             patch.object(monitor.time, "monotonic", side_effect=[10.0, 10.1, 10.375]), \
              patch.object(monitor.shutil, "which", return_value=None):
             clock.now.return_value = fixed
             sample = monitor.sample_nvidia_smi()
@@ -37,20 +37,20 @@ class HardwareTelemetryTests(unittest.TestCase):
         processes = Mock(stdout="")
         events = []
         with patch.object(monitor, "datetime") as clock, \
-             patch.object(monitor.time, "monotonic", side_effect=[20.0, 20.5]), \
+             patch.object(monitor.time, "monotonic", side_effect=[20.0, 20.1, 20.5]), \
              patch.object(monitor.shutil, "which", return_value="/usr/bin/nvidia-smi"), \
              patch.object(
                  monitor.subprocess,
                  "run",
                  side_effect=lambda *args, **kwargs: (
-                     events.append("gpu_probe" if not events else "process_probe"),
+                     events.append(("gpu_probe", "process_probe", "operating_state_probe", "fan_probe")[len(events)]),
                      gpu if not events[:-1] else processes,
                  )[1],
              ) as run:
             clock.now.side_effect = lambda *_: (events.append("timestamp"), fixed)[1]
             sample = monitor.sample_nvidia_smi()
-            self.assertEqual(run.call_count, 2)
-        self.assertEqual(events, ["gpu_probe", "process_probe", "timestamp"])
+            self.assertEqual(run.call_count, 4)
+        self.assertEqual(events, ["gpu_probe", "process_probe", "operating_state_probe", "fan_probe", "timestamp"])
         self.assertEqual(sample["sampled_at"], "2026-11-25T12:00:01Z")
         self.assertEqual(sample["collection_duration_seconds"], 0.5)
 
@@ -66,7 +66,7 @@ class HardwareTelemetryTests(unittest.TestCase):
         gpu = Mock(stdout='"NVIDIA Test GPU", 75, 8192, 16384, 65, 220.5\n')
         processes = Mock(stdout='1234, /usr/bin/llama-server, 4096\n')
         with patch.object(monitor.shutil, "which", return_value="/usr/bin/nvidia-smi"), \
-             patch.object(monitor.subprocess, "run", side_effect=[gpu, processes]):
+             patch.object(monitor.subprocess, "run", side_effect=[gpu, processes, Mock(stdout="2400, 2350, 9000, 300, 72, 0x0\n"), Mock(stdout="N/A\n")]):
             sample = monitor.sample_nvidia_smi()
         self.assertTrue(sample["gpu_available"])
         self.assertEqual(sample["gpu_memory_used_percent"], 50.0)

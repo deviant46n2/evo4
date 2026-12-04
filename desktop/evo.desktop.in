@@ -1,0 +1,11 @@
+# Template rendered by scripts/install-desktop-entry.sh.
+[Desktop Entry]
+Name=Evo
+Comment=Local-first Evo assistant and desktop workspace
+Exec=@EVO_LAUNCHER@
+Icon=evo
+Terminal=false
+Type=Application
+Categories=Development;
+StartupNotify=true
+StartupWMClass=Evo

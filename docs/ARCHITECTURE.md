@@ -16,6 +16,14 @@ Evo is not a foundation-model trainer or custom neural-network engineering proje
 
 Provider terms, policies, licensing, supported interfaces, API rules, and data-handling requirements must be respected.
 
+## User experience and interaction boundary
+
+The product's primary interaction surface is a continuous, chat-first assistant experience. Conversations provide the user-facing thread for discussion, task initiation, progress, approvals, artifacts, failures, and results. Projects provide persistent working context and local development targets; they are not separate assistant identities or disconnected task workflows.
+
+The initial operating model allows a capable reasoning model to direct work while Evo supplies authorized local execution and returns observations and evidence. The long-term architecture should allow Evo to coordinate models, providers, agents, and tools dynamically. Neither arrangement may be hard-coded as a permanent dependency: models, providers, workflows, tools, memory, projects, and presentation layers remain independently replaceable.
+
+This section describes product-level interaction boundaries, not a mandate to implement future orchestration or autonomy immediately. `docs/PRODUCT-REDESIGN-PLAN.md` defines the approved user experience; `ROADMAP.md` governs implementation order.
+
 ## Fundamental entities
 
 ### Evo
@@ -40,6 +48,23 @@ Infrastructure on which models, agents, tools, and experiments execute. The arch
 
 ### Resource management
 A distinct subsystem responsible for discovering and managing compute, memory, models, endpoints, concurrency, provider quotas, costs, task priorities, reservations, and scheduling. It must accommodate both resource-constrained single-user installations and large distributed deployments. Coordination overhead and available resources must inform scheduling; more agents do not automatically improve results.
+
+### Model artifacts and deployment planning
+
+Model understanding, backend compatibility, configuration planning, and managed execution are separate responsibilities. Evo should not treat a model file as sufficient evidence that a particular runtime can load it, nor treat a plausible memory estimate as proof that a configuration will work.
+
+The intended deployment-discovery pipeline is:
+
+1. **Artifact inspection** reads supported model formats (initially GGUF) without modifying weights. It extracts architecture, tensor/quantization metadata, layer and attention structure, KV dimensions, declared context limits, and a stable content fingerprint. Facts from the artifact remain distinct from inferred or missing properties.
+2. **Environment and backend discovery** inventories installed runtime binaries/builds and relevant driver/runtime capabilities. Compatibility is version-specific and supported by explicit capability declarations, probes, or retained successful runs—not executable-name guesses alone.
+3. **Configuration planning** combines artifact facts, backend capabilities, current hardware telemetry, protected desktop reserves, and versioned resource-estimation methods. It produces one or more candidate configurations with exact assumptions, predicted resource demand, confidence, and unresolved unknowns. KV-cache type, context, GPU-layer placement, offload/streaming behavior, batch settings, and backend-specific options are considered only when the selected backend supports them.
+4. **Controlled experimentation** executes candidates only through the managed-runtime lifecycle and explicit user approval. Each experiment has bounded resource/time budgets, isolated endpoints where practical, readiness and inference checks, safe termination/recovery, and no authority over unrelated processes or existing user-managed services.
+5. **Measurement and calibration** compares estimates with observed VRAM/RAM, load behavior, throughput, context stability, and task quality where measurable. Measurement attribution and sample quality determine whether an observation is suitable for calibration.
+6. **Reproducible profile publication** stores the model fingerprint, backend binary/build identity, relevant driver/runtime versions, exact arguments and environment, KV/context/offload settings, resource measurements, validation outcomes, and limitations. A profile is valid only for the versions and conditions it records; changes trigger revalidation rather than silent reuse.
+
+These responsibilities must remain independently testable and replaceable. The planner must not directly spawn processes, mutate runtime profiles, or change system settings. The managed-runtime subsystem remains the sole owner of Evo-launched process lifecycle and recovery. Candidate generation is not authorization to execute. Unknown architecture fields, unsupported backend options, uncertain process ownership, and insufficient resource headroom remain unknown or fail closed.
+
+The first useful target is evidence-backed deployment of supported GGUF models through llama.cpp-family backends on the user's local hardware. Specialized forks and features such as adaptive KV streaming are treated as distinct backend capabilities, not assumed to exist in upstream builds. Existing custom model files and working runtime configurations remain read-only and untouched unless the user approves a specific operation.
 
 ### Participants and capabilities
 A participant is an independently identifiable source of work or capability that Evo may coordinate. Participant types include model endpoints, agent runtimes, tools, external services, and human contributors. A model is not automatically an agent; an agent may use one or more models and tools; a tool may be invoked directly or by an agent. These distinctions must not be collapsed into provider-specific assumptions.
@@ -99,7 +124,7 @@ Every experiment should reference exact relevant source commits, configuration r
 
 ## Current implementation status
 
-The immediate roadmap priority is the local execution bridge, followed by hardware/model-runtime management and the GPT-6-to-Evo local development loop. See `ROADMAP.md` for sequencing and acceptance gates. Existing telemetry, advisory admission/scheduling, and managed workload execution are useful foundations but do not yet constitute complete hardware/runtime management or a general local development executor.
+The current roadmap priority is completion and operational acceptance of hardware/model-runtime management using known, validated profiles. The next major capability is model deployment discovery: inspect model artifacts and backend builds, derive candidate configurations, and validate them through controlled experiments. See `ROADMAP.md` for sequencing and acceptance gates. Existing telemetry, advisory admission/scheduling, and managed-runtime lifecycle code are foundations; neither automatic deployment discovery nor universal model/backend compatibility is currently implemented.
 
 Implemented capabilities are described in `README.md` and existing docs, especially `docs/AGENT-ORCHESTRATION.md` and `docs/BACKGROUND-AGENT-EXECUTION.md`.
 
@@ -142,6 +167,12 @@ A governed development control plane is a long-term platform capability. The imm
 Real AI models are not required to make substantial progress. Use deterministic mocks, simulated agents, fixtures, and conventional tests to develop and validate the platform. Real models become integration targets and experimental subjects.
 
 Build interfaces for eventual capabilities without implementing all of them prematurely. Keep scope focused on improving AI systems through software architecture and engineering. Reuse existing software and research where practical. Preserve useful existing implementation rather than assuming a rewrite is necessary.
+
+### Adoption-first engineering
+
+Before building substantial infrastructure, investigate whether a mature open-source project can provide the capability. Evaluate the actual source, license and transitive dependencies, maintenance and release history, tests, security model, local/offline behavior, platform compatibility, operational footprint, integration cost, and exit strategy. Do not equate popularity or an open-source license with suitability.
+
+Evo remains the product, control plane, and authoritative source of truth. Adopted frameworks and services are replaceable capability providers behind Evo-owned adapters/contracts. They do not become authoritative for Evo's projects, user identity, permissions, approvals, task history, memory ownership, provenance, or resource policy. Prefer bounded components over wholesale forks. Require an isolated prototype and measurable comparison before production adoption. The candidate register and recorded decisions live in `docs/OPEN-SOURCE-ADOPTION-REGISTER.md`.
 
 Every significant milestone should deliver a reusable capability, an experimentally validated improvement, or a measurable increase in what Evo can support.
 

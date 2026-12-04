@@ -27,6 +27,155 @@ class AgentOrchestrationTests(unittest.TestCase):
     def tearDown(self):
         self.db.close()
 
+    def test_plan_summary_counts_not_required_steps(self):
+        plan = orchestration.create_plan(self.db, "No checks required", "/workspace", {
+            "title": "No checks required", "summary": "A plan with explicit non-required checks.",
+            "steps": [{
+                "title": "Inspect", "description": "Inspect.",
+                "expected_outcome": "Reviewed.", "verification": "Not applicable.",
+            }],
+        })
+        step_id = plan["steps"][0]["id"]
+        self.db.execute(
+            "UPDATE agent_plan_steps SET verification_status='not_required' WHERE id=?",
+            (step_id,),
+        )
+        summary = orchestration.get_plan(self.db, plan["id"])["verification_summary"]
+        self.assertEqual(summary["not_required"], 1)
+        self.assertEqual(summary["not_configured"], 0)
+
+    def test_plan_verification_state_preserves_incomplete_and_not_required_distinctions(self):
+        state = orchestration.plan_verification_state
+        self.assertEqual(state([]), "not_configured")
+        self.assertEqual(state([{"verification_status": "passed"}]), "passed")
+        self.assertEqual(state([{"verification_status": "failed"}]), "failed")
+        self.assertEqual(state([{"verification_status": "not_run"}]), "not_run")
+        self.assertEqual(state([{"verification_status": "not_required"}]), "not_required")
+        self.assertEqual(state([{"verification_status": "not_configured"}]), "not_configured")
+        self.assertEqual(state([
+            {"verification_status": "passed"},
+            {"verification_status": "not_configured"},
+        ]), "incomplete")
+        self.assertEqual(state([
+            {"verification_status": "passed"},
+            {"verification_status": "not_required"},
+        ]), "incomplete")
+        self.assertEqual(state([
+            {"verification_status": "passed"},
+            {"verification_status": "failed"},
+        ]), "failed")
+
+    def test_verification_evidence_summary_tracks_command_coverage_and_snapshots(self):
+        summary = orchestration.verification_evidence_summary([
+            {
+                "verification_commands": [["pytest", "-q"], ["pytest", "-q"], ["ruff", "check", "."]],
+                "verification_checks": [
+                    {"command": ["pytest", "-q"], "status": "passed", "exit_code": 0, "workspace_snapshot_stable": True},
+                    {"command": ["pytest", "-q"], "status": "failed", "workspace_snapshot_stable": False},
+                    {"command": ["unexpected"], "status": "error", "workspace_snapshot_stable": None},
+                ],
+            },
+            {
+                "verification_commands": [["python", "-m", "compileall"]],
+                "verification_checks": [
+                    {"command": ["python", "-m", "compileall"], "status": "denied", "workspace_snapshot_stable": None},
+                ],
+            },
+        ])
+        self.assertEqual(summary, {
+            "configured_commands": 4,
+            "recorded_checks": 4,
+            "unrecorded_commands": 1,
+            "unmatched_checks": 1,
+            "passed_checks": 1,
+            "invalid_checks": 0,
+            "failed_checks": 1,
+            "denied_checks": 1,
+            "error_checks": 1,
+            "timed_out_checks": 0,
+            "stable_snapshots": 1,
+            "changed_or_incomplete_snapshots": 1,
+            "unavailable_snapshots": 2,
+            "workspace_snapshot_state": "changed_or_incomplete",
+            "command_coverage_state": "unmatched",
+        })
+        empty_summary = orchestration.verification_evidence_summary([])
+        self.assertEqual(empty_summary["command_coverage_state"], "not_configured")
+        self.assertEqual(empty_summary["workspace_snapshot_state"], "not_available")
+        self.assertEqual(orchestration.verification_evidence_summary([{
+            "verification_commands": [["pytest", "-q"]],
+            "verification_checks": [],
+        }])["command_coverage_state"], "incomplete")
+        self.assertEqual(orchestration.verification_evidence_summary([{
+            "verification_commands": [["pytest", "-q"]],
+            "verification_checks": [{"command": ["pytest", "-q"], "status": "failed"}],
+        }])["command_coverage_state"], "failed")
+        stable_summary = orchestration.verification_evidence_summary([{
+            "verification_commands": [["pytest", "-q"]],
+            "verification_checks": [{"command": ["pytest", "-q"], "status": "passed", "exit_code": 0,
+                                     "workspace_snapshot_stable": True}],
+        }])
+        self.assertEqual(stable_summary["command_coverage_state"], "passed")
+        self.assertEqual(stable_summary["workspace_snapshot_state"], "stable")
+        unavailable_summary = orchestration.verification_evidence_summary([{
+            "verification_commands": [["pytest", "-q"]],
+            "verification_checks": [{"command": ["pytest", "-q"], "status": "passed", "exit_code": 0}],
+        }])
+        self.assertEqual(unavailable_summary["workspace_snapshot_state"], "unavailable")
+        mixed_snapshot_summary = orchestration.verification_evidence_summary([{
+            "verification_commands": [["pytest", "-q"], ["ruff", "check", "."]],
+            "verification_checks": [
+                {"command": ["pytest", "-q"], "status": "passed", "exit_code": 0,
+                 "workspace_snapshot_stable": True},
+                {"command": ["ruff", "check", "."], "status": "passed", "exit_code": 0},
+            ],
+        }])
+        self.assertEqual(mixed_snapshot_summary["workspace_snapshot_state"], "incomplete")
+        invalid_pass = orchestration.verification_evidence_summary([{
+            "verification_commands": [["pytest", "-q"]],
+            "verification_checks": [{"command": ["pytest", "-q"], "status": "passed", "exit_code": 1}],
+        }])
+        self.assertEqual(invalid_pass["invalid_checks"], 1)
+        self.assertEqual(invalid_pass["command_coverage_state"], "failed")
+        missing_exit_code = orchestration.verification_evidence_summary([{
+            "verification_commands": [["pytest", "-q"]],
+            "verification_checks": [{"command": ["pytest", "-q"], "status": "passed"}],
+        }])
+        self.assertEqual(missing_exit_code["invalid_checks"], 1)
+        self.assertEqual(missing_exit_code["passed_checks"], 0)
+        self.assertEqual(missing_exit_code["command_coverage_state"], "failed")
+
+    def test_verification_output_truncation_provenance_is_persisted(self):
+        plan = orchestration.create_plan(self.db, "Capture output", "/workspace", {
+            "title": "Capture output", "summary": "Preserve bounded verification output.",
+            "steps": [{
+                "title": "Verify", "description": "Run the configured check.",
+                "expected_outcome": "The check completes.", "verification": "Inspect its output.",
+                "verification_commands": [["pytest", "-q"]],
+            }],
+        })
+        step_id = plan["steps"][0]["id"]
+        orchestration.record_verification(
+            self.db, plan["id"], step_id, ["pytest", "-q"], "passed", 0,
+            "X" * 8192, "Y" * 8192,
+        )
+        orchestration.record_verification(
+            self.db, plan["id"], step_id, ["pytest", "-q"], "passed", 0,
+            "S" * 9000, "E" * 9000,
+        )
+        checks = orchestration.get_plan(self.db, plan["id"])["steps"][0]["verification_checks"]
+        exact, oversized = checks
+        self.assertEqual(len(exact["stdout"]), 8192)
+        self.assertEqual(len(exact["stderr"]), 8192)
+        self.assertFalse(exact["stdout_truncated"])
+        self.assertFalse(exact["stderr_truncated"])
+        self.assertEqual(len(oversized["stdout"]), 8192)
+        self.assertEqual(len(oversized["stderr"]), 8192)
+        self.assertTrue(oversized["stdout_truncated"])
+        self.assertTrue(oversized["stderr_truncated"])
+        self.assertEqual(oversized["stdout"][-20:], "S" * 20)
+        self.assertEqual(oversized["stderr"][-20:], "E" * 20)
+
     def test_plan_is_proposed_and_steps_are_ordered(self):
         self.assertEqual(self.plan["status"], "proposed")
         self.assertEqual([s["position"] for s in self.plan["steps"]], [0, 1])

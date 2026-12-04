@@ -107,7 +107,7 @@ class EvoStore:
             CREATE INDEX IF NOT EXISTS idx_run_feedback_run ON run_feedback(run_id,created_at);
             """)
             scope_columns = {
-                "conversations": ("project_id", "workspace_id"),
+                "conversations": ("project_id", "workspace_id", "archived_at"),
                 "memories": ("project_id", "workspace_id"),
                 "memory_candidates": ("project_id", "workspace_id"),
                 "lessons": ("project_id", "workspace_id"),
@@ -159,7 +159,7 @@ class EvoStore:
                 raise
         return cid
 
-    def list_conversations(self, limit=20, query=None, project_id=None, workspace_id=None):
+    def list_conversations(self, limit=20, query=None, project_id=None, workspace_id=None, include_archived=False, archived_only=False, offset=0, before_updated_at=None, before_id=None):
         if project_id is not None and (not isinstance(project_id, str) or not project_id.strip()):
             raise ValueError("project_id must be None or a non-empty string")
         if workspace_id is not None and (not isinstance(workspace_id, str) or not workspace_id.strip()):
@@ -168,6 +168,20 @@ class EvoStore:
             raise ValueError("workspace_id requires project_id")
         request_project = project_id.strip() if isinstance(project_id, str) else project_id
         request_workspace = workspace_id.strip() if isinstance(workspace_id, str) else workspace_id
+        if (before_updated_at is None) != (before_id is None):
+            raise ValueError("before_updated_at and before_id must be supplied together")
+        if before_updated_at is not None:
+            if not isinstance(before_updated_at, str) or not before_updated_at.strip():
+                raise ValueError("before_updated_at must be a non-empty timestamp")
+            try:
+                parsed_cursor_time = datetime.fromisoformat(before_updated_at.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ValueError("before_updated_at must be a valid ISO 8601 timestamp") from exc
+            if parsed_cursor_time.tzinfo is None:
+                raise ValueError("before_updated_at must include a timezone")
+            before_updated_at = parsed_cursor_time.astimezone(timezone.utc).isoformat()
+        if before_id is not None and (not isinstance(before_id, str) or not before_id.strip()):
+            raise ValueError("before_id must be a non-empty conversation ID")
         if request_project is None:
             scope_sql = "(c.project_id IS NULL AND c.workspace_id IS NULL)"
             scope_params = []
@@ -177,21 +191,36 @@ class EvoStore:
         else:
             scope_sql = "(c.project_id = ? AND (c.workspace_id IS NULL OR c.workspace_id = ?))"
             scope_params = [request_project, request_workspace]
+        archive_sql = " AND c.archived_at IS NOT NULL" if archived_only else ("" if include_archived else " AND c.archived_at IS NULL")
+        cursor_sql = " AND (c.updated_at < ? OR (c.updated_at = ? AND c.id < ?))" if before_updated_at is not None else ""
+        cursor_params = [before_updated_at, before_updated_at, before_id] if before_updated_at is not None else []
         with self.lock:
             if query and query.strip():
-                pattern = _like_pattern(query.strip())
+                terms = query.split()
+                matches = " AND ".join(
+                    "(c.title LIKE ? ESCAPE '!' OR EXISTS "
+                    "(SELECT 1 FROM messages m WHERE m.conversation_id=c.id "
+                    "AND m.content LIKE ? ESCAPE '!'))"
+                    for _ in terms
+                )
                 sql = """SELECT c.*, (SELECT COUNT(*) FROM messages m WHERE m.conversation_id=c.id) AS message_count
-                         FROM conversations c WHERE (c.title LIKE ? ESCAPE '!'
-                         OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id
-                                    AND m.content LIKE ? ESCAPE '!'))
-                         AND """ + scope_sql + """
-                         ORDER BY c.updated_at DESC LIMIT ?"""
-                params = [pattern, pattern] + scope_params + [max(1, min(int(limit), 500))]
+                         FROM conversations c WHERE """ + matches + " AND " + scope_sql + archive_sql + cursor_sql + """
+                         ORDER BY c.updated_at DESC, c.id DESC LIMIT ?"""
+                patterns = [_like_pattern(term) for term in terms]
+                params = [pattern for pattern in patterns for _ in range(2)] + scope_params + cursor_params + [
+                    max(1, min(int(limit), 500))
+                ]
+                if before_updated_at is None:
+                    params.append(max(0, int(offset)))
+                    sql += " OFFSET ?"
                 return self.db.execute(sql, params).fetchall()
             sql = """SELECT c.*, (SELECT COUNT(*) FROM messages m WHERE m.conversation_id=c.id) AS message_count
-                     FROM conversations c WHERE """ + scope_sql + """
-                     ORDER BY c.updated_at DESC LIMIT ?"""
-            params = scope_params + [max(1, min(int(limit), 500))]
+                     FROM conversations c WHERE """ + scope_sql + archive_sql + cursor_sql + """
+                     ORDER BY c.updated_at DESC, c.id DESC LIMIT ?"""
+            params = scope_params + cursor_params + [max(1, min(int(limit), 500))]
+            if before_updated_at is None:
+                params.append(max(0, int(offset)))
+                sql += " OFFSET ?"
             return self.db.execute(sql, params).fetchall()
 
     def get_conversation(self, conversation_id, project_id=None, workspace_id=None):
@@ -236,6 +265,56 @@ class EvoStore:
             self.db.commit()
             return cur.rowcount == 1
 
+    def archive_conversation(self, conversation_id, project_id=None, workspace_id=None):
+        """Hide a conversation from normal history without deleting its messages."""
+        from .scope_validation import validate_scope, owned_scope_visible
+        project_id, workspace_id = validate_scope(self, project_id, workspace_id)
+        with self.lock:
+            row = self.db.execute("SELECT project_id, workspace_id, archived_at FROM conversations WHERE id=?", (conversation_id,)).fetchone()
+            if row is None or not owned_scope_visible(row["project_id"], row["workspace_id"], project_id, workspace_id):
+                return False
+            if row["archived_at"] is not None:
+                return True
+            now = utc_now()
+            self.db.execute("UPDATE conversations SET archived_at=?, updated_at=? WHERE id=?", (now, now, conversation_id))
+            self.db.commit()
+            return True
+
+    def restore_conversation(self, conversation_id, project_id=None, workspace_id=None):
+        """Return an archived conversation to normal history without changing its contents."""
+        from .scope_validation import validate_scope, owned_scope_visible
+        project_id, workspace_id = validate_scope(self, project_id, workspace_id)
+        with self.lock:
+            row = self.db.execute("SELECT project_id, workspace_id, archived_at FROM conversations WHERE id=?", (conversation_id,)).fetchone()
+            if row is None or not owned_scope_visible(row["project_id"], row["workspace_id"], project_id, workspace_id):
+                return False
+            if row["archived_at"] is None:
+                return True
+            self.db.execute("UPDATE conversations SET archived_at=NULL, updated_at=? WHERE id=?", (utc_now(), conversation_id))
+            self.db.commit()
+            return True
+
+    def move_conversation(self, conversation_id, target_project_id, project_id=None, workspace_id=None):
+        """Move a conversation to a project or global scope without changing its contents."""
+        from .scope_validation import validate_scope, owned_scope_visible
+        project_id, workspace_id = validate_scope(self, project_id, workspace_id)
+        target_project_id, _ = validate_scope(self, target_project_id, None)
+        with self.lock:
+            row = self.db.execute(
+                "SELECT project_id, workspace_id FROM conversations WHERE id=?", (conversation_id,)
+            ).fetchone()
+            if row is None or not owned_scope_visible(
+                row["project_id"], row["workspace_id"], project_id, workspace_id
+            ):
+                return False
+            now = utc_now()
+            self.db.execute(
+                "UPDATE conversations SET project_id=?, workspace_id=NULL, updated_at=? WHERE id=?",
+                (target_project_id, now, conversation_id),
+            )
+            self.db.commit()
+            return True
+
     def delete_conversation(self, conversation_id, project_id=None, workspace_id=None):
         from .scope_validation import validate_scope, owned_scope_visible
         project_id, workspace_id = validate_scope(self, project_id, workspace_id)
@@ -269,12 +348,14 @@ class EvoStore:
         now = utc_now()
         with self.lock:
             try:
-                conversation = self.db.execute("SELECT project_id, workspace_id FROM conversations WHERE id=?",
+                conversation = self.db.execute("SELECT project_id, workspace_id, archived_at FROM conversations WHERE id=?",
                                                (conversation_id,)).fetchone()
                 if conversation is None or not owned_scope_visible(conversation["project_id"],
                                                                  conversation["workspace_id"],
                                                                  project_id, workspace_id):
                     raise ValueError("Conversation not found in the requested scope")
+                if conversation["archived_at"] is not None:
+                    raise ValueError("Conversation is archived; restore it before adding messages")
                 cur = self.db.execute("INSERT INTO messages(conversation_id,role,content,created_at,metadata_json) VALUES(?,?,?,?,?)",
                                       (conversation_id, role, content, now, json.dumps(metadata or {}, ensure_ascii=False)))
                 if role == "user":
@@ -292,7 +373,9 @@ class EvoStore:
                 self.db.rollback()
                 raise
 
-    def get_messages(self, conversation_id, limit=16, project_id=None, workspace_id=None):
+    def get_messages(self, conversation_id, limit=16, project_id=None, workspace_id=None, offset=0, visible_only=False, before_id=None, include_id=False):
+        if before_id is not None and (not isinstance(before_id, int) or isinstance(before_id, bool) or before_id < 1):
+            raise ValueError("before_id must be a positive message ID")
         if project_id is not None and (not isinstance(project_id, str) or not project_id.strip()):
             raise ValueError("project_id must be None or a non-empty string")
         if workspace_id is not None and (not isinstance(workspace_id, str) or not workspace_id.strip()):
@@ -309,8 +392,18 @@ class EvoStore:
             if not owned_scope_visible(conversation["project_id"], conversation["workspace_id"],
                                      request_project, request_workspace):
                 return []
-            rows = self.db.execute("SELECT role,content,created_at FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT ?",
-                                   (conversation_id, max(1, limit))).fetchall()
+            role_filter = " AND role IN ('user','assistant')" if visible_only else ""
+            cursor_filter = " AND id < ?" if before_id is not None else ""
+            selected_columns = "id,role,content,created_at" if include_id or before_id is not None else "role,content,created_at"
+            query = (
+                f"SELECT {selected_columns} FROM messages WHERE conversation_id=?"
+                + role_filter + cursor_filter + " ORDER BY id DESC LIMIT ? OFFSET ?"
+            )
+            params = [conversation_id]
+            if before_id is not None:
+                params.append(before_id)
+            params.extend((max(1, int(limit)), max(0, int(offset))))
+            rows = self.db.execute(query, params).fetchall()
         return list(reversed(rows))
 
     def add_memory(self, content, category="general", tags=None, source="user", confidence=1.0, metadata=None,

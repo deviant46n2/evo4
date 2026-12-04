@@ -21,8 +21,12 @@ CREATE TABLE IF NOT EXISTS resource_samples (
  gpu_power_w REAL, ram_used_mib REAL,
  gpu_memory_used_percent REAL, ram_total_bytes REAL, ram_available_bytes REAL,
  ram_used_bytes REAL, ram_used_percent REAL, cpu_utilization_percent REAL,
- cpu_logical_cores INTEGER, load_average_1m REAL, load_average_5m REAL,
- load_average_15m REAL, gpu_processes_json TEXT, gpu_available INTEGER
+ cpu_logical_cores INTEGER, cpu_frequency_avg_mhz REAL, cpu_frequency_max_mhz REAL, load_average_1m REAL, load_average_5m REAL,
+ load_average_15m REAL, gpu_processes_json TEXT, gpu_available INTEGER,
+ memory_psi_some_10 REAL, memory_psi_some_60 REAL, memory_psi_some_300 REAL,
+ memory_psi_full_10 REAL, memory_psi_full_60 REAL, memory_psi_full_300 REAL,
+ swap_used_mib REAL, swap_used_percent REAL, swap_in_mib_per_second REAL, swap_out_mib_per_second REAL,
+ gpu_graphics_clock_mhz REAL, gpu_sm_clock_mhz REAL, gpu_memory_clock_mhz REAL, gpu_power_limit_w REAL, gpu_memory_controller_utilization_percent REAL, gpu_fan_speed_percent REAL
 );
 """
 class ResultsDB:
@@ -72,9 +76,18 @@ class ResultsDB:
             ("gpu_memory_used_percent", "REAL"), ("ram_total_bytes", "REAL"),
             ("ram_available_bytes", "REAL"), ("ram_used_bytes", "REAL"),
             ("ram_used_percent", "REAL"), ("cpu_utilization_percent", "REAL"),
-            ("cpu_logical_cores", "INTEGER"), ("load_average_1m", "REAL"),
+            ("cpu_logical_cores", "INTEGER"), ("cpu_frequency_avg_mhz", "REAL"),
+            ("cpu_frequency_max_mhz", "REAL"), ("load_average_1m", "REAL"),
             ("load_average_5m", "REAL"), ("load_average_15m", "REAL"),
             ("gpu_processes_json", "TEXT"), ("gpu_available", "INTEGER"),
+            ("memory_psi_some_10", "REAL"), ("memory_psi_some_60", "REAL"),
+            ("memory_psi_some_300", "REAL"), ("memory_psi_full_10", "REAL"),
+            ("memory_psi_full_60", "REAL"), ("memory_psi_full_300", "REAL"),
+            ("swap_used_mib", "REAL"), ("swap_used_percent", "REAL"),
+            ("swap_in_mib_per_second", "REAL"), ("swap_out_mib_per_second", "REAL"),
+            ("gpu_graphics_clock_mhz", "REAL"), ("gpu_sm_clock_mhz", "REAL"), ("gpu_memory_clock_mhz", "REAL"),
+            ("gpu_power_limit_w", "REAL"), ("gpu_memory_controller_utilization_percent", "REAL"),
+            ("gpu_fan_speed_percent", "REAL"),
         )
         for name, column_type in sample_migrations:
             if name not in sample_columns:

@@ -1,207 +1,434 @@
-# Evo4 Product Redesign Plan
+# Evo — UI/UX Design Brief
 
-Status: **Planning only.** The redesign plan remains a planning/specification document. Project Provisioning v1 was a specifically authorized and accepted implementation milestone. The stabilization freeze was lifted for that milestone. Broader redesign implementation still requires explicit user authorization.
+**Status:** Approved product vision; first visual/interaction consolidation pass implemented on the accepted Phase 4 baseline; verification pending
+**Purpose:** Define Evo's intended user experience, interaction model, and product behavior.
+**Detailed interaction design:** See `docs/UI-UX-INTERACTION-SPEC.md` for screen-by-screen behavior and the recommended UX implementation slice.
 
-This document records the target product experience and UX requirements for Evo4. It is not a development roadmap; implementation order, dependencies, milestone scope, and acceptance gates are governed exclusively by `ROADMAP.md`.
+**Authority:** ROADMAP.md remains the sole authority for implementation sequence, priorities, dependencies, and acceptance gates. docs/ARCHITECTURE.md remains authoritative for system architecture and technical boundaries.
 
-## 1. Product vision and guiding principles
+This document records the approved product direction. It distinguishes the intended experience from capabilities that exist today and from future ambitions. Approval of this vision does not imply that the redesign has been implemented or accepted.
 
-Evo4's immediate product is a local-first AI workbench and development system: a practical assistant and coding environment that makes the user's existing hardware more useful through local execution and resource-aware model/runtime management. Local operation must not depend on paid cloud services. The longer-term platform remains model/provider/agent/tool-agnostic and may support increasingly capable cooperative systems, but advanced cooperation is not the immediate UX or implementation priority. This document defines the user-facing experience; `ROADMAP.md` alone determines implementation sequence.
+---
 
-Guiding principles:
+## 1. Product vision
 
-- Chat is the primary interaction surface for most user activity.
-- Other application areas are visual representations or windows into backend capabilities, not separate applications or mandatory workflows.
-- The backend platform remains authoritative for projects, configurations, workspaces, memory, experiments, local execution, and runtime/resource state.
-- Natural-language intent routing should initially use deliberately engineered workflows. More automatic intent recognition can be introduced as reliability improves.
-- Project scope, instructions, memory, filesystem access, and active task scope must never silently cross-contaminate.
-- Reliability, isolation, security, and data integrity are gates, not aspirations.
-- Functional reliability, safe local execution, hardware visibility, and usability take priority over visual effects.
-- Proposed future behavior must be clearly distinguished from implemented behavior.
+Evo should feel like one capable, continuous AI assistant with access to the user's local computer, projects, tools, models, and persistent knowledge.
 
-## 2. Target interaction model
+The primary experience is conversational, familiar, and approachable: a conversation sidebar, a central chat window, and clear project selection. The user should be able to work naturally with Evo without needing to understand its internal subsystems.
 
-- Evo opens directly into a chat interface.
-- Chat follows a familiar multi-conversation model: multiple conversations, persistent history, new conversations, and reopening previous conversations.
-- The sidebar remains relatively minimal.
-- Coding and agent activity appear inline in chat as expandable activity items showing status and progress.
-- Expansion must work reliably and show relevant agent activity, file changes, tool operations, test results, and task outcomes.
-- Users can continue chatting while longer-running agent work proceeds in the background.
-- New instructions and interruptions are handled through orchestration design rather than unnecessarily forcing the user to wait.
-- Autonomy, interruption, queued decisions, and concurrency are configurable in AI/PAI configuration.
-- Ordinary chat should eventually be sufficient to initiate coding and other tasks without requiring a special mode, but only as reliability permits.
+The deeper product idea is that Evo becomes an environment in which capable AI models can reason, while Evo provides the infrastructure and local capabilities needed to act.
 
-## 3. Application information architecture
+### The central operating model
 
-Primary areas:
+Initially, a capable reasoning model directs the work:
 
-- Chat: default landing area and primary interaction surface.
-- Projects: independent project list and project lifecycle.
-- Memory: persistent, searchable, inspectable, editable context.
-- AI Configuration / Cyberdeck: visual configuration of components and relationships.
-- Hardware/runtime, task execution, evidence, experiments, and supporting platform areas: exposed as needed, with visual representations of real backend capabilities.
+- The model understands the user's intent, reasons about the problem, plans, writes code, researches, and makes technical decisions.
+- Evo provides local execution: repository access, files, terminal, Git, tests, builds, hardware information, and other tools.
+- Evo carries out authorized operations and returns results, observations, and evidence to the reasoning model.
+- The user remains in control of goals, permissions, important decisions, and acceptance.
 
-Application areas should remain windows into backend capabilities rather than separate mandatory workflows.
+Over time, Evo should become an intelligent coordinator in its own right: understanding tasks, selecting models and tools, assigning work, managing execution, evaluating results, and learning which approaches work best.
 
-## 4. Projects and workspace experience
+These are two stages of one product direction, not competing architectures.
 
-- Provide a Projects area listing independent projects.
-- Each project has an easily inspectable and editable local filesystem location.
-- Default project creation creates a new dedicated folder, initializes Git with `git init`, and provisions a complete initial project framework.
-- A project has its own instructions, memory, configuration, and supporting resources.
-- Global instructions and project-specific instructions coexist, following a familiar OpenCode-like model.
-- Projects remain independent by default rather than being blended into multi-project workspaces.
-- A new project can explicitly consult other projects as prior art without merging identity, instructions, memory, or workspace boundaries.
-- Project deletion removes project-owned files, Git history, and Evo-managed project resources, with verified cleanup and safeguards against deleting unrelated or shared resources.
-- Existing Platform Registry architecture supports independently identifiable projects, configurations, checkouts, and workspaces. The user-facing default project workflow and underlying entity model must be reconciled rather than conflated.
-- Automatic project selection and switching are reliability-gated. Until reliability criteria are met, use explicit project selection and/or separate project-specific conversations.
-- Active work must not silently change project scope.
+**Models, providers, tools, workflows, memory, projects, and the interface must remain replaceable and independent.** Evo must not become permanently dependent on one model, provider, agent framework, or execution arrangement.
 
-## 5. Agent activity and orchestration experience
+The immediate objective is a useful personal assistant and development environment, not autonomous self-modification or an elaborate multi-agent research platform.
 
-- Coding and agent activity appear inline in chat.
-- For a single-participant run, use a compact expandable activity item showing task status and progress.
-- For cooperative tasks, provide an inspectable collaboration view showing participant identities and task-scoped roles, specialist handoffs, isolated parallel attempts, synthesis decisions, adversarial challenges, unresolved disagreements, adjudication, deterministic verification evidence, resource use, and final outcomes.
-- Show which participant produced each artifact or claim, which evidence supports it, what was accepted/rejected/combined, and why. Do not flatten disagreement into a single untraceable assistant answer.
-- Users can continue chatting while longer-running agent work proceeds.
-- New instructions and interruptions are handled through orchestration design.
-- Interruption behavior, queued decisions, autonomy, and concurrency are configurable in AI/PAI configuration.
-- Distinguish actual supported runtime behavior from proposed future capabilities.
+## 2. Core product principles
 
-## 6. Memory experience
+1. **Conversation first.** Chat is the primary way to interact with Evo.
+2. **Automatic by default.** Evo should handle routine context, memory, organization, and workflow decisions without requiring manual administration.
+3. **Transparent but unobtrusive.** Users can see what Evo is doing without being forced to watch every operation.
+4. **Local-first.** Core usefulness must not depend on paid cloud services.
+5. **Model-agnostic.** Models and providers are capabilities that Evo can use, not the foundation of the product.
+6. **User control.** Permissions, autonomy, consequential actions, and project boundaries remain under user control.
+7. **Evidence over claims.** Evo distinguishes what it knows, what it assumes, what it has done, and what it has verified.
+8. **Progressive disclosure.** Simple interactions remain simple; deeper system details are available when wanted.
+9. **Continuity.** Conversations, projects, memory, tasks, and artifacts build on previous work.
+10. **Incremental capability.** The design accommodates future capabilities without requiring them in the initial product.
 
-- Memory becomes a persistent context system that reduces the need for users to repeat information or remember old conversations.
-- This is achieved through retrieval, context reconstruction, persistent records, and conversation history, not by eliminating model context-window limits.
-- Memory automatically identifies potentially useful information from interactions, while preserving provenance, confidence, and appropriate review controls.
-- Global memory and project-specific memory are clearly distinguished.
-- Global instructions and preferences apply across projects; project instructions and memories are scoped to their projects.
-- Memory is searchable, inspectable, editable, and understandable.
-- Preserve provenance and relationships between records.
-- Functional reliability and usability take priority over elaborate visual effects.
-- Once the functional experience is established, the Memory area should receive substantial visual-design attention.
-- A mechanical/spider-like visual metaphor was explored but is not a committed design decision.
+## 3. Main interface and navigation
 
-## 7. AI configuration / Cyberdeck experience
+Evo opens directly into a chat-oriented interface.
 
-- AI configuration has a node-based visual canvas inspired by the user's Cyberdeck concept.
-- Nodes represent actual components such as agents, models, memory systems, and processes.
-- Connections represent real relationships, communication, or dependencies.
-- The visualization reflects actual backend configuration and runtime state; it is not a decorative diagram disconnected from the system.
-- Users can understand the system at a glance and inspect individual components for detailed settings.
-- Status indicators eventually distinguish relevant states such as active, idle, waiting, and error.
-- Whether users construct or rearrange configurations directly through drag-and-drop remains undecided. Do not prematurely commit to that interaction.
+### Main layout
 
-## 8. Configurable behavior and preferences
+- A persistent sidebar for conversations, projects, and navigation.
+- A central conversation area.
+- A unified message composer.
+- A clear indication of the current project or global conversation context.
+- A compact activity/progress presentation when work is underway.
 
-- Visual embeds and generated visual components in chat are configurable.
-- Potential settings include automatic presentation, presentation only when useful, or text unless explicitly requested.
-- Do not impose one behavior on every user or every conversation.
+The interface should feel familiar to someone who has used ChatGPT. Avoid inventing interaction patterns without a meaningful reason.
 
-## 9. Reliability, isolation, security, and data-integrity requirements
+### Sidebar
 
-- Project instructions, memory, filesystem access, and active task scope must never silently cross-contaminate projects.
-- Active work must not silently change project scope.
-- Significant automated testing must demonstrate reliable isolation before automatic switching is enabled.
-- Until that standard is met, use explicit project selection and/or separate project-specific conversations.
-- Do not promise seamless automatic project switching before reliability criteria are satisfied.
-- Project deletion must include verified cleanup and safeguards against deleting unrelated or shared resources.
-- Retrieved context remains untrusted reference data, not instructions.
-- Workspace and command boundaries remain governed by existing safety controls.
+The sidebar provides access to:
 
-## Relationship to the authoritative development roadmap
+- Global conversations.
+- Projects and their conversations.
+- New conversations.
+- Search.
+- Memory.
+- Agents and activity.
+- Hardware and runtime information.
+- Experiments.
+- Settings and AI configuration.
 
-The phase sequence in Sections 10–12 is retained as a historical product-planning reference describing how UX requirements were originally grouped. It is not an active implementation sequence and must not override `ROADMAP.md`. The unified roadmap is the only authority for development priorities, sequencing, dependencies, implementation milestones, phase status, and acceptance gates. Where this document's phase labels or dependencies conflict with the unified roadmap, `ROADMAP.md` takes precedence. The inventory below is a capability/gap reference, not authorization to implement any listed item.
+These sections are windows into Evo's capabilities, not unrelated applications. The conversation remains the primary interaction surface.
 
-Incremental usability improvements may accompany validated platform work when authorized and useful. A wholesale visual redesign is not a prerequisite to all further feature development.
+### Project navigation
 
-## Existing Capability vs. Redesign Gap Inventory
+Selecting a project reveals its conversations and project context. Selecting a conversation opens it with the appropriate context.
 
-This inventory is based on inspection of the current implementation, routes, components, services, persistence, and tests. It distinguishes existing capabilities from redesign gaps and identifies what should be reused.
+Switching projects changes the active context for new work; it must not silently move or alter existing conversations.
 
-### Phase 0 — Product redesign specification and architecture reconciliation
+The user can always start a global conversation independently of a project.
 
-- Existing implementation: Product direction, platform identity, registry, and stabilization status are documented in `README.md`, `ROADMAP.md`, `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT-CONTINUITY.md`, `docs/PLATFORM-REGISTRY-V1-SPEC.md`, and this plan. The platform entity model is implemented through Registry v1 (M5) and exercised by `tests/test_workspaces_api.py`, `tests/test_project_checkouts_api.py`, and related tests.
-- Status: Partially implemented.
-- Redesign gap: Reconcile the chat-first UX direction with the existing platform architecture without conflating UI navigation with entity ownership.
-- Backend gap: None expected; this is documentation and architecture reconciliation.
-- Preservation and reuse: Preserve existing platform architecture and registry.
-- Validation: Documentation consistency checks and existing test suite.
+## 4. Conversations and interaction
 
-### Phase 1 — Chat-first interface and navigation
+Conversations are persistent and should behave much like ChatGPT conversations.
 
-- Existing implementation: `desktop/src/App.tsx` already implements a chat-first layout with conversation list, search, create, open, rename, delete, streaming chat, and switching between workspaces. Conversation APIs exist at `/api/v1/conversations` and `/api/v1/conversations/{id}/messages` in `src/evo_core/api.py`.
-- Status: Implemented.
-- Redesign gap: Navigation and visual polish may need refinement, but the core chat/conversation capability exists.
-- Backend gap: None identified beyond existing APIs.
-- Preservation and reuse: Reuse conversation persistence and streaming chat implementation.
-- Validation: Desktop build and existing API tests; no dedicated frontend tests exist.
+Expected capabilities:
 
-### Phase 2 — Project lifecycle, provisioning, and isolation
+- Create new conversations easily.
+- Automatically title conversations.
+- Search conversation history.
+- Rename, archive, and delete conversations.
+- Organize conversations by project.
+- Move an existing global conversation into a project.
+- Return to a previous conversation with its history and context intact.
+- Maintain multiple independent active conversations.
 
-- Existing implementation: Platform Registry v1 implements AI configurations (`src/evo_core/ai_configurations.py`), software projects and checkouts (`src/evo_core/project_checkouts.py`), workspaces (`src/evo_core/workspaces.py`), and registered-workspace execution boundaries (`src/evo_core/api.py`). Backend project/workspace scope now exists for conversations, messages, memories, candidates, lessons, research, tasks, plans, command policy, and assistant context assembly. Desktop workspaces exist in `desktop/src/ProjectsWorkspace.tsx`, `desktop/src/WorkspaceRegistryWorkspace.tsx`, and `desktop/src/Workspaces.tsx`.
-- Status: Backend scope isolation substantially implemented; project UX integration and full acceptance verification remain.
-- Redesign gap: Default project creation should create a dedicated folder, initialize Git, and provision an initial framework. Project deletion with verified cleanup is not yet implemented. Project-specific instruction/memory scoping needs UX integration and end-to-end verification.
-- Backend gap: New backend functionality is required for provisioning deletion safeguards and complete project-scoped UX integration. Core project/workspace scope isolation is implemented in source.
-- Preservation and reuse: Reuse existing project, checkout, configuration, and workspace entities and validation.
-- Validation: `tests/test_project_checkouts_api.py`, `tests/test_workspaces_api.py`, `tests/test_workspace_execution_boundary.py`, `tests/test_scope_integrity.py`, `tests/test_retrieval_isolation.py`, `tests/test_milestone3_api_integration.py`.
+A conversation is the continuous record of the work initiated there.
 
-### Phase 3 — Agent interaction, background execution, and interruption
+Discussion, task creation, execution, progress, questions, approvals, artifacts, test results, failures, and final outcomes should all remain associated with that conversation.
 
-- Existing implementation: `AgentsWorkspace` in `desktop/src/Workspaces.tsx` supports run history, detail, approval, cancellation, and plan management. Backend supports agent runs, plans, approval, execution, cancellation, background tasks, events, and worker revalidation in `src/evo_core/api.py` and `src/evo_core/background_agent.py`. Interruption and finalization behavior is covered by `tests/test_experiment_interruption.py` and agent tests.
-- Status: Partially implemented.
-- Existing execution infrastructure: run creation, claiming, cancellation, approval, background event history, and terminal finalization are implemented.
-- Target orchestration not yet demonstrated: continuing ordinary chat while agent work runs, submitting new instructions against active work, safe interruption/redirect, queued decisions, configurable concurrency, autonomy, and interruption policy. These are backend orchestration requirements, not only UI integration.
-- Redesign gap: Agent activity needs inline chat presentation with reliable expandable details. The current Agents workspace is a separate view rather than inline chat activity.
-- Backend gap: New or extended backend functionality is required for conversation continuation during active work, instruction queuing/redirect, and configurable concurrency/autonomy. Existing execution and approval infrastructure should be reused.
-- Preservation and reuse: Reuse agent run, plan, approval, cancellation, background-task, and event-history infrastructure.
-- Validation: `tests/test_verification_approval.py`, `tests/test_coding_agent.py`, `tests/test_workspace_execution_boundary.py`. These tests establish execution and approval behavior, not the complete target orchestration experience.
+A task should not force the user into a separate application or disconnected workflow.
 
-### Phase 4 — Persistent memory and context experience
+### Multiple conversations and concurrent work
 
-- Existing implementation: Memory workspace in `desktop/src/Workspaces.tsx` supports listing, search/recall preview, add, archive, supersede, candidate review, duplicate scan, and provenance display. Backend memory APIs and `_build_messages`/`_fit_context` exist in `src/evo_core/assistant.py`. Retrieved context is isolated as untrusted in a separate user-role message.
-- Status: Partially implemented.
-- Redesign gap: Memory UX needs stronger search, inspection, editing, and global/project distinction. The mechanical/spider visual metaphor is exploratory and not committed.
-- Backend gap: Some extension may be needed for global/project scoping and metadata; core persistence and retrieval exist.
-- Preservation and reuse: Reuse memory storage, retrieval, candidate review, and context-fitting logic.
-- Validation: `tests/test_evo_core.py`, `tests/test_hardening_features.py`, including `RetrievedContextTrustBoundaryTests`.
+Conversations should not block one another. Multiple tasks may proceed concurrently when provider limits, hardware capacity, and execution resources permit.
 
-### Phase 5 — AI configuration and Cyberdeck
+Each conversation maintains its own immediate context and execution state. Conversations can share appropriate global and project knowledge, but should not automatically delegate work to one another.
 
-- Existing implementation: Configuration workspace in `desktop/src/ConfigurationsWorkspace.tsx` and APIs in `src/evo_core/ai_configurations.py` support configuration creation, immutable revisions, archiving and reactivation of configuration records, and Registry association. Reactivation changes archived status only; it is not runtime activation or provider selection. Configuration-to-provider runtime binding and provider selection are not implemented. Workspace Registry links configurations to projects and checkouts. Configuration definitions use top-level `components` objects, but no explicit connection or dependency graph is defined in the inspected implementation.
-- Status: Partially implemented.
-- Redesign gap: Node-based visual canvas, component inspection, and status indicators are not implemented.
-- Backend gap: Missing backend requirements include an explicit component graph or relationship model, runtime-state queryability for components, and status reporting. Existing configuration entities and revisions should be reused, but a generic component configuration is not already a complete executable or observable graph.
-- Preservation and reuse: Reuse configuration and revision entities; extend rather than replace them.
-- Validation: Configuration API tests and workspace tests; no test currently demonstrates a live component graph or runtime status.
+Actual concurrency is governed by resource availability and configured limits.
 
-### Phase 6 — Integration, visual polish, accessibility, usability, and reliability validation
+## 5. Activity, progress, and transparency
 
-- Existing implementation: Desktop build, backend APIs, tests, and stabilization work exist. No dedicated frontend test framework is present in `desktop/package.json`.
-- Status: Partially implemented.
-- Redesign gap: Integration polish, accessibility review, and dedicated frontend tests are needed.
-- Backend gap: Mostly validation and UI work.
-- Preservation and reuse: Existing build and validation commands.
-- Validation: `npm run build`, Python test suite, compileall, `git diff --check`.
+Evo should make work visible without making it noisy.
 
+The normal experience should be:
 
-## 10–12. Historical planning note
+- Evo acknowledges the request and begins working.
+- A compact activity indicator shows that work is underway.
+- The user can continue the conversation or ignore the activity.
+- Expanding the activity reveals useful details.
+- Questions and required approvals appear inline.
+- Completion produces a concise summary with access to detailed evidence.
 
-The former product-only phase outline is retired to avoid a competing phase hierarchy. Its useful UX requirements remain in Sections 1–9 and 13–14. Implementation sequence, dependencies, and phase gates are defined exclusively in `ROADMAP.md`.
+Expandable activity can show:
 
-## 13. Explicitly open design decisions
+- Current task and status.
+- Which model, agent, or tool is working.
+- Actions being performed.
+- Commands executed.
+- Files inspected or changed.
+- Test and build results.
+- Decisions and handoffs.
+- Errors and recovery attempts.
+- Artifacts and final outputs.
 
-- Whether users will construct or rearrange Cyberdeck configurations through drag-and-drop.
-- Exact project provisioning framework and templates.
-- Exact deletion verification and cleanup safeguards.
-- Exact reliability thresholds and test suites required before automatic project switching.
-- Exact handling of cross-project consultation and permissions.
-- Exact memory capture, review, and confidence thresholds.
-- Exact visual design of the Memory area.
-- Exact visual embed configuration defaults and controls.
-- Whether the mechanical/spider-like memory metaphor will be used.
+The user should be able to inspect the work without having to supervise every step.
 
-## 14. Definition of target UX completion
+Only genuinely necessary questions, approvals, or important interruptions should demand attention.
 
-The redesign is complete when the chat-first experience, project lifecycle, agent activity, memory experience, configuration visualization, and reliability requirements are implemented, integrated, tested, and independently accepted, while preserving Evo's platform identity and existing safety boundaries.
+## 6. Unified composer and multimodal interaction
 
-Project Provisioning v1 has been implemented on this branch under explicit user authorization. Broader redesign implementation still requires user authorization; the stabilization freeze for that authorized milestone is lifted.
+The composer should be the common entry point for interacting with Evo.
+
+It should progressively support:
+
+- Text.
+- Documents and other files.
+- Images and screenshots.
+- Code and project artifacts.
+- Audio and voice.
+- Video.
+- Structured data and other supported formats.
+
+The interface should adapt to the capabilities of the selected model or workflow. Evo must never pretend a model can interpret an input format it does not support.
+
+Inputs should be understood in their active context. For example, a screenshot shared in a project conversation should be interpreted with relevant project knowledge when appropriate.
+
+Full multimodal capability can be developed incrementally.
+
+## 7. Projects
+
+Projects are persistent working environments, not merely conversation folders.
+
+A project has:
+
+- A local filesystem directory.
+- Its own Git repository.
+- Project instructions.
+- Project memory and knowledge.
+- Conversations.
+- Project configuration and workflows.
+- Relevant tasks, artifacts, and history.
+
+### Project creation
+
+Project creation should be simple and familiar.
+
+The user can create a new project or import an existing repository. A new project can receive a dedicated directory and Git repository. An imported repository should retain its existing history and structure.
+
+Evo must never silently reset, replace, or delete an existing repository.
+
+### Existing project import
+
+When importing a repository, Evo should inspect available evidence to establish an initial understanding:
+
+- Directory and module structure.
+- Languages, frameworks, dependencies, and entry points.
+- Documentation, architecture, requirements, and roadmap.
+- Git history, branches, commits, and development patterns.
+- Tests, CI, build systems, and validation processes.
+- Existing conventions, constraints, decisions, and known limitations.
+- Unfinished work and potential areas requiring attention.
+
+Evo should synthesize this into useful project knowledge and documentation.
+
+Verified facts must be distinguished from assumptions and unresolved questions. Important conclusions should retain references to their source locations.
+
+Project understanding should continue to evolve as work proceeds.
+
+### Project documentation
+
+Each project should have a useful standard set of design and engineering documents.
+
+Evo should maintain these documents as part of normal work, keeping them aligned with decisions, architecture, requirements, and implementation.
+
+Documentation maintenance should not become a separate chore for the user.
+
+### Adding existing conversations to projects
+
+A conversation can begin globally and later be added to a project.
+
+When this happens, Evo should:
+
+- Preserve the original conversation.
+- Associate it with the project.
+- Incorporate relevant history into project knowledge.
+- Apply project instructions and context going forward.
+- Reconcile new knowledge with existing records rather than duplicating everything.
+
+Moving a conversation between projects should similarly update its association and reconcile relevant knowledge with the destination project.
+
+## 8. Instructions, profiles, and workflows
+
+These are separate concepts and should remain understandable.
+
+### Global instructions
+
+Define how Evo should behave across the application.
+
+### Project instructions
+
+Define project-specific goals, conventions, requirements, and behavior. They supplement global instructions.
+
+### User profile
+
+Contains stable information about the user's preferences, goals, and working style.
+
+### Hardware profile
+
+Describes the local machine and its capabilities: CPU, GPU, RAM, storage, operating system, available runtimes, models, and relevant resource constraints.
+
+Both profiles should be inspectable and editable.
+
+### AI workflows
+
+Define how tasks are handled and which models, agents, tools, and execution strategies are used for different responsibilities.
+
+For example, a workflow could use a capable reasoning model for architecture and planning, a local model for routine analysis, a coding agent for implementation, and an independent reviewer for verification.
+
+Workflows should be configurable through conversation and a visual configuration interface. Over time, Evo should be able to select appropriate capabilities based on measured performance and task requirements.
+
+A temporary conversational instruction should not silently rewrite the permanent workflow.
+
+### Autonomy and permissions
+
+Autonomy should be configurable rather than hard-coded into individual workflows.
+
+Settings should eventually cover such things as:
+
+- What Evo may do independently.
+- Which operations require approval.
+- Git branch, commit, push, and merge permissions.
+- Resource and concurrency limits.
+- Background execution.
+- Interruption and notification preferences.
+- Project-specific overrides.
+
+Global defaults should apply unless a project explicitly overrides them. The interface should make inherited and overridden settings clear.
+
+## 9. Memory and persistent knowledge
+
+Memory should make Evo feel continuous and reduce the need for repeated explanations.
+
+The user should not have to manage memory as a separate administrative workflow.
+
+### Automatic memory
+
+Evo should identify and synthesize useful information as conversations happen.
+
+Memory updates should happen naturally, with small, unobtrusive activity events when useful. The user should be able to ignore them or inspect what changed.
+
+### Memory scopes
+
+**Global memory** contains information relevant across the user's work and conversations.
+
+**Project memory** contains the accumulated knowledge of a particular project, synthesized from relevant conversations, tasks, research, and artifacts.
+
+**Conversation context** contains the immediate discussion and working state.
+
+Project memory should be available to other conversations in that project without requiring every historical transcript to be loaded in full.
+
+Relevant general knowledge may inform global memory, while project-specific and sensitive information remains appropriately scoped.
+
+### Memory evolution and provenance
+
+Memory should evolve rather than accumulate contradictory copies.
+
+Records should preserve:
+
+- Source conversation or artifact.
+- Timestamp.
+- Confidence or verification status.
+- Relevant evidence.
+- Relationships to other records.
+- Whether a record is current, superseded, or contradicted.
+
+When knowledge changes, the previous record should be retained as superseded rather than silently discarded.
+
+Evo should resolve straightforward updates automatically and ask only when an ambiguity materially affects correctness.
+
+### Research and project knowledge
+
+Research should produce persistent, useful documents rather than disappearing into conversation history.
+
+A research task can investigate relevant software, technologies, documentation, implementations, and approaches; compare tradeoffs; and produce recommendations or a plan.
+
+Research documents should distinguish:
+
+- Verified facts.
+- Sourced findings.
+- Inferences.
+- Recommendations.
+- Unresolved questions.
+
+Important findings should be incorporated into project memory with provenance.
+
+Automatic research monitoring is a future capability, not an initial requirement.
+
+## 10. Files, documents, and artifacts
+
+Files and artifacts should be accessible directly from conversations.
+
+Examples:
+
+- Documents can have readable previews.
+- Code changes can show diffs and summaries.
+- Images and media can appear inline.
+- Generated files link to their actual project locations.
+- Research reports can be opened and revisited.
+- Test results and logs can be inspected when needed.
+
+The user should be able to ask Evo to revise an artifact conversationally.
+
+Git history and project records should help preserve and recover earlier versions.
+
+## 11. Failure handling and recovery
+
+Failures should be communicated clearly and honestly.
+
+When something goes wrong, Evo should:
+
+1. Explain what happened in plain language.
+2. Distinguish observed facts from hypotheses.
+3. Identify the likely cause when evidence supports one.
+4. Explain what was and was not changed.
+5. Offer practical recovery options.
+6. Consider alternative tools, models, or execution strategies.
+7. Avoid repeating an unsuccessful approach without learning from it.
+8. Preserve useful diagnostic information for inspection.
+
+Failures should be treated as useful evidence, not hidden or disguised.
+
+## 12. Visual configuration and system inspection
+
+The existing Cyberdeck concept can provide a visual representation of Evo's underlying components and relationships.
+
+The interface should make it possible to inspect models, agents, memory systems, tools, workflows, and processes, and understand how they relate.
+
+The visualization must reflect actual configuration and runtime state rather than being a decorative diagram.
+
+The exact interaction model—such as whether users can rearrange components directly through drag-and-drop—can be decided during implementation.
+
+## 13. Future capabilities
+
+The initial desktop product should not be burdened with every long-term ambition. However, its architecture and interaction model should leave room for:
+
+- Voice input and output.
+- Secure Android companion application.
+- Remote monitoring and control of desktop Evo.
+- Notifications and approval handling while away.
+- Configurable background tasks and experiments.
+- Automatic monitoring and research.
+- More advanced model selection and orchestration.
+- Multi-user collaboration.
+- Backup, restoration, and disaster recovery.
+- Greater autonomy and controlled self-development.
+
+These are future capabilities, not prerequisites for the initial redesign.
+
+## 14. Design and quality expectations
+
+The initial interface should be polished, consistent, accessible, and responsive on desktop.
+
+Priorities:
+
+- Clear visual hierarchy.
+- Readable typography and code.
+- Consistent navigation and interaction patterns.
+- Useful loading, empty, error, and offline states.
+- Keyboard accessibility.
+- Responsive layout.
+- Clear project and task context.
+- Minimal unnecessary visual noise.
+
+A polished default theme is more important initially than extensive customization.
+
+The interface should feel like a coherent product, not a collection of administrative dashboards.
+
+## 15. Initial product experience: what success looks like
+
+A user opens Evo and sees their conversations and projects.
+
+They open a project and start a conversation. Evo already has access to the project files, instructions, and accumulated knowledge.
+
+The user describes a task naturally.
+
+Evo uses the configured workflow and available models to reason about the task, then carries out authorized local work. Progress is visible but unobtrusive. The user can inspect the activity or ignore it and continue chatting.
+
+Approvals and questions appear in the conversation. Files, diffs, test results, and other artifacts are available inline.
+
+When work finishes, Evo provides a concise summary and links to the evidence.
+
+Relevant decisions and discoveries are incorporated into project memory and documentation automatically.
+
+The user can return later, open the same conversation, and continue without reconstructing the history.
+
+**The defining experience is simple: talk to Evo, let it do the work, and retain the ability to understand and control what happens.**

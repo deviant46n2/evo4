@@ -47,7 +47,13 @@ def initialize(connection):
       exit_code INTEGER,
       stdout TEXT NOT NULL DEFAULT '',
       stderr TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      execution_id TEXT,
+      workspace_fingerprint_before TEXT,
+      workspace_fingerprint_after TEXT,
+      workspace_snapshot_stable INTEGER,
+      stdout_truncated INTEGER NOT NULL DEFAULT 0,
+      stderr_truncated INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS idx_plan_step_verifications ON agent_plan_step_verifications(plan_id,step_id,id);
     """)
@@ -63,9 +69,23 @@ def initialize(connection):
         connection.execute("ALTER TABLE agent_plans ADD COLUMN workspace_id TEXT")
     if "project_id" not in columns:
         connection.execute("ALTER TABLE agent_plans ADD COLUMN project_id TEXT")
+    if "conversation_id" not in columns:
+        connection.execute("ALTER TABLE agent_plans ADD COLUMN conversation_id TEXT")
     columns = {row[1] for row in connection.execute("PRAGMA table_info(agent_plans)")}
     if "proposal_invocation_id" not in columns:
         connection.execute("ALTER TABLE agent_plans ADD COLUMN proposal_invocation_id TEXT")
+    verification_columns = {row[1] for row in connection.execute("PRAGMA table_info(agent_plan_step_verifications)")}
+    if "execution_id" not in verification_columns:
+        connection.execute("ALTER TABLE agent_plan_step_verifications ADD COLUMN execution_id TEXT")
+    for column, definition in (
+        ("workspace_fingerprint_before", "TEXT"),
+        ("workspace_fingerprint_after", "TEXT"),
+        ("workspace_snapshot_stable", "INTEGER"),
+        ("stdout_truncated", "INTEGER NOT NULL DEFAULT 0"),
+        ("stderr_truncated", "INTEGER NOT NULL DEFAULT 0"),
+    ):
+        if column not in verification_columns:
+            connection.execute(f"ALTER TABLE agent_plan_step_verifications ADD COLUMN {column} {definition}")
     connection.commit()
 
 def _event(connection, plan_id, event_type, payload=None, step_id=None):
@@ -73,7 +93,7 @@ def _event(connection, plan_id, event_type, payload=None, step_id=None):
         "INSERT INTO agent_plan_events(plan_id,step_id,event_type,payload_json,created_at) VALUES(?,?,?,?,?)",
         (plan_id, step_id, event_type, json.dumps(payload or {}, ensure_ascii=False, default=str), _now()))
 
-def create_plan(connection, request, *args, allowed_commands=None, workspace_id=None, project_id=None, workspace=None, proposal=None, store=None, proposal_invocation_id=None):
+def create_plan(connection, request, *args, allowed_commands=None, workspace_id=None, project_id=None, workspace=None, proposal=None, store=None, proposal_invocation_id=None, conversation_id=None):
     # Support both the legacy (workspace, proposal) signature and the new
     # (workspace_id, workspace, proposal) signature without breaking callers.
     positional = list(args)
@@ -99,6 +119,10 @@ def create_plan(connection, request, *args, allowed_commands=None, workspace_id=
         raise ValueError("project_id must be a non-empty string when provided")
     if isinstance(project_id, str):
         project_id = project_id.strip()
+    if conversation_id is not None:
+        if not isinstance(conversation_id, str) or not conversation_id.strip() or len(conversation_id.strip()) > 128:
+            raise ValueError("conversation_id must be a non-empty string of at most 128 characters")
+        conversation_id = conversation_id.strip()
     if project_id is not None or workspace_id is not None:
         if store is None:
             raise ValueError("store is required to validate scoped plan creation")
@@ -163,9 +187,9 @@ def create_plan(connection, request, *args, allowed_commands=None, workspace_id=
     plan_id, stamp = uuid.uuid4().hex, _now()
     with connection:
         connection.execute(
-            """INSERT INTO agent_plans(id,request,workspace,workspace_id,project_id,title,summary,status,created_at,updated_at,proposal_invocation_id)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-            (plan_id, request[:20000], workspace, workspace_id, project_id, title, summary, "proposed", stamp, stamp, proposal_invocation_id))
+            """INSERT INTO agent_plans(id,request,workspace,workspace_id,project_id,conversation_id,title,summary,status,created_at,updated_at,proposal_invocation_id)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (plan_id, request[:20000], workspace, workspace_id, project_id, conversation_id, title, summary, "proposed", stamp, stamp, proposal_invocation_id))
         for index, step in enumerate(steps):
             connection.execute(
                 """INSERT INTO agent_plan_steps(id,plan_id,position,title,description,expected_outcome,verification,verification_commands_json)
@@ -201,7 +225,7 @@ def get_plan(connection, plan_id):
         "SELECT * FROM agent_plan_steps WHERE plan_id=? ORDER BY position", (plan_id,)).fetchall()]
     for step in steps:
         step["verification_checks"] = [dict(v) for v in connection.execute(
-            "SELECT id,command_json,status,exit_code,stdout,stderr,created_at FROM agent_plan_step_verifications WHERE step_id=? ORDER BY id",
+            "SELECT id,command_json,status,exit_code,stdout,stderr,created_at,execution_id,workspace_fingerprint_before,workspace_fingerprint_after,workspace_snapshot_stable,stdout_truncated,stderr_truncated FROM agent_plan_step_verifications WHERE step_id=? ORDER BY id",
             (step["id"],)).fetchall()]
         for check in step["verification_checks"]:
             try:
@@ -216,7 +240,9 @@ def get_plan(connection, plan_id):
         "failed": sum(1 for s in steps if s["verification_status"] == "failed"),
         "not_run": sum(1 for s in steps if s["verification_status"] == "not_run"),
         "not_configured": sum(1 for s in steps if s["verification_status"] == "not_configured"),
+        "not_required": sum(1 for s in steps if s["verification_status"] == "not_required"),
     }
+    result["verification_evidence_summary"] = verification_evidence_summary(steps)
     result["events"] = [{
         "id": item["id"], "step_id": item["step_id"], "type": item["event_type"],
         "payload": json.loads(item["payload_json"] or "{}"), "created_at": item["created_at"]
@@ -333,7 +359,7 @@ def finish_step(connection, plan_id, step_id, outcome, result="", verification_s
         _event(connection, plan_id, "step_" + outcome, {"result": str(result)[:1000], "verification_status": verification_status}, step_id)
     return True
 
-def record_verification(connection, plan_id, step_id, command, status, exit_code=None, stdout="", stderr=""):
+def record_verification(connection, plan_id, step_id, command, status, exit_code=None, stdout="", stderr="", execution_id=None, workspace_fingerprint_before=None, workspace_fingerprint_after=None, workspace_snapshot_stable=None):
     if status not in {"passed", "failed", "denied", "error", "timed_out"}:
         raise ValueError("Invalid verification status")
     if status == "passed" and (type(exit_code) is not int or exit_code != 0):
@@ -356,12 +382,34 @@ def record_verification(connection, plan_id, step_id, command, status, exit_code
             raise ValueError("Configured verification commands are invalid") from exc
         if list(command) not in configured:
             raise ValueError("Verification evidence command was not configured for this step")
+        if execution_id is not None and (
+            not isinstance(execution_id, str) or not execution_id.strip() or len(execution_id) > 128
+        ):
+            raise ValueError("execution_id must be a non-empty identifier of at most 128 characters")
+        for fingerprint in (workspace_fingerprint_before, workspace_fingerprint_after):
+            if fingerprint is not None and (
+                not isinstance(fingerprint, str) or len(fingerprint) != 64
+                or any(char not in "0123456789abcdef" for char in fingerprint)
+            ):
+                raise ValueError("workspace fingerprints must be lowercase SHA-256 digests")
+        if workspace_snapshot_stable is not None and not isinstance(workspace_snapshot_stable, bool):
+            raise ValueError("workspace_snapshot_stable must be a boolean or None")
+        if workspace_snapshot_stable is True and (
+            workspace_fingerprint_before is None
+            or workspace_fingerprint_before != workspace_fingerprint_after
+        ):
+            raise ValueError("a stable workspace snapshot requires matching fingerprints")
         connection.execute(
             """INSERT INTO agent_plan_step_verifications
-               (plan_id,step_id,position,command_json,status,exit_code,stdout,stderr,created_at)
-               VALUES (?,?,?,?,?,?,?,?,?)""",
+               (plan_id,step_id,position,command_json,status,exit_code,stdout,stderr,created_at,
+                execution_id,workspace_fingerprint_before,workspace_fingerprint_after,workspace_snapshot_stable,
+                stdout_truncated,stderr_truncated)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (plan_id, step_id, step["position"], json.dumps(list(command)), status,
-             exit_code, str(stdout)[:4000], str(stderr)[:4000], stamp))
+             exit_code, str(stdout)[-8192:], str(stderr)[-8192:], stamp, execution_id,
+             workspace_fingerprint_before, workspace_fingerprint_after,
+             None if workspace_snapshot_stable is None else int(workspace_snapshot_stable),
+             int(len(str(stdout)) > 8192), int(len(str(stderr)) > 8192)))
     return True
 
 def step_verification_status(step):
@@ -390,6 +438,97 @@ def step_verification_status(step):
     if remaining:
         return "not_run"
     return "passed"
+
+def verification_evidence_summary(steps):
+    """Count configured verification commands and the evidence actually recorded."""
+    summary = {
+        "configured_commands": 0,
+        "recorded_checks": 0,
+        "unrecorded_commands": 0,
+        "unmatched_checks": 0,
+        "passed_checks": 0,
+        "invalid_checks": 0,
+        "failed_checks": 0,
+        "denied_checks": 0,
+        "error_checks": 0,
+        "timed_out_checks": 0,
+        "stable_snapshots": 0,
+        "changed_or_incomplete_snapshots": 0,
+        "unavailable_snapshots": 0,
+    }
+    for step in steps:
+        commands = [list(command) for command in (step.get("verification_commands") or [])]
+        checks = step.get("verification_checks") or []
+        summary["configured_commands"] += len(commands)
+        summary["recorded_checks"] += len(checks)
+        remaining = list(commands)
+        for check in checks:
+            command = check.get("command") or []
+            try:
+                command = list(command)
+            except TypeError:
+                command = []
+            if command in remaining:
+                remaining.remove(command)
+            else:
+                summary["unmatched_checks"] += 1
+            status = check.get("status")
+            if status == "passed" and check.get("exit_code") != 0:
+                summary["invalid_checks"] += 1
+            elif status in {"passed", "failed", "denied", "error", "timed_out"}:
+                summary[status + "_checks"] += 1
+            snapshot = check.get("workspace_snapshot_stable")
+            if snapshot is True or snapshot == 1:
+                summary["stable_snapshots"] += 1
+            elif snapshot is False or snapshot == 0:
+                summary["changed_or_incomplete_snapshots"] += 1
+            else:
+                summary["unavailable_snapshots"] += 1
+        summary["unrecorded_commands"] += len(remaining)
+    if summary["recorded_checks"] == 0:
+        summary["workspace_snapshot_state"] = "not_available"
+    elif summary["changed_or_incomplete_snapshots"]:
+        summary["workspace_snapshot_state"] = "changed_or_incomplete"
+    elif summary["unavailable_snapshots"] and summary["stable_snapshots"]:
+        summary["workspace_snapshot_state"] = "incomplete"
+    elif summary["unavailable_snapshots"]:
+        summary["workspace_snapshot_state"] = "unavailable"
+    else:
+        summary["workspace_snapshot_state"] = "stable"
+
+    if summary["configured_commands"] == 0:
+        summary["command_coverage_state"] = "not_configured"
+    elif summary["unmatched_checks"]:
+        summary["command_coverage_state"] = "unmatched"
+    elif summary["invalid_checks"] or summary["failed_checks"] or summary["denied_checks"] or summary["error_checks"] or summary["timed_out_checks"]:
+        summary["command_coverage_state"] = "failed"
+    elif summary["unrecorded_commands"]:
+        summary["command_coverage_state"] = "incomplete"
+    elif summary["passed_checks"] == summary["configured_commands"] and summary["recorded_checks"] == summary["configured_commands"]:
+        summary["command_coverage_state"] = "passed"
+    else:
+        summary["command_coverage_state"] = "incomplete"
+    return summary
+
+
+def plan_verification_state(steps):
+    """Summarize step verification without treating missing evidence as success."""
+    statuses = [step.get("verification_status") or step_verification_status(step)
+                for step in steps]
+    if not statuses:
+        return "not_configured"
+    if "failed" in statuses:
+        return "failed"
+    if all(status == "passed" for status in statuses):
+        return "passed"
+    if "not_run" in statuses:
+        return "not_run"
+    if all(status == "not_required" for status in statuses):
+        return "not_required"
+    if all(status == "not_configured" for status in statuses):
+        return "not_configured"
+    return "incomplete"
+
 
 def finish_plan(connection, plan_id, outcome, error=""):
     if outcome not in {"completed", "failed", "cancelled", "interrupted"}:

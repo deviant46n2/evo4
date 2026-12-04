@@ -2,6 +2,7 @@ import asyncio
 import json as _json
 import tempfile
 import unittest
+from urllib.parse import urlencode
 from pathlib import Path
 
 from evo_core.api import create_app
@@ -64,12 +65,21 @@ def asgi_request(app, method, path, body=None):
     }
     payload = b"" if body is None else _json.dumps(body).encode()
     messages = []
+    request_body_sent = False
+    response_complete = asyncio.Event()
 
     async def receive():
-        return {"type": "http.request", "body": payload, "more_body": False}
+        nonlocal request_body_sent
+        if not request_body_sent:
+            request_body_sent = True
+            return {"type": "http.request", "body": payload, "more_body": False}
+        await response_complete.wait()
+        return {"type": "http.disconnect"}
 
     async def send(message):
         messages.append(message)
+        if message.get("type") == "http.response.body" and not message.get("more_body", False):
+            response_complete.set()
 
     asyncio.run(app(scope, receive, send))
     status = messages[0]["status"]
@@ -112,6 +122,62 @@ class ConversationApiScopeTests(unittest.TestCase):
         self.app.state.lab_db.close()
         self.temp.cleanup()
 
+    def test_conversation_turn_status_reports_active_provider_turn(self):
+        import threading
+        started = threading.Event()
+        release = threading.Event()
+
+        class BlockingProvider:
+            def chat(self, messages, max_tokens=0, temperature=0, on_token=None, tools=None):
+                started.set()
+                if not release.wait(5):
+                    raise RuntimeError("test provider release timed out")
+                if on_token:
+                    on_token("finished")
+                return {"content": "finished", "elapsed_seconds": 0.01, "ttft_seconds": 0.001,
+                        "prompt_tokens": 10, "completion_tokens": 1, "finish_reason": "stop"}
+
+        status, body = asgi_request(self.app, "POST", "/api/v1/conversations",
+                                    {"title": "active turn", "project_id": self.project["project_id"],
+                                     "workspace_id": None})
+        self.assertEqual(status, 201)
+        cid = body["id"]
+        self.app.state.assistant.provider = BlockingProvider()
+        errors = []
+        def send_turn():
+            try:
+                asgi_request(self.app, "POST", "/api/v1/chat",
+                             {"message": "wait for status check", "conversation_id": cid,
+                              "project_id": self.project["project_id"]})
+            except Exception as exc:
+                errors.append(exc)
+        worker = threading.Thread(target=send_turn, daemon=True)
+        worker.start()
+        try:
+            self.assertTrue(started.wait(2), "chat provider did not start")
+            result_status, result = asgi_request(self.app, "GET", f"/api/v1/conversations/{cid}/turn-status?project_id={self.project['project_id']}")
+            self.assertEqual(result_status, 200)
+            self.assertEqual(result, {"conversation_id": cid, "active": True})
+        finally:
+            release.set()
+            worker.join(5)
+        self.assertFalse(worker.is_alive(), "chat request did not finish")
+        self.assertEqual(errors, [])
+
+    def test_conversation_turn_status_reports_inactive_and_enforces_scope(self):
+        status, body = asgi_request(self.app, "POST", "/api/v1/conversations",
+                                    {"title": "turn status", "project_id": self.project["project_id"],
+                                     "workspace_id": self.workspace["workspace_id"]})
+        self.assertEqual(status, 201)
+        cid = body["id"]
+        query = f"?project_id={self.project['project_id']}&workspace_id={self.workspace['workspace_id']}"
+        status, result = asgi_request(self.app, "GET", f"/api/v1/conversations/{cid}/turn-status{query}")
+        self.assertEqual(status, 200)
+        self.assertEqual(result, {"conversation_id": cid, "active": False})
+        wrong_scope = f"?project_id={self.other['project_id']}"
+        status, _ = asgi_request(self.app, "GET", f"/api/v1/conversations/{cid}/turn-status{wrong_scope}")
+        self.assertEqual(status, 404)
+
     def test_project_conversation_creation_listing_history(self):
         status, body = asgi_request(self.app, "POST", "/api/v1/conversations",
                                     {"title": "proj", "project_id": self.project["project_id"],
@@ -122,9 +188,74 @@ class ConversationApiScopeTests(unittest.TestCase):
         status, rows = asgi_request(self.app, "GET", f"/api/v1/conversations?project_id={self.project['project_id']}&workspace_id={self.workspace['workspace_id']}")
         self.assertEqual(status, 200)
         self.assertIn(cid, [r["id"] for r in rows])
+        listed = next(row for row in rows if row["id"] == cid)
+        self.assertEqual(listed["project_id"], self.project["project_id"])
+        self.assertEqual(listed["workspace_id"], self.workspace["workspace_id"])
+        self.assertEqual(body["project_id"], self.project["project_id"])
+        self.assertEqual(body["workspace_id"], self.workspace["workspace_id"])
         # history accessible with scope
         status, msgs = asgi_request(self.app, "GET", f"/api/v1/conversations/{cid}/messages?project_id={self.project['project_id']}&workspace_id={self.workspace['workspace_id']}")
         self.assertEqual(status, 200)
+
+    def test_message_history_cursor_is_stable_and_returns_message_ids(self):
+        status, body = asgi_request(self.app, "POST", "/api/v1/conversations", {"title": "cursor"})
+        self.assertEqual(status, 201)
+        conversation_id = body["id"]
+        for content in ("First", "Second", "Third", "Fourth", "Fifth"):
+            self.store.add_message(conversation_id, "user", content)
+
+        status, latest = asgi_request(
+            self.app, "GET", f"/api/v1/conversations/{conversation_id}/messages?limit=2"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(["Fourth", "Fifth"], [row["content"] for row in latest])
+        self.assertTrue(all(isinstance(row["id"], int) and row["id"] > 0 for row in latest))
+        self.store.add_message(conversation_id, "user", "Sixth")
+
+        status, older = asgi_request(
+            self.app, "GET",
+            f"/api/v1/conversations/{conversation_id}/messages?limit=2&before_id={latest[0]['id']}",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(["Second", "Third"], [row["content"] for row in older])
+        self.assertFalse({row["id"] for row in latest} & {row["id"] for row in older})
+
+        status, error = asgi_request(
+            self.app, "GET", f"/api/v1/conversations/{conversation_id}/messages?before_id=0"
+        )
+        self.assertEqual(status, 422)
+
+    def test_conversation_history_api_cursor_survives_newer_insertions(self):
+        for index in range(5):
+            self.store.create_conversation(f"History {index}")
+        status, baseline = asgi_request(self.app, "GET", "/api/v1/conversations?limit=5")
+        self.assertEqual(status, 200)
+        status, first_page = asgi_request(self.app, "GET", "/api/v1/conversations?limit=2")
+        self.assertEqual(status, 200)
+        self.assertEqual([row["id"] for row in baseline[:2]], [row["id"] for row in first_page])
+
+        newer_id = self.store.create_conversation("Inserted after first page")
+        self.store.db.execute(
+            "UPDATE conversations SET updated_at=? WHERE id=?",
+            ("9999-12-31T23:59:59Z", newer_id),
+        )
+        self.store.db.commit()
+
+        cursor = first_page[-1]
+        query = urlencode({
+            "limit": 2,
+            "before_updated_at": cursor["updated_at"],
+            "before_id": cursor["id"],
+        })
+        status, second_page = asgi_request(self.app, "GET", f"/api/v1/conversations?{query}")
+        self.assertEqual(status, 200)
+        self.assertEqual([row["id"] for row in baseline[2:4]], [row["id"] for row in second_page])
+
+        status, error = asgi_request(
+            self.app, "GET",
+            f"/api/v1/conversations?{urlencode({'before_id': cursor['id']})}",
+        )
+        self.assertEqual(status, 422)
 
     def test_cross_project_chat_and_history_rejected(self):
         status, body = asgi_request(self.app, "POST", "/api/v1/conversations",
@@ -438,6 +569,33 @@ class ConversationScopeValidationTests(unittest.TestCase):
         status, data = asgi_request(self.app, "PATCH", f"/api/v1/conversations/{cid}?project_id={self.project['project_id']}&workspace_id={self.workspace['workspace_id']}",
                                     {"title": "renamed"})
         self.assertEqual(status, 200)
+
+    def test_delete_scoped_conversation_removes_its_transcript(self):
+        status, body = asgi_request(
+            self.app, "POST", "/api/v1/conversations",
+            {"title": "Delete scoped history", "project_id": self.project["project_id"],
+             "workspace_id": self.workspace["workspace_id"]},
+        )
+        self.assertEqual(status, 201)
+        conversation_id = body["id"]
+        self.store.add_message(
+            conversation_id, "user", "Private transcript",
+            project_id=self.project["project_id"], workspace_id=self.workspace["workspace_id"],
+        )
+
+        scope = f"?project_id={self.project['project_id']}&workspace_id={self.workspace['workspace_id']}"
+        status, result = asgi_request(
+            self.app, "DELETE", f"/api/v1/conversations/{conversation_id}{scope}",
+        )
+        self.assertEqual(status, 204)
+        self.assertEqual(b"", result)
+        self.assertIsNone(self.store.get_conversation(conversation_id))
+        self.assertEqual([], self.store.get_messages(conversation_id))
+
+        status, missing = asgi_request(
+            self.app, "GET", f"/api/v1/conversations/{conversation_id}/messages{scope}",
+        )
+        self.assertEqual(status, 404)
 
     def test_global_backward_compat(self):
         status, body = asgi_request(self.app, "POST", "/api/v1/conversations", {"title": "global"})

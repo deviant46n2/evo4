@@ -94,6 +94,109 @@ class ConversationArchiveTests(unittest.TestCase):
         self.assertEqual([archived_id], [row["id"] for row in self.store.list_conversations(query="topic", archived_only=True)])
 
 
+    def test_message_history_offset_returns_older_messages_in_chronological_order(self):
+        conversation_id = self.store.create_conversation("Long transcript")
+        for content in ("First", "Second", "Third", "Fourth", "Fifth"):
+            self.store.add_message(conversation_id, "user", content)
+
+        latest_page = self.store.get_messages(conversation_id, limit=2)
+        older_page = self.store.get_messages(conversation_id, limit=2, offset=2)
+        self.assertEqual(["Fourth", "Fifth"], [row["content"] for row in latest_page])
+        self.assertEqual(["Second", "Third"], [row["content"] for row in older_page])
+        self.assertFalse(
+            {row["content"] for row in latest_page}
+            & {row["content"] for row in older_page}
+        )
+
+    def test_visible_transcript_pagination_ignores_hidden_message_roles(self):
+        conversation_id = self.store.create_conversation("Visible transcript")
+        self.store.add_message(conversation_id, "user", "First")
+        self.store.add_message(conversation_id, "system", "Internal context")
+        self.store.add_message(conversation_id, "user", "Second")
+        self.store.add_message(conversation_id, "tool", "Tool output")
+        self.store.add_message(conversation_id, "assistant", "Third")
+        self.store.add_message(conversation_id, "user", "Fourth")
+
+        latest_page = self.store.get_messages(conversation_id, limit=2, visible_only=True)
+        older_page = self.store.get_messages(conversation_id, limit=2, offset=2, visible_only=True)
+        self.assertEqual(["Third", "Fourth"], [row["content"] for row in latest_page])
+        self.assertEqual(["First", "Second"], [row["content"] for row in older_page])
+
+    def test_conversation_history_cursor_is_stable_when_new_conversations_arrive(self):
+        for index in range(5):
+            self.store.create_conversation(f"Conversation {index}")
+        baseline = self.store.list_conversations(limit=5)
+        first_page = self.store.list_conversations(limit=2)
+        self.assertEqual([row["id"] for row in baseline[:2]], [row["id"] for row in first_page])
+
+        self.store.create_conversation("New conversation")
+        self.store.db.execute(
+            "UPDATE conversations SET updated_at=? WHERE title=?",
+            ("9999-12-31T23:59:59+00:00", "New conversation"),
+        )
+        self.store.db.commit()
+
+        cursor = first_page[-1]
+        second_page = self.store.list_conversations(
+            limit=2,
+            before_updated_at=cursor["updated_at"],
+            before_id=cursor["id"],
+        )
+        self.assertEqual([row["id"] for row in baseline[2:4]], [row["id"] for row in second_page])
+        self.assertFalse({row["id"] for row in first_page} & {row["id"] for row in second_page})
+
+    def test_conversation_history_cursor_requires_both_values(self):
+        with self.assertRaisesRegex(ValueError, "must be supplied together"):
+            self.store.list_conversations(before_updated_at="2026-01-01T00:00:00Z")
+        with self.assertRaisesRegex(ValueError, "must be supplied together"):
+            self.store.list_conversations(before_id="conversation-id")
+
+        for timestamp in ("not-a-timestamp", "2026-01-01T00:00:00"):
+            with self.subTest(timestamp=timestamp):
+                with self.assertRaisesRegex(ValueError, "valid ISO 8601 timestamp|must include a timezone"):
+                    self.store.list_conversations(
+                        before_updated_at=timestamp,
+                        before_id="conversation-id",
+                    )
+
+    def test_message_history_cursor_is_stable_when_new_messages_arrive(self):
+        conversation_id = self.store.create_conversation("Cursor transcript")
+        for content in ("First", "Second", "Third", "Fourth", "Fifth"):
+            self.store.add_message(conversation_id, "user", content)
+
+        latest_page = self.store.get_messages(conversation_id, limit=2, include_id=True)
+        self.assertEqual(["Fourth", "Fifth"], [row["content"] for row in latest_page])
+        self.store.add_message(conversation_id, "user", "Sixth")
+
+        older_page = self.store.get_messages(
+            conversation_id,
+            limit=2,
+            before_id=latest_page[0]["id"],
+            visible_only=True,
+            include_id=True,
+        )
+        self.assertEqual(["Second", "Third"], [row["content"] for row in older_page])
+        self.assertFalse(
+            {row["id"] for row in latest_page}
+            & {row["id"] for row in older_page}
+        )
+
+    def test_message_history_cursor_requires_a_positive_integer(self):
+        conversation_id = self.store.create_conversation("Invalid cursor")
+        for before_id in (0, -1, True, "12"):
+            with self.subTest(before_id=before_id):
+                with self.assertRaisesRegex(ValueError, "before_id must be a positive message ID"):
+                    self.store.get_messages(conversation_id, before_id=before_id)
+
+    def test_message_history_offset_is_clamped_to_non_negative(self):
+        conversation_id = self.store.create_conversation("Transcript offset")
+        self.store.add_message(conversation_id, "user", "First")
+        self.store.add_message(conversation_id, "user", "Second")
+        self.assertEqual(
+            ["First", "Second"],
+            [row["content"] for row in self.store.get_messages(conversation_id, limit=10, offset=-20)],
+        )
+
     def test_conversation_history_offset_returns_disjoint_ordered_pages(self):
         ids = []
         for index, title in enumerate(("First", "Second", "Third"), start=1):

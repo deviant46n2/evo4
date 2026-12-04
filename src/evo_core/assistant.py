@@ -1,6 +1,23 @@
+import inspect
+import json
 import re
 from .provider import OpenAICompatibleProvider
 from .store import EvoStore
+
+_RESTORE_SETTING_CHANGE_ID = re.compile(
+    r"^\s*(?:(?:please|can you|could you|would you)\s+)?"
+    r"(?:restore|revert|undo)\b"
+    r"(?:(?!\b(?:restore|revert|undo)\b).){0,120}?"
+    r"\b(?:change(?:_id)?|history\s+entry|entry)\s*#?\s*(\d+)\b",
+    re.IGNORECASE,
+)
+
+
+def explicit_settings_restore_change_id(user_text):
+    """Return a numbered history ID only for an explicit restore/revert request."""
+    match = _RESTORE_SETTING_CHANGE_ID.search(user_text or "")
+    return int(match.group(1)) if match else None
+
 
 class EvoAssistant:
     def __init__(self, config, store=None, provider=None):
@@ -304,7 +321,8 @@ class EvoAssistant:
                     return self.store.propose_memory(content,category,source="conversation:user",conversation_id=conversation_id,confidence=confidence)
         return None
 
-    def turn(self, conversation_id, user_text, on_token=None, project_id=None, workspace_id=None, invocation_id=None):
+    def turn(self, conversation_id, user_text, on_token=None, project_id=None, workspace_id=None,
+             invocation_id=None, allow_settings=True):
         if not user_text.strip():
             raise ValueError("Message cannot be empty")
         # Build context before persisting this turn so the current user message is not duplicated.
@@ -314,23 +332,153 @@ class EvoAssistant:
         user_metadata = {"runtime_invocation_id": invocation_id} if invocation_id else None
         self.store.add_message(conversation_id,"user",user_text,metadata=user_metadata,project_id=project_id,workspace_id=workspace_id)
         self._capture_memory_candidate(conversation_id,user_text)
-        if getattr(self.provider, "dispatch_enabled", False):
-            result = self.provider.chat(
-                messages, max_tokens=self.config.max_tokens,
-                temperature=self.config.temperature, on_token=on_token,
-                parent_task_id=invocation_id, task_role="assistant_chat",
+
+        # Conversational settings use the same validated registry as the Settings
+        # screen. Registry-bound workspace runtimes intentionally do not inherit
+        # global settings tools because their configuration is revision-pinned.
+        tools = None
+        supports_tools = False
+        try:
+            parameters = inspect.signature(self.provider.chat).parameters.values()
+            supports_tools = any(
+                parameter.name == "tools" or parameter.kind == inspect.Parameter.VAR_KEYWORD
+                for parameter in parameters
             )
+        except (TypeError, ValueError):
+            supports_tools = False
+        if allow_settings and supports_tools and not getattr(self.provider, "dispatch_enabled", False):
+            from .settings import setting_tools
+            from .conversational_controls import control_tools
+            tools = setting_tools() + control_tools()
+            messages[0]["content"] += (
+                "\n\nEvo capability-control contract: You may use the registered Settings, conversation, "
+                "and project tools to inspect or change Evo state. Read-only tools may be used to answer "
+                "questions. Use list_setting_history to inspect recorded changes and identify the exact change_id; "
+                "use restore_setting with that exact ID only when the user explicitly asks to restore/revert a recorded change. "
+                "Never claim a restore succeeded unless the tool result reports restored=true. "
+                "Each setting has its own set_setting_* tool with a fixed setting key and a typed value: "
+                "temperature tools require JSON numbers, integer-setting tools require JSON integers, "
+                "and the system.prompt tool requires a JSON string. Call the tool matching the exact setting; "
+                "never send numeric values as quoted strings. "
+                "Use mutation tools only when the user explicitly requests the corresponding action; "
+                "discussion, brainstorming, or a suggestion is not authorization. Never invent IDs or paths. "
+                "For new local project provisioning, first obtain explicit confirmation of the project name and "
+                "parent directory. Existing-folder registration and checkout connection require the exact user-supplied path. "
+                "GitHub connection stores a validated repository remote as metadata only; it does not clone or push. "
+                "The GitHub repository creation tool only opens the creation page; do not claim the repository exists until the user completes it. "
+                "If a conversation title is "
+                "ambiguous, ask the user to choose. The UI will execute returned navigation actions only after "
+                "the underlying operation succeeds. Never claim success unless Evo reports it."
+            )
+
+        def call_provider(current_messages, token_callback, available_tools):
+            kwargs = {}
+            if available_tools:
+                kwargs["tools"] = available_tools
+            if getattr(self.provider, "dispatch_enabled", False):
+                kwargs["parent_task_id"] = invocation_id
+                kwargs["task_role"] = "assistant_chat"
+            return self.provider.chat(
+                current_messages, max_tokens=self.config.max_tokens,
+                temperature=self.config.temperature, on_token=token_callback, **kwargs,
+            )
+
+        forced_restore_id = explicit_settings_restore_change_id(user_text) if tools else None
+        if forced_restore_id is not None:
+            # Explicit, numbered restore requests are deterministic user commands.
+            # Do not leave this critical mutation to probabilistic tool selection.
+            from .settings import execute_setting_tool
+            try:
+                restore_result = execute_setting_tool(
+                    self.store, self, "restore_setting",
+                    {"change_id": forced_restore_id}, conversation_id=conversation_id,
+                )
+            except Exception as exc:
+                restore_result = {"error": str(exc), "restored": False}
+            messages.append({
+                "role": "system",
+                "content": (
+                    "Evo deterministically processed the user's explicit numbered settings restore request. "
+                    "This is the authoritative operation result; do not attempt another mutation. "
+                    "Report success only if restored is true. Operation result: "
+                    + json.dumps(restore_result, ensure_ascii=False, default=str)
+                ),
+            })
+            result = call_provider(messages, on_token, None)
         else:
-            result = self.provider.chat(
-                messages, max_tokens=self.config.max_tokens,
-                temperature=self.config.temperature, on_token=on_token,
-            )
+            result = call_provider(messages, on_token, tools)
+        control_actions = []
+        deferred_actions = []
+        if tools:
+            from .settings import execute_setting_tool
+            from .conversational_controls import execute_control_tool, apply_deferred_action
+            # One bounded loop dispatches every registered capability through Evo-owned
+            # validation and persistence; the model never performs state changes itself.
+            for tool_round in range(3):
+                calls = result.get("tool_calls") or []
+                if not calls:
+                    break
+                serialized_calls = []
+                for call in calls:
+                    function = call.get("function") or {}
+                    serialized_calls.append({
+                        "id": call["id"],
+                        "type": "function",
+                        "function": {
+                            "name": function.get("name", ""),
+                            "arguments": json.dumps(function.get("arguments", {}), ensure_ascii=False),
+                        },
+                    })
+                messages.append({
+                    "role": "assistant",
+                    "content": result.get("content") or None,
+                    "tool_calls": serialized_calls,
+                })
+                for call in calls:
+                    function = call.get("function") or {}
+                    name = function.get("name", "")
+                    try:
+                        arguments = function.get("arguments", {})
+                        if name in {"list_settings", "get_setting", "list_setting_history", "restore_setting", "set_setting"} or name.startswith("set_setting_"):
+                            tool_result = execute_setting_tool(
+                                self.store, self, name, arguments, conversation_id=conversation_id,
+                            )
+                        else:
+                            tool_result = execute_control_tool(
+                                self.store, self, name, arguments,
+                                conversation_id=conversation_id,
+                                project_id=project_id, workspace_id=workspace_id,
+                            )
+                            if isinstance(tool_result, dict):
+                                action = tool_result.get("client_action")
+                                if action:
+                                    control_actions.append(action)
+                                deferred = tool_result.get("deferred_action")
+                                if deferred:
+                                    deferred_actions.append(deferred)
+                    except Exception as exc:
+                        tool_result = {"error": str(exc)}
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": call["id"],
+                        "content": json.dumps(tool_result, ensure_ascii=False, default=str),
+                    })
+                # The final round is response-only: no further mutations can be
+                # requested after the bounded number of tool operations.
+                result = call_provider(messages, on_token, tools if tool_round < 2 else None)
+
         self.store.add_message(conversation_id,"assistant",result["content"],metadata={
             "elapsed_seconds":result["elapsed_seconds"],"ttft_seconds":result["ttft_seconds"],
             "prompt_tokens":result["prompt_tokens"],"completion_tokens":result["completion_tokens"],
             "finish_reason":result.get("finish_reason"),"truncated":bool(result.get("truncated",False)),
             **({"runtime_invocation_id": invocation_id} if invocation_id else {})},
             project_id=project_id,workspace_id=workspace_id)
+        if deferred_actions:
+            from .conversational_controls import apply_deferred_action
+            for action in deferred_actions:
+                control_actions.append(apply_deferred_action(self.store, action))
+        if control_actions:
+            result["control_actions"] = control_actions
         return result
 
     def close(self):
