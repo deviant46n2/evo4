@@ -4,7 +4,7 @@
 
 Evo4 is a local-first, model-agnostic AI workbench and development system. Its immediate job is to make the user's existing computer more useful: run and manage local AI workloads efficiently, provide dependable local tools and execution, and let the user work with capable models without requiring paid cloud services.
 
-The near-term product is a reliable personal assistant and coding/development environment that can use local models, local tools, and optional external providers. It should progressively take over the local inspection, editing, command execution, testing, build, and evidence-gathering work currently performed by Kilo, while keeping Kilo available as a useful implementation partner, independent challenger, and fallback. GPT-6 remains the current external reasoning and technical-lead partner. These are current operating roles, not permanent architectural dependencies.
+The near-term product is a reliable personal assistant and coding/development environment that can use local models, local tools, and optional external providers. It should progressively take over local inspection, editing, command execution, testing, builds, and evidence-gathering work currently performed with Kilo. GPT-6 is the current technical lead and primary production-code author; Kilo remains available for local execution, validation, independent challenge, and fallback, but is not the default implementation author. These are current operating roles, not permanent architectural dependencies.
 
 The long-term ambition is broader: a user-controlled substrate for increasingly capable AI systems, potentially including superintelligence, developed through software engineering, memory, context, orchestration, tools, evaluation, and controlled research. That ambition is distant and is not a claim about current capability. Evo must earn each expansion through measured usefulness and reliability.
 
@@ -22,7 +22,7 @@ The long-term ambition is broader: a user-controlled substrate for increasingly 
 - Select the least expensive reliable capability for each task. A larger or more numerous model/agent configuration is not automatically better.
 - Keep local and external model/provider integrations interchangeable. No single model family, agent framework, or runtime is a permanent architectural foundation.
 - Preserve user control, project isolation, least privilege, provider compliance, and explicit authorization at execution boundaries.
-- GPT-6 owns technical leadership and architectural coherence in the current development workflow. Kilo remains a valuable local engineering partner; do not disable, remove, or artificially restrict it.
+- GPT-6 owns technical leadership, architectural coherence, and primary production-code authorship in the current development workflow. Kilo provides local environment access, validation, and independent review; do not disable or remove this useful capability.
 - A capability is not complete because it is designed or because an agent reports success. Record reproducible evidence and distinguish implemented, tested, reviewed, and accepted.
 - Do not make autonomous self-modification, self-deployment, or open-ended background research a prerequisite for the useful local product.
 
@@ -187,7 +187,7 @@ Make Evo the dependable local execution partner for the current GPT-6-led engine
 - GPT-6 can provide a plan, patch, or bounded implementation instructions; Evo applies or implements only within the approved task scope.
 - Evo runs tests/builds, gathers logs and artifacts, and returns exact revisions, diffs, and evidence.
 - User can inspect, interrupt, redirect, approve, or reject work without losing task history.
-- Kilo can independently inspect, implement alternatives, challenge assumptions, or reproduce validation. It is not removed from the workflow.
+- Kilo can independently inspect, challenge assumptions, and reproduce validation. It may prototype an alternative only when GPT-6 explicitly requests a comparison; GPT-6 remains responsible for integrating accepted production changes.
 - Handoffs are durable and provider-agnostic; Git remains a supported bridge.
 
 **Exit benchmark**

@@ -1,8 +1,8 @@
 # Evo 4
 
-Evo4 is a local-first, model-agnostic AI workbench and development system. Its immediate purpose is to make the user's existing hardware more useful through dependable local execution, resource-aware model/runtime management, and a practical assistant and coding workflow. It should progressively take over local repository inspection, editing, command execution, testing, builds, and evidence-gathering work currently performed by Kilo, while keeping Kilo available as a useful engineering partner and fallback.
+Evo4 is a local-first, model-agnostic AI workbench and development system. Its immediate purpose is to make the user's existing hardware more useful through dependable local execution, resource-aware model/runtime management, and a practical assistant and coding workflow. Evo should progressively take over local repository inspection, editing, command execution, testing, builds, and evidence-gathering work currently performed with Kilo, while keeping Kilo available as a local validation and independent-review partner.
 
-Local operation must remain useful without paid cloud services. Optional cloud providers and free tiers may extend capability, but no paid provider is a core dependency. GPT-6 is the current external reasoning/technical-lead partner; Kilo is the current local engineering partner. Evo does not yet directly control those external sessions.
+Local operation must remain useful without paid cloud services. Optional cloud providers and free tiers may extend capability, but no paid provider is a core dependency. GPT-6 is the current external reasoning partner, technical lead, and primary production-code author. Kilo provides local environment access, validation, and independent challenge; it is not the default implementation author. Evo does not yet directly control those external sessions.
 
 The long-term ambition is a user-controlled substrate for increasingly capable AI systems, potentially including superintelligence, through software engineering, memory, context, tools, orchestration, evaluation, and controlled research. This is a distant ambition, not a claim about current capabilities.
 
@@ -313,7 +313,7 @@ Expected artifacts include `desktop/dist/index.html`, `desktop/dist/assets/index
 
 ## One-click launcher
 
-Evo includes `scripts/evo-launch.sh` for desktop use. It resolves its own project root, starts `.venv/bin/evo serve` if port 8765 is not already active, serves the production frontend build on `http://127.0.0.1:4173`, avoids duplicate backend/frontend instances, opens the browser, and logs to `~/.local/share/evo/launcher.log`.
+Evo includes `scripts/evo-launch.sh` for desktop use. It resolves the repository root from the script location, discovers `npm` from `PATH`, starts `.venv/bin/evo serve` if port 8765 is not already active, serves the production frontend build on `http://127.0.0.1:4173`, avoids duplicate backend/frontend instances, opens the browser, and logs to `~/.local/share/evo/launcher.log`. Its `--stop` action only signals processes recorded by this launcher after checking their PID start time, per-launch token, working directory, and command through a pidfd; it does not use broad process-name matching.
 
 ```bash
 scripts/evo-launch.sh
@@ -321,4 +321,4 @@ scripts/evo-launch.sh --status
 scripts/evo-launch.sh --stop
 ```
 
-A standard desktop entry is available at `desktop/evo.desktop`; install it to `~/.local/share/applications/evo.desktop` and use icon name `evo`. The launcher is pinned to the nwg-dock-hyprland dock through `~/.cache/nwg-dock-pinned`.
+Generate and install a machine-local desktop entry and icon with `scripts/install-desktop-entry.sh`. The installer resolves the current checkout path, so moving or cloning the repository does not require editing a hard-coded home-directory path. The launcher can then be pinned to the nwg-dock-hyprland dock through `~/.cache/nwg-dock-pinned`.

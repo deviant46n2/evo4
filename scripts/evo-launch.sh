@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
-# One-click launcher for Evo 4 (backend + built frontend + browser).
+# One-click launcher for Evo (backend + production frontend + browser).
 set -u
 
 export PATH="$HOME/.local/bin:$PATH"
 
-PROJECT_ROOT="/home/deviant/Projects/evo4"
+# Resolve symlinks so the launcher also works when reached through a local link.
+SOURCE="${BASH_SOURCE[0]}"
+while [[ -L "$SOURCE" ]]; do
+    SOURCE_DIR="$(cd -P "$(dirname "$SOURCE")" >/dev/null 2>&1 && pwd)"
+    SOURCE="$(readlink "$SOURCE")"
+    [[ "$SOURCE" != /* ]] && SOURCE="$SOURCE_DIR/$SOURCE"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" >/dev/null 2>&1 && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." >/dev/null 2>&1 && pwd -P)"
+
 VENV="$PROJECT_ROOT/.venv"
 EVO="$VENV/bin/evo"
-PYTHON="$VENV/bin/python"
-NPM="/home/deviant/.local/bin/npm"
+NPM="${NPM:-$(command -v npm || true)}"
 LOG_DIR="$HOME/.local/share/evo"
 LOG="$LOG_DIR/launcher.log"
 BACKEND_URL="http://127.0.0.1:8765/api/v1/health"
@@ -37,17 +45,136 @@ is_frontend_running() {
     curl -fsS --max-time 2 "$FRONTEND_URL" >/dev/null 2>&1
 }
 
+write_pid_record() {
+    local pid="$1" path="$2" token="$3"
+    python3 - "$pid" "$path" "$token" <<'PY'
+import os
+from pathlib import Path
+import sys
+
+pid = int(sys.argv[1])
+target = Path(sys.argv[2])
+token = sys.argv[3]
+raw = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
+tail = raw[raw.rfind(")") + 2:].split()
+if len(tail) <= 19:
+    raise SystemExit("could not read process start time")
+start_ticks = int(tail[19])
+target.parent.mkdir(parents=True, exist_ok=True)
+temporary = target.with_name(target.name + ".tmp")
+temporary.write_text(f"{pid} {start_ticks} {token}\n", encoding="ascii")
+os.replace(temporary, target)
+PY
+}
+
+stop_tracked_process() {
+    local pid_file="$1" expected_cwd="$2" expected_command="$3"
+    [[ -f "$pid_file" ]] || return 0
+    python3 - "$pid_file" "$expected_cwd" "$expected_command" <<'PY'
+import os
+from pathlib import Path
+import select
+import signal
+import sys
+
+pid_file = Path(sys.argv[1])
+expected_cwd = os.path.realpath(sys.argv[2])
+expected_command = sys.argv[3]
+
+def discard_record():
+    try:
+        pid_file.unlink()
+    except FileNotFoundError:
+        pass
+
+try:
+    values = pid_file.read_text(encoding="ascii").split()
+    if len(values) != 3:
+        print(f"Refusing to signal: malformed PID record {pid_file}")
+        return_code = 1
+        raise SystemExit(return_code)
+    pid, expected_ticks = int(values[0]), int(values[1])
+    token = values[2]
+except (OSError, ValueError) as exc:
+    print(f"Refusing to signal: cannot read PID record: {type(exc).__name__}")
+    raise SystemExit(1)
+
+try:
+    pidfd = os.pidfd_open(pid, 0)
+except ProcessLookupError:
+    discard_record()
+    raise SystemExit(0)
+except (AttributeError, OSError) as exc:
+    print(f"Refusing to signal PID {pid}: pidfd is unavailable ({type(exc).__name__})")
+    raise SystemExit(1)
+
+try:
+    poller = select.poll()
+    poller.register(pidfd, select.POLLIN)
+    if poller.poll(0):
+        discard_record()
+        raise SystemExit(0)
+
+    try:
+        raw = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
+        tail = raw[raw.rfind(")") + 2:].split()
+        actual_ticks = int(tail[19])
+        actual_cwd = os.path.realpath(os.readlink(f"/proc/{pid}/cwd"))
+        environment = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+        argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except (OSError, ValueError, IndexError) as exc:
+        print(f"Refusing to signal PID {pid}: identity could not be verified ({type(exc).__name__})")
+        raise SystemExit(1)
+
+    if actual_ticks != expected_ticks:
+        print(f"Refusing to signal PID {pid}: process start time changed")
+        discard_record()
+        raise SystemExit(1)
+    if f"EVO_LAUNCH_INSTANCE={token}".encode() not in environment:
+        print(f"Refusing to signal PID {pid}: launcher ownership token does not match")
+        discard_record()
+        raise SystemExit(1)
+    if actual_cwd != expected_cwd:
+        print(f"Refusing to signal PID {pid}: working directory does not match")
+        discard_record()
+        raise SystemExit(1)
+    if expected_command.encode() not in argv:
+        print(f"Refusing to signal PID {pid}: command identity does not match")
+        discard_record()
+        raise SystemExit(1)
+    if not hasattr(signal, "pidfd_send_signal"):
+        print("Refusing to signal: this Python build has no pidfd_send_signal")
+        raise SystemExit(1)
+
+    signal.pidfd_send_signal(pidfd, signal.SIGTERM, None, 0)
+    if not poller.poll(5000):
+        signal.pidfd_send_signal(pidfd, signal.SIGKILL, None, 0)
+        if not poller.poll(2000):
+            print(f"Process {pid} did not exit after pidfd SIGKILL")
+            raise SystemExit(1)
+    discard_record()
+    print(f"Stopped launcher-owned process {pid}")
+finally:
+    os.close(pidfd)
+PY
+}
+
 start_backend() {
     if is_backend_running; then
-        log "Backend already running"
+        log "Backend already running; leaving existing process untouched"
         return 0
     fi
     [[ -x "$EVO" ]] || fail "Backend executable not found: $EVO"
     cd "$PROJECT_ROOT" || fail "Cannot enter project root: $PROJECT_ROOT"
-    nohup "$EVO" serve >>"$LOG" 2>&1 &
-    local pid=$!
-    echo "$pid" >"$LOG_DIR/backend.pid"
-    log "Starting backend (pid $pid)"
+    local token pid
+    token="$(python3 -c 'import secrets; print(secrets.token_hex(16))')" || fail "Cannot create launcher ownership token"
+    EVO_LAUNCH_INSTANCE="$token" nohup "$EVO" serve >>"$LOG" 2>&1 &
+    pid=$!
+    if write_pid_record "$pid" "$LOG_DIR/backend.pid" "$token"; then
+        log "Starting backend (pid $pid)"
+    else
+        log "WARNING: backend started as pid $pid but its ownership record could not be written; --stop will not guess its identity"
+    fi
     for _ in $(seq 1 40); do
         if is_backend_running; then
             log "Backend ready"
@@ -59,6 +186,7 @@ start_backend() {
 }
 
 ensure_frontend_build() {
+    [[ -n "$NPM" && -x "$NPM" ]] || fail "npm executable not found on PATH"
     if [[ -f "$PROJECT_ROOT/desktop/dist/index.html" ]]; then
         return 0
     fi
@@ -69,15 +197,20 @@ ensure_frontend_build() {
 
 start_frontend() {
     if is_frontend_running; then
-        log "Frontend already running"
+        log "Frontend already running; leaving existing process untouched"
         return 0
     fi
     ensure_frontend_build
     cd "$PROJECT_ROOT/desktop" || fail "Cannot enter desktop directory"
-    nohup "$NPM" run preview -- --host 127.0.0.1 --port 4173 >>"$LOG" 2>&1 &
-    local pid=$!
-    echo "$pid" >"$LOG_DIR/frontend.pid"
-    log "Starting frontend preview (pid $pid)"
+    local token pid
+    token="$(python3 -c 'import secrets; print(secrets.token_hex(16))')" || fail "Cannot create launcher ownership token"
+    EVO_LAUNCH_INSTANCE="$token" nohup "$NPM" run preview -- --host 127.0.0.1 --port 4173 >>"$LOG" 2>&1 &
+    pid=$!
+    if write_pid_record "$pid" "$LOG_DIR/frontend.pid" "$token"; then
+        log "Starting frontend preview (pid $pid)"
+    else
+        log "WARNING: frontend started as pid $pid but its ownership record could not be written; --stop will not guess its identity"
+    fi
     for _ in $(seq 1 40); do
         if is_frontend_running; then
             log "Frontend ready"
@@ -89,18 +222,11 @@ start_frontend() {
 }
 
 stop_all() {
-    if [[ -f "$LOG_DIR/backend.pid" ]]; then
-        kill "$(cat "$LOG_DIR/backend.pid")" 2>/dev/null || true
-        rm -f "$LOG_DIR/backend.pid"
-    fi
-    if [[ -f "$LOG_DIR/frontend.pid" ]]; then
-        kill "$(cat "$LOG_DIR/frontend.pid")" 2>/dev/null || true
-        rm -f "$LOG_DIR/frontend.pid"
-    fi
-    pkill -f "$PROJECT_ROOT/.venv/bin/evo serve" 2>/dev/null || true
-    pkill -f "vite preview" 2>/dev/null || true
-    log "Stopped Evo processes"
-    exit 0
+    local result=0
+    stop_tracked_process "$LOG_DIR/backend.pid" "$PROJECT_ROOT" "serve" || result=1
+    stop_tracked_process "$LOG_DIR/frontend.pid" "$PROJECT_ROOT/desktop" "preview" || result=1
+    log "Stop request completed (status $result); no unverified process was signalled"
+    exit "$result"
 }
 
 case "${1:-}" in
@@ -111,6 +237,11 @@ case "${1:-}" in
         if is_backend_running; then echo "backend: running"; else echo "backend: stopped"; fi
         if is_frontend_running; then echo "frontend: running"; else echo "frontend: stopped"; fi
         exit 0
+        ;;
+    "")
+        ;;
+    *)
+        fail "Unknown argument: $1"
         ;;
 esac
 

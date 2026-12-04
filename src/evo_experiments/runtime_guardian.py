@@ -1,8 +1,8 @@
 """pidfd guardian for managed runtime workloads.
 
-Standalone experiment entrypoint (no lifecycle integration yet). A future
-caller launches it with ``start_new_session=True`` and an inherited Unix
-``SOCK_SEQPACKET`` control-socket file descriptor.
+This is the process-group guardian used by ``ManagedRuntimeLifecycle``. The
+lifecycle service launches it with ``start_new_session=True`` and an inherited
+Unix ``SOCK_SEQPACKET`` control-socket file descriptor.
 
 The guardian is the session leader (PID == PGID == SID). It receives exactly
 one supervisor pidfd over ``SCM_RIGHTS``, acknowledges with READY, waits for a

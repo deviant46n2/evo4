@@ -1,7 +1,8 @@
+# Template rendered by scripts/install-desktop-entry.sh.
 [Desktop Entry]
 Name=Evo
 Comment=Local-first Evo assistant and desktop workspace
-Exec=/home/deviant/Projects/evo4/scripts/evo-launch.sh
+Exec=@EVO_LAUNCHER@
 Icon=evo
 Terminal=false
 Type=Application

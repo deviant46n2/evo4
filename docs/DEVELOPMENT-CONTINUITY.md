@@ -10,9 +10,9 @@ The long-term ambition is a user-controlled substrate for increasingly capable A
 
 Current collaboration:
 - The user is the Vision Officer and retains authority over goals, priorities, consequential risk, permissions, and acceptance.
-- GPT-6 is the technical lead: it owns architectural coherence, sequencing, implementation strategy, source review, and engineering decisions.
-- Kilo is the local engineering partner: it provides local repository/environment access, implementation, independent challenge, tests, builds, and runtime evidence. Keep it useful; do not disable or remove it.
-- Evo's goal is to progressively take over Kilo's local-hands work. Kilo remains a valuable fallback and independent reviewer even after Evo can perform that work.
+- GPT-6 is the technical lead and primary production-code author: it owns architecture, sequencing, implementation, source review, and engineering decisions.
+- Kilo provides local repository/environment access, test/build/runtime execution, and independent adversarial review. It is not the default production-code implementer; GPT-6 integrates accepted corrections.
+- Evo's goal is to progressively take over the local-hands work currently supplied by Kilo. Kilo remains a valuable fallback and independent reviewer even after Evo can perform that work.
 - GitHub is the current shared engineering source of truth and handoff mechanism. Evo does not currently directly control external GPT-6 or Kilo sessions.
 
 ## Approved product direction
@@ -34,7 +34,7 @@ If documents conflict, follow this hierarchy and reconcile dependent documents i
 ## Current repository state
 
 - Repository: `deviant46n2/evo4`.
-- Current development branch: `feature/managed-runtime-lifecycle-v1`. Latest source-validation commit: `6b7b403877a77f176b73689b4f42f03e6ab69c82`. Roadmap, architecture, README, and continuity documentation have since been aligned on this branch; fetch the branch's current HEAD before every subsequent implementation handoff. Multiple independent work branches exist; never infer the user's local checkout from the GitHub integration branch.
+- Accepted Phase 5 baseline: `0deff852f9864b8473b02423afa7d57d08170140`. Integration candidate: `integration/phase5-accepted-to-main`, tracked in PR #25 targeting `main`. The integration branch is a review candidate, not proof of the user's active local checkout; inspect the actual branch, HEAD, worktree, and worktrees before any local operation.
 - Original local checkout preservation invariant: branch `local-demo-ready-v1`, HEAD `a8ab59324caceab5b6fb2e5c674276c5ba96d072`; do not modify or clean it unless explicitly authorized.
 - Preserve all existing worktrees and uncommitted changes. Never use destructive Git cleanup/reset operations.
 - Phase 2 isolation was accepted 2026-11-24.
@@ -51,7 +51,7 @@ Phase 4 — Local execution bridge is formally accepted at `056b199bb3642730df06
 
 **Phase 5 — Hardware and model-runtime management** is accepted (2026-12-04). Independent validation on the accepted baseline: Python 3.11 and Python 3.14 CI passed; full Python test suite passed (1,544 tests, 0 failures); compileall clean; git diff --check clean; desktop production build passed. Target-hardware validation: a real CUDA-backed Qwen2.5-1.5B GGUF run passed through the managed path (propose, approve, launch, readiness, inference, stop, process/port cleanup) with GPU process/VRAM evidence on RTX 5070 Ti (GPU PASS); a Qwen3.8-27B IQ4_XS GGUF run completed via CPU offload with documented memory-pressure and readiness limitations (no GPU-acceleration or universal-compatibility claim for 27B).
 
-Operational acceptance evidence is recorded in `ROADMAP.md` Phase 5. Remaining scope (not acceptance blockers): consolidated adversarial/operational closure review of remaining lifecycle/scheduler risks; the complete Personal Alpha E2E (real project operation with safe interruption/recovery). Automatic discovery of model/backend/KV settings is **not** a Phase 5 gate. The existing 1.5B run validates known-profile managed execution; it does not validate the user's 27B custom fork or derive its specialized KV configuration. Do not launch or alter the 27B runtime without explicit approval of the exact candidate configuration and resource budget.
+Operational acceptance evidence is recorded in `ROADMAP.md` Phase 5. Phase 5 is closed; do not reopen its acceptance gate for deferred work. Follow-up work outside acceptance includes the complete Personal Alpha E2E (real project operation with safe interruption/recovery) and automatic model/backend/KV discovery in Phase 6. The existing 1.5B run validates known-profile managed execution; it does not validate the user's 27B custom fork or derive its specialized KV configuration. Do not launch or alter the 27B runtime without explicit approval of the exact candidate configuration and resource budget.
 
 **Next major capability after Phase 5:** Phase 6 — Model deployment discovery and configuration optimization. Evo should inspect model weights/metadata, identify installed backend/build capabilities, derive candidate backend/context/KV/offload configurations, run bounded user-approved experiments, compare predictions with observed resource/performance results, and save reproducible evidence-backed profiles. Begin with supported GGUF and llama.cpp-family runtimes, including the user's specialized 27B environment as a high-value target. Preserve existing weights, custom backend, and known-good settings.
 
