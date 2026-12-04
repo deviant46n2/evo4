@@ -43,9 +43,9 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.write_module(
             "evo_core",
             "first",
-            "def load_second():\\n    import evo_core.second\\n",
+            "def load_second():\n    import evo_core.second\n",
         )
-        self.write_module("evo_core", "second", "import evo_core.first\\n")
+        self.write_module("evo_core", "second", "import evo_core.first\n")
         result = audit(self.source)
         self.assertEqual(result.cycles, [])
         self.assertEqual(sum(edge.lazy for edge in result.edges), 1)
