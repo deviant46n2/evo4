@@ -70,6 +70,14 @@ class ArchitectureGuardTests(unittest.TestCase):
         }
         self.assertEqual(private_names, {"_internal", "_root_private"})
 
+    def test_detects_reverse_dependency_from_package_initializer(self):
+        (self.source / "evo_experiments" / "__init__.py").write_text(
+            "from evo_core import store\\n", encoding="utf-8"
+        )
+        self.write_module("evo_core", "store", "VALUE = 1\\n")
+        result = audit(self.source)
+        self.assertEqual(len(result.reverse_dependencies), 1)
+
     def test_rejects_unverifiable_dynamic_import_target(self):
         self.write_module(
             "evo_core",
