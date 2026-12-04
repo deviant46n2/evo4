@@ -40,7 +40,7 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.assertEqual(result.cycles, [["evo_core.first", "evo_core.second"]])
 
     def test_detects_self_import(self):
-        self.write_module("evo_core", "self_import", "import evo_core.self_import\\n")
+        self.write_module("evo_core", "self_import", "import evo_core.self_import\n")
         result = audit(self.source)
         self.assertEqual(result.cycles, [["evo_core.self_import"]])
 
