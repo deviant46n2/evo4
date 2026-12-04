@@ -413,9 +413,13 @@ def _inspect_adjacent_backend_libraries(executable):
     except OSError as exc:
         return [], {"status": "unavailable", "reason": str(exc)[:300]}
     records = []
+    seen = set()
     for candidate in candidates:
         try:
             resolved = candidate.resolve(strict=True)
+            if str(resolved) in seen:
+                continue
+            seen.add(str(resolved))
             info = resolved.stat()
             if not stat.S_ISREG(info.st_mode):
                 continue
@@ -498,13 +502,25 @@ def inspect_backend_executables(candidates=None):
             elf = _read_elf_metadata(path)
             executable_scan = _scan_static_tokens(path)
             libraries, library_inventory = _inspect_adjacent_backend_libraries(path)
+            local_libraries = {
+                item.get("elf", {}).get("soname"): item.get("path")
+                for item in libraries if item.get("elf", {}).get("soname")
+            }
+            direct_dependencies = [
+                {
+                    "name": needed,
+                    "local_path": local_libraries.get(needed),
+                    "status": "resolved_adjacent" if needed in local_libraries else "not_found_adjacent",
+                }
+                for needed in elf.get("needed", [])
+            ]
             records.append({
                 "configured_candidate": candidate, "path": key,
                 "size_bytes": info.st_size, "mtime_ns": info.st_mtime_ns,
                 "device": info.st_dev, "inode": info.st_ino,
                 "sha256": digest, "hash_status": hash_status,
-                "elf": elf, "adjacent_libraries": libraries,
-                "library_inventory": library_inventory,
+                "elf": elf, "direct_dependencies": direct_dependencies,
+                "adjacent_libraries": libraries, "library_inventory": library_inventory,
                 "version": None, "build_revision": None,
                 "capabilities": _summarize_static_capabilities(executable_scan, libraries),
                 "static_scan": executable_scan,
