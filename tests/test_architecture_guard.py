@@ -56,13 +56,19 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.assertEqual(result.cycles, [["evo_core.self_import"]])
 
     def test_detects_reverse_and_unapproved_private_dependencies(self):
-        self.write_module("evo_core", "consumer", "from evo_experiments.runtime import _internal\n")
-        self.write_module("evo_core", "store", "VALUE = 1\n")
+        self.write_module(
+            "evo_core",
+            "consumer",
+            "from evo_experiments.runtime import _internal\n"
+            "from evo_experiments import _root_private\n",
+        )
         self.write_module("evo_experiments", "runtime", "from evo_core import store\n")
         result = audit(self.source)
         self.assertEqual(len(result.reverse_dependencies), 1)
-        self.assertEqual(len(result.private_violations), 1)
-        self.assertEqual(result.private_violations[0].private_names, ("_internal",))
+        private_names = {
+            name for edge in result.private_violations for name in edge.private_names
+        }
+        self.assertEqual(private_names, {"_internal", "_root_private"})
 
     def test_rejects_unverifiable_dynamic_import_target(self):
         self.write_module(
