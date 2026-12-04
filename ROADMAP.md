@@ -34,7 +34,7 @@ Phase status is evidence-based. Designed is not implemented; implemented is not 
 
 ## Cross-cutting priority — Development hardening and architectural health
 
-**Status: authorized; in progress. This is a time-bounded engineering-quality detour before resuming Phase 6 capability development, not a renumbered product phase.**
+**Status: implementation stack integrated; governance follow-up remains. This cross-cutting quality initiative is no longer the active capability-development priority and does not block the Qwen4 Phase 6 benchmark.**
 
 ### Current hardening evidence (2026-12-04)
 
@@ -93,7 +93,7 @@ This detour is complete only when:
 
 **Ownership:** The Head of Development leads the reviews, makes routine technical decisions, implements and validates the improvements, and prepares the follow-up meeting. Kilo supplies local execution and independent review when required. The CEO retains authority over consequential product-direction and risk decisions.
 
-**Sequencing:** Complete this cross-cutting detour before resuming Phase 6 as the next major capability initiative. This does not change the accepted status of Phases 1–5 or renumber any existing phase.
+**Sequencing:** The hardening stack has been integrated into `main`; remaining governance/meeting follow-up is tracked separately and must not silently block useful capability work. Phase 6 is now the active next capability priority, beginning with the Qwen4-35B-A3B deployment benchmark. This does not change the accepted status of Phases 1–5 or renumber any existing phase.
 
 ## Unified roadmap
 
@@ -209,34 +209,51 @@ Using known, explicitly validated runtime profiles, Evo can recommend and execut
 - No universal model/backend compatibility claim.
 
 ### Phase 6 — Model deployment discovery and configuration optimization
-**Status: planned; next major capability after Phase 5 acceptance.**
+**Status: planned; next capability priority. First end-to-end target: acquire and deploy Qwen4-35B-A3B on the user's RTX 5070 Ti system.**
 
-Teach Evo to inspect model artifacts and the available machine/runtime environment, derive plausible deployment configurations, and discover which configurations actually work through controlled, measurable experiments. This is a model-deployment engineering capability, not merely a larger static KV-cache calculator.
+Teach Evo to inspect model artifacts and the available machine/runtime environment, derive plausible deployment configurations, acquire an explicitly selected artifact, and discover which configurations actually work through controlled, measurable experiments. This is a model-deployment engineering capability, not merely a larger static KV-cache calculator. The first practical benchmark is the newly released Qwen4-35B-A3B: Evo should do the deployment work, rather than having Kilo or the user manually install and configure the model and then hand Evo a finished setup.
 
-**Scope**
+**First target: Qwen4-35B-A3B**
+- Treat the official model release and its supported community conversion/quantization artifacts as research inputs. Verify provenance, architecture, format, licensing/usage terms, quantization method, file size, and runtime compatibility before selecting an artifact.
+- Compare viable GGUF quantizations against the actual machine budget (RTX 5070 Ti 16 GB VRAM, 30 GiB system RAM, Ryzen 7 9800X3D, and protected desktop headroom). Do not assume that active MoE parameter count equals total model storage or runtime memory.
+- Select a practical first candidate based on measured/credible artifact facts and resource estimates. Q4-family and smaller alternatives may be compared; do not hard-code Q4_K_M as the answer before checking the actual release artifacts and memory requirements.
+- Acquire the chosen model into a clearly identified Evo-managed model location after presenting the exact artifact, source, expected download size, destination, and required disk-space margin. The user's request to make Qwen4-35B-A3B the first deployment target authorizes this target-specific acquisition workflow; it does not authorize unrelated downloads or destructive storage changes.
+- Keep model weights read-only after acquisition. Verify completed downloads with available upstream checksums or equivalent integrity evidence; retain source URL, revision, quantization, hash, and license/provenance metadata.
+- Check the installed llama.cpp/runtime build for Qwen4 architecture support. If a compatible build is absent, propose a separate Evo-managed runtime/build path and its resource/dependency implications; do not overwrite the user's custom backend or silently compile/install system-wide software.
+- Launch the candidate through Evo's managed execution lifecycle on an isolated port and configuration. Preserve the running Qwen3.8-27B service, its custom backend, weights, saved settings, and known-good profile; do not attach to, stop, signal, or reconfigure it.
+- Start with a conservative context and bounded test workload. Measure load/readiness, generation throughput, VRAM/RAM use, context behavior, stability, and process attribution. Expand context or tune offload/cache/batch settings only through bounded experiments and explicit approval of consequential candidates.
+- Save a reproducible deployment profile tied to the exact model hash, quantization, runtime build, driver/environment, launch arguments, context/KV settings, and observed results.
+
+**General scope**
 - **Model artifact inspection:** identify supported formats and extract architecture, tensor types/quantization, layer structure, attention/KV-head dimensions, context metadata, and other deployment-relevant facts. Preserve the model fingerprint and distinguish metadata facts from estimates.
 - **Backend capability discovery:** inventory installed runtime binaries/builds and their declared or probed capabilities, versions, architecture support, KV-cache types, offload/streaming features, and relevant constraints. Compatibility must be evidence-backed and version-specific.
 - **Configuration planning:** calculate memory budgets and propose candidate backend, context, GPU-layer/offload, K/V-cache type, batch, and runtime settings from model metadata, hardware telemetry, backend capabilities, and protected desktop reserves. Produce alternatives with explicit assumptions, confidence, and unknowns rather than one unsupported answer.
 - **Controlled configuration experiments:** run only user-approved candidates through the managed-runtime boundary, with strict time/resource budgets, isolated ports/workspaces where applicable, bounded output, and safe stop/recovery. Never modify an existing user-managed runtime or its saved configuration.
 - **Measurement and calibration:** compare predicted and observed VRAM, host RAM, load time, throughput, context behavior, stability, and quality where measurable. Use sample quality and process attribution to decide which observations are suitable for calibration.
-- **Reproducible deployment records:** persist model hash/metadata, backend binary/build identity, driver/runtime environment, exact argv and relevant environment, KV/context/offload settings, resource observations, test outcomes, and known limitations. Successful profiles must be reproducible and version-pinned.
+- **Reproducible deployment records:** persist model hash/metadata, source/provenance, backend binary/build identity, driver/runtime environment, exact argv and relevant environment, KV/context/offload settings, resource observations, test outcomes, and known limitations. Successful profiles must be reproducible and version-pinned.
 - **Progressive compatibility:** begin with GGUF and llama.cpp-family runtimes relevant to the user's hardware, then add other formats/backends only through explicit adapters and measured support.
 
 **Development sequence**
-1. Inspect and explain model files and runtime/backend capabilities without launching anything.
-2. Generate candidate configurations and show the resource calculation, assumptions, and safety margin.
-3. Execute a small, user-approved candidate matrix through the managed lifecycle.
-4. Compare estimates with observations; retain failures and narrow the viable configuration space.
-5. Save a reproducible, evidence-backed profile and support later revalidation when model, backend, driver, or hardware changes.
+1. Inspect the official release and candidate artifacts; verify provenance, supported formats, quantization metadata, checksums, file sizes, and licensing without downloading large weights yet.
+2. Inspect local storage, hardware headroom, runtime builds, and Qwen4 architecture support without changing the existing Qwen3.8 service.
+3. Present a small candidate set with exact artifact sizes, download destination, resource estimates, assumptions, and safety margins; obtain approval for the selected artifact and download.
+4. Acquire and verify the model in an Evo-managed location.
+5. Generate launch candidates and execute a small, explicitly approved configuration matrix through the managed lifecycle.
+6. Compare estimates with observations; retain failures and narrow the viable configuration space.
+7. Save and revalidate a reproducible, evidence-backed deployment profile.
 
 **Exit benchmark**
-For a previously unconfigured but supported model/backend combination, Evo can inspect the artifact and environment, produce justified candidate configurations, run an explicitly approved bounded experiment, identify a working configuration from observed evidence, and save enough provenance to reproduce it. The user's Qwen3.8-27B custom-runtime setup is a high-value target scenario: preserve its existing weights, custom backend, and known-good settings; inspect and derive alternatives without disturbing the running service; test only after explicit approval of the exact candidate and resource budget. A guessed configuration or metadata-only estimate does not count as a working deployment.
+For Qwen4-35B-A3B on the user's actual machine, Evo can independently discover and verify a supported model artifact, obtain approval for the exact download, acquire and integrity-check it, inspect the installed backend, propose justified deployment candidates, execute an explicitly approved bounded test without disturbing the existing Qwen3.8 service, identify a working configuration from observed evidence, and save enough provenance to reproduce it. The deployment report must include throughput, memory observations, context tested, stability, limitations, and exact model/runtime identity. A model that merely downloads or starts does not pass.
+
+After the first target, demonstrate that the same discovery/acquisition/deployment workflow generalizes to at least one other supported model/backend combination before claiming a general capability.
 
 **Boundaries**
-- Model weights are read-only inputs; this phase does not train, quantize, rewrite, or modify them.
-- No automatic download, compilation, driver installation, GPU clock/power change, or modification of an existing running service without separate explicit authorization.
-- Unknown backend behavior, unsupported metadata, incomplete telemetry, and uncertain process ownership fail closed.
-- Candidate generation is not permission to execute. Every consequential experiment requires user approval and remains subject to Phase 5 ownership, resource, and recovery controls.
+- Model weights are read-only inputs; this phase does not train, quantize, or rewrite weights. Downloading a separately published quantization is acquisition, not in-place model modification.
+- No automatic driver installation, GPU clock/power change, system-wide runtime replacement, or modification of an existing running service.
+- Runtime compilation/building, if needed, must be isolated and separately approved; no silent system-wide installation.
+- Unknown backend behavior, unsupported metadata, incomplete telemetry, insufficient disk/RAM/VRAM headroom, and uncertain process ownership fail closed.
+- Candidate generation is not permission to execute. Consequential experiments require approval of the exact candidate and resource/time budget and remain subject to Phase 5 ownership, resource, and recovery controls.
+- The Qwen4 acquisition authorization is target-specific; future model downloads and unrelated storage changes require their own user authorization.
 - A successful configuration is scoped to its exact model fingerprint, backend/build, environment, and tested settings; it is not generalized to all models or hardware.
 
 ### Phase 7 — GPT-6 ↔ Evo local development loop
@@ -360,4 +377,4 @@ PR #32 has completed exact-HEAD independent verification at `582eb02809e186d06d2
 
 The architecture count discrepancy is resolved, not pending: the original 35-edge/48-statement audit methodology was reproduced on the exact PR #32 commit. Its narrower resolver/counting scope differs from the new guard, which reports 121 eager edges, 162 total edges, 213 import statements (118 eager / 95 lazy), and 392 imported-name references. Both report zero eager cycles and zero reverse package dependencies. The detailed reconciliation and exact-SHA review findings are recorded in the architecture-baseline PR.
 
-The current hardening PRs remain open and unmerged. Integrate the stack in dependency order only after owner approval. Main-branch protection is still an outstanding owner-side governance action; do not mark it complete until settings are independently verified.
+The hardening PR stack (#26, #28, #30, #31, #32) was integrated into `main` on 2026-12-04. The post-integration CI run and owner-side branch-protection configuration/verification remain separate release-governance follow-ups; do not describe branch protection as active until settings are independently verified.
