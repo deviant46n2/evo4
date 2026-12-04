@@ -36,6 +36,14 @@ Phase status is evidence-based. Designed is not implemented; implemented is not 
 
 **Status: authorized; in progress. This is a time-bounded engineering-quality detour before resuming Phase 6 capability development, not a renumbered product phase.**
 
+### Current hardening evidence (2026-12-04)
+
+- **Development workflow and validation:** PR #29 is integrated at `af793bc18d7f67c20a700e0f5559bbcfce6e0e46`. PR #30 proposes the canonical `bash scripts/evo-validate.sh` entry point and shared local/CI checks. Kilo independently validated the implementation on CachyOS at `8ac330bed1285e7cf4118d6080d886a3e7cc29e8`: 1,549 tests, compileall, shell syntax, desktop production build, and diff check passed; existing worktrees were preserved. CI passed all three jobs at implementation head `66e09a2562509b0b6f6596be73c08ba667dd7f10` and at the later documentation-only PR head `c25f672a6bc99f8162f6b86e0eb92d086e212fbd`. PR #30 remains open and is not yet integrated.
+- **Architecture review:** PR #31 adds `docs/ARCHITECTURE-HEALTH-BASELINE.md` with source/module inventory, observed responsibility concentration, a concrete scheduler-to-private-lifecycle dependency, a test-isolation sample, test-fidelity limitations, and prioritized follow-up. Its current head is `3f6e948ddc335460feb59196f1ccbf9c5e2220bc`; CI is running.
+- **Main-branch protection:** GitHub currently reports `main` as unprotected, protection disabled, required status checks off, and no rulesets. Owner-side configuration and subsequent verification remain outstanding; the available integration cannot change those settings.
+- **Follow-up meeting:** not yet held. Schedule after PRs #30/#31 are reviewed/integrated and the owner-side branch-protection action is resolved or explicitly accepted as a limitation.
+
+
 The CEO has authorized the Head of Development to lead a deliberate development-hardening pass because development practices and enforcement have fallen behind the complexity of the codebase. Nonessential new capability work may pause while this work is completed. Essential fixes and work directly supporting hardening remain in scope.
 
 This initiative supports Evo's long-term requirement to be understandable, testable, and safely maintainable by both human developers and AI systems. It must strengthen conventional engineering standards, not replace them or create process overhead for its own sake.
