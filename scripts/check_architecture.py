@@ -46,6 +46,7 @@ class Audit:
     cycles: list[list[str]]
     reverse_dependencies: list[ImportEdge]
     private_violations: list[ImportEdge]
+    local_import_statements: int
 
 
 def _module_inventory(source_root: Path) -> tuple[dict[str, Path], set[str]]:
@@ -113,26 +114,38 @@ def _dynamic_imports(
     tree: ast.AST, importer: str, modules: dict[str, Path]
 ) -> list[tuple[str, int, str]]:
     importlib_aliases = {"importlib"}
+    builtins_aliases = {"builtins"}
     import_module_aliases = {"import_module"}
+    builtin_import_aliases = {"__import__"}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name == "importlib":
                     importlib_aliases.add(alias.asname or alias.name.split(".")[0])
-        elif isinstance(node, ast.ImportFrom) and node.module == "importlib":
-            for alias in node.names:
-                if alias.name == "import_module":
-                    import_module_aliases.add(alias.asname or alias.name)
+                elif alias.name == "builtins":
+                    builtins_aliases.add(alias.asname or alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom):
+            if node.module == "importlib":
+                for alias in node.names:
+                    if alias.name == "import_module":
+                        import_module_aliases.add(alias.asname or alias.name)
+            elif node.module == "builtins":
+                for alias in node.names:
+                    if alias.name == "__import__":
+                        builtin_import_aliases.add(alias.asname or alias.name)
 
     findings = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call) or not node.args:
             continue
         is_dynamic = isinstance(node.func, ast.Name) and (
-            node.func.id == "__import__" or node.func.id in import_module_aliases
+            node.func.id in builtin_import_aliases or node.func.id in import_module_aliases
         )
-        if isinstance(node.func, ast.Attribute) and node.func.attr == "import_module":
-            is_dynamic = isinstance(node.func.value, ast.Name) and node.func.value.id in importlib_aliases
+        if isinstance(node.func, ast.Attribute):
+            if node.func.attr == "import_module":
+                is_dynamic = isinstance(node.func.value, ast.Name) and node.func.value.id in importlib_aliases
+            elif node.func.attr == "__import__":
+                is_dynamic = isinstance(node.func.value, ast.Name) and node.func.value.id in builtins_aliases
         if not is_dynamic:
             continue
         argument = node.args[0]
@@ -192,6 +205,7 @@ def audit(source_root: Path = SRC) -> Audit:
     }
     edges: list[ImportEdge] = []
     dynamic: list[tuple[str, int, str]] = []
+    local_import_statements = 0
 
     for importer, path in modules.items():
         try:
@@ -203,11 +217,15 @@ def audit(source_root: Path = SRC) -> Audit:
 
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
+                before = len(edges)
                 for alias in node.names:
                     target = alias.name
                     if target in modules:
                         edges.append(ImportEdge(importer, target, node.lineno))
+                if len(edges) > before:
+                    local_import_statements += 1
             elif isinstance(node, ast.ImportFrom):
+                before = len(edges)
                 base, resolved = _resolve_from_module(
                     importer, is_package, node, modules, packages
                 )
@@ -219,6 +237,8 @@ def audit(source_root: Path = SRC) -> Audit:
                     )
                     private_names = (private[1],) if private[0] else ()
                     edges.append(ImportEdge(importer, target, node.lineno, private_names))
+                if len(edges) > before:
+                    local_import_statements += 1
 
     adjacency: dict[str, set[str]] = defaultdict(set)
     for edge in edges:
@@ -247,6 +267,7 @@ def audit(source_root: Path = SRC) -> Audit:
         cycles=_strongly_connected_components(set(modules), adjacency),
         reverse_dependencies=reverse,
         private_violations=private_violations,
+        local_import_statements=local_import_statements,
     )
 
 
@@ -255,8 +276,10 @@ def main() -> int:
     unique_edges = {(edge.importer, edge.imported) for edge in result.edges}
     print(
         f"Architecture import audit: {len(result.modules)} modules, "
-        f"{len(result.edges)} local import edges, {len(unique_edges)} unique edges"
+        f"{len(unique_edges)} unique module edges"
     )
+    print(f"  Local import statements: {result.local_import_statements}")
+    print(f"  Resolved import references: {len(result.edges)}")
     print(f"  Import cycles: {len(result.cycles)}")
     print(f"  evo_experiments -> evo_core dependencies: {len(result.reverse_dependencies)}")
     print(f"  Unapproved private cross-package imports: {len(result.private_violations)}")
