@@ -53,14 +53,24 @@ class ArchitectureGuardTests(unittest.TestCase):
             "evo_core",
             "consumer",
             "import importlib\n"
+            "from importlib import import_module as load_module\n"
             "def load():\n"
-            "    return importlib.import_module('evo_experiments.runtime')\n",
+            "    return importlib.import_module('evo_experiments.runtime')\n"
+            "def load_alias():\n"
+            "    return load_module('evo_core.store')\n"
+            "def load_builtin():\n"
+            "    return __import__('evo_experiments.runtime')\n",
         )
+        self.write_module("evo_core", "store", "VALUE = 1\n")
         self.write_module("evo_experiments", "runtime", "VALUE = 1\n")
         result = audit(self.source)
         self.assertEqual(
             result.dynamic_local_imports,
-            [("evo_core.consumer", 3, "evo_experiments.runtime")],
+            [
+                ("evo_core.consumer", 4, "evo_experiments.runtime"),
+                ("evo_core.consumer", 6, "evo_core.store"),
+                ("evo_core.consumer", 8, "evo_experiments.runtime"),
+            ],
         )
 
 
