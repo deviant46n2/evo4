@@ -1,0 +1,67 @@
+"""Tests for the repository's AST-based architecture dependency guard."""
+
+from pathlib import Path
+import tempfile
+import unittest
+
+from scripts.check_architecture import audit
+
+
+class ArchitectureGuardTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.source = Path(self.temp_dir.name) / "src"
+        (self.source / "evo_core").mkdir(parents=True)
+        (self.source / "evo_experiments").mkdir(parents=True)
+        (self.source / "evo_core" / "__init__.py").write_text("", encoding="utf-8")
+        (self.source / "evo_experiments" / "__init__.py").write_text("", encoding="utf-8")
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def write_module(self, package, name, source):
+        path = self.source / package / f"{name}.py"
+        path.write_text(source, encoding="utf-8")
+        return path
+
+    def test_resolves_relative_and_nested_imports(self):
+        self.write_module("evo_core", "consumer", "def load():\n    from . import provider\n")
+        self.write_module("evo_core", "provider", "VALUE = 1\n")
+        self.write_module("evo_experiments", "runtime", "VALUE = 2\n")
+        result = audit(self.source)
+        edges = {(edge.importer, edge.imported) for edge in result.edges}
+        self.assertIn(("evo_core.consumer", "evo_core.provider"), edges)
+        self.assertEqual(result.cycles, [])
+
+    def test_detects_import_cycle(self):
+        self.write_module("evo_core", "first", "import evo_core.second\n")
+        self.write_module("evo_core", "second", "from . import first\n")
+        result = audit(self.source)
+        self.assertEqual(result.cycles, [["evo_core.first", "evo_core.second"]])
+
+    def test_detects_reverse_and_unapproved_private_dependencies(self):
+        self.write_module("evo_core", "consumer", "from evo_experiments.runtime import _internal\n")
+        self.write_module("evo_experiments", "runtime", "from evo_core import store\n")
+        result = audit(self.source)
+        self.assertEqual(len(result.reverse_dependencies), 1)
+        self.assertEqual(len(result.private_violations), 1)
+        self.assertEqual(result.private_violations[0].private_names, ("_internal",))
+
+    def test_detects_static_dynamic_local_imports(self):
+        self.write_module(
+            "evo_core",
+            "consumer",
+            "import importlib\n"
+            "def load():\n"
+            "    return importlib.import_module('evo_experiments.runtime')\n",
+        )
+        self.write_module("evo_experiments", "runtime", "VALUE = 1\n")
+        result = audit(self.source)
+        self.assertEqual(
+            result.dynamic_local_imports,
+            [("evo_core.consumer", 3, "evo_experiments.runtime")],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
