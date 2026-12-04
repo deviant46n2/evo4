@@ -32,6 +32,69 @@ This file is the sole authority for development sequence, priorities, dependenci
 
 Phase status is evidence-based. Designed is not implemented; implemented is not tested; tested is not independently reviewed; and none of these alone means accepted.
 
+## Cross-cutting priority — Development hardening and architectural health
+
+**Status: authorized; in progress. This is a time-bounded engineering-quality detour before resuming Phase 6 capability development, not a renumbered product phase.**
+
+### Current hardening evidence (2026-12-04)
+
+- **Development workflow and validation:** PR #29 is integrated at `af793bc18d7f67c20a700e0f5559bbcfce6e0e46`. PR #30 establishes `bash scripts/evo-validate.sh` as the canonical local/CI entry point. Kilo independently validated the implementation on CachyOS at `8ac330bed1285e7cf4118d6080d886a3e7cc29e8`: 1,549 tests, compileall, shell syntax, desktop production build, and diff check passed; existing worktrees were preserved. The latest documentation-only head `de3a4e2cfadd371bbf1d98700b2ca9709609e384` passed all three CI jobs in run `47412621060`. The workflow runs full validation on pull requests and only on pushes to `main`, avoiding duplicate feature-branch push/PR suites. A newly released OpenTelemetry API version caused a reproducible FastAPI telemetry failure; PR #30 temporarily constrains `opentelemetry-api<1.46`, with 1.45.3 verified green.
+- **Architecture review:** The original Kilo AST audit of exact main revision `af793bc18d7f67c20a700e0f5559bbcfce6e0e46` found 66 Python modules, 35 unique internal module edges, 48 local import statements, an acyclic eager import-time graph, and a one-way package boundary (`evo_core` → `evo_experiments`). Independent review reproduced the original 35/48 counting method on PR #32's exact head and reconciled it with the scope-aware guard's 121 eager / 162 total edges, 213 statements (118 eager / 95 lazy), and 392 imported-name references. Both methods agree on zero eager cycles and zero reverse package dependencies. PR #31 records the full baseline and reconciliation; current head `1626b2015809c975a0f3a1a87c4228495ed59986`.
+- **Architecture enforcement:** PR #32 adds a standard-library AST guard for eager import-time cycles, reverse package imports, exact private/wildcard import rules, and dynamic/unverifiable import targets. Exact head `582eb02809e186d06d2ba5708a04b7fc99016ce2` passed independent review and all three CI jobs, including 1,559 tests on Python 3.11 and 3.14. The count discrepancy with the initial audit is resolved by reproducing the original method on that exact commit; the broader guard's counts are documented separately. No application modules have been refactored.
+- **Test risk and fidelity:** Independent review of `test_hardware_runtime_lifecycle.py` found that all three direct `Popen` tests use `try/finally` kill-and-wait cleanup, including process-group cleanup where required; service-owned processes are stopped in teardown. Hard SIGKILL of the test runner can bypass Python cleanup, an inherent OS limitation, but no ordinary-path cleanup defect was found. `test_desktop_navigation_contract.py` has 16 source-string contract tests, not browser interaction tests.
+- **PR sequencing:** PRs #26, #28, #31, and #32 now target PR #30's validation branch so they share the verified dependency environment. All remain open and unmerged. After PR #30 is integrated, the dependent documentation/guard PRs can be retargeted to `main`.
+- **Main-branch protection:** GitHub reports `main` as unprotected, required status checks off, and no rulesets. Owner-side configuration and verification remain outstanding; the available integration cannot change those settings.
+- **Follow-up meeting:** not yet held. Schedule after the hardening PRs are reviewed/integrated and the owner-side protection action is resolved or explicitly accepted as a limitation.
+
+The CEO has authorized the Head of Development to lead a deliberate development-hardening pass because development practices and enforcement have fallen behind the complexity of the codebase. Nonessential new capability work may pause while this work is completed. Essential fixes and work directly supporting hardening remain in scope.
+
+This initiative supports Evo's long-term requirement to be understandable, testable, and safely maintainable by both human developers and AI systems. It must strengthen conventional engineering standards, not replace them or create process overhead for its own sake.
+
+### Required sequence and review milestones
+
+1. **Development process review**
+   - Audit the actual development loop from task definition through implementation, local validation, independent review, integration, and handoff.
+   - Compare repository instructions, agent guidance, scripts, CI workflows, GitHub settings, branch/worktree practices, and recent evidence of how work was actually performed.
+   - Identify stale, contradictory, duplicated, merely advisory, and unenforced requirements.
+   - Establish one authoritative workflow and clear responsibilities for the GPT-6 technical lead and Kilo local execution/review role.
+   - Define measurable acceptance criteria for each meaningful change and require exact revision and validation evidence.
+
+2. **Development hardening implementation**
+   - Establish a canonical local validation entry point and align CI with the required tests, compilation/static checks, desktop production build, and relevant repository safety checks.
+   - Remove avoidable duplicate CI work without weakening pull-request or main-branch validation.
+   - Verify the effective `main` branch protection / ruleset posture and enforce required checks and review gates where available. Explicitly record any owner-only settings or tooling limitations.
+   - Consolidate overlapping instructions instead of adding competing sources of truth.
+   - Trial the revised workflow on a real change and correct gaps revealed by practice.
+
+3. **Architecture review**
+   - Establish an evidence-based baseline of subsystem boundaries, dependency directions, import cycles, high-coupling modules, multi-responsibility ("god") files, test isolation, and change risk.
+   - Evaluate architectural comprehensibility for both human contributors and AI-assisted inspection/modification.
+   - Prioritize findings by maintenance risk, coupling, change frequency, defect potential, and extraction value—not file length alone.
+   - Produce a ranked set of recommendations, distinguishing immediate corrective work from longer-term architectural improvements.
+   - Do not begin a broad refactor campaign merely because files are large; each refactor must have a defined boundary, behavior-preserving tests, and a measurable reason.
+
+4. **CEO / Head of Development follow-up meeting**
+   - Hold a dedicated steering meeting after the development process review, hardening implementation, and architecture review have produced findings.
+   - Present what changed, what is now automatically enforced, what remains dependent on agent discipline or owner action, and evidence from the operational trial.
+   - Present the architecture baseline, prioritized risks, recommended remediation, and any tradeoffs that materially affect product direction, security, privacy, user control, cost, or scope.
+   - Reconcile the roadmap and development records with the actual outcomes. Agree on the next engineering priorities before returning to the normal capability sequence.
+
+### Exit criteria
+
+This detour is complete only when:
+- The authoritative development workflow is clear and contradictory instructions have been reconciled.
+- A canonical local validation process exists and has been exercised in the local environment.
+- CI enforces the agreed quality gates without avoidable duplicate full-suite work.
+- The effective merge-protection posture for `main` is verified and appropriate controls are active, or remaining owner/tooling limitations are explicitly documented.
+- A real development task has successfully exercised the improved workflow, with review and validation evidence.
+- An architecture review has produced a documented, evidence-based baseline and prioritized recommendations.
+- The follow-up steering meeting has occurred and its decisions are recorded.
+- Roadmap and continuity documents accurately reflect the resulting state.
+
+**Ownership:** The Head of Development leads the reviews, makes routine technical decisions, implements and validates the improvements, and prepares the follow-up meeting. Kilo supplies local execution and independent review when required. The CEO retains authority over consequential product-direction and risk decisions.
+
+**Sequencing:** Complete this cross-cutting detour before resuming Phase 6 as the next major capability initiative. This does not change the accepted status of Phases 1–5 or renumber any existing phase.
+
 ## Unified roadmap
 
 ### Phase 1 — Governance, baseline, and architecture reconciliation
@@ -289,3 +352,12 @@ The Phase 4 cooperative-experiment design, participant/handoff contracts, and ex
 
 
 **Hardware management increment:** Runtime profiles now accept an optional CPU-core estimate. Profile-linked scheduler jobs inherit that estimate unless a job-level CPU demand explicitly overrides it. The profile migration is additive and preserves existing profile IDs and values; legacy profiles remain CPU-unbudgeted until configured.
+
+
+## Development-hardening evidence update — 2026-12-04
+
+PR #32 has completed exact-HEAD independent verification at `582eb02809e186d06d2ba5708a04b7fc99016ce2`. The review passed 10 focused architecture tests and the canonical validation workflow (1,559 tests, compileall, shell syntax, desktop production build, and diff check). GitHub Actions run `47402749449` passed Python 3.11 and 3.14 (1,559 tests each) plus desktop build.
+
+The architecture count discrepancy is resolved, not pending: the original 35-edge/48-statement audit methodology was reproduced on the exact PR #32 commit. Its narrower resolver/counting scope differs from the new guard, which reports 121 eager edges, 162 total edges, 213 import statements (118 eager / 95 lazy), and 392 imported-name references. Both report zero eager cycles and zero reverse package dependencies. The detailed reconciliation and exact-SHA review findings are recorded in the architecture-baseline PR.
+
+The current hardening PRs remain open and unmerged. Integrate the stack in dependency order only after owner approval. Main-branch protection is still an outstanding owner-side governance action; do not mark it complete until settings are independently verified.
