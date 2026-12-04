@@ -181,6 +181,20 @@ def _dynamic_imports(
             findings.append((importer, node.lineno, "<non-literal target>"))
             continue
         target = argument.value
+        relative = target.startswith(".")
+        if isinstance(node.func, ast.Name) and node.func.id in builtin_import_aliases:
+            level = node.args[4] if len(node.args) > 4 else next(
+                (keyword.value for keyword in node.keywords if keyword.arg == "level"),
+                None,
+            )
+            relative = relative or (
+                isinstance(level, ast.Constant)
+                and isinstance(level.value, int)
+                and level.value > 0
+            )
+        if relative:
+            findings.append((importer, node.lineno, "<relative target>"))
+            continue
         if any(target == root or target.startswith(root + ".") for root in PACKAGE_ROOTS):
             if target in modules or any(name.startswith(target + ".") for name in modules):
                 findings.append((importer, node.lineno, target))
