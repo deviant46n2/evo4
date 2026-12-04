@@ -1,6 +1,7 @@
 import asyncio
 import json
 import sys
+import threading
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -374,6 +375,76 @@ class HardwareApiTests(unittest.TestCase):
         self.assertEqual(
             self._route("/api/v1/hardware/managed-runtimes", "GET")()["items"], []
         )
+
+    def test_profile_edit_cannot_race_between_proposal_check_and_launch(self):
+        from evo_core.managed_runtime_api import RuntimeLaunchProposal, RuntimeLaunchConfirmation
+        from evo_experiments.runtime_lifecycle import ManagedRuntimeLifecycle
+
+        profile = self._route("/api/v1/hardware/profiles", "POST")(RuntimeProfileInput(
+            name="Atomic confirmation profile", model="test model", runtime="llama.cpp",
+            context_size=2048, layers=8, kv_heads=4, head_dim=64,
+            resident_vram_mib=100, estimated_ram_mib=512,
+            executable_path=sys.executable,
+            allowed_arguments=["-c", "import time; time.sleep(60)"],
+        ))
+        proposal = self._route(
+            "/api/v1/hardware/managed-runtimes/proposals", "POST"
+        )(RuntimeLaunchProposal(
+            name="Atomic profile confirmation",
+            working_directory=str(Path(self.temp.name).resolve()),
+            profile_id=profile["id"],
+        ))
+
+        edit_attempted = threading.Event()
+        edit_completed = threading.Event()
+        original_create = ManagedRuntimeLifecycle.create
+
+        def edit_profile():
+            edit_attempted.set()
+            with self.app.state.lab_db.lock:
+                self.app.state.lab_db.connection.execute(
+                    "UPDATE runtime_profiles SET context_size=4096 WHERE id=?",
+                    (profile["id"],),
+                )
+                self.app.state.lab_db.connection.commit()
+            edit_completed.set()
+
+        def gated_create(service, *args, **kwargs):
+            editor = threading.Thread(target=edit_profile)
+            editor.start()
+            self.assertTrue(edit_attempted.wait(2))
+            # Confirmation must still own the shared DB lock while create
+            # reserves resources and commits the approved runtime record.
+            self.assertFalse(edit_completed.wait(0.1))
+            return original_create(service, *args, **kwargs)
+
+        sample = {
+            "sampled_at": datetime.now(timezone.utc).isoformat(),
+            "gpu_memory_total_mib": 16384, "gpu_memory_used_mib": 1000,
+            "ram_available_bytes": 8 * 1024**3, "ram_used_percent": 40,
+            "cpu_logical_cores": 8, "cpu_utilization_percent": 20,
+            "gpu_temperature_c": 45,
+        }
+        with patch.object(ManagedRuntimeLifecycle, "create", gated_create), \\
+             patch("evo_core.managed_runtime_api.sample_nvidia_smi", return_value=sample):
+            started = self._route(
+                "/api/v1/hardware/managed-runtimes/confirm", "POST"
+            )(RuntimeLaunchConfirmation(
+                proposal_id=proposal["proposal_id"], approved=True,
+            ))
+
+        self.assertEqual(started["runtime"]["status"], "running")
+        self.assertTrue(edit_completed.wait(2))
+        self.assertEqual(
+            self.app.state.lab_db.connection.execute(
+                "SELECT context_size FROM runtime_profiles WHERE id=?", (profile["id"],)
+            ).fetchone()["context_size"],
+            4096,
+        )
+        stopped = self._route(
+            "/api/v1/hardware/managed-runtimes/{runtime_id}/stop", "POST"
+        )(started["runtime"]["id"])
+        self.assertEqual(stopped["status"], "stopped")
 
     def test_managed_runtime_proposal_requires_profile_executable_policy(self):
         from evo_core.managed_runtime_api import RuntimeLaunchProposal
