@@ -38,6 +38,7 @@ class ImportEdge:
     line: int
     private_names: tuple[str, ...] = ()
     lazy: bool = False
+    module_edge: bool = True
 
 
 @dataclass
@@ -77,7 +78,7 @@ def _resolve_from_module(
     node: ast.ImportFrom,
     modules: dict[str, Path],
     packages: set[str],
-) -> tuple[str | None, list[tuple[str, str]]]:
+) -> tuple[str | None, list[tuple[str, str, bool]]]:
     """Return the imported base module and resolved (module, imported-name) pairs."""
     if node.level:
         package = importer if is_package else importer.rpartition(".")[0]
@@ -94,21 +95,18 @@ def _resolve_from_module(
     if not base:
         return None, []
 
-    resolved: list[tuple[str, str]] = []
+    resolved: list[tuple[str, str, bool]] = []
     for alias in node.names:
-        if alias.name == "*":
-            continue
         candidate = f"{base}.{alias.name}"
-        if _is_local_module(candidate, modules):
-            resolved.append((candidate, alias.name))
-        elif _is_local_module(base, modules) and base not in PACKAGE_ROOTS:
-            resolved.append((base, alias.name))
+        if alias.name != "*" and _is_local_module(candidate, modules):
+            resolved.append((candidate, alias.name, True))
+        elif _is_local_module(base, modules):
+            # Imports from a package root are dependencies for boundary checks,
+            # but exported symbols are not separate module nodes for SCC checks.
+            resolved.append((base, alias.name, base not in PACKAGE_ROOTS))
 
-    # Names exported by the two package roots are not separate module edges.
-    # Resolve actual submodules above; do not turn arbitrary package symbols
-    # into dependencies on __init__.py.
-    if not resolved and (base in modules or base in packages) and base not in PACKAGE_ROOTS:
-        resolved.append((base, ""))
+    if not resolved and (base in modules or base in packages):
+        resolved.append((base, "", base not in PACKAGE_ROOTS))
 
     return base, resolved
 
@@ -257,17 +255,19 @@ def audit(source_root: Path = SRC) -> Audit:
                 base, resolved = _resolve_from_module(
                     importer, is_package, node, modules, packages
                 )
-                for target, imported_name in resolved:
+                for target, imported_name, module_edge in resolved:
                     private_names = (imported_name,) if imported_name.startswith("_") else ()
                     edges.append(
-                        ImportEdge(importer, target, node.lineno, private_names, lazy)
+                        ImportEdge(
+                            importer, target, node.lineno, private_names, lazy, module_edge
+                        )
                     )
             if len(edges) > before:
                 local_import_statements += 1
 
     adjacency: dict[str, set[str]] = defaultdict(set)
     for edge in edges:
-        if not edge.lazy:
+        if not edge.lazy and edge.module_edge:
             adjacency[edge.importer].add(edge.imported)
 
     reverse = [
@@ -299,13 +299,16 @@ def audit(source_root: Path = SRC) -> Audit:
 
 def main() -> int:
     result = audit()
-    unique_edges = {(edge.importer, edge.imported) for edge in result.edges}
+    unique_edges = {
+        (edge.importer, edge.imported) for edge in result.edges if edge.module_edge
+    }
     print(
         f"Architecture import audit: {len(result.modules)} modules, "
         f"{len(unique_edges)} unique module edges"
     )
     print(f"  Local import statements: {result.local_import_statements}")
     print(f"  Resolved import references: {len(result.edges)}")
+    print(f"  Package-root symbol dependencies: {sum(not edge.module_edge for edge in result.edges)}")
     print(f"  Lazy import references: {sum(edge.lazy for edge in result.edges)}")
     print(f"  Import-time cycles: {len(result.cycles)}")
     print(f"  evo_experiments -> evo_core dependencies: {len(result.reverse_dependencies)}")
