@@ -41,6 +41,7 @@ class ArchitectureGuardTests(unittest.TestCase):
 
     def test_detects_reverse_and_unapproved_private_dependencies(self):
         self.write_module("evo_core", "consumer", "from evo_experiments.runtime import _internal\n")
+        self.write_module("evo_core", "store", "VALUE = 1\n")
         self.write_module("evo_experiments", "runtime", "from evo_core import store\n")
         result = audit(self.source)
         self.assertEqual(len(result.reverse_dependencies), 1)
