@@ -41,14 +41,15 @@ Test concentration also exists: `test_desktop_navigation_contract.py` is about 1
 
 ### Test isolation and fidelity sample
 
-A focused source sample of the largest/high-risk suites did not reveal a clear fixture-isolation defect:
-- `test_execution_recovery.py` uses a per-test in-memory SQLite database with `setUp`/`tearDown`, temporary directories for execution workspaces, and scoped mocks around process-launch/identity failure cases.
-- `test_hardware_runtime_lifecycle.py` uses a per-test in-memory database and explicitly stops fixture-owned runtimes and closes health monitors before closing the database.
-- `test_milestone3_api_integration.py` creates per-test temporary roots and per-test setup/teardown across its integration classes.
+A focused source sample found good database/temp-directory isolation in several suites, but the subsequent independent audit identified one process-cleanup risk:
+- `test_execution_recovery.py` (56 test methods) uses per-test in-memory SQLite setup/teardown and mocks `subprocess.Popen` in recovery-focused tests.
+- `test_milestone3_api_integration.py` (48 methods) uses per-test temporary roots and explicit shutdown/close/cleanup teardown.
+- `test_workspace_execution_boundary.py` (35 methods) uses temporary workspaces and short-lived process sleeps.
+- `test_hardware_runtime_lifecycle.py` (43 methods) uses real `subprocess.Popen` children with 30–60 second sleep commands around lines 109–110, 142–143, and 167–168. Fixture teardown stops owned runtimes and closes health monitors, but the real long-lived child processes create a credible orphan-process risk if a test is interrupted or cleanup is bypassed. This needs a focused cleanup/interrupt review; the audit did not establish that an orphan has actually occurred.
 
-This is a sample, not proof that all 81 test files are isolated. No specific leak or cross-test contamination defect was established in the inspected files.
+This is a sample, not proof that all 81 test files are isolated. Keep the distinction between intentional real-process lifecycle integration coverage and process cleanup that remains safe under assertion failure, timeout, and interruption.
 
-One fidelity limitation is visible: `test_desktop_navigation_contract.py` contains 119 tests that inspect source text in TSX/API/CSS files using string assertions. These are useful fast structural contracts, but they do not exercise rendered UI behavior, keyboard/mouse interaction, or end-to-end navigation. The desktop production build proves compilation, not interaction correctness. Add focused component/browser interaction tests when the relevant UI workflows are changed or when a demonstrated defect warrants them; do not introduce a broad browser-test framework solely to inflate coverage.
+One fidelity limitation is visible: `test_desktop_navigation_contract.py` is 1,639 lines with 16 test methods that inspect source text in TSX/API/CSS files using string assertions. These are useful fast structural contracts, but they do not exercise rendered UI behavior, keyboard/mouse interaction, or end-to-end navigation. The desktop production build proves compilation, not interaction correctness. Add focused component/browser interaction tests when the relevant UI workflows are changed or when a demonstrated defect warrants them; do not introduce a broad browser-test framework solely to inflate coverage.
 
 ## Boundary findings
 
@@ -95,6 +96,19 @@ The current CI workflow validates the Python suite, compiles source/tests, and b
 **Risk:** Architectural boundaries can drift without a failing check, even when behavior tests remain green.
 
 **Recommendation:** First document a small dependency-direction policy (including justified exceptions), then add a deterministic AST-based check for forbidden imports and cycles. Keep it narrowly scoped. Do not add a large lint/type-checking migration to the hardening detour without demonstrated benefit.
+
+## Independent dependency-graph audit (2026-12-04)
+
+Kilo independently parsed all Python modules under `src/` using the standard-library AST at exact `main` revision `af793bc18d7f67c20a700e0f5559bbcfce6e0e46`:
+- 66 modules, 35 unique internal import edges, and 48 local import statements.
+- All strongly connected components were singletons; no import cycles or self-loops were found.
+- All 23 cross-package edges point from `evo_core` to `evo_experiments`; there are zero reverse edges.
+- Four private-name imports from `evo_experiments.execution` into `evo_core.coding_agent`, and two from `evo_experiments.runtime_lifecycle` into `evo_core.managed_runtime_api`, are the six existing cross-package private-import exceptions.
+- Fourteen `__import__()` calls were found; all target standard-library modules. No local Evo module is dynamically imported.
+
+**Correction to finding 3 above:** `scheduler` imports `_verify_guardian` from `runtime_lifecycle` within the same `evo_experiments` package. This is a private intra-package coupling, not a cross-package violation and not one of the six exceptions. It remains a candidate for a small internal contract improvement, but does not undermine the one-way package boundary.
+
+The dependency graph is already a DAG with a clear package direction. The appropriate response is to preserve it with a small AST-based CI guard, not to refactor modules to manufacture a different architecture. PR #32 proposes that guard, including the exact six-name allowlist, cycle detection, reverse-dependency prohibition, and static local dynamic-import detection. It is stacked on PR #30 and is not integrated at the time of this baseline update.
 
 ## Strengths to preserve
 
