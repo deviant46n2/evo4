@@ -54,12 +54,18 @@ class ArchitectureGuardTests(unittest.TestCase):
             "consumer",
             "import importlib\n"
             "from importlib import import_module as load_module\n"
+            "import builtins as builtins_alias\n"
+            "from builtins import __import__ as import_builtin\n"
             "def load():\n"
             "    return importlib.import_module('evo_experiments.runtime')\n"
             "def load_alias():\n"
             "    return load_module('evo_core.store')\n"
             "def load_builtin():\n"
-            "    return __import__('evo_experiments.runtime')\n",
+            "    return __import__('evo_experiments.runtime')\n"
+            "def load_builtins_alias():\n"
+            "    return builtins_alias.__import__('evo_core.store')\n"
+            "def load_builtin_alias():\n"
+            "    return import_builtin('evo_experiments.runtime')\n",
         )
         self.write_module("evo_core", "store", "VALUE = 1\n")
         self.write_module("evo_experiments", "runtime", "VALUE = 1\n")
@@ -67,9 +73,11 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.assertEqual(
             result.dynamic_local_imports,
             [
-                ("evo_core.consumer", 4, "evo_experiments.runtime"),
-                ("evo_core.consumer", 6, "evo_core.store"),
-                ("evo_core.consumer", 8, "evo_experiments.runtime"),
+                ("evo_core.consumer", 6, "evo_experiments.runtime"),
+                ("evo_core.consumer", 8, "evo_core.store"),
+                ("evo_core.consumer", 10, "evo_experiments.runtime"),
+                ("evo_core.consumer", 12, "evo_core.store"),
+                ("evo_core.consumer", 14, "evo_experiments.runtime"),
             ],
         )
 
