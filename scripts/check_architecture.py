@@ -92,9 +92,6 @@ def _resolve_from_module(
         return None, []
 
     resolved: list[tuple[str, str]] = []
-    if _is_local_module(base, modules):
-        resolved.append((base, ""))
-
     for alias in node.names:
         if alias.name == "*":
             continue
@@ -106,7 +103,7 @@ def _resolve_from_module(
 
     # A from-import may reference a namespace/package attribute; retain the
     # package dependency if it is a known package even without __init__.py.
-    if not resolved and base in packages:
+    if not resolved and (base in modules or base in packages):
         resolved.append((base, ""))
 
     return base, resolved
