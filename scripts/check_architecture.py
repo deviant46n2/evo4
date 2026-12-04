@@ -150,6 +150,7 @@ def _dynamic_imports(
             continue
         argument = node.args[0]
         if not isinstance(argument, ast.Constant) or not isinstance(argument.value, str):
+            findings.append((importer, node.lineno, "<non-literal target>"))
             continue
         target = argument.value
         if any(target == root or target.startswith(root + ".") for root in PACKAGE_ROOTS):
@@ -283,7 +284,7 @@ def main() -> int:
     print(f"  Import cycles: {len(result.cycles)}")
     print(f"  evo_experiments -> evo_core dependencies: {len(result.reverse_dependencies)}")
     print(f"  Unapproved private cross-package imports: {len(result.private_violations)}")
-    print(f"  Dynamic local imports: {len(result.dynamic_local_imports)}")
+    print(f"  Dynamic local/unverifiable imports: {len(result.dynamic_local_imports)}")
 
     failures = False
     if result.cycles:
@@ -309,7 +310,7 @@ def main() -> int:
     for importer, line, target in result.dynamic_local_imports:
         failures = True
         print(
-            f"ERROR: dynamic import of local module {target!r} at {importer}:{line}",
+            f"ERROR: dynamic import of local or unverifiable target {target!r} at {importer}:{line}",
             file=sys.stderr,
         )
 
