@@ -32,6 +32,59 @@ This file is the sole authority for development sequence, priorities, dependenci
 
 Phase status is evidence-based. Designed is not implemented; implemented is not tested; tested is not independently reviewed; and none of these alone means accepted.
 
+## Cross-cutting priority — Development hardening and architectural health
+
+**Status: authorized; in progress. This is a time-bounded engineering-quality detour before resuming Phase 6 capability development, not a renumbered product phase.**
+
+The CEO has authorized the Head of Development to lead a deliberate development-hardening pass because development practices and enforcement have fallen behind the complexity of the codebase. Nonessential new capability work may pause while this work is completed. Essential fixes and work directly supporting hardening remain in scope.
+
+This initiative supports Evo's long-term requirement to be understandable, testable, and safely maintainable by both human developers and AI systems. It must strengthen conventional engineering standards, not replace them or create process overhead for its own sake.
+
+### Required sequence and review milestones
+
+1. **Development process review**
+   - Audit the actual development loop from task definition through implementation, local validation, independent review, integration, and handoff.
+   - Compare repository instructions, agent guidance, scripts, CI workflows, GitHub settings, branch/worktree practices, and recent evidence of how work was actually performed.
+   - Identify stale, contradictory, duplicated, merely advisory, and unenforced requirements.
+   - Establish one authoritative workflow and clear responsibilities for the GPT-6 technical lead and Kilo local execution/review role.
+   - Define measurable acceptance criteria for each meaningful change and require exact revision and validation evidence.
+
+2. **Development hardening implementation**
+   - Establish a canonical local validation entry point and align CI with the required tests, compilation/static checks, desktop production build, and relevant repository safety checks.
+   - Remove avoidable duplicate CI work without weakening pull-request or main-branch validation.
+   - Verify the effective `main` branch protection / ruleset posture and enforce required checks and review gates where available. Explicitly record any owner-only settings or tooling limitations.
+   - Consolidate overlapping instructions instead of adding competing sources of truth.
+   - Trial the revised workflow on a real change and correct gaps revealed by practice.
+
+3. **Architecture review**
+   - Establish an evidence-based baseline of subsystem boundaries, dependency directions, import cycles, high-coupling modules, multi-responsibility ("god") files, test isolation, and change risk.
+   - Evaluate architectural comprehensibility for both human contributors and AI-assisted inspection/modification.
+   - Prioritize findings by maintenance risk, coupling, change frequency, defect potential, and extraction value—not file length alone.
+   - Produce a ranked set of recommendations, distinguishing immediate corrective work from longer-term architectural improvements.
+   - Do not begin a broad refactor campaign merely because files are large; each refactor must have a defined boundary, behavior-preserving tests, and a measurable reason.
+
+4. **CEO / Head of Development follow-up meeting**
+   - Hold a dedicated steering meeting after the development process review, hardening implementation, and architecture review have produced findings.
+   - Present what changed, what is now automatically enforced, what remains dependent on agent discipline or owner action, and evidence from the operational trial.
+   - Present the architecture baseline, prioritized risks, recommended remediation, and any tradeoffs that materially affect product direction, security, privacy, user control, cost, or scope.
+   - Reconcile the roadmap and development records with the actual outcomes. Agree on the next engineering priorities before returning to the normal capability sequence.
+
+### Exit criteria
+
+This detour is complete only when:
+- The authoritative development workflow is clear and contradictory instructions have been reconciled.
+- A canonical local validation process exists and has been exercised in the local environment.
+- CI enforces the agreed quality gates without avoidable duplicate full-suite work.
+- The effective merge-protection posture for `main` is verified and appropriate controls are active, or remaining owner/tooling limitations are explicitly documented.
+- A real development task has successfully exercised the improved workflow, with review and validation evidence.
+- An architecture review has produced a documented, evidence-based baseline and prioritized recommendations.
+- The follow-up steering meeting has occurred and its decisions are recorded.
+- Roadmap and continuity documents accurately reflect the resulting state.
+
+**Ownership:** The Head of Development leads the reviews, makes routine technical decisions, implements and validates the improvements, and prepares the follow-up meeting. Kilo supplies local execution and independent review when required. The CEO retains authority over consequential product-direction and risk decisions.
+
+**Sequencing:** Complete this cross-cutting detour before resuming Phase 6 as the next major capability initiative. This does not change the accepted status of Phases 1–5 or renumber any existing phase.
+
 ## Unified roadmap
 
 ### Phase 1 — Governance, baseline, and architecture reconciliation
