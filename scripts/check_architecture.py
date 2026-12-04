@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Enforce Evo's small, intentional Python package dependency contract.
 
-The check is deliberately standard-library-only and scans every Python import,
-including imports nested inside functions/classes and TYPE_CHECKING blocks.
+The check is deliberately standard-library-only. It scans imports in every
+scope, while distinguishing eager module/class-body imports from lazy imports
+inside functions so only import-time dependencies participate in cycle checks.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ class ImportEdge:
     imported: str
     line: int
     private_names: tuple[str, ...] = ()
+    lazy: bool = False
 
 
 @dataclass
@@ -99,15 +101,43 @@ def _resolve_from_module(
         candidate = f"{base}.{alias.name}"
         if _is_local_module(candidate, modules):
             resolved.append((candidate, alias.name))
-        elif _is_local_module(base, modules):
+        elif _is_local_module(base, modules) and base not in PACKAGE_ROOTS:
             resolved.append((base, alias.name))
 
-    # A from-import may reference a namespace/package attribute; retain the
-    # package dependency if it is a known package even without __init__.py.
-    if not resolved and (base in modules or base in packages):
+    # Names exported by the two package roots are not separate module edges.
+    # Resolve actual submodules above; do not turn arbitrary package symbols
+    # into dependencies on __init__.py.
+    if not resolved and (base in modules or base in packages) and base not in PACKAGE_ROOTS:
         resolved.append((base, ""))
 
     return base, resolved
+
+
+def _import_nodes(tree: ast.AST) -> list[tuple[ast.Import | ast.ImportFrom, bool]]:
+    """Collect imports and mark imports nested inside function bodies as lazy."""
+    imports: list[tuple[ast.Import | ast.ImportFrom, bool]] = []
+
+    class Collector(ast.NodeVisitor):
+        function_depth = 0
+
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            self.function_depth += 1
+            self.generic_visit(node)
+            self.function_depth -= 1
+
+        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+            self.function_depth += 1
+            self.generic_visit(node)
+            self.function_depth -= 1
+
+        def visit_Import(self, node: ast.Import) -> None:
+            imports.append((node, self.function_depth > 0))
+
+        def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+            imports.append((node, self.function_depth > 0))
+
+    Collector().visit(tree)
+    return imports
 
 
 def _dynamic_imports(
@@ -216,39 +246,34 @@ def audit(source_root: Path = SRC) -> Audit:
         is_package = importer in packages
         dynamic.extend(_dynamic_imports(tree, importer, modules))
 
-        for node in ast.walk(tree):
+        for node, lazy in _import_nodes(tree):
+            before = len(edges)
             if isinstance(node, ast.Import):
-                before = len(edges)
                 for alias in node.names:
                     target = alias.name
                     if target in modules:
-                        edges.append(ImportEdge(importer, target, node.lineno))
-                if len(edges) > before:
-                    local_import_statements += 1
-            elif isinstance(node, ast.ImportFrom):
-                before = len(edges)
+                        edges.append(ImportEdge(importer, target, node.lineno, lazy=lazy))
+            else:
                 base, resolved = _resolve_from_module(
                     importer, is_package, node, modules, packages
                 )
                 for target, imported_name in resolved:
-                    private = (
-                        (imported_name.startswith("_"), imported_name)
-                        if imported_name
-                        else (False, "")
+                    private_names = (imported_name,) if imported_name.startswith("_") else ()
+                    edges.append(
+                        ImportEdge(importer, target, node.lineno, private_names, lazy)
                     )
-                    private_names = (private[1],) if private[0] else ()
-                    edges.append(ImportEdge(importer, target, node.lineno, private_names))
-                if len(edges) > before:
-                    local_import_statements += 1
+            if len(edges) > before:
+                local_import_statements += 1
 
     adjacency: dict[str, set[str]] = defaultdict(set)
     for edge in edges:
-        adjacency[edge.importer].add(edge.imported)
+        if not edge.lazy:
+            adjacency[edge.importer].add(edge.imported)
 
     reverse = [
         edge for edge in edges
         if edge.importer.startswith("evo_experiments.")
-        and edge.imported.startswith("evo_core.")
+        and (edge.imported == "evo_core" or edge.imported.startswith("evo_core."))
     ]
     private_violations = []
     for edge in edges:
@@ -281,7 +306,8 @@ def main() -> int:
     )
     print(f"  Local import statements: {result.local_import_statements}")
     print(f"  Resolved import references: {len(result.edges)}")
-    print(f"  Import cycles: {len(result.cycles)}")
+    print(f"  Lazy import references: {sum(edge.lazy for edge in result.edges)}")
+    print(f"  Import-time cycles: {len(result.cycles)}")
     print(f"  evo_experiments -> evo_core dependencies: {len(result.reverse_dependencies)}")
     print(f"  Unapproved private cross-package imports: {len(result.private_violations)}")
     print(f"  Dynamic local/unverifiable imports: {len(result.dynamic_local_imports)}")
