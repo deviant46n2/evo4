@@ -142,7 +142,7 @@ def _dynamic_imports(
         if any(target == root or target.startswith(root + ".") for root in PACKAGE_ROOTS):
             if target in modules or any(name.startswith(target + ".") for name in modules):
                 findings.append((importer, node.lineno, target))
-    return findings
+    return sorted(findings)
 
 
 def _strongly_connected_components(
