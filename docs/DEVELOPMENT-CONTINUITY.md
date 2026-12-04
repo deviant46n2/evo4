@@ -108,3 +108,12 @@ This policy supersedes older descriptions in this document that imply Kilo is a 
 - Distinguish implemented, tested, independently reviewed, and accepted.
 - Do not autonomously merge, deploy, delete, or expand privileges.
 - GPT-6 should advance routine engineering work without requiring the user to manage handoffs; escalate only genuine product decisions and consequential tradeoffs.
+
+
+## Development-hardening status (2026-12-04)
+
+The time-bounded hardening detour is in final evidence consolidation. PR #32's exact-head independent verification passed at `582eb02809e186d06d2ba5708a04b7fc99016ce2`: 10 focused architecture tests and the canonical validation workflow passed; the full suite reported 1,559 tests, compileall and shell checks passed, the desktop production build passed, and `git diff --check` was clean. GitHub Actions run `47402749449` passed Python 3.11 and 3.14 (1,559 tests each) and desktop build.
+
+The initial architecture-audit count discrepancy is resolved: the original 35-edge/48-statement method was reproduced on the exact PR #32 commit; the scope-aware checker reports 121 eager edges, 162 total edges, 213 statements (118 eager/95 lazy), and 392 imported-name references because it resolves more relative imports and includes lazy imports for boundary analysis. Both methods agree on zero eager cycles and zero reverse package dependencies. See `docs/ARCHITECTURE-HEALTH-BASELINE.md` on the architecture-baseline branch for the detailed reconciliation and review scope.
+
+PR #30, #31, #32, #28, and #26 remain open and unmerged. The stack must be integrated in dependency order; no PR has been merged by this update. Main-branch protection remains an owner-side action and must not be reported as complete until the repository settings visibly confirm PR-required integration, required CI checks, and force-push/deletion safeguards. The hardening detour is not fully closed until the documentation/validation stack is integrated and that governance limitation is either configured or explicitly accepted by the owner.
