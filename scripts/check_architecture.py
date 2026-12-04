@@ -289,7 +289,10 @@ def main() -> int:
     if result.cycles:
         failures = True
         for component in result.cycles:
-            print("ERROR: import cycle: " + " -> ".join(component + [component[0]]), file=sys.stderr)
+            print(
+                "ERROR: cyclic import component: " + ", ".join(component),
+                file=sys.stderr,
+            )
     for edge in result.reverse_dependencies:
         failures = True
         print(
