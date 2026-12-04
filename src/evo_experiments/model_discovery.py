@@ -134,6 +134,137 @@ def fetch_repository_metadata(repository, *, request_json=None, timeout=8.0):
     }
 
 
+
+
+# Backend release discovery is deliberately limited to curated upstream projects.
+# A catalog record is a research candidate, never evidence of local compatibility.
+BACKEND_REPOSITORIES = ("ggml-org/llama.cpp",)
+MAX_RELEASES = 12
+MAX_RELEASE_ASSETS = 64
+
+
+def _request_github_json(url, timeout=8.0):
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname != "api.github.com":
+        raise DiscoveryError("Only HTTPS GitHub API metadata URLs are allowed")
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "Evo-Backend-Discovery/1.0",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        raw = response.read(MAX_METADATA_BYTES + 1)
+        if len(raw) > MAX_METADATA_BYTES:
+            raise DiscoveryError("GitHub release metadata exceeded the size limit")
+        payload = json.loads(raw.decode("utf-8"))
+    if not isinstance(payload, list):
+        raise DiscoveryError("GitHub releases response must be a JSON array")
+    return payload
+
+
+def fetch_backend_release_catalog(repository="ggml-org/llama.cpp", *, request_json=None,
+                                  timeout=8.0):
+    """Read published release metadata from a curated upstream; never download assets."""
+    if repository not in BACKEND_REPOSITORIES:
+        raise DiscoveryError("Backend repository is not in Evo's curated upstream allowlist")
+    url = (
+        "https://api.github.com/repos/" + repository
+        + "/releases?per_page=" + str(MAX_RELEASES)
+    )
+    fetch = request_json or (lambda target: _request_github_json(target, timeout=timeout))
+    payload = fetch(url)
+    if not isinstance(payload, list):
+        raise DiscoveryError("GitHub releases response must be a JSON array")
+    releases = []
+    for item in payload[:MAX_RELEASES]:
+        if not isinstance(item, dict):
+            continue
+        tag = item.get("tag_name")
+        html_url = item.get("html_url")
+        if not isinstance(tag, str) or not tag:
+            continue
+        if not isinstance(html_url, str) or not html_url.startswith(
+            "https://github.com/" + repository + "/releases/"
+        ):
+            continue
+        raw_assets = item.get("assets") if isinstance(item.get("assets"), list) else []
+        assets = []
+        for asset in raw_assets[:MAX_RELEASE_ASSETS]:
+            if not isinstance(asset, dict):
+                continue
+            name = asset.get("name")
+            size = asset.get("size")
+            download_url = asset.get("browser_download_url")
+            if not isinstance(name, str) or not name:
+                continue
+            if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+                size = None
+            if not isinstance(download_url, str) or not download_url.startswith(
+                "https://github.com/" + repository + "/releases/download/"
+            ):
+                download_url = None
+            digest = asset.get("digest")
+            if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
+                digest = None
+            assets.append({
+                "name": name,
+                "size_bytes": size,
+                "digest": digest,
+                "download_url": download_url,
+            })
+        releases.append({
+            "tag": tag,
+            "name": item.get("name") if isinstance(item.get("name"), str) else tag,
+            "release_url": html_url,
+            "published_at": item.get("published_at") if isinstance(item.get("published_at"), str) else None,
+            "prerelease": item.get("prerelease") if isinstance(item.get("prerelease"), bool) else None,
+            "draft": item.get("draft") if isinstance(item.get("draft"), bool) else None,
+            "target_commitish": item.get("target_commitish") if isinstance(item.get("target_commitish"), str) else None,
+            "assets": assets,
+            "evidence": "upstream_declared",
+            "local_compatibility": "unknown",
+        })
+    return {
+        "repository": repository,
+        "source_url": "https://github.com/" + repository,
+        "api_url": url,
+        "status": "available",
+        "retrieved_at": datetime.now(timezone.utc).isoformat(),
+        "releases": releases,
+        "evidence": "upstream_declared",
+        "limitations": [
+            "Release metadata is upstream-declared and is not a local compatibility result.",
+            "Assets are listed but no release files are downloaded or executed.",
+            "Missing asset digests remain unknown; a release tag is not a binary integrity check.",
+        ],
+    }
+
+
+def build_backend_release_catalog(*, repositories=BACKEND_REPOSITORIES,
+                                  request_json=None):
+    """Build a bounded catalog of curated upstream releases, preserving failures."""
+    catalog = []
+    for repository in repositories:
+        try:
+            catalog.append(fetch_backend_release_catalog(
+                repository, request_json=request_json
+            ))
+        except (OSError, urllib.error.URLError, TimeoutError, ValueError,
+                json.JSONDecodeError) as exc:
+            catalog.append({
+                "repository": repository,
+                "source_url": "https://github.com/" + str(repository),
+                "status": "unavailable",
+                "releases": [],
+                "evidence": "unknown",
+                "error": str(exc)[:500],
+            })
+    return catalog
+
+
 def inspect_destination(path=DEFAULT_DESTINATION):
     """Observe free space at path or its nearest existing parent without creating it."""
     requested = str(Path(path).expanduser())
@@ -279,6 +410,7 @@ def assess_artifact_set(artifacts, disk, reserve_bytes=DEFAULT_DISK_RESERVE_BYTE
 def build_discovery_report(*, destination_path=DEFAULT_DESTINATION, hardware_sample=None,
                            repositories=DEFAULT_REPOSITORIES, request_json=None,
                            backend_candidates=None, disk_reserve_bytes=DEFAULT_DISK_RESERVE_BYTES,
+                           backend_request_json=None, backend_repositories=BACKEND_REPOSITORIES,
                            now=None):
     """Build a read-only evidence report; network failures are represented, not hidden."""
     timestamp = now or datetime.now(timezone.utc).isoformat()
@@ -357,7 +489,7 @@ def build_discovery_report(*, destination_path=DEFAULT_DESTINATION, hardware_sam
         "mutations_performed": False,
         "artifact_downloads_performed": False,
         "destination": disk, "hardware": hardware,
-        "repositories": catalog, "candidates": candidates,
+        "repositories": catalog, "backend_catalog": build_backend_release_catalog(\n            repositories=backend_repositories, request_json=backend_request_json\n        ), "candidates": candidates,
         "quantization_sets": quantization_sets,
         "auxiliary_gguf_artifacts": auxiliary_gguf_artifacts,
         "unsupported_model_artifacts": unsupported_model_artifacts,
