@@ -101,14 +101,15 @@ The current CI workflow validates the Python suite, compiles source/tests, and b
 
 Kilo independently parsed all Python modules under `src/` using the standard-library AST at exact `main` revision `af793bc18d7f67c20a700e0f5559bbcfce6e0e46`:
 - 66 modules, 35 unique internal import edges, and 48 local import statements.
-- All strongly connected components were singletons; no import cycles or self-loops were found.
+- The eager module/class-body import graph is acyclic; no import-time cycles or self-loops were found.
+- A follow-up scope-aware pass identified intentional lazy function imports that form static dependency cycles when all scopes are collapsed: `store` ↔ `scope_validation`/workspace modules, and `task_workspaces` ↔ `task_workspace_files`. These imports execute only when the relevant functions are called, so they do not create module-initialization cycles. They remain visible dependencies and are still subject to package-direction/private-import checks.
 - All 23 cross-package edges point from `evo_core` to `evo_experiments`; there are zero reverse edges.
 - Four private-name imports from `evo_experiments.execution` into `evo_core.coding_agent`, and two from `evo_experiments.runtime_lifecycle` into `evo_core.managed_runtime_api`, are the six existing cross-package private-import exceptions.
 - Fourteen `__import__()` calls were found; all target standard-library modules. No local Evo module is dynamically imported.
 
 **Correction to finding 3 above:** `scheduler` imports `_verify_guardian` from `runtime_lifecycle` within the same `evo_experiments` package. This is a private intra-package coupling, not a cross-package violation and not one of the six exceptions. It remains a candidate for a small internal contract improvement, but does not undermine the one-way package boundary.
 
-The dependency graph is already a DAG with a clear package direction. The appropriate response is to preserve it with a small AST-based CI guard, not to refactor modules to manufacture a different architecture. PR #32 proposes that guard, including the exact six-name allowlist, cycle detection, reverse-dependency prohibition, and static local dynamic-import detection. It is stacked on PR #30 and is not integrated at the time of this baseline update.
+The eager import-time graph is already a DAG with a clear package direction. The broader static dependency graph includes lazy function-level cycles that currently defer imports to runtime. The appropriate response is to preserve the import-time DAG and make lazy dependencies explicit in the guard, not to refactor modules merely to eliminate safe deferred imports. PR #32 proposes that guard, including the exact six-name allowlist, cycle detection, reverse-dependency prohibition, and static local dynamic-import detection. It is stacked on PR #30 and is not integrated at the time of this baseline update.
 PR #31 now also targets PR #30's validation branch so its CI uses the verified OpenTelemetry compatibility constraint rather than the unpinned main-branch dependency set.
 
 ## Strengths to preserve
