@@ -93,8 +93,8 @@ class ArchitectureGuardTests(unittest.TestCase):
     def test_nested_package_symbol_is_not_a_module_edge(self):
         package = self.source / "evo_core" / "subpkg"
         package.mkdir()
-        (package / "__init__.py").write_text("VALUE = 1\\n", encoding="utf-8")
-        self.write_module("evo_core", "consumer", "from evo_core.subpkg import VALUE\\n")
+        (package / "__init__.py").write_text("VALUE = 1\n", encoding="utf-8")
+        self.write_module("evo_core", "consumer", "from evo_core.subpkg import VALUE\n")
         result = audit(self.source)
         edge = next(
             edge for edge in result.edges
