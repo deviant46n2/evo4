@@ -36,6 +36,9 @@ if [[ "${EVO_SKIP_PYTHON:-0}" != "1" ]]; then
 
   step "Compile Python source and tests"
   "$PYTHON_BIN" -m compileall -q src tests
+
+  step "Architecture dependency contract"
+  PYTHONPATH=src "$PYTHON_BIN" scripts/check_architecture.py
 else
   printf '\n==> Python tests and compilation skipped (EVO_SKIP_PYTHON=1)\n'
 fi

@@ -32,6 +32,13 @@ A code change is not complete merely because tests pass. Rebuild the affected ru
 
 ## Architecture boundaries
 
+- The eager module/class-body import graph under `src/evo_core` and `src/evo_experiments` must remain acyclic. Imports inside functions and `TYPE_CHECKING` blocks are non-eager: keep them visible to package-direction/private-import checks, but do not mistake them for import-time cycles.
+- Preserve the one-way package dependency: `evo_core` may consume `evo_experiments`; `evo_experiments` must not import `evo_core`.
+- Do not import private names, private submodules, or use wildcard imports across the package boundary. The exact temporary symbol exceptions are documented in `scripts/check_architecture.py`; remove each exception when its consumer moves to a public contract.
+- Do not dynamically import local `evo_core` or `evo_experiments` modules. Keep local dependencies statically inspectable; relative and non-literal dynamic import targets are rejected by the guard.
+- Run `bash scripts/evo-validate.sh`; its architecture dependency check enforces these rules.
+- Keep the scheduler/runtime-lifecycle internal ownership relationship explicit. The current scheduler use of `_verify_guardian` is an intra-package coupling, not a cross-package exception; do not broaden the allowlist to cover it.
+
 - SQLite remains the durable source of truth.
 - Preserve provenance, confidence, timestamps, and supersession/contradiction history.
 - Tentative candidates are not trusted memories until user approval.
