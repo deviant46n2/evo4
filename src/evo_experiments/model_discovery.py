@@ -253,9 +253,11 @@ def assess_artifact_set(artifacts, disk, reserve_bytes=DEFAULT_DISK_RESERVE_BYTE
     elif free - reserve_bytes < total:
         status, reason = "insufficient_headroom", "Combined quantization shards do not fit while preserving the configured disk reserve"
     else:
-        status, reason = "disk_candidate", "All quantization shards fit observed free space after the configured disk reserve"
+        status, reason = "disk_candidate", "Observed GGUF files matching this filename quantization token fit after the configured disk reserve; set completeness is not established"
     return {
         "quantization": _quantization_from_path(artifacts[0].get("path", "")) if artifacts else None,
+        "grouping_basis": "filename_quantization_token",
+        "set_completeness": "unknown",
         "shard_count": len(artifacts), "shard_paths": [item.get("path") for item in artifacts],
         "total_size_bytes": total, "disk_assessment": status, "disk_reason": reason,
         "disk_reserve_bytes": reserve_bytes,
