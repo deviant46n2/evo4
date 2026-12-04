@@ -103,10 +103,10 @@ def _resolve_from_module(
         elif _is_local_module(base, modules):
             # Imports from a package root are dependencies for boundary checks,
             # but exported symbols are not separate module nodes for SCC checks.
-            resolved.append((base, alias.name, base not in PACKAGE_ROOTS))
+            resolved.append((base, alias.name, base not in packages))
 
     if not resolved and (base in modules or base in packages):
-        resolved.append((base, "", base not in PACKAGE_ROOTS))
+        resolved.append((base, "", base not in packages))
 
     return base, resolved
 
