@@ -1,7 +1,7 @@
 # Evo Architecture Health Baseline
 
-**Baseline revision:** `af793bc18d7f67c20a700e0f5559bbcfce6e0e46`  
-**Review date:** 2026-12-04  
+**Baseline revision:** `af793bc18d7f67c20a700e0f5559bbcfce6e0e46`
+**Review date:** 2026-12-04
 **Purpose:** Record an evidence-based architecture baseline for the development-hardening initiative. This is an assessment and prioritized follow-up plan, not authorization for a broad refactor.
 
 ## Executive assessment
