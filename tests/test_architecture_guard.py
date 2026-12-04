@@ -72,9 +72,9 @@ class ArchitectureGuardTests(unittest.TestCase):
 
     def test_detects_reverse_dependency_from_package_initializer(self):
         (self.source / "evo_experiments" / "__init__.py").write_text(
-            "from evo_core import store\\n", encoding="utf-8"
+            "from evo_core import store\n", encoding="utf-8"
         )
-        self.write_module("evo_core", "store", "VALUE = 1\\n")
+        self.write_module("evo_core", "store", "VALUE = 1\n")
         result = audit(self.source)
         self.assertEqual(len(result.reverse_dependencies), 1)
 
