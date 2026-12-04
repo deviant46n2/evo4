@@ -32,7 +32,7 @@ A code change is not complete merely because tests pass. Rebuild the affected ru
 
 ## Architecture boundaries
 
-- Python imports under `src/evo_core` and `src/evo_experiments` must remain acyclic.
+- The eager module/class-body import graph under `src/evo_core` and `src/evo_experiments` must remain acyclic. Imports inside functions are lazy: keep them visible to package-direction/private-import checks, but do not mistake them for import-time cycles.
 - Preserve the one-way package dependency: `evo_core` may consume `evo_experiments`; `evo_experiments` must not import `evo_core`.
 - Do not import private names across the package boundary. The exact temporary exceptions are documented in `scripts/check_architecture.py`; remove each exception when its consumer moves to a public contract.
 - Do not dynamically import local `evo_core` or `evo_experiments` modules. Keep local dependencies statically inspectable.
