@@ -1,0 +1,113 @@
+# Evo Architecture Health Baseline
+
+**Baseline revision:** `af793bc18d7f67c20a700e0f5559bbcfce6e0e46`  
+**Review date:** 2026-12-04  
+**Purpose:** Record an evidence-based architecture baseline for the development-hardening initiative. This is an assessment and prioritized follow-up plan, not authorization for a broad refactor.
+
+## Executive assessment
+
+Evo has meaningful architectural separation already: the HTTP application is in `evo_core.api`; persistence, workspace policy, task workspaces, dispatch admission, coding-agent behavior, experiment scheduling, managed execution, and managed-runtime lifecycle have distinct modules. The process-control and workspace boundaries have substantial focused tests. The immediate problem is not that the codebase lacks architecture. It is that several important boundaries are concentrated in large orchestration modules and are not yet mechanically protected against future dependency drift.
+
+The strongest opportunities are:
+
+1. Make the API composition layer easier to navigate by separating route groups without changing behavior.
+2. Reduce the persistence facade's responsibility concentration while preserving its public contract and data.
+3. Make the scheduler/lifecycle dependency explicit rather than importing a private lifecycle helper.
+4. Add a small, intentional architecture-boundary check once allowed dependency directions are documented.
+5. Keep execution and lifecycle code stable; improve observability and invariant tests before considering internal decomposition.
+
+No broad refactor is recommended as part of this baseline.
+
+## Inventory and observed concentration
+
+The repository tree at the baseline revision contains 209 tracked files, including 66 Python source files and 81 Python test files. The independently validated test suite contains 1,549 unittest cases.
+
+Largest source modules by line count:
+
+| Module | Lines | Observed responsibility |
+|---|---:|---|
+| `evo_core/api.py` | 2,634 | FastAPI application composition, 66 route declarations, request models, cross-subsystem wiring |
+| `evo_experiments/execution.py` | 1,622 | Managed command execution, validation, process containment, cancellation, recovery, artifacts |
+| `evo_experiments/runtime_lifecycle.py` | 1,450 | Managed long-running runtime lifecycle, guardian identity, health, recovery, stop |
+| `evo_core/task_workspaces.py` | 1,209 | Task workspace provisioning, Git operations, file-change/fingerprint/review operations |
+| `evo_core/store.py` | 1,203 | SQLite schema and persistence for conversations, messages, memories, tasks, research, agent runs/events/feedback |
+| `evo_core/coding_agent.py` | 1,023 | Coding-agent execution, workspace binding, tool policy, verification and instruction loading |
+| `evo_core/dispatch_admission.py` | 1,052 | Invocation contracts, resource admission, dispatch lifecycle and provider budgets |
+| `evo_experiments/scheduler.py` | 807 | Workload scheduling, resource reservations, job lifecycle and decision history |
+
+These numbers are navigation signals, not quality scores. A large file is not automatically a defect; a small file is not automatically well-factored.
+
+Test concentration also exists: `test_desktop_navigation_contract.py` is about 122 KB, `test_execution_recovery.py` about 72 KB, `test_milestone3_api_integration.py` about 58 KB, and `test_hardware_runtime_lifecycle.py` about 51 KB. Their size warrants attention to test organization and fixture clarity only if maintenance pain or poor isolation is demonstrated. No test splitting is proposed solely because of size.
+
+## Boundary findings
+
+### 1. HTTP composition is highly concentrated
+
+`evo_core.api.create_app` contains 66 route declarations spanning task workspaces, workspace/runtime bindings and participants, hardware/runtime profiles, scheduler and execution, experiments, health/capabilities, memory, agent plans/runs/approvals, conversations, and chat/streaming.
+
+The API layer imports and coordinates both `evo_core` and `evo_experiments` services. This is understandable for an application composition root, but request handling, serialization, authorization/scope checks, background orchestration, and subsystem wiring all live in one large function/module.
+
+**Risk:** Changes to one API domain are harder to review in isolation and can accidentally affect unrelated routes or shared setup. This is a maintainability and change-risk concern, not evidence of a current runtime defect.
+
+**Recommendation:** Incrementally extract domain routers (for example hardware/runtime, workspaces, agents, memory, conversations/chat) while retaining `create_app` as the composition root. Preserve route paths, dependencies, middleware order, response contracts, and startup/shutdown behavior. Require focused API contract tests for each extraction. Do not perform a one-shot rewrite.
+
+### 2. Persistence is concentrated behind a broad store facade
+
+`evo_core.store.EvoStore` is approximately 1,203 lines and exposes methods for conversations/messages, memories and relations, tasks, memory candidates, lessons, research documents, agent runs, tool events, and feedback. Schema initialization and domain persistence are also colocated.
+
+**Risk:** The facade has multiple change domains and is a likely hotspot for merge conflicts and broad regression impact. Scope validation appears throughout persistence operations, so splitting it carelessly could weaken isolation guarantees.
+
+**Recommendation:** Keep the current `EvoStore` public facade initially. Over time, move cohesive persistence implementations behind domain-specific repositories or internal modules, with the facade delegating to them. Preserve transaction boundaries, scope checks, schema compatibility, and backup behavior. Avoid data migrations or storage-format changes as part of a structural extraction.
+
+### 3. Scheduler depends on a private lifecycle implementation detail
+
+`evo_experiments.scheduler` imports `_verify_guardian` from `runtime_lifecycle` (scheduler line 16) and calls it in reservation/accounting paths (around lines 320 and 391). The helper is private by naming convention and is implemented in the lifecycle module.
+
+**Risk:** Resource scheduling now knows about a lifecycle module's private process-identity implementation. A future lifecycle refactor can break scheduling, and ownership verification is harder to treat as a stable contract.
+
+**Recommendation:** Define a small explicit process-ownership verification contract at the appropriate lower-level boundary, or inject a lifecycle/identity verifier into scheduling. Keep the fail-closed semantics and tests intact. Do not duplicate process identity logic in the scheduler.
+
+### 4. Execution and managed-runtime lifecycle are safety-critical and already distinct
+
+`evo_experiments.execution` manages bounded command executions, process groups, keeper identity, cancellation, output/artifact collection, and interrupted-execution recovery. `runtime_lifecycle.ManagedRuntimeLifecycle` manages persistent long-running runtimes, guardian identity, health/readiness, measurements, and recovery. These are related but different lifecycles and should not be collapsed into one generic process manager without a compelling design.
+
+The execution module calls scheduler job-transition functions; the scheduler in turn verifies managed-runtime ownership. This is an acyclic dependency in the inspected paths, but it couples execution outcomes to scheduler job persistence.
+
+**Risk:** Process containment and recovery are high-consequence boundaries. Broad restructuring could introduce orphan processes, incorrect ownership attribution, leaked reservations, or unsafe recovery.
+
+**Recommendation:** Preserve the current separation. Prefer narrow contract improvements and additional invariant tests. Any future decomposition should be driven by a concrete change or defect and must retain isolated-process validation and independent review.
+
+### 5. Architecture rules are not yet mechanically enforced
+
+The current CI workflow validates the Python suite, compiles source/tests, and builds the desktop application. The repository has focused tests for API contracts, workspace isolation, process recovery, and runtime lifecycle. The inspected workflow does not currently enforce an explicit module dependency policy, import-cycle check, static type/lint policy, or coverage threshold.
+
+**Risk:** Architectural boundaries can drift without a failing check, even when behavior tests remain green.
+
+**Recommendation:** First document a small dependency-direction policy (including justified exceptions), then add a deterministic AST-based check for forbidden imports and cycles. Keep it narrowly scoped. Do not add a large lint/type-checking migration to the hardening detour without demonstrated benefit.
+
+## Strengths to preserve
+
+- Distinct modules exist for project/workspace registry, task workspaces, dispatch admission, coding-agent behavior, execution, scheduler, runtime lifecycle, telemetry/resource measurement, and model/runtime intelligence.
+- Workspace and project scope is explicitly represented and tested rather than inferred from UI state.
+- Managed execution and managed-runtime lifecycle have explicit process ownership, bounded cleanup, recovery, and fail-closed behavior.
+- The test suite has focused coverage for sensitive boundaries, including workspace execution, dispatch admission, execution recovery, runtime guardian/lifecycle, and project/workspace isolation.
+- The project architecture documentation explicitly distinguishes implemented capability from intended and long-term capability. Preserve that distinction.
+
+## Prioritized follow-up
+
+| Priority | Follow-up | Why / acceptance evidence |
+|---|---|---|
+| P0 | Configure and verify main-branch protection | The GitHub branch metadata currently reports `protected: false`; the rulesets endpoint returns an empty list. Require PR integration and successful CI checks before main changes; block force-push/deletion. Verify through owner-visible settings after configuration. |
+| P1 | Add a documented module dependency policy and a lightweight architecture test | Prevent new cycles and prevent scheduling/policy layers from reaching into private lifecycle implementation details. Test must be deterministic and explain violations. |
+| P1 | Extract API route groups incrementally | Reduce the 66-route composition hotspot without changing route behavior; each extraction has contract tests and unchanged startup/middleware behavior. |
+| P2 | Reduce `EvoStore` responsibility concentration behind its existing facade | Improve domain isolation while preserving database schema, transactions, scope checks, backup, and compatibility. |
+| P2 | Replace scheduler's private guardian-helper dependency with an explicit contract | Keep process ownership verification fail-closed and independently testable. |
+| Defer | Split execution and runtime lifecycle modules further | Do not restructure safety-critical process control without a concrete need and stronger targeted evidence. |
+
+Priorities are sequencing recommendations, not a commitment to execute every item during the current hardening detour. The first two P0/P1 items should be addressed before broad capability development resumes; API/store decomposition can be scheduled as incremental maintenance when it reduces actual change risk.
+
+## Scope and limitations
+
+This is a static source and repository-structure review at the stated baseline revision, informed by existing tests and the independent PR #30 validation. It is not a formal security audit, dynamic performance profile, complete import graph proof, or line-by-line review of every module. No production behavior was changed and no refactor is authorized by this document.
+
+The GitHub branch metadata response for `main` reports `protected: false`, `protection.enabled: false`, and required status-check enforcement off. The rulesets endpoint returned an empty list. The dedicated branch-protection endpoint itself is not readable by the current GitHub integration (HTTP 403), so the branch metadata and empty ruleset response are the available evidence. Treat main as currently unprotected until owner-level configuration is applied and independently verified.
