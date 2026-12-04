@@ -80,6 +80,27 @@ The Head of Development recommends treating modularity and separation of concern
 
 The recommendation is to establish and enforce the workflow before beginning a substantial modularization campaign, so that refactoring itself follows the improved process.
 
+### Agreed architectural principle
+
+Evo's architecture should be optimized for safe, understandable, AI-assisted development and maintenance alongside conventional software engineering. The codebase should be navigable, testable, explicit in its boundaries, and safe for AI systems to inspect and modify. This does not lower conventional engineering standards; it makes those standards easier to apply and verify as Evo increasingly develops and maintains itself.
+
+### Agreed development-hardening initiative
+
+The CEO agreed that development practices have fallen behind in some areas and authorized a deliberate, temporary shift in engineering priority toward a **development-hardening pass**, led by the Head of Development.
+
+Agreed direction:
+
+1. Pause or defer nonessential new capability work while the hardening pass is underway. Essential fixes and work directly supporting hardening remain in scope.
+2. Audit actual repository practices and tooling before adding rules or process documents. Identify where written standards, agent behavior, local validation, CI, GitHub integration, and repository reality diverge.
+3. Prefer enforceable controls—automated validation, CI, repository checks, and GitHub merge requirements—over relying on agent memory or documentation alone.
+4. Consolidate conflicting or overlapping instructions rather than creating another competing source of truth.
+5. Optimize the development system for reliable human- and AI-assisted work without creating excessive process overhead.
+6. Treat architectural health as part of the effort, but base refactoring priorities on evidence of coupling, responsibility overlap, testability, and change risk rather than file length alone.
+
+The Head of Development owns the audit, technical plan, implementation, validation, and reporting. Kilo will be used for local execution and independent review where needed. The CEO retains authority over product-direction changes and consequential risk or permission decisions.
+
+**Exit condition:** The hardening pass is not complete merely because documentation has been updated. It must produce a demonstrably more reliable development loop: clear authoritative instructions, repeatable local validation, CI that checks the required quality gates without unnecessary duplication, an understood and enforceable merge-protection posture, auditable review/evidence practices, and an evidence-based architectural health baseline. Any controls that cannot be enforced through available tooling must be explicitly identified as residual risks.
+
 ### Repository milestone recorded during this meeting
 
 - PR #25, the Phase 5 integration, was merged into `main`.
@@ -90,8 +111,8 @@ The recommendation is to establish and enforce the workflow before beginning a s
 
 ### Open items for a future steering meeting
 
-1. Review and approve or revise the proposed engineering-cycle rules.
-2. Decide how formal the modularity standard should be and review the evidence-based god-file inventory.
+1. Review the hardening audit findings, proposed controls, and any unresolved governance decisions.
+2. Review the evidence-based god-file and architectural-health inventory before authorizing any substantial refactoring campaign.
 3. Clarify the longer-term product boundary between Evo as the central working environment and Evo as a possible desktop-environment replacement.
 4. Agree on a practical cadence or trigger for steering meetings.
 
@@ -100,7 +121,7 @@ The recommendation is to establish and enforce the workflow before beginning a s
 - Lead technical work without routinely shifting engineering decisions to the CEO.
 - Maintain a coherent, evidence-based roadmap and report material changes in understanding.
 - Make engineering quality and modularity part of ongoing development, not cosmetic cleanup.
-- Develop a stricter, enforceable agent workflow proposal for CEO review.
+- Lead the development-hardening audit and implement the highest-value enforceable improvements.
 - Use periodic meetings for strategic steering rather than asking the CEO to supervise routine implementation.
 
 ---
