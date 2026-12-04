@@ -272,7 +272,7 @@ def audit(source_root: Path = SRC) -> Audit:
 
     reverse = [
         edge for edge in edges
-        if edge.importer.startswith("evo_experiments.")
+        if (edge.importer == "evo_experiments" or edge.importer.startswith("evo_experiments."))
         and (edge.imported == "evo_core" or edge.imported.startswith("evo_core."))
     ]
     private_violations = []
