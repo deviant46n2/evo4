@@ -1,5 +1,7 @@
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from pathlib import Path
 
 from evo_experiments.model_discovery import (
@@ -149,6 +151,51 @@ class ModelDiscoveryTests(unittest.TestCase):
             result = _scan_static_tokens(path, max_bytes=2)
         self.assertEqual(result["status"], "size_limited")
         self.assertEqual(result["matches"], [])
+
+
+    def test_backend_inventory_maps_adjacent_dependencies_and_static_feature_evidence(self):
+        readelf_output = """
+  Class:                             ELF64
+  Type:                              DYN (Position-Independent Executable file)
+  Machine:                           Advanced Micro Devices X86-64
+  Build ID:                          abcdef123456
+ 0x0000000000000001 (NEEDED)          Shared library: [libllama.so.0]
+"""
+        library_output = """
+  Class:                             ELF64
+  Type:                              DYN (Shared object file)
+  Machine:                           Advanced Micro Devices X86-64
+  Build ID:                          fedcba654321
+ 0x000000000000000e (SONAME)          Library soname: [libllama.so.0]
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / "llama-server"
+            library = Path(directory) / "libllama.so.0.9.0"
+            executable.write_bytes(b"ELF executable")
+            executable.chmod(0o755)
+            library.write_bytes(b"qwen4exp qwen4exp_ple LLAMA_ARG_CPU_MOE")
+            calls = []
+
+            def fake_readelf(args, **kwargs):
+                calls.append(args)
+                output = library_output if args[-1] == str(library) else readelf_output
+                return SimpleNamespace(returncode=0, stdout=output, stderr="")
+
+            with patch("evo_experiments.model_discovery.shutil.which", return_value="/usr/bin/readelf"):
+                with patch("evo_experiments.model_discovery.subprocess.run", side_effect=fake_readelf):
+                    records = inspect_backend_executables([str(executable)])
+
+        self.assertEqual(len(records), 1)
+        record = records[0]
+        self.assertEqual(record["elf"]["build_id"], "abcdef123456")
+        self.assertEqual(record["direct_dependencies"][0]["status"], "resolved_adjacent")
+        self.assertEqual(record["direct_dependencies"][0]["local_path"], str(library))
+        self.assertEqual(record["capabilities"]["qwen4_architecture"]["status"], "static_evidence_found")
+        self.assertEqual(record["capabilities"]["ple_support"]["status"], "static_evidence_found")
+        self.assertEqual(record["capabilities"]["cpu_moe_flag"]["status"], "static_evidence_found")
+        self.assertTrue(calls)
+        self.assertTrue(all(call[0] == "/usr/bin/readelf" for call in calls))
+        self.assertTrue(all(str(executable) not in call for call in calls))
 
     def test_unknown_backend_capabilities_are_not_inferred_from_file_presence(self):
         records = inspect_backend_executables(candidates=[])
