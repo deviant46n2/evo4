@@ -26,20 +26,26 @@ jobs:
         python-version: ["3.11", "3.14"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install -e ".[desktop]"
-      - name: Run Python test suite
-        run: python -m unittest discover -s tests -v
-      - name: Compile Python source and tests
-        run: python -m compileall -q src tests
+      - name: Run canonical Python and repository validation
+        env:
+          EVO_PYTHON: python
+          EVO_SKIP_DESKTOP: "1"
+          EVO_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash scripts/evo-validate.sh
 
   desktop-build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -48,6 +54,8 @@ jobs:
       - name: Install locked desktop dependencies
         working-directory: desktop
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Build desktop production bundle
-        working-directory: desktop
-        run: npm run build
+      - name: Run canonical desktop and repository validation
+        env:
+          EVO_SKIP_PYTHON: "1"
+          EVO_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash scripts/evo-validate.sh

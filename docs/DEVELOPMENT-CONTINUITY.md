@@ -34,7 +34,7 @@ If documents conflict, follow this hierarchy and reconcile dependent documents i
 ## Current repository state
 
 - Repository: `deviant46n2/evo4`.
-- Accepted Phase 5 baseline: `0deff852f9864b8473b02423afa7d57d08170140`. Integration candidate: `integration/phase5-accepted-to-main`, tracked in PR #25 targeting `main`. The integration branch is a review candidate, not proof of the user's active local checkout; inspect the actual branch, HEAD, worktree, and worktrees before any local operation.
+- Phase 5 was integrated into `main` through PR #25; the merge commit is `01d7350a2cdef69dfb27c5055e6ca7f0d8920729`. The accepted Phase 5 baseline and integration PR are historical context, not pending integration work. PR #29's accountability and CI-gate changes were subsequently integrated at merge commit `af793bc18d7f67c20a700e0f5559bbcfce6e0e46`.
 - Original local checkout preservation invariant: branch `local-demo-ready-v1`, HEAD `a8ab59324caceab5b6fb2e5c674276c5ba96d072`; do not modify or clean it unless explicitly authorized.
 - Preserve all existing worktrees and uncommitted changes. Never use destructive Git cleanup/reset operations.
 - Phase 2 isolation was accepted 2026-11-24.
@@ -45,17 +45,32 @@ If documents conflict, follow this hierarchy and reconcile dependent documents i
 
 ## Current priority
 
-Follow `ROADMAP.md`, which is the sole authority for phase order and acceptance.
+`ROADMAP.md` remains the sole authority for product phase order and acceptance. The currently authorized cross-cutting execution priority is the time-bounded development-hardening initiative tracked by issue #27. This detour does not reopen accepted phases or renumber the roadmap. Complete its practical exit criteria before resuming Phase 6 capability implementation.
 
 Phase 4 — Local execution bridge is formally accepted at `056b199bb3642730df0691982f0de903c38c980f`. The initial chat-first UX baseline has also been reviewed and accepted; broad redesign is frozen.
 
-**Phase 5 — Hardware and model-runtime management** is accepted (2026-12-04). Independent validation on the accepted baseline: Python 3.11 and Python 3.14 CI passed; full Python test suite passed (1,544 tests, 0 failures); compileall clean; git diff --check clean; desktop production build passed. Target-hardware validation: a real CUDA-backed Qwen2.5-1.5B GGUF run passed through the managed path (propose, approve, launch, readiness, inference, stop, process/port cleanup) with GPU process/VRAM evidence on RTX 5070 Ti (GPU PASS); a Qwen3.8-27B IQ4_XS GGUF run completed via CPU offload with documented memory-pressure and readiness limitations (no GPU-acceleration or universal-compatibility claim for 27B).
+**Phase 5 — Hardware and model-runtime management** is accepted (2026-12-04). Independent validation on the accepted baseline: Python 3.11 and Python 3.14 CI passed; full Python test suite passed (1,549 tests, 0 failures); compileall clean; git diff --check clean; desktop production build passed. Target-hardware validation: a real CUDA-backed Qwen2.5-1.5B GGUF run passed through the managed path (propose, approve, launch, readiness, inference, stop, process/port cleanup) with GPU process/VRAM evidence on RTX 5070 Ti (GPU PASS); a Qwen3.8-27B IQ4_XS GGUF run completed via CPU offload with documented memory-pressure and readiness limitations (no GPU-acceleration or universal-compatibility claim for 27B).
 
 Operational acceptance evidence is recorded in `ROADMAP.md` Phase 5. Phase 5 is closed; do not reopen its acceptance gate for deferred work. Follow-up work outside acceptance includes the complete Personal Alpha E2E (real project operation with safe interruption/recovery) and automatic model/backend/KV discovery in Phase 6. The existing 1.5B run validates known-profile managed execution; it does not validate the user's 27B custom fork or derive its specialized KV configuration. Do not launch or alter the 27B runtime without explicit approval of the exact candidate configuration and resource budget.
 
-**Next major capability after Phase 5:** Phase 6 — Model deployment discovery and configuration optimization. Evo should inspect model weights/metadata, identify installed backend/build capabilities, derive candidate backend/context/KV/offload configurations, run bounded user-approved experiments, compare predictions with observed resource/performance results, and save reproducible evidence-backed profiles. Begin with supported GGUF and llama.cpp-family runtimes, including the user's specialized 27B environment as a high-value target. Preserve existing weights, custom backend, and known-good settings.
+**Next major capability after development hardening:** Phase 6 — Model deployment discovery and configuration optimization. Evo should inspect model weights/metadata, identify installed backend/build capabilities, derive candidate backend/context/KV/offload configurations, run bounded user-approved experiments, compare predictions with observed resource/performance results, and save reproducible evidence-backed profiles. Begin with supported GGUF and llama.cpp-family runtimes, including the user's specialized 27B environment as a high-value target. Preserve existing weights, custom backend, and known-good settings.
 
 The GPT-6-to-Evo local development loop, useful local intelligence, memory/context, evaluation, and later cooperative orchestration follow this new phase sequence. Do not resume the live multi-participant cooperative benchmark merely because its design and accounting infrastructure exist; it is deferred to Phase 11 unless the user explicitly changes priority.
+
+## Active development-hardening work
+
+Issue #27 tracks the time-bounded engineering-hardening initiative. PR #29 is integrated at `af793bc18d7f67c20a700e0f5559bbcfce6e0e46`; its accountability requirements and CI gates are active on `main`.
+
+PR #30 establishes `bash scripts/evo-validate.sh` as the canonical local/CI validation entry point. Its implementation passed independent CachyOS validation at `8ac330bed1285e7cf4118d6080d886a3e7cc29e8` (1,549 tests, compileall, shell syntax, desktop production build, diff check); all pre-existing worktrees were preserved. The latest documentation-only head `de3a4e2cfadd371bbf1d98700b2ca9709609e384` passed GitHub Actions run `47412621060`: Python 3.11 and 3.14, compileall/repository checks, and desktop build. The workflow runs full validation on pull requests and only on pushes to `main`, avoiding duplicate feature-branch push/PR suites. The optional desktop dependency set temporarily constrains `opentelemetry-api<1.46` because 1.46.0 caused a FastAPI 0.165.1 request-telemetry TypeError; 1.45.3 is verified green.
+
+PR #31 records the architecture-health baseline and incorporates the AST dependency audit, exact-head count reconciliation, and test-risk findings. Its current documentation revision records the final independent verification; its latest CI run is tracked on the PR head.
+
+PR #32 adds the AST-based import-boundary guard and its unit tests. Exact head `582eb02809e186d06d2ba5708a04b7fc99016ce2` passed independent read-only review and GitHub Actions run `47402749449` (1,559 tests on Python 3.11 and 3.14, plus desktop build). The guard reports zero eager cycles, reverse package dependencies, unapproved private/wildcard imports, or local/relative/unverifiable dynamic imports. The original 35-edge/48-statement audit methodology was reproduced on that exact head; its narrower counting scope is reconciled with the guard's 121 eager / 162 total edges, 213 statements, and 392 imported-name references. No independent-review blocker was found.
+
+PR #26 (steering meeting notes) and PR #28 (roadmap hardening sequence) also target PR #30's validation branch. PR #28's current head is `0fae00dd2b640b52acb43e69dbe7df90db2d3257`; its prior revision passed CI and the latest documentation update is awaiting CI. All PRs #26, #28, #30, #31, and #32 remain open and unmerged. Once PR #30 is integrated, dependent PRs can be retargeted to `main`.
+
+GitHub reports `main` as currently unprotected (`protected: false`, protection disabled, required checks off); the rulesets endpoint is empty. Owner-level branch protection configuration and verification remain outstanding.
+
 
 ## Development operating policy
 
@@ -93,3 +108,12 @@ This policy supersedes older descriptions in this document that imply Kilo is a 
 - Distinguish implemented, tested, independently reviewed, and accepted.
 - Do not autonomously merge, deploy, delete, or expand privileges.
 - GPT-6 should advance routine engineering work without requiring the user to manage handoffs; escalate only genuine product decisions and consequential tradeoffs.
+
+
+## Development-hardening status (2026-12-04)
+
+The time-bounded hardening detour is in final evidence consolidation. PR #32's exact-head independent verification passed at `582eb02809e186d06d2ba5708a04b7fc99016ce2`: 10 focused architecture tests and the canonical validation workflow passed; the full suite reported 1,559 tests, compileall and shell checks passed, the desktop production build passed, and `git diff --check` was clean. GitHub Actions run `47402749449` passed Python 3.11 and 3.14 (1,559 tests each) and desktop build.
+
+The initial architecture-audit count discrepancy is resolved: the original 35-edge/48-statement method was reproduced on the exact PR #32 commit; the scope-aware checker reports 121 eager edges, 162 total edges, 213 statements (118 eager/95 lazy), and 392 imported-name references because it resolves more relative imports and includes lazy imports for boundary analysis. Both methods agree on zero eager cycles and zero reverse package dependencies. See `docs/ARCHITECTURE-HEALTH-BASELINE.md` on the architecture-baseline branch for the detailed reconciliation and review scope.
+
+PR #30, #31, #32, #28, and #26 remain open and unmerged. The stack must be integrated in dependency order; no PR has been merged by this update. Main-branch protection remains an owner-side action and must not be reported as complete until the repository settings visibly confirm PR-required integration, required CI checks, and force-push/deletion safeguards. The hardening detour is not fully closed until the documentation/validation stack is integrated and that governance limitation is either configured or explicitly accepted by the owner.
