@@ -311,11 +311,15 @@ def audit(source_root: Path = SRC) -> Audit:
                     importer, is_package, node, modules, packages
                 )
                 for target, imported_name, module_edge in resolved:
-                    private_names = (
+                    private_parts = tuple(
+                        part for part in target.split(".")[1:] if part.startswith("_")
+                    )
+                    imported_private = (
                         (imported_name,)
                         if imported_name.startswith("_") or imported_name == "*"
                         else ()
                     )
+                    private_names = tuple(dict.fromkeys(private_parts + imported_private))
                     edges.append(
                         ImportEdge(
                             importer, target, node.lineno, private_names, lazy, module_edge
