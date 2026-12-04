@@ -1,11 +1,12 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from evo_experiments.model_discovery import (
     assess_artifact, assess_artifact_set, build_backend_release_catalog, build_discovery_report,
     fetch_backend_release_catalog, fetch_repository_metadata, inspect_backend_executables,
-    inspect_destination,
+    inspect_destination, _parse_readelf_metadata, _scan_static_tokens,
 )
 
 
@@ -111,6 +112,44 @@ class ModelDiscoveryTests(unittest.TestCase):
         self.assertEqual(result["hardware"]["evidence"], "unknown")
         self.assertFalse(result["mutations_performed"])
         self.assertEqual(result["candidates"], [])
+
+
+    def test_readelf_metadata_parser_extracts_identity_and_dynamic_dependencies(self):
+        output = """
+  Class:                             ELF64
+  Type:                              DYN (Position-Independent Executable file)
+  Machine:                           Advanced Micro Devices X86-64
+  Build ID:                          abcdef123456
+ 0x0000000000000001 (NEEDED)          Shared library: [libllama.so.0]
+ 0x000000000000000e (SONAME)          Library soname: [libllama.so.0]
+ 0x000000000000001d (RUNPATH)         Library runpath: [$ORIGIN]
+"""
+        parsed = _parse_readelf_metadata(output)
+        self.assertEqual(parsed["elf_class"], "ELF64")
+        self.assertEqual(parsed["elf_type"], "DYN")
+        self.assertEqual(parsed["machine"], "Advanced Micro Devices X86-64")
+        self.assertEqual(parsed["build_id"], "abcdef123456")
+        self.assertEqual(parsed["needed"], ["libllama.so.0"])
+        self.assertEqual(parsed["soname"], "libllama.so.0")
+        self.assertEqual(parsed["runpath"], "$ORIGIN")
+
+    def test_static_binary_scanner_finds_capability_tokens_without_execution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "libllama-common.so"
+            path.write_bytes(b"prefix\\x00LLAMA_ARG_CPU_MOE\\x00LLAMA_ARG_LAZY_MODE\\x00")
+            result = _scan_static_tokens(path)
+        self.assertEqual(result["status"], "scanned")
+        capabilities = {item["capability"] for item in result["matches"]}
+        self.assertIn("cpu_moe_flag", capabilities)
+        self.assertIn("lazy_mode_flag", capabilities)
+
+    def test_static_binary_scanner_preserves_unknown_when_size_limited(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "large.so"
+            path.write_bytes(b"qwen4exp")
+            result = _scan_static_tokens(path, max_bytes=2)
+        self.assertEqual(result["status"], "size_limited")
+        self.assertEqual(result["matches"], [])
 
     def test_unknown_backend_capabilities_are_not_inferred_from_file_presence(self):
         records = inspect_backend_executables(candidates=[])
