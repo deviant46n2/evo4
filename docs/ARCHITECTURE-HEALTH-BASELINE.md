@@ -39,6 +39,17 @@ These numbers are navigation signals, not quality scores. A large file is not au
 
 Test concentration also exists: `test_desktop_navigation_contract.py` is about 122 KB, `test_execution_recovery.py` about 72 KB, `test_milestone3_api_integration.py` about 58 KB, and `test_hardware_runtime_lifecycle.py` about 51 KB. Their size warrants attention to test organization and fixture clarity only if maintenance pain or poor isolation is demonstrated. No test splitting is proposed solely because of size.
 
+### Test isolation and fidelity sample
+
+A focused source sample of the largest/high-risk suites did not reveal a clear fixture-isolation defect:
+- `test_execution_recovery.py` uses a per-test in-memory SQLite database with `setUp`/`tearDown`, temporary directories for execution workspaces, and scoped mocks around process-launch/identity failure cases.
+- `test_hardware_runtime_lifecycle.py` uses a per-test in-memory database and explicitly stops fixture-owned runtimes and closes health monitors before closing the database.
+- `test_milestone3_api_integration.py` creates per-test temporary roots and per-test setup/teardown across its integration classes.
+
+This is a sample, not proof that all 81 test files are isolated. No specific leak or cross-test contamination defect was established in the inspected files.
+
+One fidelity limitation is visible: `test_desktop_navigation_contract.py` contains 119 tests that inspect source text in TSX/API/CSS files using string assertions. These are useful fast structural contracts, but they do not exercise rendered UI behavior, keyboard/mouse interaction, or end-to-end navigation. The desktop production build proves compilation, not interaction correctness. Add focused component/browser interaction tests when the relevant UI workflows are changed or when a demonstrated defect warrants them; do not introduce a broad browser-test framework solely to inflate coverage.
+
 ## Boundary findings
 
 ### 1. HTTP composition is highly concentrated
