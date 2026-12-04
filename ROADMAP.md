@@ -209,7 +209,7 @@ Using known, explicitly validated runtime profiles, Evo can recommend and execut
 - No universal model/backend compatibility claim.
 
 ### Phase 6 — Model deployment discovery and configuration optimization
-**Status: planned; next capability priority. First end-to-end target: acquire and deploy Qwen4-35B-A3B on the user's RTX 5070 Ti system.**
+**Status: planned; next capability priority. Phase 6 is one integrated product capability with one end-to-end acceptance gate, not a sequence of separately accepted sub-phases. First end-to-end target: acquire and deploy Qwen4-35B-A3B on the user's RTX 5070 Ti system.**
 
 Teach Evo to inspect model artifacts and the available machine/runtime environment, derive plausible deployment configurations, acquire an explicitly selected artifact, and discover which configurations actually work through controlled, measurable experiments. This is a model-deployment engineering capability, not merely a larger static KV-cache calculator. The first practical benchmark is the newly released Qwen4-35B-A3B: Evo should do the deployment work, rather than having Kilo or the user manually install and configure the model and then hand Evo a finished setup.
 
@@ -239,7 +239,9 @@ Teach Evo to inspect model artifacts and the available machine/runtime environme
 - **Reproducible deployment records:** persist model hash/metadata, source/provenance, backend binary/build identity, driver/runtime environment, exact argv and relevant environment, KV/context/offload settings, resource observations, test outcomes, and known limitations. Successful profiles must be reproducible and version-pinned.
 - **Progressive compatibility:** begin with GGUF and llama.cpp-family runtimes relevant to the user's hardware, then add other formats/backends only through explicit adapters and measured support.
 
-**Development sequence**
+**Internal execution sequence (not separate phases or acceptance gates)**
+The steps below describe a practical order for building and exercising the integrated capability. They may be implemented incrementally, but partial steps do not constitute Phase 6 acceptance and must converge on the single end-to-end benchmark below. The complete capability includes model and backend discovery, compatibility and hardware planning, approved acquisition/installation, configuration, managed execution, controlled experimentation, measurement, and reproducible profile management.
+
 1. Inspect the official release and candidate artifacts; verify provenance, supported formats, quantization metadata, checksums, file sizes, and licensing without downloading large weights yet.
 2. Inspect local storage, hardware headroom, installed runtime builds, and Qwen4 architecture support without changing the existing Qwen3.8 service.
 3. Discover suitable backend releases/builds and compare exact versions against the target model and machine. If a suitable backend is absent, present a separate installation plan with source, pinned revision, dependencies, build features, destination, disk requirements, and rollback; obtain explicit approval before acquiring or building it.
@@ -249,10 +251,11 @@ Teach Evo to inspect model artifacts and the available machine/runtime environme
 7. Compare estimates with observations; retain failures and narrow the viable configuration space.
 8. Save and revalidate a reproducible, evidence-backed deployment profile.
 
-**Exit benchmark**
+**Single Phase 6 acceptance gate**
+Phase 6 is accepted only when the complete integrated workflow passes the following end-to-end benchmark; there are no independent sub-phase acceptance gates.
 For Qwen4-35B-A3B on the user's actual machine, Evo can independently discover and verify a supported model artifact and compatible backend build, obtain separate approval for model acquisition and any required backend installation/build, acquire and integrity-check both into Evo-managed locations, inspect and verify the installed backend's actual features, propose justified deployment candidates, execute an explicitly approved bounded test without disturbing the existing Qwen3.8 service, identify a working configuration from observed evidence, and save enough provenance to reproduce it. The deployment report must include throughput, memory observations, context tested, stability, limitations, and exact model/runtime identity. A model that merely downloads or starts does not pass.
 
-After the first target, demonstrate that the same discovery/acquisition/deployment workflow generalizes to at least one other supported model/backend combination before claiming a general capability.
+After the first target passes, demonstrate that the same complete discovery/acquisition/deployment workflow generalizes to at least one other supported model/backend combination before claiming a general capability. This generalization check is part of the Phase 6 acceptance evidence, not a separate phase.
 
 **Boundaries**
 - Model weights are read-only inputs; this phase does not train, quantize, or rewrite weights. Downloading a separately published quantization is acquisition, not in-place model modification.
