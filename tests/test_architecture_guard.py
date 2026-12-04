@@ -50,6 +50,19 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.assertEqual(result.cycles, [])
         self.assertEqual(sum(edge.lazy for edge in result.edges), 1)
 
+    def test_type_checking_import_does_not_create_import_time_cycle(self):
+        self.write_module(
+            "evo_core",
+            "first",
+            "from typing import TYPE_CHECKING as TC\n"
+            "if TC:\n"
+            "    import evo_core.second\n",
+        )
+        self.write_module("evo_core", "second", "import evo_core.first\n")
+        result = audit(self.source)
+        self.assertEqual(result.cycles, [])
+        self.assertEqual(sum(edge.lazy for edge in result.edges), 1)
+
     def test_detects_self_import(self):
         self.write_module("evo_core", "self_import", "import evo_core.self_import\n")
         result = audit(self.source)
