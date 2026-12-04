@@ -112,11 +112,24 @@ def _resolve_from_module(
 
 
 def _import_nodes(tree: ast.AST) -> list[tuple[ast.Import | ast.ImportFrom, bool]]:
-    """Collect imports and mark imports nested inside function bodies as lazy."""
+    """Collect imports and mark function-local/type-only imports as lazy."""
     imports: list[tuple[ast.Import | ast.ImportFrom, bool]] = []
+    type_checking_names = {"TYPE_CHECKING"}
+    typing_aliases = {"typing"}
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "typing":
+                    typing_aliases.add(alias.asname or "typing")
+        elif isinstance(node, ast.ImportFrom) and node.module in {"typing", "typing_extensions"}:
+            for alias in node.names:
+                if alias.name == "TYPE_CHECKING":
+                    type_checking_names.add(alias.asname or alias.name)
 
     class Collector(ast.NodeVisitor):
         function_depth = 0
+        type_checking_depth = 0
 
         def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
             self.function_depth += 1
@@ -128,11 +141,31 @@ def _import_nodes(tree: ast.AST) -> list[tuple[ast.Import | ast.ImportFrom, bool
             self.generic_visit(node)
             self.function_depth -= 1
 
+        def visit_If(self, node: ast.If) -> None:
+            test = node.test
+            is_type_checking = (
+                isinstance(test, ast.Name) and test.id in type_checking_names
+            ) or (
+                isinstance(test, ast.Attribute)
+                and test.attr == "TYPE_CHECKING"
+                and isinstance(test.value, ast.Name)
+                and test.value.id in typing_aliases
+            )
+            if is_type_checking:
+                self.type_checking_depth += 1
+                for statement in node.body:
+                    self.visit(statement)
+                self.type_checking_depth -= 1
+                for statement in node.orelse:
+                    self.visit(statement)
+            else:
+                self.generic_visit(node)
+
         def visit_Import(self, node: ast.Import) -> None:
-            imports.append((node, self.function_depth > 0))
+            imports.append((node, self.function_depth > 0 or self.type_checking_depth > 0))
 
         def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
-            imports.append((node, self.function_depth > 0))
+            imports.append((node, self.function_depth > 0 or self.type_checking_depth > 0))
 
     Collector().visit(tree)
     return imports
