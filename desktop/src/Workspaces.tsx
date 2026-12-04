@@ -1931,7 +1931,20 @@ function RuntimeProfilesPanel() {
   </section>;
 }
 
-type ManagedRuntimeRecord = {id:string;name:string;command:string;status:string;pid:number|null;updated_at:string;error:string;readiness_status:string;readiness_checked_at:string|null;readiness_probe:{type:string;port:number}|Record<string,never>};
+type ManagedRuntimeMeasurementSummary = {
+  scope?: string;
+  sample_count?: number;
+  sample_errors?: number;
+  sampling_quality?: string;
+  first_sampled_at?: string | null;
+  last_sampled_at?: string | null;
+  peaks?: Record<string, number | null>;
+  gpu_process_attribution?: {sample_count?:number;peak_memory_used_mib?:number|null;status_counts?:Record<string,number>;limitations?:string[]};
+  process_memory_attribution?: {sample_count?:number;peak_memory_used_mib?:number|null;status_counts?:Record<string,number>;limitations?:string[]};
+  process_cpu_attribution?: {sample_count?:number;peak_cpu_percent_of_host_capacity?:number|null;peak_core_equivalents?:number|null;status_counts?:Record<string,number>;limitations?:string[]};
+  limitations?: string[];
+};
+type ManagedRuntimeRecord = {id:string;name:string;command:string;status:string;pid:number|null;updated_at:string;error:string;readiness_status:string;readiness_checked_at:string|null;readiness_probe:{type:string;port:number}|Record<string,never>;resource_measurements?:ManagedRuntimeMeasurementSummary};
 type ManagedRuntimeList = {items:ManagedRuntimeRecord[];resource_reservations:Array<{runtime_id:string;estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null}>};
 type ManagedRuntimeProposal = {proposal_id:string;expires_at:string;name:string;command:string;executable_path:string;arguments:string[];working_directory:string;profile:{name:string;model:string;runtime:string;kv_cache_placement:"gpu"|"host"};resource_estimates:{estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null};kv_cache_estimate_mib:number;readiness_probe:{type:string;port:number}|null;limitations:string[]};
 function ManagedRuntimePanel() {
@@ -2032,6 +2045,15 @@ function ManagedRuntimePanel() {
         <small>Application readiness: {runtime.readiness_status==="ready"?"Ready (startup probe passed)":runtime.readiness_status==="checking"?"Checking startup health":runtime.readiness_status==="failed"?"Startup probe failed": "Not configured · process survival only"}{runtime.readiness_checked_at?" · checked "+new Date(runtime.readiness_checked_at).toLocaleTimeString():""}</small>
         <strong>{runtime.name}</strong>
         {reservation&&<small>Durable reservation · VRAM {mib(reservation.estimated_vram_mib)} · RAM {mib(reservation.estimated_ram_mib)} · CPU {reservation.estimated_cpu_cores==null?"not budgeted":reservation.estimated_cpu_cores+" cores"}</small>}
+        {runtime.resource_measurements&&runtime.resource_measurements.sample_count!=null&&runtime.resource_measurements.sample_count>0&&<div className="budget-recommendation">
+          <strong>Observed resource summary</strong>
+          <small>{runtime.resource_measurements.sample_count} samples · {runtime.resource_measurements.sampling_quality||"quality unknown"} · {runtime.resource_measurements.first_sampled_at?new Date(runtime.resource_measurements.first_sampled_at).toLocaleString():"start unknown"} to {runtime.resource_measurements.last_sampled_at?new Date(runtime.resource_measurements.last_sampled_at).toLocaleString():"end unknown"}</small>
+          <small>Host-wide peaks (not attributable to this runtime): GPU VRAM {runtime.resource_measurements.peaks?.gpu_memory_used_mib==null?"unknown":mib(runtime.resource_measurements.peaks.gpu_memory_used_mib)} · RAM {runtime.resource_measurements.peaks?.ram_used_mib==null?"unknown":mib(runtime.resource_measurements.peaks.ram_used_mib)} · GPU {runtime.resource_measurements.peaks?.gpu_utilization_percent==null?"unknown":fmt(runtime.resource_measurements.peaks.gpu_utilization_percent,1)+"%"} · CPU {runtime.resource_measurements.peaks?.cpu_utilization_percent==null?"unknown":fmt(runtime.resource_measurements.peaks.cpu_utilization_percent,1)+"%"}</small>
+          <small>Owned-process GPU memory peak: {runtime.resource_measurements.gpu_process_attribution?.peak_memory_used_mib==null?"unknown":mib(runtime.resource_measurements.gpu_process_attribution.peak_memory_used_mib)} ({runtime.resource_measurements.gpu_process_attribution?.sample_count??0} attributed samples)</small>
+          <small>Owned-process RSS peak: {runtime.resource_measurements.process_memory_attribution?.peak_memory_used_mib==null?"unknown":mib(runtime.resource_measurements.process_memory_attribution.peak_memory_used_mib)} · CPU peak: {runtime.resource_measurements.process_cpu_attribution?.peak_core_equivalents==null?"unknown":fmt(runtime.resource_measurements.process_cpu_attribution.peak_core_equivalents,2)+" core-equivalents"}</small>
+          <small>Attribution is limited to verified Evo-owned process-group members. Host-wide peaks include other workloads; RSS can double-count shared pages. Missing or incomplete samples remain unknown.</small>
+          {(runtime.resource_measurements.limitations||[]).map((item,index)=><small key={index}>{item}</small>)}
+        </div>}
         {runtime.error&&<p className="failed-note">{runtime.error}</p>}
         {["running","recovery_required","stopping","starting"].includes(runtime.status)&&<div className="inline-actions"><button className="quiet-button danger" disabled={busy} onClick={()=>void stopRuntime(runtime)}>Stop owned runtime</button></div>}
       </article>;
