@@ -166,14 +166,16 @@ def _dynamic_imports(
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call) or not node.args:
             continue
-        is_dynamic = isinstance(node.func, ast.Name) and (
-            node.func.id in builtin_import_aliases or node.func.id in import_module_aliases
+        uses_builtin_import = isinstance(node.func, ast.Name) and node.func.id in builtin_import_aliases
+        is_dynamic = uses_builtin_import or (
+            isinstance(node.func, ast.Name) and node.func.id in import_module_aliases
         )
         if isinstance(node.func, ast.Attribute):
             if node.func.attr == "import_module":
                 is_dynamic = isinstance(node.func.value, ast.Name) and node.func.value.id in importlib_aliases
             elif node.func.attr == "__import__":
-                is_dynamic = isinstance(node.func.value, ast.Name) and node.func.value.id in builtins_aliases
+                uses_builtin_import = isinstance(node.func.value, ast.Name) and node.func.value.id in builtins_aliases
+                is_dynamic = uses_builtin_import
         if not is_dynamic:
             continue
         argument = node.args[0]
@@ -182,7 +184,7 @@ def _dynamic_imports(
             continue
         target = argument.value
         relative = target.startswith(".")
-        if isinstance(node.func, ast.Name) and node.func.id in builtin_import_aliases:
+        if uses_builtin_import:
             level = node.args[4] if len(node.args) > 4 else next(
                 (keyword.value for keyword in node.keywords if keyword.arg == "level"),
                 None,
