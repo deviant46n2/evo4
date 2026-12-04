@@ -1,6 +1,6 @@
 # Managed Runtime: pidfd Guardian Ownership Protocol
 
-Status: lifecycle integration implemented on this branch; adversarial runtime validation remains pending.
+Status: pidfd guardian integration and focused regression work are present on the active development branch. Adversarial/operational validation is in progress; Phase 5 is not accepted. See ROADMAP.md for the current acceptance gate. This protocol document is not itself validation evidence.
 
 This document defines the next lifecycle architecture. It is deliberately narrower than a general supervisor framework: one Evo API supervisor, one isolated guardian, and one managed workload process tree.
 

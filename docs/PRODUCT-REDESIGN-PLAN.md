@@ -1,12 +1,12 @@
 # Evo — UI/UX Design Brief
 
-**Status:** Approved product vision; first visual/interaction consolidation pass implemented on the accepted Phase 4 baseline; verification pending
+**Status:** Approved product vision; initial chat-first baseline reviewed and accepted on 2026-11-30. Broader redesign is frozen; targeted UX changes follow demonstrated workflow needs.
 **Purpose:** Define Evo's intended user experience, interaction model, and product behavior.
 **Detailed interaction design:** See `docs/UI-UX-INTERACTION-SPEC.md` for screen-by-screen behavior and the recommended UX implementation slice.
 
 **Authority:** ROADMAP.md remains the sole authority for implementation sequence, priorities, dependencies, and acceptance gates. docs/ARCHITECTURE.md remains authoritative for system architecture and technical boundaries.
 
-This document records the approved product direction. It distinguishes the intended experience from capabilities that exist today and from future ambitions. Approval of this vision does not imply that the redesign has been implemented or accepted.
+This document records the approved product direction and target experience. The initial chat-first baseline has been accepted, but that acceptance does not imply that every target behavior or future screen is implemented. Use `README.md` for the current product summary and `ROADMAP.md` for accepted scope and remaining delivery work.
 
 ---
 

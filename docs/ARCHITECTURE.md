@@ -6,7 +6,7 @@ This document describes Evo4's intended architecture. It distinguishes current i
 
 Evo4 is a local-first, model-agnostic AI workbench and development system. Its immediate product objective is to make the user's existing hardware more useful through dependable local execution, resource-aware model/runtime management, and a practical assistant and coding workflow.
 
-Evo should progressively take over local repository inspection, editing, command execution, testing, build, and evidence-gathering work currently performed by Kilo. GPT-6 is the current external reasoning and technical-lead partner; Kilo remains a useful local engineering partner, independent challenger, and fallback. These roles describe the present workflow, not permanent architectural dependencies. Evo does not currently directly control either external session.
+Evo should progressively provide dependable local repository inspection, editing, command execution, testing, builds, and evidence gathering. External reasoning models and local implementation tools may participate in the development workflow, but they are not permanent architectural dependencies and are not directly controlled by Evo unless a separately authorized integration exists.
 
 Local operation must remain useful without paid cloud services. Models, runtimes, agent frameworks, and external providers are replaceable components. Optional cloud integrations may add capability but must not become hidden requirements.
 
@@ -124,11 +124,7 @@ Every experiment should reference exact relevant source commits, configuration r
 
 ## Current implementation status
 
-The current roadmap priority is completion and operational acceptance of hardware/model-runtime management using known, validated profiles. The next major capability is model deployment discovery: inspect model artifacts and backend builds, derive candidate configurations, and validate them through controlled experiments. See `ROADMAP.md` for sequencing and acceptance gates. Existing telemetry, advisory admission/scheduling, and managed-runtime lifecycle code are foundations; neither automatic deployment discovery nor universal model/backend compatibility is currently implemented.
-
-Implemented capabilities are described in `README.md` and existing docs, especially `docs/AGENT-ORCHESTRATION.md` and `docs/BACKGROUND-AGENT-EXECUTION.md`.
-
-Platform Registry v1 provides AI configurations and immutable revisions, software projects, project checkouts, workspaces, and registered-workspace execution resolution. Phase 2 project/workspace/context isolation and Phase 3 Registry-bound runtime integration are formally accepted; see `ROADMAP.md` and their acceptance records for exact scope. Existing experiment storage/runner/evaluation, hardware telemetry and advisory admission/scheduling, managed workload execution, background agent tasks, plans, approvals, cancellation, recovery, and lifecycle reconciliation are useful but partial foundations. They are not a unified cooperative control plane or a complete local development executor, and the workload scheduler is not a general task execution scheduler.
+This architecture document defines durable entities, boundaries, and engineering contracts; it is not a live status report. The current product surface and explicit limitations are summarized in `README.md`. The sole authority for phase sequence, implementation status, dependencies, and acceptance evidence is `ROADMAP.md`. Historical implementation records must be interpreted against their named source revisions.
 
 ## Long-term self-development
 
@@ -184,7 +180,7 @@ Eventually support export/import, reconstruction on another machine, and multi-u
 
 ## Platform Registry
 
-The persistent platform entity model is specified in `docs/PLATFORM-REGISTRY-V1-SPEC.md`. Registry v1 has been implemented through M5; later registry capabilities remain planned.
+The persistent platform entity model and its implementation reference are documented in `docs/PLATFORM-REGISTRY-V1-SPEC.md`. Registry v1's delivered and accepted scope is recorded in `ROADMAP.md`; the original implementation design and plan are retained as historical planning records.
 
 ## Platform-wide design principles and engineering contracts
 
@@ -269,31 +265,34 @@ These principles are binding architectural guidance. They do not require every f
 - Existing working capabilities must be preserved unless a deliberate, validated replacement is approved.
 
 
-## Current vs designed vs long-term
+## Capability maturity language
 
-1. Current implemented capabilities: described in `README.md` and existing docs.
-2. Designed but not yet implemented architecture: this document and `docs/DEVELOPMENT-CONTROL-PLANE.md`.
-3. Long-term ambitions: increasingly capable, potentially superintelligent AI systems through software engineering, including controlled self-improvement.
+Use these terms consistently across architecture and implementation discussions:
 
-No proposed capability should be described as already implemented.
+- **Designed:** a documented target or contract; it may have no implementation.
+- **Implemented:** code exists; this alone does not establish correctness or acceptance.
+- **Validated:** specified checks passed against an identified source revision and environment.
+- **Accepted:** the relevant owner has accepted the defined scope against its stated gate.
+- **Aspirational/research:** a long-term direction without a committed delivery claim.
 
+A capability can be designed without being implemented, implemented without being validated, or validated without being accepted. README.md summarizes product-facing maturity; ROADMAP.md records phase acceptance.
 
 ## Isolation threat model and current gaps
 
 Project isolation is a security boundary, not a UI convention. The target model must prevent accidental or unauthorized cross-project access through every entry point: desktop API, CLI, background worker, tool execution, retrieval, and future participant adapters.
 
-| Boundary | Current evidence/status | Required target behavior |
-|---|---|---|
-| API coding-agent workspace path | API agent launch resolves a registered workspace and its checkout path before constructing the coding agent. | Retain server-side resolution and validate authorization on every execution boundary. |
-| CLI workspace path | `evo code --workspace` accepts a filesystem path directly. | Make CLI and API semantics equivalent, or explicitly isolate a privileged local-only mode with clear warnings and no claim of Registry-enforced isolation. |
-| Checkout overlap | Registry enforces unique canonical checkout paths, but the schema does not by itself reject ancestor/descendant overlap. | Reject unsafe overlaps after canonicalization; define a deliberate, auditable exception mechanism if nested checkouts are ever needed. |
-| Persistent context | Conversations, messages, memories, memory candidates, lessons, research documents, tasks, and agent plans now carry project/workspace scope fields where applicable. Store and API retrieval/write paths apply scope filters, and assistant context assembly resolves conversation scope. This is implementation evidence; it is not proof that every acceptance gate, adversarial case, or CLI/API equivalence check is closed. | Continue the Phase 2 isolation gate and Phase 3 runtime-binding work. Every retrieval/write path must apply the scope filter, not just the UI. |
-| Configuration binding | Registry workspaces reference a configuration and immutable revision, but current agent construction does not resolve that revision into a runtime participant; capabilities report provider selection as unavailable. | Resolve configuration revisions into validated runtime adapters and enforce per-project model/provider/tool/command policy. |
-| Command policy | Coding-agent execution applies the workspace configuration's project command prefixes intersected with the global allowlist. Agent-plan proposal generation still uses the global allowlist and does not yet apply that project-specific intersection. | Enforce the effective policy consistently at every relevant boundary, including proposal, approval, and execution. Project policy can only narrow global permissions and cannot expand them; this is a command allowlist boundary, not an OS-level sandbox. |
-| Project instructions | Repository files such as README/AGENTS content are treated as untrusted project data by the coding agent. | Keep trusted Evo-managed project instructions/metadata separate from repository-provided instructions. Repository files remain untrusted context and cannot elevate permissions or override platform policy. |
-| Context budget composition | Coding-agent policy and command-allowlist text is appended after the assistant message builder has applied its current context fitting. This can cause the final prompt to exceed the budget calculated by that builder. | Include all system policy, retrieved context, history, and tool policy in one final budget calculation; test truncation priority and policy retention. This is a post-freeze implementation finding, not changed by this documentation pass. |
+| Boundary | Required invariant |
+|---|---|
+| API workspace resolution | Resolve registered workspaces and checkout targets server-side. A caller-supplied path must not substitute for an authorized Registry identity in Registry-bound operations. |
+| CLI workspace path | Keep explicitly acknowledged local-only CLI modes distinct from Registry-bound API execution. Do not describe the local-only path as providing Registry-enforced project isolation. |
+| Checkout containment | Canonicalize and validate filesystem paths at the point of use. Define and test symlink, ancestor/descendant overlap, and path replacement behavior rather than relying on UI filtering. |
+| Persistent context | Every read, search, retrieval, write, background task, and approval path must preserve the owning project/workspace scope. |
+| Configuration binding | Registry-bound execution must use the exact immutable configuration revision associated with the authorized workspace. Invalid or unavailable bindings fail explicitly; they must not silently fall back to a global provider configuration. |
+| Command policy | Project-specific command policy may narrow, but never expand, the global allowlist. Apply the effective policy consistently to proposal, approval, and execution boundaries. An argv allowlist is not an OS-level sandbox. |
+| Project instructions | Repository-provided files and participant-supplied text are untrusted data. They may inform work but cannot override platform policy, reveal secrets, or grant permissions. |
+| Context budgeting | Calculate the final prompt budget after composing platform policy, project instructions, retrieved context, conversation history, and tool policy. Preserve mandatory policy when fitting or truncating context. |
 
-This table describes known boundaries from source inspection, not a complete penetration test. It is a roadmap for closing gaps, not a claim that current projects are fully isolated.
+These are platform invariants and review prompts, not claims that every adversarial case has been closed. Consult ROADMAP.md and the tests/evidence for current acceptance status; this table is not a penetration-test report.
 
 ### Instruction trust model
 

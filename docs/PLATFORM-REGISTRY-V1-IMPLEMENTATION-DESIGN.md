@@ -1,6 +1,6 @@
 # Evo Platform Registry v1 — Implementation Design
 
-**Status:** Proposed engineering baseline — not implementation-approved  
+**Status:** Historical implementation design. It informed the Registry v1 implementation but is superseded as a planning and authorization document by the delivered source and acceptance records in `ROADMAP.md`. Retained for design rationale, not as current implementation evidence.  
 **Version:** 0.1  
 **Authority:** GPT-6 technical design, derived from `docs/PLATFORM-REGISTRY-V1-SPEC.md` and the read-only source audit.  
 **Scope:** Persistent management of AI configurations, software projects, local checkouts, and workspaces.
