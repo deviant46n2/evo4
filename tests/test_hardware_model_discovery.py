@@ -121,6 +121,60 @@ class ModelDiscoveryTests(unittest.TestCase):
         self.assertEqual(report["backends"], [])
         self.assertFalse(report["safety"]["model_launches"])
 
+
+    def test_backend_release_catalog_reports_pinned_upstream_metadata_without_downloads(self):
+        releases = [{
+            "tag_name": "b12144",
+            "name": "llama.cpp b12144",
+            "html_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b12144",
+            "published_at": "2026-11-01T00:00:00Z",
+            "prerelease": False,
+            "draft": False,
+            "target_commitish": "main",
+            "assets": [{
+                "name": "llama-b12144-bin-ubuntu-x64.zip",
+                "size": 12345,
+                "digest": "sha256:" + "a" * 64,
+                "browser_download_url": "https://github.com/ggml-org/llama.cpp/releases/download/b12144/llama.zip",
+            }],
+        }]
+        calls = []
+        result = fetch_backend_release_catalog(
+            request_json=lambda url: calls.append(url) or releases
+        )
+        self.assertEqual(len(calls), 1)
+        self.assertIn("/repos/ggml-org/llama.cpp/releases", calls[0])
+        release = result["releases"][0]
+        self.assertEqual(release["tag"], "b12144")
+        self.assertEqual(release["assets"][0]["size_bytes"], 12345)
+        self.assertEqual(release["assets"][0]["digest"], "sha256:" + "a" * 64)
+        self.assertEqual(release["local_compatibility"], "unknown")
+        self.assertEqual(result["evidence"], "upstream_declared")
+
+    def test_backend_catalog_rejects_untrusted_upstream_and_filters_asset_urls(self):
+        with self.assertRaisesRegex(ValueError, "allowlist"):
+            fetch_backend_release_catalog("attacker/llama.cpp", request_json=lambda url: [])
+        releases = [{
+            "tag_name": "b1",
+            "html_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b1",
+            "assets": [{
+                "name": "payload.zip", "size": 10,
+                "browser_download_url": "https://attacker.invalid/payload.zip",
+                "digest": "sha256:not-a-valid-digest",
+            }],
+        }]
+        result = fetch_backend_release_catalog(request_json=lambda url: releases)
+        self.assertIsNone(result["releases"][0]["assets"][0]["download_url"])
+        self.assertIsNone(result["releases"][0]["assets"][0]["digest"])
+
+    def test_backend_catalog_failures_are_reported_as_unknown(self):
+        def fail(url):
+            raise TimeoutError("upstream unavailable")
+        result = build_backend_release_catalog(request_json=fail)
+        self.assertEqual(result[0]["status"], "unavailable")
+        self.assertEqual(result[0]["evidence"], "unknown")
+        self.assertEqual(result[0]["releases"], [])
+
     def test_non_gguf_model_formats_are_reported_as_unsupported(self):
         payload = {"sha": "rev1", "siblings": [
             {"rfilename": "model.safetensors", "size": 1000},
