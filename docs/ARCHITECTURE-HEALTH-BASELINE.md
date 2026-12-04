@@ -99,11 +99,16 @@ The current CI workflow validates the Python suite, compiles source/tests, and b
 
 ## Independent dependency-graph audit (2026-12-04)
 
-Kilo independently parsed all Python modules under `src/` using the standard-library AST at exact `main` revision `af793bc18d7f67c20a700e0f5559bbcfce6e0e46`:
-- 66 modules, 35 unique internal import edges, and 48 local import statements.
-- The eager module/class-body import graph is acyclic; no import-time cycles or self-loops were found.
-- A follow-up scope-aware pass identified intentional lazy function imports that form static dependency cycles when all scopes are collapsed: `store` ↔ `scope_validation`/workspace modules, and `task_workspaces` ↔ `task_workspace_files`. These imports execute only when the relevant functions are called, so they do not create module-initialization cycles. They remain visible dependencies and are still subject to package-direction/private-import checks.
-- All 23 cross-package edges point from `evo_core` to `evo_experiments`; there are zero reverse edges.
+Kilo independently parsed all Python modules under `src/` using the standard-library AST at exact `main` revision `af793bc18d7f67c20a700e0f5559bbcfce6e0e46`. Its initial report was 66 modules, 35 unique internal import edges, and 48 local import statements, with no reverse package dependencies.
+
+The scope-aware guard proposed in PR #32 currently reports, on the same application revision:
+- 66 modules, 121 eager module edges, 162 total module edges, and 213 local import statements (118 eager, 95 lazy).
+- 392 resolved import references, including 124 lazy references.
+- Zero eager import-time cycles, zero reverse `evo_experiments` → `evo_core` dependencies, zero unapproved private/wildcard cross-package imports, and zero local/relative/unverifiable dynamic imports.
+
+**The two edge/statement counts are not yet reconciled.** The guard explicitly distinguishes eager module/class-body imports from function-local and `TYPE_CHECKING` imports; its dependency rules inspect both. The initial Kilo report may be using a narrower resolution/counting scope, but that must be independently demonstrated rather than assumed. Kilo's review of PR #32 must explain the difference and confirm that neither method misses real module dependencies before these counts are treated as final.
+
+The scope-aware pass also identified intentional lazy function imports that form static dependency cycles when all scopes are collapsed: `store` ↔ `scope_validation`/workspace modules, and `task_workspaces` ↔ `task_workspace_files`. These imports execute only when the relevant functions are called, so they do not create module-initialization cycles. They remain visible dependencies and are still subject to package-direction/private-import checks.
 - Four private-name imports from `evo_experiments.execution` into `evo_core.coding_agent`, and two from `evo_experiments.runtime_lifecycle` into `evo_core.managed_runtime_api`, are the six existing cross-package private-import exceptions.
 - Fourteen `__import__()` calls were found; all target standard-library modules. No local Evo module is dynamically imported.
 
