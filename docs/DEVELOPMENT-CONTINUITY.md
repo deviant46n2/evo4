@@ -45,7 +45,7 @@ If documents conflict, follow this hierarchy and reconcile dependent documents i
 
 ## Current priority
 
-Follow `ROADMAP.md`, which is the sole authority for phase order and acceptance.
+`ROADMAP.md` remains the sole authority for product phase order and acceptance. The currently authorized cross-cutting execution priority is the time-bounded development-hardening initiative tracked by issue #27. This detour does not reopen accepted phases or renumber the roadmap. Complete its practical exit criteria before resuming Phase 6 capability implementation.
 
 Phase 4 — Local execution bridge is formally accepted at `056b199bb3642730df0691982f0de903c38c980f`. The initial chat-first UX baseline has also been reviewed and accepted; broad redesign is frozen.
 
@@ -53,13 +53,19 @@ Phase 4 — Local execution bridge is formally accepted at `056b199bb3642730df06
 
 Operational acceptance evidence is recorded in `ROADMAP.md` Phase 5. Phase 5 is closed; do not reopen its acceptance gate for deferred work. Follow-up work outside acceptance includes the complete Personal Alpha E2E (real project operation with safe interruption/recovery) and automatic model/backend/KV discovery in Phase 6. The existing 1.5B run validates known-profile managed execution; it does not validate the user's 27B custom fork or derive its specialized KV configuration. Do not launch or alter the 27B runtime without explicit approval of the exact candidate configuration and resource budget.
 
-**Next major capability after Phase 5:** Phase 6 — Model deployment discovery and configuration optimization. Evo should inspect model weights/metadata, identify installed backend/build capabilities, derive candidate backend/context/KV/offload configurations, run bounded user-approved experiments, compare predictions with observed resource/performance results, and save reproducible evidence-backed profiles. Begin with supported GGUF and llama.cpp-family runtimes, including the user's specialized 27B environment as a high-value target. Preserve existing weights, custom backend, and known-good settings.
+**Next major capability after development hardening:** Phase 6 — Model deployment discovery and configuration optimization. Evo should inspect model weights/metadata, identify installed backend/build capabilities, derive candidate backend/context/KV/offload configurations, run bounded user-approved experiments, compare predictions with observed resource/performance results, and save reproducible evidence-backed profiles. Begin with supported GGUF and llama.cpp-family runtimes, including the user's specialized 27B environment as a high-value target. Preserve existing weights, custom backend, and known-good settings.
 
 The GPT-6-to-Evo local development loop, useful local intelligence, memory/context, evaluation, and later cooperative orchestration follow this new phase sequence. Do not resume the live multi-participant cooperative benchmark merely because its design and accounting infrastructure exist; it is deferred to Phase 11 unless the user explicitly changes priority.
 
 ## Active development-hardening work
 
-Issue #27 tracks the time-bounded engineering-hardening initiative. PR #29 is integrated at `af793bc18d7f67c20a700e0f5559bbcfce6e0e46`; its CI and GPT-6 evidence requirements are active on `main`. The canonical local validation entry point is `bash scripts/evo-validate.sh`. PR #30 establishes that script as the shared local/CI path. Independent CachyOS validation passed at exact PR head `8ac330bed1285e7cf4118d6080d886a3e7cc29e8`: 1,549 tests, compileall, three shell scripts, desktop production build, and diff check all passed. Independent source review found no blockers; ShellCheck was unavailable. GitHub Actions run `47277816082` passed. GitHub main-branch protection remains unverified until owner-level settings can be inspected. GitHub main-branch protection remains unverified until owner-level settings can be inspected.
+Issue #27 tracks the time-bounded engineering-hardening initiative. PR #29 is integrated at `af793bc18d7f67c20a700e0f5559bbcfce6e0e46`; its accountability requirements and CI gates are active on `main`.
+
+PR #30 proposes `bash scripts/evo-validate.sh` as the canonical local/CI validation entry point. Its implementation passed independent CachyOS validation at `8ac330bed1285e7cf4118d6080d886a3e7cc29e8` (1,549 tests, compileall, three shell scripts, desktop production build, diff check); the documentation-only follow-up at `66e09a2562509b0b6f6596be73c08ba667dd7f10` also passed all three GitHub Actions jobs. PR #30 remains open and is not part of `main` until merged.
+
+PR #31 records the architecture-health baseline and is awaiting CI. PR #26 (meeting notes) and PR #28 (roadmap hardening sequence) remain open documentation PRs; neither has been integrated.
+
+GitHub reports `main` as currently unprotected (`protected: false`, protection disabled, required checks off); the rulesets endpoint is empty. Owner-level branch protection configuration and verification remain outstanding.
 
 ## Development operating policy
 
