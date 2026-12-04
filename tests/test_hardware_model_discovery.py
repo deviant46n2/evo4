@@ -134,6 +134,32 @@ class ModelDiscoveryTests(unittest.TestCase):
         self.assertEqual(len(report["unsupported_model_artifacts"]), 1)
         self.assertEqual(report["unsupported_model_artifacts"][0]["format"], "safetensors")
 
+    def test_auxiliary_gguf_artifacts_are_excluded_from_model_quantization_sets(self):
+        payload = {"sha": "rev1", "siblings": [
+            {"rfilename": "Qwen4-Q8_0-00001-of-00003.gguf", "size": 100},
+            {"rfilename": "Qwen4-Q8_0-00002-of-00003.gguf", "size": 110},
+            {"rfilename": "Qwen4-Q8_0-00003-of-00003.gguf", "size": 120},
+            {"rfilename": "mmproj-Qwen4-Q8_0.gguf", "size": 30},
+            {"rfilename": "mtp-Qwen4-Q4_0.gguf", "size": 40},
+        ]}
+        with tempfile.TemporaryDirectory() as root:
+            report = build_discovery_report(
+                destination_path=root, repositories=("owner/model",),
+                request_json=lambda url: (payload, None), backend_candidates=[],
+                disk_reserve_bytes=0,
+            )
+        sets = {item["quantization"]: item for item in report["quantization_sets"]}
+        self.assertEqual(sets["Q8_0"]["shard_count"], 3)
+        self.assertEqual(sets["Q8_0"]["total_size_bytes"], 330)
+        self.assertEqual(
+            {item["role"] for item in report["auxiliary_gguf_artifacts"]},
+            {"multimodal_projection", "multi_token_prediction"},
+        )
+        self.assertEqual(len(report["auxiliary_gguf_artifacts"]), 2)
+        roles_by_path = {item["path"]: item["role"] for item in report["candidates"]}
+        self.assertEqual(roles_by_path["mmproj-Qwen4-Q8_0.gguf"], "multimodal_projection")
+        self.assertEqual(roles_by_path["mtp-Qwen4-Q4_0.gguf"], "multi_token_prediction")
+
     def test_repository_artifact_candidates_do_not_claim_runtime_or_memory_fit(self):
         payload = {
             "sha": "rev1", "siblings": [
