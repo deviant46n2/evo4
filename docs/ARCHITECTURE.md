@@ -124,7 +124,7 @@ Every experiment should reference exact relevant source commits, configuration r
 
 ## Current implementation status
 
-The current roadmap priority is completion and operational acceptance of hardware/model-runtime management using known, validated profiles. The next major capability is model deployment discovery: inspect model artifacts and backend builds, derive candidate configurations, and validate them through controlled experiments. See `ROADMAP.md` for sequencing and acceptance gates. Existing telemetry, advisory admission/scheduling, and managed-runtime lifecycle code are foundations; neither automatic deployment discovery nor universal model/backend compatibility is currently implemented.
+Phase 5 hardware/model-runtime management is accepted. The active next capability is Phase 6 model deployment discovery and configuration optimization, with Qwen4-35B-A3B as the first end-to-end acquisition and deployment target on the user's RTX 5070 Ti system. Evo should verify artifact provenance and quantization, inspect storage/hardware/runtime support, acquire an explicitly selected artifact into an Evo-managed location, launch it through the managed lifecycle, measure real performance/resource behavior, and save a reproducible profile. Preserve the existing Qwen3.8-27B service and custom runtime. See `ROADMAP.md` for sequencing and approval gates. Existing telemetry, advisory admission/scheduling, and managed-runtime lifecycle code are foundations; automatic deployment discovery is not yet implemented.
 
 Implemented capabilities are described in `README.md` and existing docs, especially `docs/AGENT-ORCHESTRATION.md` and `docs/BACKGROUND-AGENT-EXECUTION.md`.
 
