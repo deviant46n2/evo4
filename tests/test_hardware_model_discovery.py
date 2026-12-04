@@ -3,8 +3,9 @@ import unittest
 from pathlib import Path
 
 from evo_experiments.model_discovery import (
-    assess_artifact, assess_artifact_set, build_discovery_report, fetch_repository_metadata,
-    inspect_backend_executables, inspect_destination,
+    assess_artifact, assess_artifact_set, build_backend_release_catalog, build_discovery_report,
+    fetch_backend_release_catalog, fetch_repository_metadata, inspect_backend_executables,
+    inspect_destination,
 )
 
 
@@ -115,7 +116,7 @@ class ModelDiscoveryTests(unittest.TestCase):
         records = inspect_backend_executables(candidates=[])
         self.assertEqual(records, [])
         report = build_discovery_report(
-            repositories=(), backend_candidates=[], hardware_sample={},
+            repositories=(), backend_repositories=(), backend_candidates=[], hardware_sample={},
             destination_path="/tmp",
         )
         self.assertEqual(report["backends"], [])
