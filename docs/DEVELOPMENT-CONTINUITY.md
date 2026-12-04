@@ -61,11 +61,16 @@ The GPT-6-to-Evo local development loop, useful local intelligence, memory/conte
 
 Issue #27 tracks the time-bounded engineering-hardening initiative. PR #29 is integrated at `af793bc18d7f67c20a700e0f5559bbcfce6e0e46`; its accountability requirements and CI gates are active on `main`.
 
-PR #30 proposes `bash scripts/evo-validate.sh` as the canonical local/CI validation entry point. Its implementation passed independent CachyOS validation at `8ac330bed1285e7cf4118d6080d886a3e7cc29e8` (1,549 tests, compileall, three shell scripts, desktop production build, diff check); the documentation-only follow-up at `66e09a2562509b0b6f6596be73c08ba667dd7f10` also passed all three GitHub Actions jobs. PR #30 remains open and is not part of `main` until merged.
+PR #30 proposes `bash scripts/evo-validate.sh` as the canonical local/CI validation entry point. Its implementation passed independent CachyOS validation at `8ac330bed1285e7cf4118d6080d886a3e7cc29e8` (1,549 tests, compileall, shell syntax, desktop production build, diff check); all pre-existing worktrees were preserved. Current PR #30 head `0b926a9be1366bb38097ba58bc00e361256a3d5e` passed GitHub Actions run `47399786227`: Python 3.11 and 3.14 (1,549 tests each), compileall/repository checks, and desktop build. The optional desktop dependency set temporarily constrains `opentelemetry-api<1.46` because 1.46.0 caused a FastAPI 0.165.1 request-telemetry TypeError; 1.45.3 is verified green.
 
-PR #31 records the architecture-health baseline; its latest revision passed all three CI jobs (Python 3.11, Python 3.14, desktop build), but remains open and unmerged. PR #26 (meeting notes) and PR #28 (roadmap hardening sequence) remain open documentation PRs; neither has been integrated.
+PR #31 records the architecture-health baseline and incorporates Kilo's full AST dependency audit and test-risk findings. Its current head is `5ede3d6c30be040ce34265860f63be8b949d9ae7`; it now targets PR #30's validation branch so CI uses the verified dependency set.
+
+PR #32 proposes the AST-based import-boundary guard and its unit tests. Current head: `d17028103fbe655c36546d4627e96f1060fe5b27`. It is stacked on PR #30; CI and independent Kilo review remain pending.
+
+PR #26 (steering meeting notes) and PR #28 (roadmap hardening sequence) also target PR #30's validation branch. All PRs #26, #28, #30, #31, and #32 remain open and unmerged. Once PR #30 is integrated, dependent PRs can be retargeted to `main`.
 
 GitHub reports `main` as currently unprotected (`protected: false`, protection disabled, required checks off); the rulesets endpoint is empty. Owner-level branch protection configuration and verification remain outstanding.
+
 
 ## Development operating policy
 
