@@ -26,7 +26,7 @@ The long-term ambition is to support increasingly capable software-engineering s
 - Real models are integration targets and experimental subjects, not prerequisites for development.
 - Every major milestone should deliver reusable capability, experimentally validated improvement, or measurable expansion of what Evo4 can support.
 - Prefer existing research and software rather than reinventing infrastructure without a demonstrated reason.
-- Prioritize useful local execution and hardware efficiency now; pursue advanced cooperation and system-level research only when earlier capabilities are reliable and measured.
+- Prioritize useful local execution and hardware efficiency now; the immediate next capability is model deployment discovery, using Qwen4-35B-A3B as the first end-to-end acquisition/configuration/validation target. Preserve existing user-managed models and runtimes. Pursue advanced cooperation and system-level research only when earlier capabilities are reliable and measured.
 
 ## Long-term self-development ambition
 
