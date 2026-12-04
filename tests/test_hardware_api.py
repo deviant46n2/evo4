@@ -425,7 +425,7 @@ class HardwareApiTests(unittest.TestCase):
             "cpu_logical_cores": 8, "cpu_utilization_percent": 20,
             "gpu_temperature_c": 45,
         }
-        with patch.object(ManagedRuntimeLifecycle, "create", gated_create), \\
+        with patch.object(ManagedRuntimeLifecycle, "create", gated_create), \
              patch("evo_core.managed_runtime_api.sample_nvidia_smi", return_value=sample):
             started = self._route(
                 "/api/v1/hardware/managed-runtimes/confirm", "POST"
