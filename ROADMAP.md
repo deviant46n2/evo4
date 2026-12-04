@@ -352,3 +352,12 @@ The Phase 4 cooperative-experiment design, participant/handoff contracts, and ex
 
 
 **Hardware management increment:** Runtime profiles now accept an optional CPU-core estimate. Profile-linked scheduler jobs inherit that estimate unless a job-level CPU demand explicitly overrides it. The profile migration is additive and preserves existing profile IDs and values; legacy profiles remain CPU-unbudgeted until configured.
+
+
+## Development-hardening evidence update — 2026-12-04
+
+PR #32 has completed exact-HEAD independent verification at `582eb02809e186d06d2ba5708a04b7fc99016ce2`. The review passed 10 focused architecture tests and the canonical validation workflow (1,559 tests, compileall, shell syntax, desktop production build, and diff check). GitHub Actions run `47402749449` passed Python 3.11 and 3.14 (1,559 tests each) plus desktop build.
+
+The architecture count discrepancy is resolved, not pending: the original 35-edge/48-statement audit methodology was reproduced on the exact PR #32 commit. Its narrower resolver/counting scope differs from the new guard, which reports 121 eager edges, 162 total edges, 213 import statements (118 eager / 95 lazy), and 392 imported-name references. Both report zero eager cycles and zero reverse package dependencies. The detailed reconciliation and exact-SHA review findings are recorded in the architecture-baseline PR.
+
+The current hardening PRs remain open and unmerged. Integrate the stack in dependency order only after owner approval. Main-branch protection is still an outstanding owner-side governance action; do not mark it complete until settings are independently verified.
