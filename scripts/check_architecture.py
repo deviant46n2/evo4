@@ -365,13 +365,25 @@ def main() -> int:
     unique_edges = {
         (edge.importer, edge.imported) for edge in result.edges if edge.module_edge
     }
+    eager_edges = {
+        (edge.importer, edge.imported)
+        for edge in result.edges if edge.module_edge and not edge.lazy
+    }
+    eager_statements = {
+        (edge.importer, edge.line) for edge in result.edges if not edge.lazy
+    }
+    lazy_statements = {
+        (edge.importer, edge.line) for edge in result.edges if edge.lazy
+    }
     print(
         f"Architecture import audit: {len(result.modules)} modules, "
-        f"{len(unique_edges)} unique module edges"
+        f"{len(eager_edges)} eager module edges, {len(unique_edges)} total module edges"
     )
     print(f"  Local import statements: {result.local_import_statements}")
+    print(f"  Eager import statements: {len(eager_statements)}")
+    print(f"  Lazy import statements: {len(lazy_statements)}")
     print(f"  Resolved import references: {len(result.edges)}")
-    print(f"  Package-root symbol dependencies: {sum(not edge.module_edge for edge in result.edges)}")
+    print(f"  Package-symbol dependencies: {sum(not edge.module_edge for edge in result.edges)}")
     print(f"  Lazy import references: {sum(edge.lazy for edge in result.edges)}")
     print(f"  Import-time cycles: {len(result.cycles)}")
     print(f"  evo_experiments -> evo_core dependencies: {len(result.reverse_dependencies)}")
