@@ -75,7 +75,8 @@ class ArchitectureGuardTests(unittest.TestCase):
             "from evo_experiments.runtime import _internal\n"
             "from evo_experiments import _root_private\n"
             "from evo_experiments import *\n"
-            "import evo_experiments._hidden\n",
+            "import evo_experiments._hidden\n"
+            "from evo_experiments._hidden import VALUE\n",
         )
         self.write_module("evo_experiments", "runtime", "from evo_core import store\n")
         self.write_module("evo_experiments", "_hidden", "VALUE = 1\n")
@@ -85,6 +86,9 @@ class ArchitectureGuardTests(unittest.TestCase):
             name for edge in result.private_violations for name in edge.private_names
         }
         self.assertEqual(private_names, {"_internal", "_root_private", "*", "_hidden"})
+        self.assertEqual(
+            sum("_hidden" in edge.private_names for edge in result.private_violations), 2
+        )
 
     def test_detects_reverse_dependency_from_package_initializer(self):
         (self.source / "evo_experiments" / "__init__.py").write_text(
