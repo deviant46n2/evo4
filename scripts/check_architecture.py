@@ -272,7 +272,11 @@ def audit(source_root: Path = SRC) -> Audit:
                     importer, is_package, node, modules, packages
                 )
                 for target, imported_name, module_edge in resolved:
-                    private_names = (imported_name,) if imported_name.startswith("_") else ()
+                    private_names = (
+                        (imported_name,)
+                        if imported_name.startswith("_") or imported_name == "*"
+                        else ()
+                    )
                     edges.append(
                         ImportEdge(
                             importer, target, node.lineno, private_names, lazy, module_edge
@@ -348,7 +352,7 @@ def main() -> int:
     for edge in result.private_violations:
         failures = True
         print(
-            f"ERROR: unapproved private import {edge.importer}:{edge.line} -> "
+            f"ERROR: unapproved private/wildcard import {edge.importer}:{edge.line} -> "
             f"{edge.imported}.{','.join(edge.private_names)}",
             file=sys.stderr,
         )
