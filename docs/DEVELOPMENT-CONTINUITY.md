@@ -63,7 +63,7 @@ Issue #27 tracks the time-bounded engineering-hardening initiative. PR #29 is in
 
 PR #30 proposes `bash scripts/evo-validate.sh` as the canonical local/CI validation entry point. Its implementation passed independent CachyOS validation at `8ac330bed1285e7cf4118d6080d886a3e7cc29e8` (1,549 tests, compileall, three shell scripts, desktop production build, diff check); the documentation-only follow-up at `66e09a2562509b0b6f6596be73c08ba667dd7f10` also passed all three GitHub Actions jobs. PR #30 remains open and is not part of `main` until merged.
 
-PR #31 records the architecture-health baseline and is awaiting CI. PR #26 (meeting notes) and PR #28 (roadmap hardening sequence) remain open documentation PRs; neither has been integrated.
+PR #31 records the architecture-health baseline; its latest revision passed all three CI jobs (Python 3.11, Python 3.14, desktop build), but remains open and unmerged. PR #26 (meeting notes) and PR #28 (roadmap hardening sequence) remain open documentation PRs; neither has been integrated.
 
 GitHub reports `main` as currently unprotected (`protected: false`, protection disabled, required checks off); the rulesets endpoint is empty. Owner-level branch protection configuration and verification remain outstanding.
 
