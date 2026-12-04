@@ -143,3 +143,27 @@ Priorities are sequencing recommendations, not a commitment to execute every ite
 This is a static source and repository-structure review at the stated baseline revision, informed by existing tests and the independent PR #30 validation. It is not a formal security audit, dynamic performance profile, complete import graph proof, or line-by-line review of every module. No production behavior was changed and no refactor is authorized by this document.
 
 The GitHub branch metadata response for `main` reports `protected: false`, `protection.enabled: false`, and required status-check enforcement off. The rulesets endpoint returned an empty list. The dedicated branch-protection endpoint itself is not readable by the current GitHub integration (HTTP 403), so the branch metadata and empty ruleset response are the available evidence. Treat main as currently unprotected until owner-level configuration is applied and independently verified.
+
+
+## Independent reconciliation and final verification (2026-12-04)
+
+The count discrepancy recorded above is resolved by a second, read-only review of PR #32 at exact head `582eb02809e186d06d2ba5708a04b7fc99016ce2`. The reviewer reproduced the original audit methodology on that exact commit and obtained the original 35 unique module edges / 48 local import statements. The original and scope-aware results therefore describe different counting scopes, not contradictory graph outcomes:
+
+| Measure | Original audit method | Scope-aware guard |
+|---|---:|---:|
+| Python modules | 66 | 66 |
+| Unique module edges | 35 | 162 total (121 eager) |
+| Local import statements | 48 | 213 (118 eager, 95 lazy) |
+| Resolved imported-name references | not counted | 392 |
+| Eager import-time cycles | 0 | 0 |
+| Reverse `evo_experiments` → `evo_core` dependencies | 0 | 0 |
+
+The original resolver used a narrower import-resolution/counting method, missing some relative imports and collapsing multiple imports from a module into one edge. The new checker resolves relative imports robustly, counts lazy/function-local and `TYPE_CHECKING` imports for package-boundary enforcement, separates eager from lazy edges for cycle detection, and counts individual imported names. Reproduction of the original method on the exact PR #32 commit confirms 35/48. Both methods agree on the relevant architectural result: an acyclic eager import graph and one-way package direction. The broader graph also exposes deferred function-level cycles; these are not import-time cycles and remain visible to boundary checks.
+
+The independent exact-SHA review verified the checker implementation, relative import resolution, eager/lazy and `TYPE_CHECKING` handling, package-root symbol treatment, Tarjan SCC cycle detection, exact six-entry private-name allowlist, dynamic-import detection/alias handling, and fail-closed treatment of unverifiable targets. No simplification or correction was recommended.
+
+Validation at the exact PR #32 head: 10 focused architecture tests passed; canonical `scripts/evo-validate.sh` passed with 1,559 tests, compileall, three shell syntax checks, desktop production build, and clean `git diff --check`. GitHub Actions run `47402749449` independently passed Python 3.11 and 3.14 matrices (1,559 tests each) and the desktop build. The checker reported 66 modules, 121 eager edges / 162 total edges, 213 statements, 392 references, zero eager cycles, zero reverse dependencies, zero unapproved private/wildcard imports, and zero local/relative/unverifiable dynamic imports.
+
+The direct-process cleanup sample in `test_hardware_runtime_lifecycle.py` was rechecked: all three direct `Popen` tests use `try/finally` kill-and-wait cleanup, including process-group cleanup where needed; service-created processes are stopped in teardown. Abrupt SIGKILL of the test runner can bypass Python cleanup, an inherent OS limitation; no normal-path cleanup defect was found.
+
+**Disposition:** The count discrepancy is closed. PR #32's independent verification is PASS at the exact head above. This remains a static architecture guard and source review, not a formal security audit. No application refactor is authorized or required by these findings.
