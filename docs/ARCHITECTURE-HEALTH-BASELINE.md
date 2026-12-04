@@ -109,6 +109,7 @@ Kilo independently parsed all Python modules under `src/` using the standard-lib
 **Correction to finding 3 above:** `scheduler` imports `_verify_guardian` from `runtime_lifecycle` within the same `evo_experiments` package. This is a private intra-package coupling, not a cross-package violation and not one of the six exceptions. It remains a candidate for a small internal contract improvement, but does not undermine the one-way package boundary.
 
 The dependency graph is already a DAG with a clear package direction. The appropriate response is to preserve it with a small AST-based CI guard, not to refactor modules to manufacture a different architecture. PR #32 proposes that guard, including the exact six-name allowlist, cycle detection, reverse-dependency prohibition, and static local dynamic-import detection. It is stacked on PR #30 and is not integrated at the time of this baseline update.
+PR #31 now also targets PR #30's validation branch so its CI uses the verified OpenTelemetry compatibility constraint rather than the unpinned main-branch dependency set.
 
 ## Strengths to preserve
 
