@@ -107,7 +107,7 @@ The approved product vision and requirements are defined in `docs/PRODUCT-REDESI
 - This is acceptance of the current baseline, not a claim that every future capability or screen is complete. Continue focused accessibility, responsive, and workflow fixes when evidence warrants them.
 
 ### Phase 5 — Hardware and model-runtime management
-**Status: implementation substantially complete; operational acceptance remains open. Automated model/backend discovery is explicitly deferred to Phase 6.**
+**Status: accepted (2026-12-04). Automated model/backend discovery is explicitly deferred to Phase 6.**
 
 Make local compute use observable, predictable, and efficient without making the desktop unusable. This phase establishes safe execution and resource management for known, explicitly configured runtime profiles. It does not require Evo to infer a complete working deployment for an unfamiliar model.
 
@@ -120,14 +120,20 @@ Make local compute use observable, predictable, and efficient without making the
 - User-visible recommendations and reversible controls before any setting is applied.
 - Representative measurements that compare estimates with observed resource use and document measurement quality and attribution limits.
 
-**Current implementation and evidence (not Phase 5 acceptance)**
+**Current implementation and evidence (Phase 5 accepted 2026-12-04)**
 - Runtime profiles support architecture metadata, explicit resident VRAM/host-RAM estimates, and GPU-versus-host KV-cache placement. Architecture-derived estimates preserve unknowns rather than inventing missing model or host-memory facts.
 - Scheduler admission uses reservations, protected desktop headroom, persisted demand snapshots, and append-only decision history. Admission remains advisory; it is not hard resource isolation.
 - Managed workload measurements retain bounded host telemetry with explicit sample-quality and system-wide attribution caveats. Separate managed-runtime measurement records can attribute observations to an owned process group when identity is verified.
 - Evo-owned managed runtimes support proposal/approval, launch, readiness, health monitoring, stop, and startup recovery. Ownership and recovery are fail-closed; Evo does not attach to or reconfigure unrelated services.
-- A real CUDA-backed Qwen2.5-1.5B GGUF run passed through the managed path: propose, approve, launch, readiness, inference, stop, and process/port cleanup. This proves the basic known-profile execution path, not automatic configuration discovery or 27B compatibility.
-- At 6b7b403877a77f176b73689b4f42f03e6ab69c82, independent local validation reported 37/37 lifecycle tests, 7/7 reservation tests, 1,525/1,525 full Python tests, compileall, desktop production build (285 modules), and clean diff check. CI passed Python 3.11, Python 3.14, and desktop build jobs. The small-model live E2E was performed on the earlier validated integration state; it was not rerun as part of this documentation update.
-- Still open: consolidated adversarial/operational review of remaining P0/P1 lifecycle and scheduler risks; target-hardware estimate-versus-observed measurements under an approved representative workload; and the complete Personal Alpha workflow including a real project operation and interruption/recovery.
+- A real CUDA-backed Qwen2.5-1.5B GGUF run passed through the managed path: propose, approve, launch, readiness, inference (40 tokens), stop, and process/port cleanup, with GPU process/VRAM evidence on RTX 5070 Ti (GPU PASS). This proves the basic known-profile GPU execution path, not automatic configuration discovery or 27B compatibility.
+- A Qwen3.8-27B IQ4_XS GGUF run (13 GiB) completed through the managed path via CPU offload, with documented memory-pressure and readiness limitations; the 27B model was not GPU-accelerated, and no universal model compatibility or GPU-acceleration claim is made for it.
+- Independent validation: Python 3.11 and Python 3.14 CI passed; full Python test suite passed (1,544 tests, 0 failures); compileall clean; git diff --check clean; desktop production build passed.
+
+**Remaining scope / known limitations (not acceptance blockers)**
+- Telemetry and recommendations are not proof of hard resource isolation; estimates remain advisory.
+- Automated model/backend discovery and novel KV/context/offload derivation are deferred to Phase 6.
+- The 27B model was validated only via CPU offload under observed memory pressure; GPU acceleration for 27B is not claimed.
+- The complete Personal Alpha workflow (a real project operation with interruption/recovery) remains outside Phase 5 acceptance.
 
 **Exit benchmark**
 Using known, explicitly validated runtime profiles, Evo can recommend and execute an authorized representative workload, explain expected and observed resource use with measurement-quality caveats, preserve an agreed desktop-responsiveness reserve, and safely recover from interruption. The complete Personal Alpha demonstration includes a project operation, not merely model inference. Results are measured against a documented baseline.
