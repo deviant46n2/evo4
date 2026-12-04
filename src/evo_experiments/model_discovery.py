@@ -106,7 +106,7 @@ def fetch_repository_metadata(repository, *, request_json=None, timeout=8.0):
             "blob_id": item.get("blobId") if isinstance(item.get("blobId"), str) else None,
             "lfs_sha256": lfs.get("oid") if isinstance(lfs.get("oid"), str) else None,
             "lfs_size_bytes": lfs.get("size") if isinstance(lfs.get("size"), int) and not isinstance(lfs.get("size"), bool) else None,
-            "evidence": "verified_fact",
+            "evidence": "verified_fact" if size is not None else "unknown",
         })
     card = first.get("cardData") if isinstance(first.get("cardData"), dict) else {}
     revision = first.get("sha") if isinstance(first.get("sha"), str) else None
@@ -223,7 +223,8 @@ def assess_artifact(artifact, disk, reserve_bytes=DEFAULT_DISK_RESERVE_BYTES):
 
 def build_discovery_report(*, destination_path=DEFAULT_DESTINATION, hardware_sample=None,
                            repositories=DEFAULT_REPOSITORIES, request_json=None,
-                           backend_candidates=None, now=None):
+                           backend_candidates=None, disk_reserve_bytes=DEFAULT_DISK_RESERVE_BYTES,
+                           now=None):
     """Build a read-only evidence report; network failures are represented, not hidden."""
     timestamp = now or datetime.now(timezone.utc).isoformat()
     disk = inspect_destination(destination_path)
@@ -235,7 +236,12 @@ def build_discovery_report(*, destination_path=DEFAULT_DESTINATION, hardware_sam
         "gpu_memory_used_mib": sample.get("gpu_memory_used_mib"),
         "ram_total_bytes": sample.get("ram_total_bytes"),
         "ram_available_bytes": sample.get("ram_available_bytes"),
-        "evidence": "verified_fact" if sample.get("sampled_at") else "unknown",
+        "evidence": "observed_sample" if sample.get("sampled_at") else "unknown",
+        "field_evidence": {
+            key: ("verified_fact" if sample.get(key) is not None else "unknown")
+            for key in ("gpu_name", "gpu_memory_total_mib", "gpu_memory_used_mib",
+                        "ram_total_bytes", "ram_available_bytes")
+        },
     }
     catalog = []
     for repository in repositories:
@@ -254,7 +260,7 @@ def build_discovery_report(*, destination_path=DEFAULT_DESTINATION, hardware_sam
             continue
         for artifact in repo.get("artifacts", []):
             if artifact["path"].lower().endswith(".gguf"):
-                candidate = assess_artifact(artifact, disk)
+                candidate = assess_artifact(artifact, disk, reserve_bytes=disk_reserve_bytes)
                 candidate["repository"] = repo["repository"]
                 candidate["revision"] = repo["revision"]
                 candidates.append(candidate)

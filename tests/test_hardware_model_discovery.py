@@ -105,6 +105,7 @@ class ModelDiscoveryTests(unittest.TestCase):
             report = build_discovery_report(
                 destination_path=root, repositories=("owner/model",),
                 request_json=lambda url: (payload, None), backend_candidates=[],
+                disk_reserve_bytes=0,
                 hardware_sample={"sampled_at": "now", "gpu_memory_total_mib": 16000},
             )
         self.assertEqual(len(report["candidates"]), 1)
