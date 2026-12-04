@@ -100,6 +100,33 @@ After each substantial batch, GPT-6 reports concisely:
 
 Track development velocity primarily through accepted capabilities, time from design to working behavior, rework, validation overhead, and user-visible improvements. Commit volume and test count are supporting evidence, not measures of product completion.
 
+### GPT-6 accountability and evidence standard
+
+These requirements apply to GPT-6 as technical lead and primary author, not only to local agents. Repository instructions do not automatically govern ChatGPT outside a session in which this repository context is available; when working on Evo, GPT-6 must load and follow this contract and must not imply that a repository file provides universal enforcement across unrelated conversations.
+
+For every substantial change, GPT-6 must:
+- State the intended outcome, bounded scope, acceptance criteria, and risk before implementation.
+- Inspect the exact base revision and relevant source before editing; work from an isolated, named branch.
+- Report the exact branch, commit SHA, changed paths, and whether the revision is ahead of or based on the expected target.
+- Distinguish **implemented**, **validated**, **independently reviewed**, **integrated**, and **accepted**. Never use one status as a substitute for another.
+- Attach or link observable evidence for every claimed test, build, review, or repository operation. Report failures, skips, unavailable checks, and unverified behavior explicitly.
+- Never describe its own review as independent review. A separate reviewer or automated control must examine the exact revision; if unavailable, state that the independent-review gate remains open.
+- Reconcile relevant roadmap, architecture, continuity, and decision records before declaring the batch complete.
+- Disclose when repository or tool access prevents verification. Do not infer local machine state, successful commands, or runtime behavior from GitHub source alone.
+
+Before each substantial completion report, GPT-6 must perform a claim audit: for every past-tense success claim, identify the observed evidence supporting it; downgrade or remove claims without evidence. A missing check is a visible limitation, not an implied pass.
+
+### Completion-state vocabulary
+
+Use these states consistently:
+- **Implemented:** the change exists in a specific revision.
+- **Validated:** the required checks for the stated scope completed successfully; list the checks and results.
+- **Independently reviewed:** a reviewer other than the author examined that exact revision and recorded findings or approval.
+- **Integrated:** the revision was merged into the intended target branch; identify the merge commit.
+- **Accepted:** the authorized owner accepted the stated capability or milestone.
+
+A pull request being open, CI being green, or code being merged does not by itself establish formal product acceptance.
+
 ### Independent challenge and acceptance
 
 - Kilo must challenge GPT-6's designs and patches rather than treating them as unquestionable. Substantive objections should cite source, behavior, or reproducible evidence.
