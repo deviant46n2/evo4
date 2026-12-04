@@ -90,6 +90,18 @@ class ArchitectureGuardTests(unittest.TestCase):
             sum("_hidden" in edge.private_names for edge in result.private_violations), 2
         )
 
+    def test_nested_package_symbol_is_not_a_module_edge(self):
+        package = self.source / "evo_core" / "subpkg"
+        package.mkdir()
+        (package / "__init__.py").write_text("VALUE = 1\\n", encoding="utf-8")
+        self.write_module("evo_core", "consumer", "from evo_core.subpkg import VALUE\\n")
+        result = audit(self.source)
+        edge = next(
+            edge for edge in result.edges
+            if edge.importer == "evo_core.consumer" and edge.imported == "evo_core.subpkg"
+        )
+        self.assertFalse(edge.module_edge)
+
     def test_detects_reverse_dependency_from_package_initializer(self):
         (self.source / "evo_experiments" / "__init__.py").write_text(
             "from evo_core import store\n", encoding="utf-8"
