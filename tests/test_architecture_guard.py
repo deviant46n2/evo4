@@ -53,6 +53,18 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.assertEqual(len(result.private_violations), 1)
         self.assertEqual(result.private_violations[0].private_names, ("_internal",))
 
+    def test_rejects_unverifiable_dynamic_import_target(self):
+        self.write_module(
+            "evo_core",
+            "consumer",
+            "def load(module_name):\\n    return __import__(module_name)\\n",
+        )
+        result = audit(self.source)
+        self.assertEqual(
+            result.dynamic_local_imports,
+            [("evo_core.consumer", 2, "<non-literal target>")],
+        )
+
     def test_detects_static_dynamic_local_imports(self):
         self.write_module(
             "evo_core",
