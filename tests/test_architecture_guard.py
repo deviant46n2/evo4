@@ -107,7 +107,11 @@ class ArchitectureGuardTests(unittest.TestCase):
             "def load_builtins_alias():\n"
             "    return builtins_alias.__import__('evo_core.store')\n"
             "def load_builtin_alias():\n"
-            "    return import_builtin('evo_experiments.runtime')\n",
+            "    return import_builtin('evo_experiments.runtime')\n"
+            "def load_relative_importlib():\n"
+            "    return importlib.import_module('.runtime', 'evo_experiments')\n"
+            "def load_relative_builtin():\n"
+            "    return __import__('runtime', globals(), locals(), [], 1)\n",
         )
         self.write_module("evo_core", "store", "VALUE = 1\n")
         self.write_module("evo_experiments", "runtime", "VALUE = 1\n")
@@ -120,6 +124,8 @@ class ArchitectureGuardTests(unittest.TestCase):
                 ("evo_core.consumer", 10, "evo_experiments.runtime"),
                 ("evo_core.consumer", 12, "evo_core.store"),
                 ("evo_core.consumer", 14, "evo_experiments.runtime"),
+                ("evo_core.consumer", 16, "<relative target>"),
+                ("evo_core.consumer", 18, "<relative target>"),
             ],
         )
 
