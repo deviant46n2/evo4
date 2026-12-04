@@ -237,6 +237,16 @@ def _quantization_from_path(path):
     return match.group(1).upper() if match else None
 
 
+def _auxiliary_role_from_path(path):
+    """Identify known auxiliary GGUF artifacts by their explicit filename prefix."""
+    name = Path(path).name.lower()
+    if name.startswith("mtp-"):
+        return "multi_token_prediction"
+    if name.startswith("mmproj-"):
+        return "multimodal_projection"
+    return None
+
+
 def assess_artifact_set(artifacts, disk, reserve_bytes=DEFAULT_DISK_RESERVE_BYTES):
     """Assess the combined storage requirement for every shard in a quantization set."""
     sizes = [item.get("size_bytes") for item in artifacts]
@@ -301,6 +311,7 @@ def build_discovery_report(*, destination_path=DEFAULT_DESTINATION, hardware_sam
             })
     candidates = []
     quantization_groups = {}
+    auxiliary_gguf_artifacts = []
     unsupported_model_artifacts = []
     for repo in catalog:
         if repo.get("status") != "available":
@@ -309,10 +320,21 @@ def build_discovery_report(*, destination_path=DEFAULT_DESTINATION, hardware_sam
             path = artifact["path"]
             suffix = Path(path).suffix.lower()
             if suffix == ".gguf":
+                role = _auxiliary_role_from_path(path)
                 candidate = assess_artifact(artifact, disk, reserve_bytes=disk_reserve_bytes)
                 candidate["repository"] = repo["repository"]
                 candidate["revision"] = repo["revision"]
+                candidate["role"] = role or "model_quantization_artifact"
                 candidates.append(candidate)
+                if role:
+                    auxiliary = {
+                        "repository": repo["repository"], "revision": repo["revision"],
+                        "path": path, "size_bytes": artifact.get("size_bytes"),
+                        "role": role, "disk_assessment": candidate["disk_assessment"],
+                        "lfs_sha256": artifact.get("lfs_sha256"),
+                    }
+                    auxiliary_gguf_artifacts.append(auxiliary)
+                    continue
                 quantization = _quantization_from_path(path)
                 if quantization:
                     key = (repo["repository"], repo["revision"], quantization)
@@ -337,6 +359,7 @@ def build_discovery_report(*, destination_path=DEFAULT_DESTINATION, hardware_sam
         "destination": disk, "hardware": hardware,
         "repositories": catalog, "candidates": candidates,
         "quantization_sets": quantization_sets,
+        "auxiliary_gguf_artifacts": auxiliary_gguf_artifacts,
         "unsupported_model_artifacts": unsupported_model_artifacts,
         "backends": inspect_backend_executables(backend_candidates),
         "deployment_conclusion": "not_yet_assessed",
