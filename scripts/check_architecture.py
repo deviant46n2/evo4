@@ -266,7 +266,13 @@ def audit(source_root: Path = SRC) -> Audit:
                 for alias in node.names:
                     target = alias.name
                     if target in modules:
-                        edges.append(ImportEdge(importer, target, node.lineno, lazy=lazy))
+                        parts = target.split(".")
+                        private_names = tuple(
+                            part for part in parts[1:] if part.startswith("_")
+                        )
+                        edges.append(
+                            ImportEdge(importer, target, node.lineno, private_names, lazy)
+                        )
             else:
                 base, resolved = _resolve_from_module(
                     importer, is_package, node, modules, packages
