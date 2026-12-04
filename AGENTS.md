@@ -4,10 +4,12 @@
 
 Every code-changing development pass must rebuild every affected runnable application artifact and run the relevant automated checks before it is considered complete.
 
-Current repository commands:
-- Python tests: `PYTHONPATH=src .venv/bin/python -m unittest discover -s tests`
-- Python compilation: `.venv/bin/python -m compileall -q src tests`
-- Desktop production build: `cd desktop && npm run build`
+Canonical local validation entry point:
+- Run the complete local validation pass from any directory: `bash scripts/evo-validate.sh`.
+- The script runs the Python unittest suite, Python compilation, syntax checks for shell scripts in `scripts/`, the desktop production build, and Git whitespace checks.
+- It prefers `.venv/bin/python`, falling back to `python3`; set `EVO_PYTHON` to select another interpreter.
+- Desktop dependencies must already exist in `desktop/node_modules`. Install/update them with `(cd desktop && npm ci --ignore-scripts --no-audit --no-fund)`; the validation script never silently installs or removes dependencies.
+- CI calls the same script with `EVO_SKIP_DESKTOP=1` in each Python matrix job and `EVO_SKIP_PYTHON=1` in the desktop job. `EVO_DIFF_BASE` enables checking the committed PR/push diff against a known base revision.
 
 A code change is not complete merely because tests pass. Rebuild the affected runnable application. Never claim a build succeeded unless the exact command completed successfully. Fix build failures before declaring completion; otherwise report the failure clearly. Documentation-only changes do not require unnecessary rebuilds.
 
