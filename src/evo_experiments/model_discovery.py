@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -100,12 +101,17 @@ def fetch_repository_metadata(repository, *, request_json=None, timeout=8.0):
         size = item.get("size")
         if isinstance(size, bool) or not isinstance(size, int) or size < 0:
             size = None
+        lfs_size = lfs.get("size")
+        if isinstance(lfs_size, bool) or not isinstance(lfs_size, int) or lfs_size < 0:
+            lfs_size = None
+        if size is None:
+            size = lfs_size
         normalized.append({
             "path": path,
             "size_bytes": size,
             "blob_id": item.get("blobId") if isinstance(item.get("blobId"), str) else None,
             "lfs_sha256": lfs.get("oid") if isinstance(lfs.get("oid"), str) else None,
-            "lfs_size_bytes": lfs.get("size") if isinstance(lfs.get("size"), int) and not isinstance(lfs.get("size"), bool) else None,
+            "lfs_size_bytes": lfs_size,
             "evidence": "verified_fact" if size is not None else "unknown",
         })
     card = first.get("cardData") if isinstance(first.get("cardData"), dict) else {}
@@ -221,6 +227,43 @@ def assess_artifact(artifact, disk, reserve_bytes=DEFAULT_DISK_RESERVE_BYTES):
     }
 
 
+def _quantization_from_path(path):
+    """Return a conservative GGUF quantization label when encoded in the filename."""
+    name = Path(path).name.lower()
+    match = re.search(
+        r"(?:^|[-_.])(q[2-8]_[a-z0-9]+(?:_[a-z0-9]+)*|iq[1-4]_[a-z0-9]+(?:_[a-z0-9]+)*)(?:-\d{5}-of-\d{5})?\.gguf$",
+        name,
+    )
+    return match.group(1).upper() if match else None
+
+
+def assess_artifact_set(artifacts, disk, reserve_bytes=DEFAULT_DISK_RESERVE_BYTES):
+    """Assess the combined storage requirement for every shard in a quantization set."""
+    sizes = [item.get("size_bytes") for item in artifacts]
+    complete = bool(artifacts) and all(
+        isinstance(size, int) and not isinstance(size, bool) and size >= 0
+        for size in sizes
+    )
+    total = sum(sizes) if complete else None
+    free = disk.get("free_bytes")
+    if not complete:
+        status, reason = "unknown", "One or more shard sizes are unavailable"
+    elif not isinstance(free, int) or isinstance(free, bool) or free < 0:
+        status, reason = "unknown", "Destination filesystem free space is unavailable"
+    elif free - reserve_bytes < total:
+        status, reason = "insufficient_headroom", "Combined quantization shards do not fit while preserving the configured disk reserve"
+    else:
+        status, reason = "disk_candidate", "All quantization shards fit observed free space after the configured disk reserve"
+    return {
+        "quantization": _quantization_from_path(artifacts[0].get("path", "")) if artifacts else None,
+        "shard_count": len(artifacts), "shard_paths": [item.get("path") for item in artifacts],
+        "total_size_bytes": total, "disk_assessment": status, "disk_reason": reason,
+        "disk_reserve_bytes": reserve_bytes,
+        "evidence": "estimate" if status != "unknown" else "unknown",
+        "memory_assessment": "unknown", "runtime_compatibility": "unknown",
+    }
+
+
 def build_discovery_report(*, destination_path=DEFAULT_DESTINATION, hardware_sample=None,
                            repositories=DEFAULT_REPOSITORIES, request_json=None,
                            backend_candidates=None, disk_reserve_bytes=DEFAULT_DISK_RESERVE_BYTES,
@@ -255,15 +298,35 @@ def build_discovery_report(*, destination_path=DEFAULT_DESTINATION, hardware_sam
                 "evidence": "unknown",
             })
     candidates = []
+    quantization_groups = {}
+    unsupported_model_artifacts = []
     for repo in catalog:
         if repo.get("status") != "available":
             continue
         for artifact in repo.get("artifacts", []):
-            if artifact["path"].lower().endswith(".gguf"):
+            path = artifact["path"]
+            suffix = Path(path).suffix.lower()
+            if suffix == ".gguf":
                 candidate = assess_artifact(artifact, disk, reserve_bytes=disk_reserve_bytes)
                 candidate["repository"] = repo["repository"]
                 candidate["revision"] = repo["revision"]
                 candidates.append(candidate)
+                quantization = _quantization_from_path(path)
+                if quantization:
+                    key = (repo["repository"], repo["revision"], quantization)
+                    quantization_groups.setdefault(key, []).append(artifact)
+            elif suffix in {".safetensors", ".bin", ".pt", ".pth"}:
+                unsupported_model_artifacts.append({
+                    "repository": repo["repository"], "revision": repo["revision"],
+                    "path": path, "format": suffix.lstrip("."),
+                    "status": "not_supported_by_gguf_runtime_candidate_path",
+                })
+    quantization_sets = []
+    for (repository, revision, _quantization), artifacts in sorted(quantization_groups.items()):
+        item = assess_artifact_set(artifacts, disk, reserve_bytes=disk_reserve_bytes)
+        item["repository"] = repository
+        item["revision"] = revision
+        quantization_sets.append(item)
     return {
         "schema_version": 1, "generated_at": timestamp,
         "mode": "read_only_discovery",
@@ -271,6 +334,8 @@ def build_discovery_report(*, destination_path=DEFAULT_DESTINATION, hardware_sam
         "artifact_downloads_performed": False,
         "destination": disk, "hardware": hardware,
         "repositories": catalog, "candidates": candidates,
+        "quantization_sets": quantization_sets,
+        "unsupported_model_artifacts": unsupported_model_artifacts,
         "backends": inspect_backend_executables(backend_candidates),
         "deployment_conclusion": "not_yet_assessed",
         "global_unknowns": [
