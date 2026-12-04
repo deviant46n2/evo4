@@ -63,11 +63,11 @@ Issue #27 tracks the time-bounded engineering-hardening initiative. PR #29 is in
 
 PR #30 proposes `bash scripts/evo-validate.sh` as the canonical local/CI validation entry point. Its implementation passed independent CachyOS validation at `8ac330bed1285e7cf4118d6080d886a3e7cc29e8` (1,549 tests, compileall, shell syntax, desktop production build, diff check); all pre-existing worktrees were preserved. Current PR #30 head `0b926a9be1366bb38097ba58bc00e361256a3d5e` passed GitHub Actions run `47399786227`: Python 3.11 and 3.14 (1,549 tests each), compileall/repository checks, and desktop build. The optional desktop dependency set temporarily constrains `opentelemetry-api<1.46` because 1.46.0 caused a FastAPI 0.165.1 request-telemetry TypeError; 1.45.3 is verified green.
 
-PR #31 records the architecture-health baseline and incorporates Kilo's full AST dependency audit and test-risk findings. Its current head is `5ede3d6c30be040ce34265860f63be8b949d9ae7`; it now targets PR #30's validation branch so CI uses the verified dependency set.
+PR #31 records the architecture-health baseline and incorporates Kilo's AST dependency audit and test-risk findings. Its current head is `1176911316d159c1b472205c216f9ba5a58735b5`; the prior documentation revision passed all three CI jobs. The latest revision records the unresolved import-count discrepancy and is awaiting CI.
 
-PR #32 proposes the AST-based import-boundary guard and its unit tests. Current head: `d17028103fbe655c36546d4627e96f1060fe5b27`. It is stacked on PR #30; CI and independent Kilo review remain pending.
+PR #32 proposes the AST-based import-boundary guard and its unit tests. Current head: `582eb02809e186d06d2ba5708a04b7fc99016ce2`. GitHub Actions run `47402749449` passed all three jobs, including 1,559 tests on Python 3.11 and 3.14. The guard reports zero eager cycles, reverse package dependencies, unapproved private/wildcard imports, or local/relative/unverifiable dynamic imports. Independent Kilo review remains pending, especially reconciliation of the 35/48 initial audit counts with the guard's broader counts.
 
-PR #26 (steering meeting notes) and PR #28 (roadmap hardening sequence) also target PR #30's validation branch. All PRs #26, #28, #30, #31, and #32 remain open and unmerged. Once PR #30 is integrated, dependent PRs can be retargeted to `main`.
+PR #26 (steering meeting notes) and PR #28 (roadmap hardening sequence) also target PR #30's validation branch. PR #28's current head is `0fae00dd2b640b52acb43e69dbe7df90db2d3257`; its prior revision passed CI and the latest documentation update is awaiting CI. All PRs #26, #28, #30, #31, and #32 remain open and unmerged. Once PR #30 is integrated, dependent PRs can be retargeted to `main`.
 
 GitHub reports `main` as currently unprotected (`protected: false`, protection disabled, required checks off); the rulesets endpoint is empty. Owner-level branch protection configuration and verification remain outstanding.
 
