@@ -489,7 +489,10 @@ def build_discovery_report(*, destination_path=DEFAULT_DESTINATION, hardware_sam
         "mutations_performed": False,
         "artifact_downloads_performed": False,
         "destination": disk, "hardware": hardware,
-        "repositories": catalog, "backend_catalog": build_backend_release_catalog(\n            repositories=backend_repositories, request_json=backend_request_json\n        ), "candidates": candidates,
+        "repositories": catalog, "backend_catalog": build_backend_release_catalog(
+            repositories=backend_repositories,
+            request_json=backend_request_json if backend_request_json is not None else request_json,
+        ), "candidates": candidates,
         "quantization_sets": quantization_sets,
         "auxiliary_gguf_artifacts": auxiliary_gguf_artifacts,
         "unsupported_model_artifacts": unsupported_model_artifacts,
