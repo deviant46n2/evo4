@@ -312,7 +312,6 @@ def create_app(config_path="config.toml", provider_name=None):
     app = FastAPI(title="Evo 4 Local API", version="0.1.0")
     acquisition_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="evo-model-acquisition")
     app.state.acquisition_executor = acquisition_executor
-    app.add_event_handler("shutdown", lambda: acquisition_executor.shutdown(wait=True, cancel_futures=False))
     from .platform_registry_api import build_configuration_router
     app.include_router(build_configuration_router(store))
     from .settings_api import build_settings_router
@@ -2748,6 +2747,7 @@ def create_app(config_path="config.toml", provider_name=None):
                 item["approved"] = False
                 item["decision"].set()
             pending_approvals.clear()
+        acquisition_executor.shutdown(wait=True, cancel_futures=False)
         execution_executor.shutdown(wait=True, cancel_futures=False)
         executor.shutdown(wait=True, cancel_futures=False)
         assistant.close()
