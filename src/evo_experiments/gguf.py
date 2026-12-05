@@ -131,6 +131,7 @@ def inspect_gguf(path):
                 "expert_count", "expert_used_count", "expert_shared_count",
                 "expert_feed_forward_length",
             }
+            wanted_keys = {"split.no", "split.count", "split.tensors.count"}
             for _ in range(metadata_count):
                 key = reader.string()
                 value_type = reader.unpack("I")
@@ -138,7 +139,7 @@ def inspect_gguf(path):
                     raise ValueError("GGUF general.alignment must use the UINT32 metadata type")
                 suffix = key.split(".", 1)[-1]
                 value = reader.value(value_type)
-                if key in {"general.architecture", "general.alignment"} or suffix in wanted_suffixes:
+                if key in {"general.architecture", "general.alignment"} or key in wanted_keys or suffix in wanted_suffixes:
                     metadata[key] = value
             if tensor_count > MAX_TENSORS:
                 raise ValueError("GGUF tensor count exceeds the inspection limit")
@@ -150,6 +151,7 @@ def inspect_gguf(path):
             tensor_payload_bytes = 0
             tensor_payload_parameter_count = 0
             unsupported_tensor_types = set()
+            tensor_names = []
             layer_payloads = {}
             shared_tensor_payload_bytes = 0
             shared_payload_complete = True
@@ -157,6 +159,7 @@ def inspect_gguf(path):
             expert_payload_complete = True
             for _ in range(tensor_count):
                 tensor_name = reader.string()
+                tensor_names.append(tensor_name)
                 dimensions = reader.unpack("I")
                 if not 1 <= dimensions <= 8:
                     raise ValueError("GGUF tensor has an invalid dimension count")
@@ -263,6 +266,9 @@ def inspect_gguf(path):
     return {
         "format": "GGUF", "version": version, "tensor_count": tensor_count,
         "file_size_bytes": file_size, "parameter_count": parameter_count,
+        "tensor_names": tensor_names,
+        "split_no": metadata.get("split.no"),
+        "split_count": metadata.get("split.count"),
         "tensor_payload_bytes": tensor_payload_bytes,
         "tensor_payload_complete": not unsupported_tensor_types,
         "tensor_payload_parameter_coverage_percent": round(
@@ -298,5 +304,95 @@ def inspect_gguf(path):
             "Tensor payload totals exclude inter-tensor alignment padding, metadata, runtime buffers, and allocator overhead; they are not resident VRAM estimates.",
             "Tensor type names are reported from known GGML type identifiers; unknown identifiers remain numeric labels.",
             "Only architecture fields explicitly present or safely derivable from the header are returned.",
+        ],
+    }
+
+
+def inspect_gguf_set(paths):
+    """Aggregate a complete, metadata-consistent GGUF shard set without loading tensor data."""
+    candidates = [Path(value).expanduser().resolve(strict=True) for value in paths]
+    if not candidates or len(candidates) > 256 or len(set(candidates)) != len(candidates):
+        raise ValueError("A unique GGUF shard set containing 1-256 files is required")
+    inspected = [inspect_gguf(path) for path in candidates]
+    if len(inspected) == 1:
+        item = inspected[0]
+        declared_count = item.get("split_count")
+        declared_no = item.get("split_no")
+        if declared_count not in (None, 1) or declared_no not in (None, 0):
+            raise ValueError("The selected GGUF file declares that it belongs to a multi-file shard set")
+        item["shard_count"] = 1
+        item["shard_files"] = [str(candidates[0])]
+        return item
+
+    expected_count = len(inspected)
+    first = inspected[0]
+    identity_keys = (
+        "version", "architecture", "layers", "kv_heads", "head_dim",
+        "trained_context_length", "expert_count", "expert_used_count",
+        "expert_shared_count", "expert_feed_forward_length",
+    )
+    for item in inspected:
+        if any(item.get(key) != first.get(key) for key in identity_keys):
+            raise ValueError("GGUF shards disagree on architecture or model dimensions")
+        if item.get("split_count") != expected_count or not isinstance(item.get("split_no"), int):
+            raise ValueError("GGUF shard metadata does not declare the complete selected shard count")
+    shard_numbers = [item["split_no"] for item in inspected]
+    if sorted(shard_numbers) != list(range(expected_count)):
+        raise ValueError("GGUF shard numbers are missing, duplicated, or outside the declared set")
+    if any(item.get("tensor_payload_complete") is not True for item in inspected):
+        raise ValueError("At least one GGUF shard contains unsupported tensor encodings")
+    seen_names = set()
+    combined_layers = {}
+    combined = {
+        "tensor_count": 0, "parameter_count": 0, "tensor_payload_bytes": 0,
+        "shared_tensor_payload_bytes": 0, "expert_tensor_payload_bytes": 0,
+        "unsupported_tensor_types": set(), "file_size_bytes": 0,
+    }
+    for item in inspected:
+        names = item.get("tensor_names")
+        if not isinstance(names, list) or len(names) != item.get("tensor_count"):
+            raise ValueError("A GGUF shard has incomplete tensor identity metadata")
+        if any(name in seen_names for name in names):
+            raise ValueError("GGUF shard set contains duplicate tensor names")
+        seen_names.update(names)
+        combined["tensor_count"] += item["tensor_count"]
+        combined["parameter_count"] += item["parameter_count"]
+        combined["tensor_payload_bytes"] += item["tensor_payload_bytes"]
+        combined["shared_tensor_payload_bytes"] += item["shared_tensor_payload_bytes"]
+        combined["expert_tensor_payload_bytes"] += item["expert_tensor_payload_bytes"]
+        combined["file_size_bytes"] += item["file_size_bytes"]
+        combined["unsupported_tensor_types"].update(item.get("unsupported_tensor_types", []))
+        for layer in item.get("layer_payloads", []):
+            index = layer["layer"]
+            target = combined_layers.setdefault(index, {
+                "layer": index, "tensor_count": 0, "payload_bytes": 0,
+                "expert_payload_bytes": 0, "non_expert_payload_bytes": 0,
+                "payload_complete": True,
+            })
+            target["tensor_count"] += layer["tensor_count"]
+            target["payload_bytes"] += layer["payload_bytes"]
+            target["expert_payload_bytes"] += layer["expert_payload_bytes"]
+            target["non_expert_payload_bytes"] += layer["non_expert_payload_bytes"]
+            target["payload_complete"] = target["payload_complete"] and layer["payload_complete"]
+    if sorted(combined_layers) != list(range(first["layers"])):
+        raise ValueError("GGUF shard set does not contain complete tensor payloads for every transformer layer")
+    return {
+        **first,
+        "tensor_count": combined["tensor_count"],
+        "parameter_count": combined["parameter_count"],
+        "tensor_payload_bytes": combined["tensor_payload_bytes"],
+        "tensor_payload_complete": True,
+        "shared_tensor_payload_bytes": combined["shared_tensor_payload_bytes"],
+        "expert_tensor_payload_bytes": combined["expert_tensor_payload_bytes"],
+        "file_size_bytes": combined["file_size_bytes"],
+        "unsupported_tensor_types": sorted(combined["unsupported_tensor_types"]),
+        "layer_payloads": [combined_layers[index] for index in sorted(combined_layers)],
+        "layer_payloads_complete": all(item["payload_complete"] for item in combined_layers.values()),
+        "shard_count": expected_count,
+        "shard_files": [str(path) for _, path in sorted(zip(shard_numbers, candidates))],
+        "tensor_names": None,
+        "source": "aggregated GGUF shard headers",
+        "limitations": list(first.get("limitations", [])) + [
+            "Per-layer tensor payloads were aggregated across every shard after validating split numbering, metadata identity, and unique tensor names."
         ],
     }
