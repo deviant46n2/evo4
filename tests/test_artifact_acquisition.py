@@ -199,6 +199,12 @@ class ArtifactAcquisitionTests(unittest.TestCase):
         with self.assertRaises(AcquisitionError):
             build_acquisition_manifest(report)
 
+    def test_manifest_rejects_malformed_bare_lfs_sha256(self):
+        report, _ = _report()
+        report["repositories"][0]["artifacts"][0]["lfs_sha256"] = "not-hex"
+        with self.assertRaises(AcquisitionError):
+            build_acquisition_manifest(report)
+
     def test_manifest_rejects_incomplete_shard_sequence(self):
         report, _ = _report()
         report["quantization_sets"][0]["shard_paths"].pop()

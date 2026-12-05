@@ -170,7 +170,7 @@ def fetch_repository_metadata(repository, *, request_json=None, timeout=8.0):
             "path": path,
             "size_bytes": size,
             "blob_id": item.get("blobId") if isinstance(item.get("blobId"), str) else None,
-            "lfs_sha256": lfs.get("oid") if isinstance(lfs.get("oid"), str) else None,
+            "lfs_sha256": lfs.get("sha256") if isinstance(lfs.get("sha256"), str) else None,
             "lfs_size_bytes": lfs_size,
             "evidence": "verified_fact" if size is not None else "unknown",
         })

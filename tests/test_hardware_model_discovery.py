@@ -41,7 +41,7 @@ class ModelDiscoveryTests(unittest.TestCase):
             "sha": "abc123", "cardData": {"license": "apache-2.0"},
             "siblings": [
                 {"rfilename": "model-Q4_K_M.gguf", "size": 36000000000,
-                 "lfs": {"oid": "sha256:deadbeef", "size": 36000000000}},
+                 "lfs": {"sha256": "deadbeef", "size": 36000000000}},
                 {"rfilename": "README.md", "size": 100},
             ],
         }
@@ -51,7 +51,27 @@ class ModelDiscoveryTests(unittest.TestCase):
         self.assertEqual(result["revision"], "abc123")
         self.assertEqual(result["license"], "apache-2.0")
         self.assertEqual(result["artifacts"][0]["size_bytes"], 36000000000)
-        self.assertEqual(result["artifacts"][0]["lfs_sha256"], "sha256:deadbeef")
+        self.assertEqual(result["artifacts"][0]["lfs_sha256"], "deadbeef")
+
+    def test_repository_metadata_returns_none_when_lfs_sha256_is_missing(self):
+        payload = {"sha": "abc", "siblings": [
+            {"rfilename": "model.gguf", "size": 100, "lfs": {}},
+            {"rfilename": "other.gguf", "size": 100},
+        ]}
+        result = fetch_repository_metadata(
+            "owner/model", request_json=lambda url: (payload, None)
+        )
+        self.assertIsNone(result["artifacts"][0]["lfs_sha256"])
+        self.assertIsNone(result["artifacts"][1]["lfs_sha256"])
+
+    def test_repository_metadata_passes_malformed_lfs_sha256_through_for_manifest_validation(self):
+        payload = {"sha": "abc", "siblings": [
+            {"rfilename": "model.gguf", "size": 100, "lfs": {"sha256": "not-hex"}},
+        ]}
+        result = fetch_repository_metadata(
+            "owner/model", request_json=lambda url: (payload, None)
+        )
+        self.assertEqual(result["artifacts"][0]["lfs_sha256"], "not-hex")
 
     def test_lfs_size_is_used_when_top_level_size_is_missing(self):
         payload = {"sha": "abc", "siblings": [
