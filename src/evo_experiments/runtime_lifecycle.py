@@ -358,6 +358,11 @@ def _sample_runtime_resources(connection, lock, runtime_id, proc_root="/proc"):
     sample["execution_process_count"] = ps["process_count"]
     return sample
 
+def sample_runtime_resources(connection, lock, runtime_id, proc_root="/proc"):
+    """Public sampler for host telemetry plus verified Evo-owned process-group attribution."""
+    return _sample_runtime_resources(connection, lock, runtime_id, proc_root=proc_root)
+
+
 def save_runtime_measurements(connection, lock, runtime_id, measurements):
     """Persist one bounded runtime measurement summary.
 
