@@ -106,6 +106,8 @@ class DeploymentExperimentCandidateTests(unittest.TestCase):
         by_name = {item["name"]: item for item in plan["candidates"]}
         self.assertIn("cpu-moe-first-20", by_name)
         self.assertIn("cpu-moe-all", by_name)
+        self.assertIn("cpu-moe-first-20+kv-q8_0", by_name)
+        self.assertLessEqual(len(plan["candidates"]), 12)
         partial = by_name["cpu-moe-first-20"]
         self.assertEqual(partial["kind"], "expert_offload")
         self.assertEqual(partial["overrides"]["cpu_moe_layers"], 20)
