@@ -23,6 +23,7 @@ def _manifest():
         "created_at": "2026-12-04T00:00:00+00:00",
         "artifact_count": 1,
         "total_size_bytes": 4,
+        "disk_reserve_bytes": 0,
         "completeness": "single_artifact_verified",
         "artifacts": [{
             "path": "Qwen4-Q4_K_M.gguf",
