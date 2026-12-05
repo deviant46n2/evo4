@@ -31,6 +31,8 @@ def _manifest():
             "shard_paths": [path],
             "total_size_bytes": 10,
             "set_completeness": "unknown",
+            "disk_assessment": "disk_candidate",
+            "disk_reserve_bytes": 0,
         }],
     }
     return build_acquisition_manifest(report)
