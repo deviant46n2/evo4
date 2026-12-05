@@ -396,6 +396,70 @@ api._install_backend_job(connection, lock, "crash-job", manifest, "a" * 64)
             self.assertFalse(result["runtime_activated"])
             self.assertFalse(result["binary_executed"])
 
+    @unittest.skipUnless(sys.platform == "linux", "hard process-exit recovery test requires Linux")
+    def test_real_process_crash_during_download_marks_interrupted_and_cleans_stage(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database = root / "backend-installs.sqlite3"
+            destination_root = root / "managed-backends"
+            destination = destination_root / "ggml-org--llama.cpp" / "test-release"
+            manifest = dict(self.manifest)
+            manifest["destination_root"] = str(destination_root)
+            manifest["destination"] = str(destination)
+            script = r'''
+import json, os, sqlite3, sys, threading
+from pathlib import Path
+from types import SimpleNamespace
+import evo_core.backend_install_api as api
+
+database, manifest_json = sys.argv[1], sys.argv[2]
+manifest = json.loads(manifest_json)
+connection = sqlite3.connect(database)
+connection.row_factory = sqlite3.Row
+lock = threading.RLock()
+api.initialize_backend_install_store(connection, lock)
+connection.execute(
+    """INSERT INTO backend_install_jobs
+       (id,manifest_json,manifest_sha256,status,created_at,updated_at,total_bytes)
+       VALUES(?,?,?,?,?,?,?)""",
+    ("crash-job", json.dumps(manifest, sort_keys=True), "a" * 64,
+     "installing", "now", "now", manifest["size_bytes"]),
+)
+connection.commit()
+api.shutil.disk_usage = lambda _path: SimpleNamespace(free=10**12)
+
+def crash_during_download(_url, target, _size, **_kwargs):
+    Path(target).write_bytes(b"partial backend archive")
+    os._exit(74)
+
+api._download = crash_during_download
+api._install_backend_job(connection, lock, "crash-job", manifest, "a" * 64)
+'''
+            process = subprocess.run(
+                [sys.executable, "-c", script, str(database), json.dumps(manifest)],
+                capture_output=True, text=True, timeout=20,
+            )
+            self.assertEqual(process.returncode, 74, process.stderr)
+            connection = sqlite3.connect(database)
+            connection.row_factory = sqlite3.Row
+            self.addCleanup(connection.close)
+            crashed = connection.execute(
+                "SELECT status,staging_path FROM backend_install_jobs WHERE id='crash-job'"
+            ).fetchone()
+            self.assertEqual(crashed["status"], "installing")
+            self.assertTrue(crashed["staging_path"])
+            staging = Path(crashed["staging_path"])
+            self.assertTrue((staging / "backend-asset").is_file())
+            self.assertFalse(destination.exists())
+
+            initialize_backend_install_store(connection, threading.RLock())
+            recovered = connection.execute(
+                "SELECT status,staging_path FROM backend_install_jobs WHERE id='crash-job'"
+            ).fetchone()
+            self.assertEqual(recovered["status"], "interrupted")
+            self.assertIsNone(recovered["staging_path"])
+            self.assertFalse(staging.exists())
+
     def test_startup_cleans_recorded_staging_after_pre_promotion_interruption(self):
         staging = self.root / ".backend-install-interrupted"
         staging.mkdir(parents=True)
