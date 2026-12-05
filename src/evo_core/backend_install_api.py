@@ -619,19 +619,21 @@ def _install_backend_job(connection, lock, job_id, manifest, manifest_sha256, ca
         else:
             update(status="failed", current_stage="failed", error=str(exc)[:1000])
     finally:
+        stage_cleaned = stage_root is None
         if stage_root is not None:
             shutil.rmtree(stage_root, ignore_errors=True)
-        try:
-            with lock:
-                connection.execute(
-                    "UPDATE backend_install_jobs SET staging_path=NULL WHERE id=?",
-                    (job_id,),
-                )
-                connection.commit()
-        except Exception:
-            # The process may be shutting down or the database may be unavailable;
-            # startup reconciliation owns any remaining recorded staging path.
-            pass
+            stage_cleaned = not stage_root.exists()
+        if stage_cleaned:
+            try:
+                with lock:
+                    connection.execute(
+                        "UPDATE backend_install_jobs SET staging_path=NULL WHERE id=?",
+                        (job_id,),
+                    )
+                    connection.commit()
+            except Exception:
+                # Startup reconciliation owns any remaining recorded staging path.
+                pass
         with _BACKEND_CANCEL_LOCK:
             if _BACKEND_CANCEL_EVENTS.get(job_id) is event:
                 _BACKEND_CANCEL_EVENTS.pop(job_id, None)
