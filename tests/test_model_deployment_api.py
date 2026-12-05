@@ -155,6 +155,7 @@ class ModelDeploymentRouterTests(unittest.TestCase):
             "model_file": "/tmp/models/model.gguf",
             "executable_path": "/tmp/backends/llama-server",
             "executable_sha256": "c" * 64,
+            "backend_evidence": {"status": "verified"},
         }
         fresh_fit = {"status": "candidate_ready", "profile": {**profile, "notes": "unappended"}}
         runtime = {"id": "runtime-1", "status": "running", "readiness_status": "ready", "process_group_id": 4242}
