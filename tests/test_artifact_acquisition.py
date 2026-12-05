@@ -80,6 +80,45 @@ class ArtifactAcquisitionTests(unittest.TestCase):
         manifest = build_acquisition_manifest(report)
         self.assertEqual(manifest["artifacts"][0]["sha256"], _sha(b"first-shard"))
 
+    def test_manifest_rejects_untrusted_url_authority_and_components(self):
+        report, _ = _report()
+        manifest = build_acquisition_manifest(report)
+        original = manifest["artifacts"][0]["url"]
+        path = original.split("?", 1)[0]
+        malicious_urls = (
+            original.replace("https://huggingface.co/", "https://attacker@huggingface.co/"),
+            original.replace("https://huggingface.co/", "https://huggingface.co:8443/"),
+            original + "&redirect=https://attacker.invalid/",
+            path + "#fragment",
+            path + "?download=false",
+        )
+        for url in malicious_urls:
+            with self.subTest(url=url):
+                candidate = dict(manifest)
+                candidate["artifacts"] = [dict(item) for item in manifest["artifacts"]]
+                candidate["artifacts"][0]["url"] = url
+                candidate["manifest_sha256"] = manifest_digest(candidate)
+                with self.assertRaises(AcquisitionError):
+                    validate_manifest(candidate)
+
+    def test_manifest_requires_quantization_revision_and_aggregate_to_match(self):
+        report, _ = _report()
+        report["quantization_sets"][0]["revision"] = "b" * 40
+        with self.assertRaises(AcquisitionError):
+            build_acquisition_manifest(report)
+        report, _ = _report()
+        report["quantization_sets"][0]["total_size_bytes"] += 1
+        with self.assertRaises(AcquisitionError):
+            build_acquisition_manifest(report)
+
+    def test_manifest_rejects_duplicate_repository_metadata_paths(self):
+        report, _ = _report()
+        report["repositories"][0]["artifacts"].append(
+            dict(report["repositories"][0]["artifacts"][0])
+        )
+        with self.assertRaises(AcquisitionError):
+            build_acquisition_manifest(report)
+
     def test_manifest_rejects_missing_checksum(self):
         report, _ = _report()
         report["repositories"][0]["artifacts"][0]["lfs_sha256"] = None
