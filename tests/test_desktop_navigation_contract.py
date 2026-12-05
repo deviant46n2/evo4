@@ -1674,5 +1674,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('The runtime profile changes only when you explicitly save it', AGENT_WORKSPACES)
         self.assertIn('activation still requires a separate managed-runtime approval', AGENT_WORKSPACES)
 
+    def test_verified_model_acquisitions_can_be_selected_for_runtime_profiles(self):
+        self.assertIn('def hardware_model_acquisition_list(limit: int = 50):', API)
+        self.assertIn('WHERE status=\'completed\' AND result_json IS NOT NULL', API)
+        self.assertIn('api<{items:AcquiredModel[]}>("/hardware/model-acquisitions")', AGENT_WORKSPACES)
+        self.assertIn('Acquired Evo model artifact', AGENT_WORKSPACES)
+        self.assertIn('update("model_file",model.result.destination+"/"+artifactPath)', AGENT_WORKSPACES)
+        self.assertIn('The profile changes only when you explicitly save it', AGENT_WORKSPACES)
+        self.assertIn('model acquisition itself never activates a runtime', AGENT_WORKSPACES)
+
 if __name__ == "__main__":
     unittest.main()
