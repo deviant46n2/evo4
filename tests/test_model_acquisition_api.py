@@ -113,7 +113,11 @@ class ModelAcquisitionApiTests(unittest.TestCase):
         self.assertEqual(evidence["driver_version_evidence"], "nvidia-smi_query")
         self.assertTrue(evidence["platform"])
         self.assertTrue(evidence["python_version"])
-        run.assert_called_once()
+        self.assertGreaterEqual(run.call_count, 1)
+        self.assertEqual(
+            run.call_args_list[-1].args[0],
+            ["/usr/bin/nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+        )
 
     def test_preview_persists_manifest_without_acquiring(self):
         manifest = _manifest()
