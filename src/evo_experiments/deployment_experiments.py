@@ -56,7 +56,7 @@ def _set_moe_offload(arguments, layers):
             index += 1
             continue
         if token in ("--n-cpu-moe", "-ncmoe"):
-            if index + 1 >= len(arguments):
+            if index + 1 >= len(arguments) or arguments[index + 1].startswith("-"):
                 raise ValueError("Profile contains an incomplete runtime option: " + token)
             index += 2
             continue
