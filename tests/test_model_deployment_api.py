@@ -226,7 +226,7 @@ class ModelDeploymentRouterTests(unittest.TestCase):
                 "approval_proposal_id": proposal_id,
                 "status": "running",
             }],
-            "stop": lambda self, runtime_id: stopped.append(runtime_id),
+            "stop": lambda self, runtime_id: (stopped.append(runtime_id) or {"id": runtime_id, "status": "stopped"}),
         })()
 
         build_model_deployment_router(
