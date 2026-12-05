@@ -309,12 +309,16 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
         )[:4000]
         model_file_path = Path(jobs["model_file"])
         expected_model_identity = {
-            "model_file": str(model_file_path),
-            "model_file_name": model_file_path.name,
-            "model_file_stem": model_file_path.stem,
-            "repository": jobs["model_manifest"].get("repository"),
-            "revision": jobs["model_manifest"].get("revision"),
-            "quantization": jobs["model_manifest"].get("quantization"),
+            "identity_evidence": {
+                "model_file": str(model_file_path),
+                "model_file_name": model_file_path.name,
+                "model_file_stem": model_file_path.stem,
+            },
+            "descriptive_metadata": {
+                "repository": jobs["model_manifest"].get("repository"),
+                "revision": jobs["model_manifest"].get("revision"),
+                "quantization": jobs["model_manifest"].get("quantization"),
+            },
             "artifact_sha256": jobs["model_artifacts"][0]["sha256"] if jobs["model_artifacts"] else None,
         }
         payload = {
@@ -545,30 +549,43 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 "runtime_stopped": stopped, "reason": reason,
             }
         expected_identity = payload.get("expected_model_identity") or {}
+        identity_evidence = expected_identity.get("identity_evidence") or {}
+        descriptive_metadata = expected_identity.get("descriptive_metadata") or {}
+        artifact_sha256 = expected_identity.get("artifact_sha256")
+
+        # Build expected candidates ONLY from identity evidence (model file path,
+        # basename, stem). Descriptive metadata (repository, revision, quantization)
+        # is recorded for audit and display but must never independently qualify
+        # a running model as the approved artifact. The server API does not return
+        # content hashes, so artifact_sha256 cannot be compared over HTTP; it is
+        # verified on disk before launch and recorded for reproducibility.
         expected_candidates = set()
-        for key in ("model_file", "model_file_name", "model_file_stem", "repository", "revision", "quantization"):
-            value = expected_identity.get(key)
+        for key in ("model_file", "model_file_name", "model_file_stem"):
+            value = identity_evidence.get(key)
             if isinstance(value, str) and value:
                 expected_candidates.add(value)
-        repository = expected_identity.get("repository")
-        if isinstance(repository, str) and repository:
-            short_name = repository.rsplit("/", 1)[-1]
-            if short_name:
-                expected_candidates.add(short_name)
-        matched_model_id = None
+
+        matched_ids = []
         for reported_id in model_ids:
             if not isinstance(reported_id, str) or not reported_id:
                 continue
             if reported_id in expected_candidates:
-                matched_model_id = reported_id
-                break
-        if matched_model_id is None:
+                matched_ids.append(reported_id)
+
+        if len(matched_ids) != 1:
             stopped = _stop_unverified_runtime(runtime_service, runtime["id"])
-            base_reason = (
-                "The running server reported model identity(s) "
-                + ", ".join(repr(item) for item in model_ids)
-                + " that do not match the expected identity from the approved deployment."
-            )
+            if len(matched_ids) == 0:
+                base_reason = (
+                    "The running server reported model identity(s) "
+                    + ", ".join(repr(item) for item in model_ids)
+                    + " that do not match the expected identity from the approved deployment."
+                )
+            else:
+                base_reason = (
+                    "The running server reported multiple model identity(s) "
+                    + ", ".join(repr(item) for item in matched_ids)
+                    + " matching the expected identity; the match is ambiguous."
+                )
             reason = base_reason + (
                 " The unverified runtime was stopped." if stopped
                 else " Evo could not confirm that the runtime stopped."
@@ -587,8 +604,9 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 "runtime_stopped": stopped, "reason": reason,
                 "reported_model_ids": model_ids,
                 "expected_model_identity": expected_identity,
+                "matched_model_ids": matched_ids,
             }
-        model_id = matched_model_id
+        model_id = matched_ids[0]
         smoke_provider = OpenAICompatibleProvider(base_url, "no-key", model_id, timeout=45)
         try:
             smoke_result = smoke_provider.chat(
@@ -714,6 +732,7 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             "status": "running", "runtime": runtime, "profile_id": profile_id,
             "model_id": model_id, "base_url": base_url, "active_in_chat": True,
             "proposal_id": proposal_id, "smoke_test": smoke_evidence,
+            "matched_model_ids": matched_ids,
         }
 
     @router.get("/api/v1/hardware/model-deployments/active")
