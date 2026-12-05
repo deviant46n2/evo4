@@ -233,6 +233,61 @@ class BackendInstallApprovalInput(BaseModel):
         extra = "forbid"
 
 
+def _install_backend_job(connection, lock, job_id, manifest, manifest_sha256):
+    stage_root = None
+    try:
+        root = _assert_no_symlink_ancestors(manifest["destination_root"])
+        destination = _assert_no_symlink_ancestors(manifest["destination"])
+        root.mkdir(parents=True, exist_ok=True)
+        root = _assert_no_symlink_ancestors(root)
+        usage = shutil.disk_usage(root)
+        expanded_budget = min(MAX_EXTRACTED_BYTES, max(manifest["size_bytes"] * 3, manifest["size_bytes"] + 2 * 1024 ** 3))
+        required_space = manifest["size_bytes"] + expanded_budget + 1024 ** 3
+        if usage.free < required_space:
+            raise ValueError("Insufficient free disk space for the archive, extraction, and safety reserve")
+        if destination.exists():
+            raise ValueError("Versioned backend destination already exists; existing installations are never overwritten")
+        stage_root = Path(tempfile.mkdtemp(prefix=".backend-install-", dir=root))
+        archive = stage_root / "backend-asset"
+        archive_digest = _download(manifest["download_url"], archive, manifest["size_bytes"])
+        publisher_digest = manifest.get("publisher_digest")
+        if publisher_digest:
+            expected = publisher_digest.removeprefix("sha256:").lower()
+            if expected != archive_digest:
+                raise ValueError("Downloaded backend archive does not match the publisher SHA-256 digest")
+        payload = stage_root / "payload"
+        binary_relative, extracted_bytes, member_count = _extract_archive(archive, payload)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.exists():
+            raise ValueError("Versioned backend destination appeared during installation")
+        os.replace(payload, destination)
+        result = {
+            "status":"installed_and_integrity_checked","repository":manifest["repository"],
+            "tag":manifest["tag"],"asset_name":manifest["asset_name"],
+            "archive_sha256":archive_digest,"publisher_digest":publisher_digest,
+            "integrity_mode":manifest["integrity_mode"],"destination":str(destination),
+            "executable_path":str(destination / binary_relative),
+            "extracted_bytes":extracted_bytes,"archive_members":member_count,
+            "binary_executed":False,"runtime_activated":False,
+            "runtime_profiles_modified":False,"existing_backends_modified":False,
+        }
+        with lock:
+            connection.execute(
+                "UPDATE backend_install_jobs SET status='completed',updated_at=?,result_json=?,error=NULL WHERE id=?",
+                (_now(),json.dumps(result,sort_keys=True),job_id),
+            )
+            connection.commit()
+    except Exception as exc:
+        with lock:
+            connection.execute(
+                "UPDATE backend_install_jobs SET status='failed',updated_at=?,error=? WHERE id=?",
+                (_now(),str(exc)[:1000],job_id),
+            )
+            connection.commit()
+    finally:
+        if stage_root is not None:
+            shutil.rmtree(stage_root, ignore_errors=True)
+
 def build_backend_install_router(connection, lock):
     router = APIRouter()
     initialize_backend_install_store(connection, lock)
