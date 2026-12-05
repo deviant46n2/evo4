@@ -2,6 +2,7 @@ import json
 import os
 import sqlite3
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -9,7 +10,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 from evo_core.backend_capability_api import (
-    _capabilities, build_backend_capability_router, probe_backend_installation,
+    _capabilities, _run_probe, build_backend_capability_router, probe_backend_installation,
 )
 
 
@@ -22,6 +23,42 @@ class BackendCapabilityProbeTests(unittest.TestCase):
         )
         self.assertTrue(all(found.values()))
         self.assertFalse(_capabilities("unrelated help text")["cpu_moe_all"])
+
+    @unittest.skipUnless(os.name == "posix" and hasattr(os, "fork") and Path("/proc").is_dir(),
+                         "process-group probe containment test requires Linux")
+    def test_probe_timeout_kills_descendant_processes(self):
+        with tempfile.TemporaryDirectory() as root:
+            work = Path(root)
+            executable = work / "forking-backend"
+            executable.write_text(
+                "#!/usr/bin/env python3\\n"
+                "import os, time\\n"
+                "pid = os.fork()\\n"
+                "if pid == 0:\\n"
+                "    open(os.path.join(os.environ['HOME'], 'child.pid'), 'w').write(str(os.getpid()))\\n"
+                "    time.sleep(30)\\n"
+                "else:\\n"
+                "    time.sleep(30)\\n",
+                encoding="utf-8",
+            )
+            executable.chmod(0o755)
+            with patch("evo_core.backend_capability_api._TIMEOUT_SECONDS", 0.2):
+                result = _run_probe(executable, ["--version"], work)
+            self.assertEqual(result["status"], "timeout")
+            child_pid_file = work / "child.pid"
+            self.assertTrue(child_pid_file.exists())
+            child_pid = int(child_pid_file.read_text(encoding="utf-8"))
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline:
+                try:
+                    state = Path(f"/proc/{child_pid}/stat").read_text(encoding="utf-8").split()[2]
+                except (FileNotFoundError, ProcessLookupError):
+                    break
+                if state == "Z":
+                    break
+                time.sleep(0.02)
+            else:
+                self.fail("backend probe left a descendant process running after timeout")
 
     def test_probe_requires_approval_and_records_verified_evidence(self):
         with tempfile.TemporaryDirectory() as root:
