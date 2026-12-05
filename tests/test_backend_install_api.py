@@ -16,6 +16,7 @@ from evo_core.backend_install_api import (
     _extract_archive, _safe_component, _install_backend_job,
     initialize_backend_install_store, build_backend_install_router,
     BackendInstallApprovalInput, _write_promotion_marker,
+    _BACKEND_CANCEL_EVENTS, _BACKEND_CANCEL_LOCK,
 
 )
 
@@ -151,6 +152,8 @@ class BackendInstallWorkerTests(unittest.TestCase):
         self.assertTrue(executor.args[5].is_set())
         self.assertTrue(cancelled["cancel_requested"])
         self.assertEqual(cancelled["current_stage"], "queued")
+        with _BACKEND_CANCEL_LOCK:
+            _BACKEND_CANCEL_EVENTS.pop("job-2", None)
 
     def test_worker_records_completed_install_without_executing_backend(self):
         def fake_extract(_archive, destination, *, cancelled=None):
