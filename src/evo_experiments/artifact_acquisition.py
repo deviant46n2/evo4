@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path, PurePosixPath
 import re
 import urllib.parse
@@ -112,6 +113,12 @@ def build_acquisition_manifest(report, *, quantization="Q4_K_M",
         # Discovery currently cannot establish completeness; require a future
         # explicit evidence contract rather than trusting a caller assertion.
         raise AcquisitionError("Unexpected discovery completeness state")
+    if quant_set.get("disk_assessment") != "disk_candidate":
+        raise AcquisitionError("Destination disk assessment is not a safe acquisition candidate")
+    disk_reserve_bytes = quant_set.get("disk_reserve_bytes")
+    if (isinstance(disk_reserve_bytes, bool) or not isinstance(disk_reserve_bytes, int)
+            or disk_reserve_bytes < 0):
+        raise AcquisitionError("Destination disk reserve is missing or invalid")
 
     artifacts_by_path = {}
     for item in repos[0].get("artifacts", []):
@@ -169,6 +176,7 @@ def build_acquisition_manifest(report, *, quantization="Q4_K_M",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "artifact_count": len(artifacts),
         "total_size_bytes": total_size,
+        "disk_reserve_bytes": disk_reserve_bytes,
         "completeness": (
             "numbered_shard_sequence_verified" if len(artifacts) > 1
             or _SHARD.search(artifacts[0]["path"])
@@ -191,6 +199,10 @@ def validate_manifest(manifest):
     revision = manifest.get("revision")
     if not isinstance(revision, str) or not _REVISION.fullmatch(revision):
         raise AcquisitionError("Manifest revision is not pinned")
+    disk_reserve_bytes = manifest.get("disk_reserve_bytes")
+    if (isinstance(disk_reserve_bytes, bool) or not isinstance(disk_reserve_bytes, int)
+            or disk_reserve_bytes < 0):
+        raise AcquisitionError("Manifest disk reserve is missing or invalid")
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, list) or not artifacts or len(artifacts) > MAX_ARTIFACTS:
         raise AcquisitionError("Manifest artifact list is empty or exceeds the limit")
@@ -385,6 +397,36 @@ def acquire_artifact_manifest(manifest, destination, *, approved=False,
     destination_path.mkdir(parents=True, exist_ok=True)
     staging_parent.mkdir(exist_ok=True)
     staging.mkdir(exist_ok=True)
+
+    # Account for verified staged files and resumable partials, then preserve
+    # the disk reserve captured in the approved manifest. Recheck at execution
+    # time because free space may have changed since preview creation.
+    remaining_bytes = 0
+    for item in manifest["artifacts"]:
+        target = _contained_path(staging, item["path"])
+        if target.exists():
+            if (target.is_symlink() or target.stat().st_size != item["size_bytes"]
+                    or _hash_file(target) != item["sha256"]):
+                raise AcquisitionError("Existing staged artifact failed integrity verification")
+            continue
+        part = target.with_name(target.name + ".part")
+        if part.is_symlink():
+            raise AcquisitionError("Refusing to resume through a symbolic link")
+        part_size = part.stat().st_size if part.exists() else 0
+        remaining_bytes += (
+            item["size_bytes"] - part_size
+            if 0 <= part_size <= item["size_bytes"] else item["size_bytes"]
+        )
+    try:
+        free_bytes = shutil.disk_usage(destination_path).free
+    except OSError as exc:
+        raise AcquisitionError("Unable to verify free space on the model destination filesystem") from exc
+    required_bytes = remaining_bytes + manifest["disk_reserve_bytes"]
+    if free_bytes < required_bytes:
+        raise AcquisitionError(
+            "Insufficient free disk space for the remaining model artifacts and approved safety reserve"
+        )
+
     downloader = open_url or _default_open
     verified = []
     completed_bytes = 0
