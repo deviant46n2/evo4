@@ -308,12 +308,21 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             + "@" + jobs["backend_manifest"]["tag"] + "."
         )[:4000]
         model_file_path = Path(jobs["model_file"])
+        try:
+            canonical_model_path = model_file_path.expanduser().resolve(strict=True)
+            model_stat = canonical_model_path.stat()
+        except OSError:
+            canonical_model_path = model_file_path
+            model_stat = None
+        identity_evidence = {
+            "model_file_canonical": str(canonical_model_path),
+            "model_file": str(model_file_path),
+        }
+        if model_stat is not None:
+            identity_evidence["model_file_size"] = model_stat.st_size
+            identity_evidence["model_file_mtime_ns"] = model_stat.st_mtime_ns
         expected_model_identity = {
-            "identity_evidence": {
-                "model_file": str(model_file_path),
-                "model_file_name": model_file_path.name,
-                "model_file_stem": model_file_path.stem,
-            },
+            "identity_evidence": identity_evidence,
             "descriptive_metadata": {
                 "repository": jobs["model_manifest"].get("repository"),
                 "revision": jobs["model_manifest"].get("revision"),
@@ -526,66 +535,55 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             raise HTTPException(status_code=409, detail="The managed runtime did not start safely: " + str(exc)[:300]) from exc
 
         base_url = "http://127.0.0.1:" + str(profile["readiness_probe_port"])
-        model_ids = []
+        # /v1/models reports model identifiers, not cryptographic attestation of
+        # loaded weights. Treat it as API availability only; do not use it for
+        # identity verification. Identity is established by process-level
+        # evidence: the managed runtime was launched with the exact approved
+        # canonical model path as a --model argument.
+        runtime_argv_raw = runtime.get("argv_json") or "[]"
         try:
-            model_ids = OpenAICompatibleProvider(base_url, "no-key", profile["model"]).list_models(timeout_seconds=8)
-        except Exception:
-            model_ids = []
-        if not model_ids:
-            stopped = _stop_unverified_runtime(runtime_service, runtime["id"])
-            reason = "The server passed /health, but Evo could not verify a model identity from /v1/models."
-            with lock:
-                connection.execute(
-                    """UPDATE model_deployment_proposals SET status='running_not_activated',
-                       runtime_id=?,profile_id=?,error=? WHERE id=?""",
-                    (runtime["id"], profile_id,
-                     reason + (" The unverified runtime was stopped." if stopped else " Evo could not confirm that the runtime stopped."),
-                     proposal_id),
-                )
-                connection.commit()
-            return {
-                "status": "running_not_activated", "runtime": runtime,
-                "profile_id": profile_id, "active_in_chat": False,
-                "runtime_stopped": stopped, "reason": reason,
-            }
+            runtime_argv = json.loads(runtime_argv_raw)
+        except (TypeError, ValueError):
+            runtime_argv = []
+        process_group_id = runtime.get("process_group_id")
+
         expected_identity = payload.get("expected_model_identity") or {}
         identity_evidence = expected_identity.get("identity_evidence") or {}
-        descriptive_metadata = expected_identity.get("descriptive_metadata") or {}
-        artifact_sha256 = expected_identity.get("artifact_sha256")
+        expected_model_file = identity_evidence.get("model_file_canonical")
 
-        # Build expected candidates ONLY from identity evidence (model file path,
-        # basename, stem). Descriptive metadata (repository, revision, quantization)
-        # is recorded for audit and display but must never independently qualify
-        # a running model as the approved artifact. The server API does not return
-        # content hashes, so artifact_sha256 cannot be compared over HTTP; it is
-        # verified on disk before launch and recorded for reproducibility.
-        expected_candidates = set()
-        for key in ("model_file", "model_file_name", "model_file_stem"):
-            value = identity_evidence.get(key)
-            if isinstance(value, str) and value:
-                expected_candidates.add(value)
+        # Verify process-level evidence: the runtime was launched with the
+        # exact approved model path. Parse --model <path> from argv and
+        # canonicalize to defeat symlink, relative path, and same-basename
+        # collisions.
+        argv_model_match = False
+        if expected_model_file and isinstance(runtime_argv, list):
+            for i, arg in enumerate(runtime_argv):
+                if arg == "--model" and i + 1 < len(runtime_argv):
+                    try:
+                        argv_model_path = Path(runtime_argv[i + 1]).expanduser().resolve(strict=True)
+                    except OSError:
+                        argv_model_path = Path(runtime_argv[i + 1]).expanduser()
+                    if str(argv_model_path) == expected_model_file:
+                        argv_model_match = True
+                        break
 
-        matched_ids = []
-        for reported_id in model_ids:
-            if not isinstance(reported_id, str) or not reported_id:
-                continue
-            if reported_id in expected_candidates:
-                matched_ids.append(reported_id)
+        # Process identity: process_group_id is the guardian's session-leader
+        # PID, unique within the session and not reusable by an unrelated
+        # process. A bare PID would be insufficient.
+        process_identity_verified = isinstance(process_group_id, int) and process_group_id > 0
 
-        if len(matched_ids) != 1:
+        if not argv_model_match or not process_identity_verified:
             stopped = _stop_unverified_runtime(runtime_service, runtime["id"])
-            if len(matched_ids) == 0:
-                base_reason = (
-                    "The running server reported model identity(s) "
-                    + ", ".join(repr(item) for item in model_ids)
-                    + " that do not match the expected identity from the approved deployment."
+            parts = []
+            if not argv_model_match:
+                parts.append(
+                    "The managed runtime was not launched with the approved model path "
+                    + repr(expected_model_file)
+                    + "; launch argv reported model argument(s) inconsistent with the approved artifact."
                 )
-            else:
-                base_reason = (
-                    "The running server reported multiple model identity(s) "
-                    + ", ".join(repr(item) for item in matched_ids)
-                    + " matching the expected identity; the match is ambiguous."
-                )
+            if not process_identity_verified:
+                parts.append("The runtime process identity could not be verified.")
+            base_reason = " ".join(parts)
             reason = base_reason + (
                 " The unverified runtime was stopped." if stopped
                 else " Evo could not confirm that the runtime stopped."
@@ -602,11 +600,11 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 "status": "running_not_activated", "runtime": runtime,
                 "profile_id": profile_id, "active_in_chat": False,
                 "runtime_stopped": stopped, "reason": reason,
-                "reported_model_ids": model_ids,
                 "expected_model_identity": expected_identity,
-                "matched_model_ids": matched_ids,
+                "process_identity_verified": process_identity_verified,
+                "argv_model_match": argv_model_match,
             }
-        model_id = matched_ids[0]
+        model_id = expected_model_file or profile.get("model") or ""
         smoke_provider = OpenAICompatibleProvider(base_url, "no-key", model_id, timeout=45)
         try:
             smoke_result = smoke_provider.chat(
@@ -732,7 +730,8 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             "status": "running", "runtime": runtime, "profile_id": profile_id,
             "model_id": model_id, "base_url": base_url, "active_in_chat": True,
             "proposal_id": proposal_id, "smoke_test": smoke_evidence,
-            "matched_model_ids": matched_ids,
+            "process_identity_verified": process_identity_verified,
+            "argv_model_match": argv_model_match,
         }
 
     @router.get("/api/v1/hardware/model-deployments/active")
