@@ -2219,7 +2219,9 @@ function ModelAcquisitionPanel() {
   const safeVariants=variants.filter(item=>item.disk_assessment==="disk_candidate");
   const selectedVariant=safeVariants.find(item=>item.quantization===quantization);
   const selectedModel=catalog?.models.find(item=>item.repository===selectedRepository);
-  const deploymentLocked=busy||fitBusy||launchBusy||job?.status==="acquiring"||backendJob?.status==="installing"||
+  const deploymentLocked=busy||fitBusy||launchBusy||
+    (deploymentApproved.current&&!launchResult&&!fitError&&fitPreview?.status!=="blocked")||
+    job?.status==="acquiring"||backendJob?.status==="installing"||
     (!!job&&job.status==="completed"&&!!backendJob&&backendJob.status==="completed"&&backendProbe?.status!=="verified"&&!backendProbeError);
 
   const searchModels=useCallback(async(query=search)=>{
