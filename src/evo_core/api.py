@@ -56,6 +56,7 @@ from evo_experiments.db import ResultsDB
 from evo_experiments.intelligence import assess_workload, discover_runtimes, estimate_runtime, initialize_profiles, list_profiles, save_profile
 from evo_experiments.gguf import inspect_gguf
 from evo_experiments.model_discovery import build_discovery_report
+from evo_experiments.deployment_planner import build_deployment_plan
 from evo_experiments.scheduler import initialize_scheduler, create_job, list_jobs, list_decision_history, dispatch_jobs, start_job, finish_job, cancel_job
 from evo_experiments.execution import initialize_execution, register_execution, list_executions, run_execution, recover_interrupted_executions, list_interrupted_execution_reconciliation
 from evo_experiments.execution import save_execution_measurements
@@ -933,6 +934,22 @@ def create_app(config_path="config.toml", provider_name=None):
             destination_path=destination,
             hardware_sample=sample,
         )
+
+    @app.get("/api/v1/hardware/model-deployment-plan")
+    def hardware_model_deployment_plan(
+        destination: str = "/mnt/evo-ssd/evo/models",
+        quantization: str = "Q4_K_M",
+    ):
+        """Return a conservative, evidence-graded deployment proposal."""
+        try:
+            sample = sample_nvidia_smi()
+        except Exception:
+            sample = {}
+        report = build_discovery_report(
+            destination_path=destination,
+            hardware_sample=sample,
+        )
+        return build_deployment_plan(report, target_quantization=quantization)
 
     @app.get("/api/v1/hardware/current")
     def hardware_current():
