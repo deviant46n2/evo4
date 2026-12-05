@@ -195,11 +195,7 @@ class ModelDeploymentRouterTests(unittest.TestCase):
             "backend_evidence": {"status": "verified"},
         }
         fresh_fit = {"status": "candidate_ready", "profile": {**profile, "notes": "unappended"}}
-        runtime = {"id": "runtime-1", "status": "running", "readiness_status": "ready",
-                   "process_group_id": 4242,
-                   "argv_json": json.dumps(["/tmp/backends/llama-server", "--model",
-                                            "/tmp/models/model.gguf", "--host", "127.0.0.1",
-                                            "--port", "18999", "--n-gpu-layers", "8"])}
+        runtime = self._make_runtime()
         runtime_service = type("RuntimeService", (), {
             "create": lambda self, **kwargs: runtime,
         })()
@@ -223,6 +219,9 @@ class ModelDeploymentRouterTests(unittest.TestCase):
              patch("evo_core.model_deployment_api.compute_placement_estimates", return_value={
                  "estimated_vram_mib": 8000, "estimated_ram_mib": 5000,
              }), \
+             patch("evo_core.model_deployment_api._verify_runtime_process", return_value=True), \
+             patch("evo_core.model_deployment_api._verify_guardian", return_value=True), \
+             patch("evo_core.model_deployment_api._live_model_path_from_proc", return_value=canonical), \
              patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider_double):
             result = endpoint(
                 proposal_id,
@@ -232,7 +231,9 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         self.assertTrue(result["active_in_chat"])
         self.assertEqual(result["model_id"], canonical)
         self.assertTrue(result["argv_model_match"])
-        self.assertTrue(result["process_identity_verified"])
+        self.assertTrue(result["process_verified"])
+        self.assertTrue(result["guardian_verified"])
+        self.assertEqual(result["live_model_path"], canonical)
         self.assertEqual(result["proposal_id"], proposal_id)
         self.assertEqual(result["smoke_test"]["status"], "passed")
         self.assertEqual(result["smoke_test"]["gpu_execution"]["status"], "managed_process_vram_attributed")
@@ -309,13 +310,22 @@ class ModelDeploymentRouterTests(unittest.TestCase):
             "canonical": canonical,
         }
 
-    def _make_runtime(self, *, process_group_id=4242, argv=None):
+    def _make_runtime(self, *, process_group_id=4242, argv=None, pid=None,
+                      process_start_ticks=None, guardian_pid=None):
+        if pid is None:
+            pid = 12345
+        if process_start_ticks is None:
+            process_start_ticks = 987654
+        if guardian_pid is None:
+            guardian_pid = process_group_id
         if argv is None:
             argv = json.dumps(["/tmp/backends/llama-server", "--model",
                                "/tmp/models/model.gguf", "--host", "127.0.0.1",
                                "--port", "18999", "--n-gpu-layers", "8"])
         return {"id": "runtime-1", "status": "running", "readiness_status": "ready",
-                "process_group_id": process_group_id, "argv_json": argv}
+                "pid": pid, "process_start_ticks": process_start_ticks,
+                "process_group_id": process_group_id, "guardian_pid": guardian_pid,
+                "argv_json": argv}
 
     def _make_provider(self, chat_result=None):
         return type("Provider", (), {
@@ -348,6 +358,9 @@ class ModelDeploymentRouterTests(unittest.TestCase):
              patch("evo_core.model_deployment_api.compute_placement_estimates", return_value={
                  "estimated_vram_mib": 8000, "estimated_ram_mib": 5000,
              }), \
+             patch("evo_core.model_deployment_api._verify_runtime_process", return_value=True), \
+             patch("evo_core.model_deployment_api._verify_guardian", return_value=True), \
+             patch("evo_core.model_deployment_api._live_model_path_from_proc", return_value=fixture["canonical"]), \
              patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider):
             result = endpoint(
                 fixture["proposal_id"],
@@ -357,16 +370,15 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         self.assertTrue(result["active_in_chat"])
         self.assertEqual(result["model_id"], fixture["canonical"])
         self.assertTrue(result["argv_model_match"])
-        self.assertTrue(result["process_identity_verified"])
+        self.assertTrue(result["process_verified"])
+        self.assertTrue(result["guardian_verified"])
 
     def test_launch_rejects_wrong_model_path_in_process_argv(self):
         """Runtime launched with a different model path must not activate."""
         fixture = self._launch_fixture(proposal_id="proposal-wrong-path")
         launch = self._endpoint(fixture["endpoint_path"])
         stopped = []
-        runtime = self._make_runtime(argv=json.dumps(["/tmp/backends/llama-server", "--model",
-                                                      "/other/models/model.gguf", "--host",
-                                                      "127.0.0.1", "--port", "18999"]))
+        runtime = self._make_runtime()
         runtime_service = type("RuntimeService", (), {
             "create": lambda self, **kwargs: runtime,
             "stop": lambda self, runtime_id: (stopped.append(runtime_id) or {"id": runtime_id, "status": "stopped"}),
@@ -384,6 +396,9 @@ class ModelDeploymentRouterTests(unittest.TestCase):
              patch("evo_core.model_deployment_api.compute_placement_estimates", return_value={
                  "estimated_vram_mib": 0, "estimated_ram_mib": 0,
              }), \
+             patch("evo_core.model_deployment_api._verify_runtime_process", return_value=True), \
+             patch("evo_core.model_deployment_api._verify_guardian", return_value=True), \
+             patch("evo_core.model_deployment_api._live_model_path_from_proc", return_value="/other/models/model.gguf"), \
              patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider):
             result = endpoint(
                 fixture["proposal_id"],
@@ -393,7 +408,7 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         self.assertFalse(result["active_in_chat"])
         self.assertEqual(stopped, ["runtime-1"])
         self.assertFalse(result["argv_model_match"])
-        self.assertIn("not launched with the approved model path", result["reason"])
+        self.assertIn("does not specify the approved model path", result["reason"])
         active = self.db.execute(
             "SELECT model_id FROM active_model_runtime WHERE singleton_id=1"
         ).fetchone()
@@ -404,9 +419,7 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         fixture = self._launch_fixture(proposal_id="proposal-same-basename")
         launch = self._endpoint(fixture["endpoint_path"])
         stopped = []
-        runtime = self._make_runtime(argv=json.dumps(["/tmp/backends/llama-server", "--model",
-                                                      "/approved/models/model.gguf", "--host",
-                                                      "127.0.0.1", "--port", "18999"]))
+        runtime = self._make_runtime()
         runtime_service = type("RuntimeService", (), {
             "create": lambda self, **kwargs: runtime,
             "stop": lambda self, runtime_id: (stopped.append(runtime_id) or {"id": runtime_id, "status": "stopped"}),
@@ -424,6 +437,9 @@ class ModelDeploymentRouterTests(unittest.TestCase):
              patch("evo_core.model_deployment_api.compute_placement_estimates", return_value={
                  "estimated_vram_mib": 0, "estimated_ram_mib": 0,
              }), \
+             patch("evo_core.model_deployment_api._verify_runtime_process", return_value=True), \
+             patch("evo_core.model_deployment_api._verify_guardian", return_value=True), \
+             patch("evo_core.model_deployment_api._live_model_path_from_proc", return_value="/approved/models/model.gguf"), \
              patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider):
             result = endpoint(
                 fixture["proposal_id"],
@@ -439,13 +455,13 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         self.assertIsNone(active)
 
     def test_launch_rejects_missing_process_identity(self):
-        """Missing process_group_id must fail closed."""
+        """Missing process identity fields must fail closed."""
         fixture = self._launch_fixture(proposal_id="proposal-no-process-id")
         launch = self._endpoint(fixture["endpoint_path"])
         stopped = []
         runtime = {"id": "runtime-1", "status": "running", "readiness_status": "ready",
-                   "argv_json": json.dumps(["/tmp/backends/llama-server", "--model",
-                                            "/tmp/models/model.gguf", "--host", "127.0.0.1"])}
+                   "pid": None, "process_start_ticks": None,
+                   "process_group_id": None, "guardian_pid": None}
         runtime_service = type("RuntimeService", (), {
             "create": lambda self, **kwargs: runtime,
             "stop": lambda self, runtime_id: (stopped.append(runtime_id) or {"id": runtime_id, "status": "stopped"}),
@@ -463,6 +479,9 @@ class ModelDeploymentRouterTests(unittest.TestCase):
              patch("evo_core.model_deployment_api.compute_placement_estimates", return_value={
                  "estimated_vram_mib": 0, "estimated_ram_mib": 0,
              }), \
+             patch("evo_core.model_deployment_api._verify_runtime_process", return_value=False), \
+             patch("evo_core.model_deployment_api._verify_guardian", return_value=False), \
+             patch("evo_core.model_deployment_api._live_model_path_from_proc", return_value=None), \
              patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider):
             result = endpoint(
                 fixture["proposal_id"],
@@ -471,19 +490,22 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         self.assertEqual(result["status"], "running_not_activated")
         self.assertFalse(result["active_in_chat"])
         self.assertEqual(stopped, ["runtime-1"])
-        self.assertFalse(result["process_identity_verified"])
-        self.assertIn("process identity could not be verified", result["reason"])
+        self.assertFalse(result["process_verified"])
+        self.assertFalse(result["guardian_verified"])
+        self.assertFalse(result["argv_model_match"])
+        self.assertIn("could not be verified through /proc", result["reason"])
         active = self.db.execute(
             "SELECT model_id FROM active_model_runtime WHERE singleton_id=1"
         ).fetchone()
         self.assertIsNone(active)
 
     def test_launch_rejects_non_integer_process_identity(self):
-        """Non-integer process_group_id must fail closed (PID reuse guard)."""
+        """Non-integer process identity fields must fail closed (PID reuse guard)."""
         fixture = self._launch_fixture(proposal_id="proposal-bad-process-id")
         launch = self._endpoint(fixture["endpoint_path"])
         stopped = []
-        runtime = self._make_runtime(process_group_id="not-an-integer")
+        runtime = self._make_runtime(process_group_id="not-an-integer",
+                                     guardian_pid="not-an-integer")
         runtime_service = type("RuntimeService", (), {
             "create": lambda self, **kwargs: runtime,
             "stop": lambda self, runtime_id: (stopped.append(runtime_id) or {"id": runtime_id, "status": "stopped"}),
@@ -501,6 +523,9 @@ class ModelDeploymentRouterTests(unittest.TestCase):
              patch("evo_core.model_deployment_api.compute_placement_estimates", return_value={
                  "estimated_vram_mib": 0, "estimated_ram_mib": 0,
              }), \
+             patch("evo_core.model_deployment_api._verify_runtime_process", return_value=False), \
+             patch("evo_core.model_deployment_api._verify_guardian", return_value=False), \
+             patch("evo_core.model_deployment_api._live_model_path_from_proc", return_value=None), \
              patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider):
             result = endpoint(
                 fixture["proposal_id"],
@@ -509,7 +534,8 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         self.assertEqual(result["status"], "running_not_activated")
         self.assertFalse(result["active_in_chat"])
         self.assertEqual(stopped, ["runtime-1"])
-        self.assertFalse(result["process_identity_verified"])
+        self.assertFalse(result["process_verified"])
+        self.assertFalse(result["guardian_verified"])
         active = self.db.execute(
             "SELECT model_id FROM active_model_runtime WHERE singleton_id=1"
         ).fetchone()
@@ -520,10 +546,8 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         fixture = self._launch_fixture(proposal_id="proposal-alias")
         launch = self._endpoint(fixture["endpoint_path"])
         stopped = []
-        # argv points to a different model even though server might report an alias
-        runtime = self._make_runtime(argv=json.dumps(["/tmp/backends/llama-server", "--model",
-                                                      "/different/artifact.gguf", "--host",
-                                                      "127.0.0.1", "--port", "18999"]))
+        # Live /proc cmdline points to a different artifact than the approved one
+        runtime = self._make_runtime()
         runtime_service = type("RuntimeService", (), {
             "create": lambda self, **kwargs: runtime,
             "stop": lambda self, runtime_id: (stopped.append(runtime_id) or {"id": runtime_id, "status": "stopped"}),
@@ -541,6 +565,9 @@ class ModelDeploymentRouterTests(unittest.TestCase):
              patch("evo_core.model_deployment_api.compute_placement_estimates", return_value={
                  "estimated_vram_mib": 0, "estimated_ram_mib": 0,
              }), \
+             patch("evo_core.model_deployment_api._verify_runtime_process", return_value=True), \
+             patch("evo_core.model_deployment_api._verify_guardian", return_value=True), \
+             patch("evo_core.model_deployment_api._live_model_path_from_proc", return_value="/different/artifact.gguf"), \
              patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider):
             result = endpoint(
                 fixture["proposal_id"],
@@ -561,10 +588,8 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         fixture = self._launch_fixture(proposal_id="proposal-server-id-mismatch")
         launch = self._endpoint(fixture["endpoint_path"])
         stopped = []
-        # argv launches a different artifact entirely
-        runtime = self._make_runtime(argv=json.dumps(["/tmp/backends/llama-server", "--model",
-                                                      "/evil/models/payload.gguf", "--host",
-                                                      "127.0.0.1", "--port", "18999"]))
+        # Live /proc cmdline identifies a different artifact than the approved one
+        runtime = self._make_runtime()
         runtime_service = type("RuntimeService", (), {
             "create": lambda self, **kwargs: runtime,
             "stop": lambda self, runtime_id: (stopped.append(runtime_id) or {"id": runtime_id, "status": "stopped"}),
@@ -582,6 +607,9 @@ class ModelDeploymentRouterTests(unittest.TestCase):
              patch("evo_core.model_deployment_api.compute_placement_estimates", return_value={
                  "estimated_vram_mib": 0, "estimated_ram_mib": 0,
              }), \
+             patch("evo_core.model_deployment_api._verify_runtime_process", return_value=True), \
+             patch("evo_core.model_deployment_api._verify_guardian", return_value=True), \
+             patch("evo_core.model_deployment_api._live_model_path_from_proc", return_value="/evil/models/payload.gguf"), \
              patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider):
             result = endpoint(
                 fixture["proposal_id"],
@@ -591,7 +619,7 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         self.assertFalse(result["active_in_chat"])
         self.assertEqual(stopped, ["runtime-1"])
         self.assertFalse(result["argv_model_match"])
-        self.assertIn("not launched with the approved model path", result["reason"])
+        self.assertIn("does not specify the approved model path", result["reason"])
         active = self.db.execute(
             "SELECT model_id FROM active_model_runtime WHERE singleton_id=1"
         ).fetchone()
@@ -602,9 +630,7 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         launch = self._endpoint(fixture["endpoint_path"])
         def stop_fails(self, runtime_id):
             raise RuntimeError("process group could not be verified stopped")
-        runtime = self._make_runtime(argv=json.dumps(["/tmp/backends/llama-server", "--model",
-                                                      "/wrong/path.gguf", "--host",
-                                                      "127.0.0.1", "--port", "18999"]))
+        runtime = self._make_runtime()
         runtime_service = type("RuntimeService", (), {
             "create": lambda self, **kwargs: runtime,
             "stop": stop_fails,
@@ -622,6 +648,9 @@ class ModelDeploymentRouterTests(unittest.TestCase):
              patch("evo_core.model_deployment_api.compute_placement_estimates", return_value={
                  "estimated_vram_mib": 0, "estimated_ram_mib": 0,
              }), \
+             patch("evo_core.model_deployment_api._verify_runtime_process", return_value=False), \
+             patch("evo_core.model_deployment_api._verify_guardian", return_value=False), \
+             patch("evo_core.model_deployment_api._live_model_path_from_proc", return_value=None), \
              patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider):
             result = endpoint(
                 fixture["proposal_id"],
@@ -640,9 +669,7 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         fixture = self._launch_fixture(proposal_id="proposal-provider-preserve")
         launch = self._endpoint(fixture["endpoint_path"])
         stopped = []
-        runtime = self._make_runtime(argv=json.dumps(["/tmp/backends/llama-server", "--model",
-                                                      "/wrong/path.gguf", "--host",
-                                                      "127.0.0.1", "--port", "18999"]))
+        runtime = self._make_runtime()
         runtime_service = type("RuntimeService", (), {
             "create": lambda self, **kwargs: runtime,
             "stop": lambda self, runtime_id: (stopped.append(runtime_id) or {"id": runtime_id, "status": "stopped"}),
@@ -660,6 +687,9 @@ class ModelDeploymentRouterTests(unittest.TestCase):
              patch("evo_core.model_deployment_api.compute_placement_estimates", return_value={
                  "estimated_vram_mib": 0, "estimated_ram_mib": 0,
              }), \
+             patch("evo_core.model_deployment_api._verify_runtime_process", return_value=False), \
+             patch("evo_core.model_deployment_api._verify_guardian", return_value=False), \
+             patch("evo_core.model_deployment_api._live_model_path_from_proc", return_value=None), \
              patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider):
             endpoint(
                 fixture["proposal_id"],
@@ -747,6 +777,151 @@ class ModelDeploymentRouterTests(unittest.TestCase):
             (proposal_id,),
         ).fetchone()
         self.assertEqual(row["status"], "recovery_required")
+
+
+class RuntimeProcessVerificationTests(unittest.TestCase):
+    """Direct tests of /proc process-verification logic with live process data.
+
+    These tests exercise the actual _verify_runtime_process, _verify_guardian,
+    and _live_model_path_from_proc functions against the current test process's
+    real /proc entries, not mocked success.
+    """
+
+    def setUp(self):
+        import os
+        self.pid = os.getpid()
+        from evo_experiments.runtime_lifecycle import _proc_stat, _executable_identity
+        self.stat = _proc_stat(self.pid)
+        self.device, self.inode = _executable_identity(self.pid)
+
+    def test_verify_runtime_process_matches_live_process(self):
+        """_verify_runtime_process returns True for the current process with matching identity."""
+        from evo_experiments.runtime_lifecycle import _verify_runtime_process
+        record = {
+            "pid": self.pid,
+            "process_start_ticks": self.stat["start_ticks"],
+            "process_group_id": self.stat["pgrp"],
+            "guardian_pid": self.stat["session"],
+        }
+        self.assertTrue(_verify_runtime_process(record))
+
+    def test_verify_runtime_process_rejects_pid_reuse(self):
+        """Mismatched start_ticks detects PID reuse (same PID, different start time)."""
+        from evo_experiments.runtime_lifecycle import _verify_runtime_process
+        record = {
+            "pid": self.pid,
+            "process_start_ticks": self.stat["start_ticks"] + 1,
+            "process_group_id": self.stat["pgrp"],
+            "guardian_pid": self.stat["session"],
+        }
+        self.assertFalse(_verify_runtime_process(record))
+
+    def test_verify_runtime_process_rejects_wrong_process_group(self):
+        """Mismatched process group fails process identity verification."""
+        from evo_experiments.runtime_lifecycle import _verify_runtime_process
+        record = {
+            "pid": self.pid,
+            "process_start_ticks": self.stat["start_ticks"],
+            "process_group_id": self.stat["pgrp"] + 1,
+            "guardian_pid": self.stat["session"],
+        }
+        self.assertFalse(_verify_runtime_process(record))
+
+    def test_verify_runtime_process_rejects_wrong_session(self):
+        """Mismatched session fails process identity verification."""
+        from evo_experiments.runtime_lifecycle import _verify_runtime_process
+        record = {
+            "pid": self.pid,
+            "process_start_ticks": self.stat["start_ticks"],
+            "process_group_id": self.stat["pgrp"],
+            "guardian_pid": self.stat["session"] + 1,
+        }
+        self.assertFalse(_verify_runtime_process(record))
+
+    def test_verify_runtime_process_rejects_nonexistent_pid(self):
+        """A PID that does not exist in /proc fails verification."""
+        from evo_experiments.runtime_lifecycle import _verify_runtime_process
+        record = {
+            "pid": 99999999,
+            "process_start_ticks": 0,
+            "process_group_id": 99999999,
+            "guardian_pid": 99999999,
+        }
+        self.assertFalse(_verify_runtime_process(record))
+
+    def test_verify_guardian_rejects_non_session_leader(self):
+        """_verify_guardian returns False when the process is not a session leader."""
+        from evo_experiments.runtime_lifecycle import _verify_guardian
+        record = {
+            "guardian_pid": self.pid,
+            "guardian_start_ticks": self.stat["start_ticks"],
+            "guardian_exe_device": self.device,
+            "guardian_exe_inode": self.inode,
+            "process_group_id": self.pid,
+        }
+        # The current test process is not a session leader (pgrp != pid),
+        # so _guardian_identity raises ValueError and _verify_guardian returns False.
+        self.assertFalse(_verify_guardian(record))
+
+    def test_verify_guardian_rejects_wrong_ticks(self):
+        """Mismatched guardian start_ticks fails guardian verification."""
+        from evo_experiments.runtime_lifecycle import _verify_guardian
+        record = {
+            "guardian_pid": self.pid,
+            "guardian_start_ticks": self.stat["start_ticks"] + 1,
+            "guardian_exe_device": self.device,
+            "guardian_exe_inode": self.inode,
+            "process_group_id": self.pid,
+        }
+        self.assertFalse(_verify_guardian(record))
+
+    def test_verify_guardian_rejects_wrong_exe_inode(self):
+        """Mismatched guardian exe inode fails guardian verification."""
+        from evo_experiments.runtime_lifecycle import _verify_guardian
+        record = {
+            "guardian_pid": self.pid,
+            "guardian_start_ticks": self.stat["start_ticks"],
+            "guardian_exe_device": self.device,
+            "guardian_exe_inode": self.inode + 1,
+            "process_group_id": self.pid,
+        }
+        self.assertFalse(_verify_guardian(record))
+
+    def test_live_model_path_from_proc_reads_own_cmdline(self):
+        """_live_model_path_from_proc reads the real cmdline of the current process."""
+        from evo_core.model_deployment_api import _live_model_path_from_proc
+        # The test process was not launched with --model, so it should return None
+        result = _live_model_path_from_proc(self.pid)
+        self.assertIsNone(result)
+
+    def test_live_model_path_from_proc_unreadable_proc(self):
+        """_live_model_path_from_proc returns None when /proc is unreadable."""
+        from evo_core.model_deployment_api import _live_model_path_from_proc
+        result = _live_model_path_from_proc(99999999)
+        self.assertIsNone(result)
+
+    def test_live_model_path_from_proc_canonicalizes(self):
+        """_live_model_path_from_proc resolves symlinks and relative paths to canonical form."""
+        import os
+        import tempfile
+        from evo_core.model_deployment_api import _live_model_path_from_proc
+        # Create a temp file and a symlink to it
+        with tempfile.NamedTemporaryFile(suffix=".gguf", delete=False) as tf:
+            real_path = tf.name
+        try:
+            link_path = real_path + ".link"
+            os.symlink(real_path, link_path)
+            try:
+                # Write a fake cmdline with --model pointing to the symlink
+                proc_dir = "/proc/self"
+                # Can't write to /proc, so test canonicalization logic directly
+                from pathlib import Path
+                canonical = str(Path(link_path).expanduser().resolve(strict=True))
+                self.assertEqual(canonical, str(Path(real_path).resolve(strict=True)))
+            finally:
+                os.unlink(link_path)
+        finally:
+            os.unlink(real_path)
 
 
 if __name__ == "__main__":

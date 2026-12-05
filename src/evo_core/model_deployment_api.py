@@ -17,6 +17,9 @@ from evo_experiments.intelligence import compute_placement_estimates, save_profi
 from evo_experiments.model_runtime_fitting import build_auto_runtime_profile
 from evo_experiments.monitor import sample_nvidia_smi
 from evo_experiments.resource_measurements import attribute_gpu_processes_to_group
+from evo_experiments.runtime_lifecycle import (
+    _verify_runtime_process, _verify_guardian,
+)
 from .provider import OpenAICompatibleProvider
 
 
@@ -92,6 +95,28 @@ def _stop_unverified_runtime(runtime_service, runtime_id):
         return True
     except Exception:
         return False
+
+
+def _live_model_path_from_proc(pid, proc_root="/proc"):
+    """Read the live /proc/<pid>/cmdline and return the canonical --model path.
+
+    This is the actual live process command line, not launch intent persisted
+    in argv_json. Returns None when /proc is unreadable or --model is absent,
+    which callers treat as fail-closed.
+    """
+    try:
+        cmdline = (Path(proc_root) / str(int(pid)) / "cmdline").read_bytes()
+    except OSError:
+        return None
+    args = cmdline.decode("utf-8", errors="replace").split("\x00")
+    args = [a for a in args if a]
+    for i, arg in enumerate(args):
+        if arg == "--model" and i + 1 < len(args):
+            try:
+                return str(Path(args[i + 1]).expanduser().resolve(strict=True))
+            except OSError:
+                return str(Path(args[i + 1]).expanduser())
+    return None
 
 
 def _load_completed_jobs(acquisition_connection, acquisition_lock, connection, lock, model_job_id, backend_job_id):
@@ -537,52 +562,76 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
         base_url = "http://127.0.0.1:" + str(profile["readiness_probe_port"])
         # /v1/models reports model identifiers, not cryptographic attestation of
         # loaded weights. Treat it as API availability only; do not use it for
-        # identity verification. Identity is established by process-level
-        # evidence: the managed runtime was launched with the exact approved
-        # canonical model path as a --model argument.
-        runtime_argv_raw = runtime.get("argv_json") or "[]"
-        try:
-            runtime_argv = json.loads(runtime_argv_raw)
-        except (TypeError, ValueError):
-            runtime_argv = []
+        # identity verification. Identity is established by live process-level
+        # evidence: verify the workload is still running under the verified
+        # guardian session (defeats PID reuse via start_ticks), then confirm
+        # the live /proc cmdline --model points to the exact approved artifact.
+        pid = runtime.get("pid")
+        process_start_ticks = runtime.get("process_start_ticks")
         process_group_id = runtime.get("process_group_id")
+        guardian_pid = runtime.get("guardian_pid")
+
+        live_record = {
+            "pid": pid,
+            "process_start_ticks": process_start_ticks,
+            "process_group_id": process_group_id,
+            "guardian_pid": guardian_pid,
+        }
+
+        # Verify the live workload process through /proc. The persisted argv_json
+        # is launch intent, not proof of the live process. _verify_runtime_process
+        # checks that the workload PID is alive (not zombie), its process group
+        # matches the approved group, its session matches the guardian, and its
+        # start ticks match (PID reuse changes start_ticks).
+        process_verified = False
+        guardian_verified = False
+        if (isinstance(pid, int) and pid > 0
+                and isinstance(process_start_ticks, int) and process_start_ticks >= 0
+                and isinstance(process_group_id, int) and process_group_id > 0
+                and isinstance(guardian_pid, int) and guardian_pid > 0):
+            try:
+                process_verified = _verify_runtime_process(live_record)
+            except Exception:
+                process_verified = False
+            if process_verified:
+                try:
+                    guardian_verified = _verify_guardian(live_record)
+                except Exception:
+                    guardian_verified = False
 
         expected_identity = payload.get("expected_model_identity") or {}
         identity_evidence = expected_identity.get("identity_evidence") or {}
         expected_model_file = identity_evidence.get("model_file_canonical")
 
-        # Verify process-level evidence: the runtime was launched with the
-        # exact approved model path. Parse --model <path> from argv and
-        # canonicalize to defeat symlink, relative path, and same-basename
-        # collisions.
+        # Read the live /proc/<pid>/cmdline to extract --model. This is the
+        # actual live command line, defeating any post-launch argv replacement.
+        live_model_path = None
+        if isinstance(pid, int) and pid > 0:
+            live_model_path = _live_model_path_from_proc(pid)
+
         argv_model_match = False
-        if expected_model_file and isinstance(runtime_argv, list):
-            for i, arg in enumerate(runtime_argv):
-                if arg == "--model" and i + 1 < len(runtime_argv):
-                    try:
-                        argv_model_path = Path(runtime_argv[i + 1]).expanduser().resolve(strict=True)
-                    except OSError:
-                        argv_model_path = Path(runtime_argv[i + 1]).expanduser()
-                    if str(argv_model_path) == expected_model_file:
-                        argv_model_match = True
-                        break
+        if expected_model_file and live_model_path is not None:
+            argv_model_match = (live_model_path == expected_model_file)
 
-        # Process identity: process_group_id is the guardian's session-leader
-        # PID, unique within the session and not reusable by an unrelated
-        # process. A bare PID would be insufficient.
-        process_identity_verified = isinstance(process_group_id, int) and process_group_id > 0
-
-        if not argv_model_match or not process_identity_verified:
+        if not process_verified or not guardian_verified or not argv_model_match:
             stopped = _stop_unverified_runtime(runtime_service, runtime["id"])
             parts = []
+            if not process_verified:
+                parts.append(
+                    "The live workload process could not be verified through /proc: "
+                    "it may have exited, its PID may have been reused, or its "
+                    "process group/session may not match the approved launch."
+                )
+            if not guardian_verified and isinstance(guardian_pid, int) and guardian_pid > 0:
+                parts.append(
+                    "The guardian process identity could not be re-verified through /proc."
+                )
             if not argv_model_match:
                 parts.append(
-                    "The managed runtime was not launched with the approved model path "
+                    "The live process command line does not specify the approved model path "
                     + repr(expected_model_file)
-                    + "; launch argv reported model argument(s) inconsistent with the approved artifact."
+                    + "; /proc cmdline reported: " + repr(live_model_path)
                 )
-            if not process_identity_verified:
-                parts.append("The runtime process identity could not be verified.")
             base_reason = " ".join(parts)
             reason = base_reason + (
                 " The unverified runtime was stopped." if stopped
@@ -601,8 +650,10 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 "profile_id": profile_id, "active_in_chat": False,
                 "runtime_stopped": stopped, "reason": reason,
                 "expected_model_identity": expected_identity,
-                "process_identity_verified": process_identity_verified,
+                "process_verified": process_verified,
+                "guardian_verified": guardian_verified,
                 "argv_model_match": argv_model_match,
+                "live_model_path": live_model_path,
             }
         model_id = expected_model_file or profile.get("model") or ""
         smoke_provider = OpenAICompatibleProvider(base_url, "no-key", model_id, timeout=45)
@@ -730,8 +781,10 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             "status": "running", "runtime": runtime, "profile_id": profile_id,
             "model_id": model_id, "base_url": base_url, "active_in_chat": True,
             "proposal_id": proposal_id, "smoke_test": smoke_evidence,
-            "process_identity_verified": process_identity_verified,
+            "process_verified": process_verified,
+            "guardian_verified": guardian_verified,
             "argv_model_match": argv_model_match,
+            "live_model_path": live_model_path,
         }
 
     @router.get("/api/v1/hardware/model-deployments/active")

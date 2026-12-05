@@ -28,6 +28,8 @@ PRIVATE_IMPORT_ALLOWLIST = {
     ("evo_core.coding_agent", "evo_experiments.execution", "_validate_resource_limits"),
     ("evo_core.managed_runtime_api", "evo_experiments.runtime_lifecycle", "_safe_argv"),
     ("evo_core.managed_runtime_api", "evo_experiments.runtime_lifecycle", "_validate_readiness_probe"),
+    ("evo_core.model_deployment_api", "evo_experiments.runtime_lifecycle", "_verify_runtime_process"),
+    ("evo_core.model_deployment_api", "evo_experiments.runtime_lifecycle", "_verify_guardian"),
 }
 
 
