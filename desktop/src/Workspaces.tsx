@@ -2365,6 +2365,8 @@ function ModelAcquisitionPanel() {
     </div>
     {backendJob&&<div className="model-deployment-progress">
       <div className="panel-toolbar"><div><h3>{backendJob.status==="completed"?"Backend installed":backendJob.status==="installing"?"Setting up inference backend":"Backend setup review"}</h3><p>{backendJob.manifest.repository} · {backendJob.manifest.tag}</p></div><span className={"run-status "+backendJob.status}>{backendJob.status.replaceAll("_"," ")}</span></div>
+      <p>{backendJob.manifest.asset_name} · {bytesLabel(backendJob.manifest.size_bytes)} · {backendJob.manifest.integrity_mode}</p>
+      {backendJob.recommendation&&<small>{backendJob.recommendation.reason} · {backendJob.recommendation.build_channel} build</small>}
       <div className="model-deployment-progress-track"><span style={{width:(backendJob.total_bytes>0?Math.min(100,backendJob.progress_bytes/backendJob.total_bytes*100):0)+"%"}}/></div>
       <div className="model-deployment-progress-meta"><strong>{bytesLabel(backendJob.progress_bytes)} / {bytesLabel(backendJob.total_bytes)}</strong><small>{backendJob.current_stage} · {backendJob.manifest.integrity_mode}</small></div>
       {backendJob.error&&<div className="workspace-error" role="alert">{backendJob.error}</div>}
@@ -2377,7 +2379,7 @@ function ModelAcquisitionPanel() {
       <div className="model-deployment-progress-track"><span style={{width:(job.total_bytes>0?Math.min(100,job.progress_bytes/job.total_bytes*100):0)+"%"}}/></div>
       <div className="model-deployment-progress-meta"><strong>{bytesLabel(job.progress_bytes)} / {bytesLabel(job.total_bytes)}</strong><small>{job.manifest.artifact_count} verified artifacts · {job.current_artifact||job.status}</small></div>
       {job.error&&<div className="workspace-error" role="alert">{job.error}</div>}
-      {job.status==="previewed"&&<div className="inline-actions"><button type="button" className="primary-button" disabled={busy} onClick={()=>void approve()}>Approve download</button></div>}
+      {job.status==="previewed"&&<div className="inline-actions"><button type="button" className="primary-button" disabled={busy} onClick={()=>void approve()}>Approve deployment</button></div>}
       {job.status==="acquiring"&&<div className="inline-actions"><button type="button" className="quiet-button danger" disabled={busy||job.cancel_requested} onClick={()=>void cancel()}>Cancel download</button></div>}
       {job.status==="completed"&&backendJob?.status==="completed"&&backendProbe&&<div className="policy-note">Model files are verified and the recommended backend is installed and probed. Automatic memory fitting, runtime configuration, model launch, and a real inference check are the remaining deployment steps; Evo has not claimed the model is ready yet.</div>}
       <details className="workflow-details"><summary>Technical details</summary><p>Destination: <code>{job.destination}</code></p><p>Manifest SHA-256: <code>{job.manifest_sha256}</code></p><div className="process-table"><div className="process-row process-header"><span>Artifact</span><span>Size</span><span>SHA-256</span></div>{job.manifest.artifacts.map(item=><div className="process-row" key={item.path}><strong>{item.path}</strong><span>{bytesLabel(item.size_bytes)}</span><code>{item.sha256.slice(0,16)}…</code></div>)}</div></details>
