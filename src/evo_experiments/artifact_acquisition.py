@@ -11,8 +11,6 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
-import shutil
-import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -232,7 +230,12 @@ def _contained_path(root, relative):
     resolved_parent = target.parent.resolve()
     if resolved_parent != root and root not in resolved_parent.parents:
         raise AcquisitionError("Artifact path escapes the staging directory")
-    if target.exists() and target.is_symlink():
+    current = target.parent
+    while current != root:
+        if current.is_symlink():
+            raise AcquisitionError("Refusing to traverse a symbolic link in staging")
+        current = current.parent
+    if target.is_symlink():
         raise AcquisitionError("Refusing to write through a symbolic link")
     return target
 
@@ -253,7 +256,9 @@ def _download_one(item, staging, *, open_url):
     request = urllib.request.Request(item["url"], headers=headers)
     response = open_url(request)
     try:
-        status = getattr(response, "status", response.getcode())
+        status = getattr(response, "status", None)
+        if status is None:
+            status = response.getcode()
         if offset and status == 206:
             content_range = response.headers.get("Content-Range", "")
             if not content_range.startswith("bytes " + str(offset) + "-"):
@@ -297,12 +302,13 @@ def acquire_artifact_manifest(manifest, destination, *, approved=False,
     digest = manifest["manifest_sha256"]
     if not approved or approved_manifest_sha256 != digest:
         raise AcquisitionError("Explicit approval of this exact manifest is required")
-    requested_destination = str(Path(destination).expanduser().resolve())
+    destination_input = Path(destination).expanduser()
+    if destination_input.is_symlink():
+        raise AcquisitionError("Destination must not be a symbolic link")
+    requested_destination = str(destination_input.resolve())
     if not approved_destination or str(Path(approved_destination).expanduser().resolve()) != requested_destination:
         raise AcquisitionError("Approval does not match the exact destination")
     destination_path = Path(requested_destination)
-    if destination_path.exists() and destination_path.is_symlink():
-        raise AcquisitionError("Destination must not be a symbolic link")
     if destination_path.exists() and not destination_path.is_dir():
         raise AcquisitionError("Destination exists but is not a directory")
     repository_dir = manifest["repository"].replace("/", "--")
