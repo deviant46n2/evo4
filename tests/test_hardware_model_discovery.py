@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from evo_experiments.model_discovery import (
-    assess_artifact, build_discovery_report, fetch_repository_metadata,
+    assess_artifact, assess_artifact_set, build_discovery_report, fetch_repository_metadata,
     inspect_backend_executables, inspect_destination,
 )
 
@@ -26,6 +26,16 @@ class ModelDiscoveryTests(unittest.TestCase):
         self.assertEqual(result["artifacts"][0]["size_bytes"], 36000000000)
         self.assertEqual(result["artifacts"][0]["lfs_sha256"], "sha256:deadbeef")
 
+    def test_lfs_size_is_used_when_top_level_size_is_missing(self):
+        payload = {"sha": "abc", "siblings": [
+            {"rfilename": "model.gguf", "lfs": {"oid": "sha256:abc", "size": 1234}},
+        ]}
+        result = fetch_repository_metadata(
+            "owner/model", request_json=lambda url: (payload, None)
+        )
+        self.assertEqual(result["artifacts"][0]["size_bytes"], 1234)
+        self.assertEqual(result["artifacts"][0]["lfs_size_bytes"], 1234)
+
     def test_rejects_malformed_repository_and_sibling_metadata(self):
         with self.assertRaises(ValueError):
             fetch_repository_metadata("../escape", request_json=lambda url: ({}, None))
@@ -47,6 +57,23 @@ class ModelDiscoveryTests(unittest.TestCase):
             return first, "https://attacker.invalid/metadata"
         with self.assertRaisesRegex(ValueError, "escaped"):
             fetch_repository_metadata("owner/model", request_json=escaped)
+
+    def test_quantization_set_uses_combined_shard_sizes_and_fails_closed(self):
+        artifacts = [
+            {"path": "Qwen4-Q4_K_M-00001-of-00002.gguf", "size_bytes": 60},
+            {"path": "Qwen4-Q4_K_M-00002-of-00002.gguf", "size_bytes": 50},
+        ]
+        result = assess_artifact_set(artifacts, {"free_bytes": 120}, reserve_bytes=20)
+        self.assertEqual(result["quantization"], "Q4_K_M")
+        self.assertEqual(result["shard_count"], 2)
+        self.assertEqual(result["total_size_bytes"], 110)
+        self.assertEqual(result["disk_assessment"], "insufficient_headroom")
+        missing = assess_artifact_set(
+            [artifacts[0], {"path": artifacts[1]["path"], "size_bytes": None}],
+            {"free_bytes": 1000},
+        )
+        self.assertEqual(missing["disk_assessment"], "unknown")
+        self.assertIsNone(missing["total_size_bytes"])
 
     def test_missing_size_stays_unknown(self):
         candidate = assess_artifact({"path": "model.gguf", "size_bytes": None},
@@ -93,6 +120,45 @@ class ModelDiscoveryTests(unittest.TestCase):
         )
         self.assertEqual(report["backends"], [])
         self.assertFalse(report["safety"]["model_launches"])
+
+    def test_non_gguf_model_formats_are_reported_as_unsupported(self):
+        payload = {"sha": "rev1", "siblings": [
+            {"rfilename": "model.safetensors", "size": 1000},
+            {"rfilename": "config.json", "size": 100},
+        ]}
+        report = build_discovery_report(
+            destination_path="/tmp", repositories=("owner/model",),
+            request_json=lambda url: (payload, None), backend_candidates=[],
+        )
+        self.assertEqual(report["candidates"], [])
+        self.assertEqual(len(report["unsupported_model_artifacts"]), 1)
+        self.assertEqual(report["unsupported_model_artifacts"][0]["format"], "safetensors")
+
+    def test_auxiliary_gguf_artifacts_are_excluded_from_model_quantization_sets(self):
+        payload = {"sha": "rev1", "siblings": [
+            {"rfilename": "Qwen4-Q8_0-00001-of-00003.gguf", "size": 100},
+            {"rfilename": "Qwen4-Q8_0-00002-of-00003.gguf", "size": 110},
+            {"rfilename": "Qwen4-Q8_0-00003-of-00003.gguf", "size": 120},
+            {"rfilename": "mmproj-Qwen4-Q8_0.gguf", "size": 30},
+            {"rfilename": "mtp-Qwen4-Q4_0.gguf", "size": 40},
+        ]}
+        with tempfile.TemporaryDirectory() as root:
+            report = build_discovery_report(
+                destination_path=root, repositories=("owner/model",),
+                request_json=lambda url: (payload, None), backend_candidates=[],
+                disk_reserve_bytes=0,
+            )
+        sets = {item["quantization"]: item for item in report["quantization_sets"]}
+        self.assertEqual(sets["Q8_0"]["shard_count"], 3)
+        self.assertEqual(sets["Q8_0"]["total_size_bytes"], 330)
+        self.assertEqual(
+            {item["role"] for item in report["auxiliary_gguf_artifacts"]},
+            {"multimodal_projection", "multi_token_prediction"},
+        )
+        self.assertEqual(len(report["auxiliary_gguf_artifacts"]), 2)
+        roles_by_path = {item["path"]: item["role"] for item in report["candidates"]}
+        self.assertEqual(roles_by_path["mmproj-Qwen4-Q8_0.gguf"], "multimodal_projection")
+        self.assertEqual(roles_by_path["mtp-Qwen4-Q4_0.gguf"], "multi_token_prediction")
 
     def test_repository_artifact_candidates_do_not_claim_runtime_or_memory_fit(self):
         payload = {
