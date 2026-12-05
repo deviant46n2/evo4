@@ -32,13 +32,17 @@ class BackendInstallUrlPolicyTests(unittest.TestCase):
             path_prefix="/ggml-org/llama.cpp/releases/download/",
         )
         self.assertEqual(parsed.hostname, "github.com")
-        self.assertEqual(
-            _validate_trusted_url(
-                "https://release-assets.githubusercontent.com/assets/123",
-                {"github.com", "release-assets.githubusercontent.com"},
-            ).hostname,
-            "release-assets.githubusercontent.com",
+        redirected = _validate_trusted_url(
+            "https://release-assets.githubusercontent.com/assets/123?sig=signed-token",
+            {"github.com", "release-assets.githubusercontent.com"},
+            allow_query=True,
         )
+        self.assertEqual(redirected.hostname, "release-assets.githubusercontent.com")
+        with self.assertRaises(ValueError):
+            _validate_trusted_url(
+                "https://release-assets.githubusercontent.com/assets/123?sig=signed-token",
+                {"github.com", "release-assets.githubusercontent.com"},
+            )
 
     def test_rejects_credentials_ports_queries_fragments_and_path_traversal(self):
         invalid = (
