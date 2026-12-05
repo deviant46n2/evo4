@@ -1563,6 +1563,15 @@ function ExecutionReconciliationPanel() {
     </div>
     <p className="policy-copy">This inspection reads process identity and scheduler records only. It never signals or adopts processes, changes execution state, or releases capacity. An idle observation is not permission to stop a process.</p>
     {error&&<div className="workspace-error" role="alert">{error}</div>}
+    {sweepResult&&<div className="policy-note">
+      <strong>Context-pressure sweep · {sweepResult.status}</strong>
+      <p>Evidence profile: <code>{sweepResult.deployment_profile_id}</code> · Experiments: {sweepResult.experiment_ids.join(", ")||"None"}</p>
+      <p>Targets: {sweepResult.approved_prompt_char_targets.join(", ")} characters · backend-reported tokens: {sweepResult.actual_prompt_token_counts.map(value=>value==null?"unknown":value).join(", ")}</p>
+      <div className="process-table"><div className="process-row process-header"><span>Load level</span><span>Prompt tokens</span><span>Generation</span></div>
+        {sweepResult.measurements.map(item=><div className="process-row" key={item.experiment_id}><strong>{item.prompt_char_target} chars · {item.status}</strong><span>{item.prompt_tokens??"Unknown"}</span><span>{item.tokens_per_second==null?"Unknown":item.tokens_per_second.toFixed(2)+" tok/s"}<small>TTFT {item.time_to_first_token_seconds==null?"Unknown":item.time_to_first_token_seconds.toFixed(3)+" s"}</small></span></div>)}
+      </div>
+      <p>{sweepResult.note}</p>
+    </div>
     {!data&&!error&&<div className="empty-state">Loading reconciliation evidence…</div>}
     {data&&<><div className="record-top"><span>{data.total} unresolved records</span><span>{data.items.length} shown · limit {data.limit}</span><span>{data.read_only&&!data.automatic_resolution?"No automatic resolution":"Unexpected action capability state"}</span></div>
       {data.items.length? <div className="reconciliation-list">{data.items.map(item=><article className="reconciliation-card" key={item.execution_id}>
@@ -2440,6 +2449,7 @@ function DeploymentPlanPanel() {
 type BenchmarkProfile = {id:string;name:string;model:string;profile_fingerprint:string;updated_at:string};
 type ManagedRuntimeOverview = {items:Array<{id:string;name:string;status:string;readiness_status:string}>;resource_reservations:Array<{runtime_id:string;source_profile_id:string|null;status:string}>};
 type RuntimeBenchmarkResult = {status:string;runtime_id:string;profile_id:string;deployment_profile_id:string;experiment_ids:number[];measurements:Array<{experiment_id:number;status:string;finish_reason?:string|null;elapsed_seconds?:number|null;time_to_first_token_seconds?:number|null;prompt_tokens?:number|null;completion_tokens?:number|null;tokens_per_second?:number|null;peak_system_vram_mib?:number|null;peak_system_ram_mib?:number|null;peak_owned_process_gpu_mib?:number|null;peak_owned_process_pss_mib?:number|null;error?:string}>;resource_sample_scope:string;note:string};
+type RuntimeContextSweepResult = {run_id:string;status:string;runtime_id:string;profile_id:string;deployment_profile_id:string;experiment_ids:number[];approved_prompt_char_targets:number[];maximum_requests:number;actual_prompt_token_counts:Array<number|null>;runtime_configuration_modified:boolean;runtime_process_control_used:boolean;profile_modified:boolean;measurements:Array<{experiment_id:number;prompt_char_target:number;repetition:number;status:string;prompt_tokens?:number|null;tokens_per_second?:number|null;time_to_first_token_seconds?:number|null;peak_system_vram_mib?:number|null;peak_owned_process_gpu_mib?:number|null;error?:string}>;note:string};
 type DeploymentProfileSummary = {id:string;source_profile_id:string;runtime_id:string;model_api_id:string;status:string;created_at:string};
 function RuntimeBenchmarkPanel() {
   const [profiles,setProfiles]=useState<BenchmarkProfile[]>([]);
@@ -2451,6 +2461,8 @@ function RuntimeBenchmarkPanel() {
   const [repetitions,setRepetitions]=useState("1");
   const [maxTokens,setMaxTokens]=useState("128");
   const [result,setResult]=useState<RuntimeBenchmarkResult|null>(null);
+  const [sweepTargets,setSweepTargets]=useState("512,2048,8192");
+  const [sweepResult,setSweepResult]=useState<RuntimeContextSweepResult|null>(null);
   const [snapshotDetail,setSnapshotDetail]=useState<Record<string,unknown>|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -2506,6 +2518,25 @@ function RuntimeBenchmarkPanel() {
     }catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setBusy(false);}
   }
+  async function runContextSweep(){
+    if(!profile||!runtimeId||!prompt.trim())return;
+    const targets=sweepTargets.split(",").map(value=>Number(value.trim()));
+    if(!targets.length||targets.length>4||targets.some(value=>!Number.isInteger(value)||value<256||value>20000)||targets.some((value,index)=>index>0&&value<=targets[index-1])){
+      setError("Enter one to four ascending prompt character targets between 256 and 20000, separated by commas.");return;
+    }
+    if(!window.confirm("Run an approved context-pressure sweep against the already-running runtime?\\n\\nProfile: "+profile.name+" · "+profile.model+"\\nRuntime: "+runtimeId+"\\nPrompt character targets: "+targets.join(", ")+"\\n\\nEvo sends repeated versions of the prompt seed to the verified loopback runtime. It will not change the profile, runtime configuration, or process."))return;
+    setBusy(true);setError("");setSweepResult(null);
+    try{
+      const value=await api<RuntimeContextSweepResult>("/hardware/managed-runtimes/"+encodeURIComponent(runtimeId)+"/context-sweep",json({
+        profile_id:profile.id,profile_fingerprint:profile.profile_fingerprint,approved:true,
+        prompt_seed:prompt,prompt_char_targets:targets,repetitions:1,max_tokens:64,timeout_seconds:90
+      }));
+      setSweepResult(value);
+      const saved=await api<{items:DeploymentProfileSummary[]}>("/hardware/deployment-profiles");
+      setSnapshots(saved.items);
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
   return <section className="workspace-panel">
     <div className="panel-toolbar"><div><h2>Managed runtime benchmark</h2><p>Run a small, explicitly approved inference check and record TTFT, generation throughput, and system resource samples in Evo Lab.</p></div><span className="workspace-count">EXPLICIT APPROVAL</span></div>
     <div className="runtime-details">
@@ -2518,6 +2549,11 @@ function RuntimeBenchmarkPanel() {
       <label>Maximum output tokens<select aria-label="Maximum output tokens" value={maxTokens} onChange={e=>setMaxTokens(e.target.value)} disabled={busy}><option value="128">128</option><option value="256">256</option><option value="512">512</option></select></label>
     </div>
     <div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Working…":"Refresh runtime status"}</button><button className="quiet-button" disabled={busy||!profile||!runtimeId||!prompt.trim()} onClick={()=>void run()}>Approve and run benchmark</button></div>
+    <div className="runtime-details">
+      <label>Context-pressure prompt character targets<input aria-label="Context pressure targets" value={sweepTargets} onChange={e=>setSweepTargets(e.target.value)} disabled={busy}/></label>
+      <div><small>1–4 ascending targets, 256–20,000 characters each. Actual prompt tokens are reported by the backend.</small></div>
+    </div>
+    <div className="inline-actions"><button className="quiet-button" disabled={busy||!profile||!runtimeId||!prompt.trim()} onClick={()=>void runContextSweep()}>Approve and run context sweep</button></div>
     {error&&<div className="workspace-error" role="alert">{error}</div>}
     {!eligible.length&&<div className="empty-state">No ready Evo-managed runtime is currently reserved by this profile. Launch it through the managed runtime controls first.</div>}
     {result&&<div className="policy-note">
