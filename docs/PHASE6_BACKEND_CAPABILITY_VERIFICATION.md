@@ -20,7 +20,9 @@ The probe invokes only the verified `llama-server` executable, first
 with `--version` and then with `--help`. It uses a minimal
 environment, a temporary working directory, no stdin, an eight-second timeout,
 and POSIX child resource limits for CPU time, output file size, open files, and
-core dumps. The result is stored durably in SQLite and can be read through the
+core dumps. Each invocation starts a new process group. If the timeout expires,
+Evo sends SIGKILL to that entire group and waits for the direct child, preventing
+ordinary forked descendants from continuing after the probe has timed out. The result is stored durably in SQLite and can be read through the
 corresponding `capability-probes` GET route.
 
 Flags such as `--cpu-moe`, `--n-cpu-moe`, `--no-kv-offload`,
