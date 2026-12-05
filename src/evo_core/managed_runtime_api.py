@@ -108,7 +108,7 @@ class RuntimeLaunchConfirmation(BaseModel):
 
 class RuntimeBenchmarkRequest(BaseModel):
     profile_id: str = Field(min_length=1, max_length=128)
-    profile_fingerprint: str = Field(min_length=64, max_length=64, regex=r"^[0-9a-f]{64}$")
+    profile_fingerprint: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
     approved: bool
     prompt: str = Field(min_length=1, max_length=20000)
     repetitions: int = Field(default=1, ge=1, le=3)
