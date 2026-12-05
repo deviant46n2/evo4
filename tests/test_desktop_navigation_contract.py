@@ -13,9 +13,20 @@ BACKEND_INSTALL_API = (ROOT / "src" / "evo_core" / "backend_install_api.py").rea
 MANAGED_RUNTIME_API = (ROOT / "src" / "evo_core" / "managed_runtime_api.py").read_text(encoding="utf-8")
 STORE = (ROOT / "src" / "evo_core" / "store.py").read_text(encoding="utf-8")
 CSS = (ROOT / "desktop" / "src" / "style.css").read_text(encoding="utf-8")
+SETTINGS = (ROOT / "desktop" / "src" / "SettingsWorkspace.tsx").read_text(encoding="utf-8")
 
 
 class DesktopNavigationContractTests(unittest.TestCase):
+    def test_settings_history_is_progressively_disclosed_and_remains_restorable(self):
+        self.assertIn('<details className="settings-group settings-history">', SETTINGS)
+        self.assertIn('<summary className="settings-history-toggle">', SETTINGS)
+        self.assertIn('{history.length} {history.length === 1 ? "change" : "changes"}', SETTINGS)
+        self.assertNotIn('<details className="settings-group settings-history" open', SETTINGS)
+        self.assertIn('history.map(change => {', SETTINGS)
+        self.assertIn('onClick={() => void restore(change)}', SETTINGS)
+        self.assertIn(":where(button,a,input,select,textarea,summary,[tabindex]):focus-visible", CSS)
+        self.assertIn('.settings-history[open] .settings-history-toggle::after', CSS)
+
     def test_workspace_registry_search_and_filters_are_accessible(self):
         self.assertIn('const [search, setSearch] = useState("")', WORKSPACES)
         self.assertIn('const searchTerms = search.trim().toLocaleLowerCase().split(', WORKSPACES)

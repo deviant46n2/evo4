@@ -253,27 +253,36 @@ export function SettingsWorkspace() {
         </div>
       )}
 
-      <section className="settings-group settings-history">
-        <div className="settings-group-heading">
-          <div><h2>Change history</h2><p>Changes from the Settings screen and chat are recorded here. Restoring creates a new revision.</p></div>
-        </div>
-        {history.length === 0 ? <div className="empty-state">No settings changes yet.</div> : history.map(change => {
-          const setting = items.find(item => item.key === change.key);
-          return (
-            <div className="settings-history-row" key={change.change_id}>
-              <div>
-                <strong>{setting?.label || change.key}</strong>
-                <p>{displayValue(change.previous_value)} <span>→</span> {displayValue(change.new_value)}</p>
-                <small>{new Date(change.created_at).toLocaleString()} · {change.source.replaceAll("_", " ")}{change.change_summary ? " · " + change.change_summary : ""}</small>
+      <details className="settings-group settings-history">
+        <summary className="settings-history-toggle">
+          <span className="settings-history-toggle-copy">
+            <strong>Change history</strong>
+            <small>Review or restore earlier settings</small>
+          </span>
+          <span className="settings-history-count">{history.length} {history.length === 1 ? "change" : "changes"}</span>
+        </summary>
+        <div className="settings-history-content">
+          <div className="settings-group-heading">
+            <div><h2>Change history</h2><p>Changes from the Settings screen and chat are recorded here. Restoring creates a new revision.</p></div>
+          </div>
+          {history.length === 0 ? <div className="empty-state">No settings changes yet.</div> : history.map(change => {
+            const setting = items.find(item => item.key === change.key);
+            return (
+              <div className="settings-history-row" key={change.change_id}>
+                <div>
+                  <strong>{setting?.label || change.key}</strong>
+                  <p>{displayValue(change.previous_value)} <span>→</span> {displayValue(change.new_value)}</p>
+                  <small>{new Date(change.created_at).toLocaleString()} · {change.source.replaceAll("_", " ")}{change.change_summary ? " · " + change.change_summary : ""}</small>
+                </div>
+                <button type="button" className="quiet-button" disabled={!setting || restoring !== null || saving !== null}
+                  onClick={() => void restore(change)}>
+                  {restoring === change.change_id ? "Restoring…" : "Restore"}
+                </button>
               </div>
-              <button type="button" className="quiet-button" disabled={!setting || restoring !== null || saving !== null}
-                onClick={() => void restore(change)}>
-                {restoring === change.change_id ? "Restoring…" : "Restore"}
-              </button>
-            </div>
-          );
-        })}
-      </section>
+            );
+          })}
+        </div>
+      </details>
 
       <p className="settings-footnote">These settings affect Evo's assistant behavior on subsequent turns. They do not restart or reconfigure your inference server. Provider credentials and versioned model/agent configurations remain in AI Configurations.</p>
     </div>
