@@ -2147,7 +2147,7 @@ function ManagedRuntimePanel() {
         {runtime.status==="running"&&runtime.readiness_status==="ready"&&reservation?.source_profile_id&&<div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void discoverModelIds(runtime)}>Discover model API IDs</button></div>}
         {modelIds[runtime.id]&&<div className="budget-recommendation">
           <strong>Model IDs reported by this local runtime</strong>
-          <small>Read-only result from {modelIds[runtime.id].endpoint}. These identifiers were returned by the endpoint, not inferred. Profile and runtime were not modified.</small>
+          <small>Read-only result from {modelIds[runtime.id].endpoint}. These identifiers were returned by the endpoint, not inferred. The saved profile and runtime configuration are not changed by this probe; the health check may refresh lifecycle status.</small>
           {modelIds[runtime.id].model_ids.map(id=><code key={id}>{id}</code>)}
           <small>Use the exact identifier in the matching runtime profile's Model/API ID field before saving. Discovery does not change the profile.</small>
         </div>}
