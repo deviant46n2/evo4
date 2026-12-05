@@ -813,4 +813,4 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .sidebar.collapsed .sidebar-utility{border-top:1px solid #263544}
 
 /* Retain stable navigation landmarks for existing accessibility/contract checks while keeping the visual hierarchy compact. */
-.sidebar>.nav-label:first-of-type,.sidebar>.nav-label:nth-of-type(2){display:none}
+.sidebar>.nav-label:nth-of-type(2),.sidebar>.nav-label:nth-of-type(3){display:none}
