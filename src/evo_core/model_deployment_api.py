@@ -290,8 +290,10 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             row = connection.execute(
                 "SELECT * FROM model_deployment_proposals WHERE id=?", (proposal_id,)
             ).fetchone()
-        if row is None or row["status"] != "previewed":
+        if row is None:
             raise HTTPException(status_code=404, detail="A current model deployment proposal was not found")
+        if row["status"] != "previewed":
+            raise HTTPException(status_code=409, detail="This deployment proposal has already been claimed or completed")
         if datetime.now(timezone.utc) >= datetime.fromisoformat(row["expires_at"]):
             with lock:
                 connection.execute(
@@ -303,6 +305,25 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
         if request.fingerprint != row["fingerprint"]:
             raise HTTPException(status_code=409, detail="The deployment preview changed; review a fresh preview")
         payload = json.loads(row["payload_json"])
+
+        # Claim the exact approved proposal before doing any profile writes or
+        # starting a process. The conditional UPDATE is the concurrency gate:
+        # only one request can move a proposal out of previewed.
+        claimed_at = datetime.now(timezone.utc).isoformat()
+        with lock:
+            claim = connection.execute(
+                """UPDATE model_deployment_proposals
+                   SET status='launching', error=''
+                   WHERE id=? AND status='previewed' AND fingerprint=? AND expires_at>?""",
+                (proposal_id, request.fingerprint, claimed_at),
+            )
+            if claim.rowcount != 1:
+                connection.rollback()
+                raise HTTPException(
+                    status_code=409,
+                    detail="This deployment proposal was claimed by another request or has expired",
+                )
+            connection.commit()
         try:
             jobs = _load_completed_jobs(
                 acquisition_connection, acquisition_lock, connection, lock,
@@ -332,6 +353,13 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 if fresh_fit.get("status") != "candidate_ready" or expected != payload["profile"]:
                     raise ValueError("Hardware or compatibility evidence changed; prepare a fresh fit preview")
         except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+            with lock:
+                connection.execute(
+                    """UPDATE model_deployment_proposals
+                       SET status='failed',error=? WHERE id=? AND status='launching'""",
+                    (str(exc)[:500], proposal_id),
+                )
+                connection.commit()
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
         profile = dict(payload["profile"])
@@ -344,6 +372,12 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 connection.commit()
             except (ValueError, sqlite3.IntegrityError) as exc:
                 connection.rollback()
+                connection.execute(
+                    """UPDATE model_deployment_proposals
+                       SET status='failed',profile_id=?,error=? WHERE id=? AND status='launching'""",
+                    (profile_id, str(exc)[:500], proposal_id),
+                )
+                connection.commit()
                 raise HTTPException(status_code=422, detail="Evo could not save the generated runtime profile: " + str(exc)) from exc
         estimates = compute_placement_estimates(profile)
         resource_estimates = {
