@@ -30,26 +30,19 @@ from evo_experiments.scheduler import (
 MAX_PENDING_PROPOSALS = 100
 
 
-def _serialize_benchmark_by_runtime(endpoint, *, locks, guard):
-    """Reject overlapping benchmark requests for the same managed runtime."""
+def _serialize_runtime_benchmark(endpoint, *, lock):
+    """Reject overlapping benchmarks on this Evo host to preserve measurements."""
     @wraps(endpoint)
     def guarded(runtime_id, payload):
-        with guard:
-            run_lock = locks.setdefault(runtime_id, threading.Lock())
-            if not run_lock.acquire(blocking=False):
-                raise HTTPException(
-                    status_code=409,
-                    detail="A benchmark is already running for this managed runtime",
-                )
+        if not lock.acquire(blocking=False):
+            raise HTTPException(
+                status_code=409,
+                detail="Another managed-runtime benchmark is already running on this Evo host",
+            )
         try:
             return endpoint(runtime_id, payload)
         finally:
-            # Release and remove under the registry guard so a new caller cannot
-            # obtain the old lock between release and removal.
-            with guard:
-                run_lock.release()
-                if not run_lock.locked():
-                    locks.pop(runtime_id, None)
+            lock.release()
     return guarded
 
 def _profile_fingerprint(profile):
@@ -559,13 +552,10 @@ def build_managed_runtime_router(connection, lock):
         except (RuntimeError, ValueError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    benchmark_locks = {}
-    benchmark_locks_guard = threading.RLock()
+    benchmark_lock = threading.Lock()
 
     @router.post("/api/v1/hardware/managed-runtimes/{runtime_id}/benchmark")
-    @_serialize_benchmark_by_runtime(
-        locks=benchmark_locks, guard=benchmark_locks_guard,
-    )
+    @_serialize_runtime_benchmark(lock=benchmark_lock)
     def managed_runtime_benchmark(runtime_id: str, payload: RuntimeBenchmarkRequest):
         """Run an explicitly approved, measured smoke benchmark against an Evo-owned runtime."""
         if payload.approved is not True:
