@@ -320,6 +320,7 @@ def inspect_gguf_set(paths):
         declared_no = item.get("split_no")
         if declared_count not in (None, 1) or declared_no not in (None, 0):
             raise ValueError("The selected GGUF file declares that it belongs to a multi-file shard set")
+        item.pop("tensor_names", None)
         item["shard_count"] = 1
         item["shard_files"] = [str(candidates[0])]
         return item
