@@ -59,11 +59,17 @@ and planning GET routes strictly read-only:
   stored manifest digest and normalized destination.
 
 The SQLite record is authoritative. States are `previewed`, `acquiring`,
-`completed`, `failed`, and `interrupted`. Startup recovery changes an
-orphaned `acquiring` record to `interrupted`; it never replays a download.
-A failed or interrupted acquisition can be retried only with a fresh explicit
-approval for the same immutable manifest and destination. Completed records
-cannot be approved again.
+`completed`, `failed`, and `interrupted`. Startup recovery checks any
+orphaned `acquiring` record against the revision-pinned final directory. If
+the complete expected artifact set is present, every file matches its pinned
+size and SHA-256, and no unexpected files or symlinks are present, recovery
+records the verified installation as `completed`. This covers a process crash
+after atomic filesystem promotion but before the SQLite completion commit.
+If the final directory is absent or cannot be verified, the job remains
+`interrupted`; recovery never replays a download, deletes files, or overwrites
+an existing revision. A failed or interrupted acquisition can be retried only
+with a fresh explicit approval for the same immutable manifest and
+destination. Completed records cannot be approved again.
 
 The current API performs acquisition in the synchronous request worker and
 returns the terminal result. Durable status can be queried after the request,
