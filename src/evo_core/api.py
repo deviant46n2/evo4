@@ -312,6 +312,8 @@ def create_app(config_path="config.toml", provider_name=None):
     app = FastAPI(title="Evo 4 Local API", version="0.1.0")
     acquisition_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="evo-model-acquisition")
     app.state.acquisition_executor = acquisition_executor
+    backend_install_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="evo-backend-install")
+    app.state.backend_install_executor = backend_install_executor
     from .platform_registry_api import build_configuration_router
     app.include_router(build_configuration_router(store))
     from .settings_api import build_settings_router
@@ -359,7 +361,7 @@ def create_app(config_path="config.toml", provider_name=None):
     from .managed_runtime_api import build_managed_runtime_router
     from .backend_install_api import build_backend_install_router
     app.include_router(build_managed_runtime_router(lab_db.connection, lab_db.lock))
-    app.include_router(build_backend_install_router(lab_db.connection, lab_db.lock))
+    app.include_router(build_backend_install_router(lab_db.connection, lab_db.lock, backend_install_executor))
     initialize_execution(lab_db.connection)
     background_agent.initialize(lab_db.connection)
     orchestration.initialize(lab_db.connection)
@@ -2747,6 +2749,7 @@ def create_app(config_path="config.toml", provider_name=None):
                 item["approved"] = False
                 item["decision"].set()
             pending_approvals.clear()
+        backend_install_executor.shutdown(wait=True, cancel_futures=False)
         acquisition_executor.shutdown(wait=True, cancel_futures=False)
         execution_executor.shutdown(wait=True, cancel_futures=False)
         executor.shutdown(wait=True, cancel_futures=False)
