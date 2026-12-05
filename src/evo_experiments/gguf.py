@@ -1,5 +1,6 @@
 """Bounded, read-only extraction of architecture metadata from GGUF headers."""
 from pathlib import Path
+import re
 import struct
 
 MAX_HEADER_BYTES = 16 * 1024 * 1024
@@ -149,8 +150,13 @@ def inspect_gguf(path):
             tensor_payload_bytes = 0
             tensor_payload_parameter_count = 0
             unsupported_tensor_types = set()
+            layer_payloads = {}
+            shared_tensor_payload_bytes = 0
+            shared_payload_complete = True
+            expert_tensor_payload_bytes = 0
+            expert_payload_complete = True
             for _ in range(tensor_count):
-                reader.string()  # Tensor name; intentionally not returned.
+                tensor_name = reader.string()
                 dimensions = reader.unpack("I")
                 if not 1 <= dimensions <= 8:
                     raise ValueError("GGUF tensor has an invalid dimension count")
@@ -175,12 +181,29 @@ def inspect_gguf(path):
                 })
                 item["tensor_count"] += 1
                 item["parameter_count"] += parameters
+                layer_match = re.search(r"(?:^|\\.)blk\\.(\\d+)\\.", tensor_name)
+                layer_index = int(layer_match.group(1)) if layer_match else None
+                is_expert_tensor = "exps" in tensor_name.casefold() or "expert" in tensor_name.casefold()
+                layer_item = None
+                if layer_index is not None:
+                    layer_item = layer_payloads.setdefault(layer_index, {
+                        "tensor_count": 0, "payload_bytes": 0,
+                        "expert_payload_bytes": 0, "non_expert_payload_bytes": 0,
+                        "payload_complete": True,
+                    })
+                    layer_item["tensor_count"] += 1
                 layout = _TENSOR_BLOCK_LAYOUTS.get(tensor_type)
                 # Quantized rows must each contain whole blocks; total element
                 # divisibility alone would accept invalid row shapes.
                 if layout is None or shape[0] % layout[0] != 0:
                     item["payload_complete"] = False
                     unsupported_tensor_types.add(tensor_type)
+                    if layer_item is not None:
+                        layer_item["payload_complete"] = False
+                    else:
+                        shared_payload_complete = False
+                    if is_expert_tensor:
+                        expert_payload_complete = False
                 else:
                     payload_bytes = (parameters // layout[0]) * layout[1]
                     if payload_bytes > (1 << 63) - 1 or tensor_payload_bytes + payload_bytes > (1 << 63) - 1:
@@ -188,6 +211,16 @@ def inspect_gguf(path):
                     item["payload_bytes"] += payload_bytes
                     tensor_payload_bytes += payload_bytes
                     tensor_payload_parameter_count += parameters
+                    if layer_item is not None:
+                        layer_item["payload_bytes"] += payload_bytes
+                        if is_expert_tensor:
+                            layer_item["expert_payload_bytes"] += payload_bytes
+                        else:
+                            layer_item["non_expert_payload_bytes"] += payload_bytes
+                    else:
+                        shared_tensor_payload_bytes += payload_bytes
+                    if is_expert_tensor:
+                        expert_tensor_payload_bytes += payload_bytes
             header_bytes_read = stream.tell()
             tensor_data_offset = ((header_bytes_read + alignment - 1) // alignment) * alignment if tensor_count else None
             if tensor_count and tensor_data_offset > file_size:
@@ -240,6 +273,13 @@ def inspect_gguf(path):
             for tensor_type in sorted(unsupported_tensor_types)
         ],
         "tensor_types": type_inventory,
+        "layer_payloads": [
+            {"layer": layer, **values}
+            for layer, values in sorted(layer_payloads.items())
+        ],
+        "layer_payloads_complete": all(item["payload_complete"] for item in layer_payloads.values()),
+        "shared_tensor_payload_bytes": shared_tensor_payload_bytes if shared_payload_complete else None,
+        "expert_tensor_payload_bytes": expert_tensor_payload_bytes if expert_payload_complete else None,
         "architecture": architecture, "layers": layers, "kv_heads": kv_heads,
         "head_dim": head_dim, "trained_context_length": positive_int("context_length"),
         "expert_count": positive_int("expert_count"),
