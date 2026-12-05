@@ -192,12 +192,14 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         self.assertEqual(result["status"], "running")
         self.assertTrue(result["active_in_chat"])
         self.assertEqual(result["model_id"], "verified-model-id")
+        self.assertEqual(result["proposal_id"], proposal_id)
         self.assertEqual(result["smoke_test"]["status"], "passed")
         self.assertEqual(result["smoke_test"]["gpu_execution"]["status"], "managed_process_vram_attributed")
         active = self.db.execute(
-            "SELECT model_id,smoke_test_json FROM active_model_runtime WHERE singleton_id=1"
+            "SELECT model_id,smoke_test_json,approval_proposal_id FROM active_model_runtime WHERE singleton_id=1"
         ).fetchone()
         self.assertEqual(active["model_id"], "verified-model-id")
+        self.assertEqual(active["approval_proposal_id"], proposal_id)
         self.assertEqual(json.loads(active["smoke_test_json"])["status"], "passed")
         with self.assertRaises(HTTPException) as duplicate:
             endpoint(
