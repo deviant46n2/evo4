@@ -814,3 +814,101 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 
 /* Retain stable navigation landmarks for existing accessibility/contract checks while keeping the visual hierarchy compact. */
 .sidebar>.nav-label:nth-of-type(2),.sidebar>.nav-label:nth-of-type(3){display:none}
+
+
+/* Unified workspace language: secondary tools should feel like rooms in Evo,
+   not separately themed admin consoles. Keep the same quiet green accent as chat. */
+:root{
+  color-scheme:dark;
+  --evo-bg:#10171e;
+  --evo-surface:#151f28;
+  --evo-surface-raised:#192630;
+  --evo-border:#2b3c49;
+  --evo-border-strong:#3a5145;
+  --evo-text:#e2ebe5;
+  --evo-muted:#91a398;
+  --evo-accent:#91c7a0;
+  --evo-accent-strong:#b1d9ba;
+  --evo-accent-soft:#1b2b22;
+}
+.workspace-page{
+  background:
+    radial-gradient(ellipse at 50% -18%,#20352a35,transparent 52%),
+    var(--evo-bg);
+  padding-top:32px;
+}
+.workspace-heading{max-width:1180px;margin-bottom:27px;align-items:center}
+.workspace-heading .eyebrow{color:#8fb99a;letter-spacing:1.35px}
+.workspace-heading h1{font-size:28px;letter-spacing:-.75px;font-weight:650}
+.workspace-heading p{max-width:680px;color:#96a69c;font-size:12px}
+.workspace-panel,.metric-card,.model-workflow-intro,.record-card,.event-card{
+  border-color:var(--evo-border);
+  background:linear-gradient(180deg,#19252e 0%,#151f28 100%);
+  border-radius:12px;
+  box-shadow:0 8px 24px #050a0d20;
+}
+.workspace-panel{max-width:1180px;padding:21px 22px;margin-bottom:15px}
+.workspace-panel h2{color:#e2ece5;letter-spacing:-.15px}
+.panel-toolbar{margin-bottom:17px}
+.panel-toolbar p{color:#91a197}
+.workspace-error{border-color:#744b43;background:#2c211f;color:#efc2b9}
+.empty-state{padding:36px 16px;color:#8d9f94;font-size:12px}
+.quiet-button,.inline-actions button,.primary-button,.memory-add button,.agent-launch button{
+  border-radius:8px;
+  transition:background .15s,border-color .15s,color .15s,transform .15s;
+}
+.quiet-button{border-color:#34483d;background:#1b2922;color:#c0d2c4;padding:7px 11px}
+.quiet-button:hover:not(:disabled){border-color:#587a61;background:#22352a;color:#eff7f0}
+.primary-button,.memory-add button,.agent-launch button,.inline-actions button:not(.quiet-button){
+  border-color:#456b50;background:#2b4934;color:#e7f3e9;
+}
+.primary-button:hover,.memory-add button:hover:not(:disabled),.agent-launch button:hover:not(:disabled),.inline-actions button:not(.quiet-button):hover{
+  background:#365a40;border-color:#63866a;
+}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,[tabindex]:focus-visible{
+  outline:2px solid #91c7a0;
+  outline-offset:2px;
+}
+.workspace-page input,.workspace-page textarea,.workspace-page select,
+.memory-add textarea,.agent-launch textarea,.memory-add-footer input,.agent-launch-footer input,
+.memory-filters input,.memory-filters select,.settings-control input,.settings-control textarea{
+  border-color:#34463e;
+  background:#101a17;
+  color:#e2ece5;
+  border-radius:8px;
+}
+.workspace-page input:focus,.workspace-page textarea:focus,.workspace-page select:focus,
+.memory-add textarea:focus,.agent-launch textarea:focus,.memory-add-footer input:focus,
+.agent-launch-footer input:focus,.memory-filters input:focus,.settings-control input:focus,
+.settings-control textarea:focus{border-color:#739a7c;box-shadow:0 0 0 3px #739a7c20}
+.metric-card{padding:17px 18px}
+.metric-card>span{color:#96a99a}
+.metric-card>strong{color:#e3eee5}
+.metric-track{background:#293a30}
+.metric-track i{background:#83b68f}
+.run-row:hover,.run-row.selected{background:#1c2b22;border-color:#385440}
+.run-status.running{color:#b3d5bb;border-color:#47664e;background:#1b2b21}
+.run-status.completed{color:#a9d7b3;border-color:#3e6950;background:#1b2d22}
+.record-category{color:#b9d8c0;background:#1c3023;border-color:#365640}
+.candidate-card{border-left-color:#8ebc98}
+.approval-card{border-color:#8b7549;background:#29251c}
+.model-workflow-step{border-color:#2c4035;background:#151f1a;color:#aebeb2;border-radius:11px}
+.model-workflow-step:hover{border-color:#52745a;background:#1a2920}
+.model-workflow-step.active{border-color:#63896b;background:#1d3023;color:#e5f0e7;box-shadow:inset 0 0 0 1px #8ebc9828}
+.model-workflow-number{border-color:#3e5944;background:#1b2b20;color:#b4d4ba}
+.model-workflow-step.active .model-workflow-number{background:#34583c;border-color:#6e9a76;color:#f1f8f2}
+.model-workflow-intro{border-color:#2c4035;background:#151f1a;border-radius:11px}
+.model-workflow-intro h2{color:#e4eee6}
+.model-workflow-intro p{color:#95a69a}
+.runtime-workflow-nav button{border-color:#34483b;background:#17231b;color:#a8b9ac;border-radius:8px}
+.runtime-workflow-nav button:hover{border-color:#5a7b61;color:#e3eee5}
+.runtime-workflow-nav button.active{border-color:#63896b;background:#243c2a;color:#edf7ef}
+.settings-group,.settings-history,.settings-chat-hint{border-color:var(--evo-border)}
+.settings-chat-hint{background:#17251c;border-color:#314c37;border-radius:12px}
+.settings-hint-label{color:#9bc5a3}
+.settings-row{border-color:#293a31}
+.settings-copy label{color:#e0ebe2}
+.settings-copy p,.settings-copy small{color:#93a499}
+.settings-history-row{border-color:#293a31}
+@media(max-width:900px){.workspace-page{padding-top:24px}}
+@media(max-width:620px){.workspace-page{padding-top:19px}.workspace-panel{padding:15px 13px}}
