@@ -63,6 +63,20 @@ class ModelAcquisitionApiTests(unittest.TestCase):
             and method in (getattr(route, "methods", None) or set())
         )
 
+    def test_backend_capability_probe_routes_are_mounted(self):
+        paths = {
+            getattr(route, "path", None)
+            for route in self.app.routes
+        }
+        self.assertIn(
+            "/api/v1/hardware/backend-installations/{job_id}/capability-probe",
+            paths,
+        )
+        self.assertIn(
+            "/api/v1/hardware/backend-installations/{job_id}/capability-probes",
+            paths,
+        )
+
     def test_model_catalog_endpoint_returns_hugging_face_search_results(self):
         route = self._route("/api/v1/hardware/model-catalog", "GET")
         with patch("evo_core.api.search_gguf_repositories", return_value={
