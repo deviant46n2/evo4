@@ -2151,6 +2151,97 @@ function ModelAcquisitionPanel() {
   </section>;
 }
 
+
+type BackendReleaseCatalog = {catalog:Array<{repository:string;status:string;releases:Array<{tag:string;name:string;release_url:string;published_at:string|null;assets:Array<{name:string;size_bytes:number|null;digest:string|null;download_url:string|null}>}>}>};
+type BackendInstallJob = {id:string;status:string;manifest_sha256:string;manifest:{repository:string;tag:string;asset_name:string;size_bytes:number;publisher_digest:string|null;integrity_mode:string;destination:string;destination_root:string};result?:{executable_path?:string;archive_sha256?:string;integrity_mode?:string;runtime_activated?:boolean}|null;error?:string|null};
+function BackendInstallPanel() {
+  const [catalog,setCatalog]=useState<BackendReleaseCatalog|null>(null);
+  const [releaseKey,setReleaseKey]=useState("");
+  const [assetName,setAssetName]=useState("");
+  const [job,setJob]=useState<BackendInstallJob|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const releases=(catalog?.catalog||[]).flatMap(c=>c.releases.map(r=>({...r,repository:c.repository})));
+  const selected=releases.find(r=>r.repository+":"+r.tag===releaseKey);
+  const assets=selected?.assets.filter(a=>a.download_url&&a.size_bytes&&a.name.toLowerCase().match(/\.(tar\.gz|tar\.xz|tgz|zip)$/))||[];
+  const refresh=useCallback(async()=>{
+    setBusy(true);setError("");setNotice("");
+    try {
+      const result=await api<BackendReleaseCatalog>("/hardware/backend-releases");
+      setCatalog(result);
+      const first=(result.catalog||[]).flatMap(c=>c.releases.map(r=>({...r,repository:c.repository})))[0];
+      if(first){setReleaseKey(first.repository+":"+first.tag);setAssetName("");}
+    } catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  },[]);
+  useEffect(()=>{void refresh();},[refresh]);
+  async function preview(){
+    if(!selected||!assetName)return;
+    setBusy(true);setError("");setNotice("");setJob(null);
+    try{
+      const result=await api<BackendInstallJob>("/hardware/backend-installations/preview",json({
+        repository:selected.repository,tag:selected.tag,asset_name:assetName
+      }));
+      setJob(result);setNotice("Backend preview stored. No release asset has been downloaded.");
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
+  async function approve(){
+    if(!job)return;
+    const m=job.manifest;
+    const message=[
+      "Approve backend download and side-by-side installation?",
+      "Release: "+m.repository+" @ "+m.tag,
+      "Asset: "+m.asset_name,"Size: "+bytesLabel(m.size_bytes),
+      "Integrity: "+m.integrity_mode,"Install path: "+m.destination,
+      "No existing backend will be overwritten. The binary will not be executed and no runtime profile will be changed."
+    ].join("\n");
+    if(!window.confirm(message))return;
+    setBusy(true);setError("");setNotice("Backend installation request submitted.");
+    try{
+      const result=await api<BackendInstallJob>("/hardware/backend-installations/"+encodeURIComponent(job.id)+"/approve",json({
+        approved:true,manifest_sha256:job.manifest_sha256
+      }));
+      setJob(result);setNotice("Backend installation status: "+result.status+". It has not been activated.");
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
+  return <section className="workspace-panel">
+    <div className="panel-toolbar"><div><h2>Backend discovery and installation</h2><p>Curated llama.cpp releases can be installed side-by-side. Evo never overwrites an existing backend or activates an installation automatically.</p></div><span className="workspace-count">VERSIONED INSTALLS</span></div>
+    <div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Working…":"Refresh release catalog"}</button></div>
+    {error&&<div className="workspace-error" role="alert">{error}</div>}
+    {notice&&<div className="policy-note" role="status">{notice}</div>}
+    {catalog&&<div className="runtime-details">
+      <label>Release<select aria-label="Backend release" value={releaseKey} disabled={busy} onChange={e=>{setReleaseKey(e.target.value);setAssetName("");setJob(null);}}>
+        {releases.map(r=><option key={r.repository+":"+r.tag} value={r.repository+":"+r.tag}>{r.repository} · {r.tag}</option>)}
+      </select></label>
+      <label>Linux archive<select aria-label="Backend archive" value={assetName} disabled={busy||!assets.length} onChange={e=>setAssetName(e.target.value)}>
+        <option value="">Select a release archive…</option>
+        {assets.map(a=><option key={a.name} value={a.name}>{a.name} · {bytesLabel(a.size_bytes)} · {a.digest?"publisher digest":"no publisher digest"}</option>)}
+      </select></label>
+    </div>}
+    {selected&&<div className="policy-note">
+      <p>{selected.name} · {selected.published_at||"Publication date unavailable"}</p>
+      <p>Upstream release page: <a href={selected.release_url} target="_blank" rel="noreferrer">{selected.release_url}</a></p>
+      {assets.length===0&&<p>No supported Linux archive with a known size is available for this release.</p>}
+    </div>}
+    <div className="inline-actions"><button className="quiet-button" disabled={busy||!selected||!assetName} onClick={()=>void preview()}>Prepare backend installation</button></div>
+    {job&&<div className="policy-note">
+      <strong>Backend preview · {job.status}</strong>
+      <p>{job.manifest.repository} · {job.manifest.tag} · {job.manifest.asset_name}</p>
+      <p>{bytesLabel(job.manifest.size_bytes)} · {job.manifest.integrity_mode}</p>
+      <p>Install destination: <code>{job.manifest.destination}</code></p>
+      <p>Manifest SHA-256: <code>{job.manifest_sha256}</code></p>
+      {job.manifest.publisher_digest===null&&<p className="workspace-error">The upstream release does not publish a SHA-256 digest. Evo will calculate a local archive hash over HTTPS, but this is not publisher-authenticated integrity evidence.</p>}
+      {job.status==="previewed"&&<div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void approve()}>Approve side-by-side installation</button></div>}
+      {job.status==="completed"&&<p>Installed executable: <code>{job.result?.executable_path||"Path not reported"}</code>. Runtime activation was not performed.</p>}
+      {job.status!=="previewed"&&job.status!=="completed"&&<p>Installation status: {job.status}</p>}
+    </div>}
+    <p className="policy-note">Installation is limited to Linux x86-64 llama-server archives. Archives containing links, special files, unsafe paths, or an unexpected executable are rejected. Transfer progress and cancellation are not yet available.</p>
+  </section>;
+}
+
 export function HardwareWorkspace() {
   const [data,setData]=useState<HardwareResponse|null>(null);
   const [history,setHistory]=useState<HardwareHistory[]>([]);
@@ -2199,6 +2290,7 @@ export function HardwareWorkspace() {
     </div>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Active inference runtime</h2><p>Provider identity from Evo configuration; endpoint shown without credentials.</p></div><span className="workspace-count">{data?.runtime.provider||"—"}</span></div><div className="runtime-details"><div><small>MODEL</small><strong>{data?.runtime.model||"—"}</strong></div><div><small>ENDPOINT</small><strong>{data?.runtime.endpoint||"—"}</strong></div></div></section>
     <ModelAcquisitionPanel/>
+    <BackendInstallPanel/>
     <ManagedRuntimePanel/>
     <RuntimeProfilesPanel/>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Resource policy</h2><p>Observe-first guardrails. No process control is enabled in this milestone.</p></div><span className="run-status">ADVISORY ONLY</span></div><p className="policy-copy">{data?.policy.description||"Waiting for telemetry…"}</p><div className="budget-recommendation"><strong>{data?.budget.background_work==="defer"?"Defer background work":"Limited background work"}</strong><span>{data?.budget.reason||"Waiting for telemetry…"}</span><small>Free VRAM: {mib(data?.budget.vram_free_mib)} · Available RAM: {mib(data?.budget.ram_free_mib)}</small></div>{data?.warnings.length?<div className="warning-list">{data.warnings.map(w=><div className={"resource-warning "+w.level} key={w.code}><strong>{w.level.toUpperCase()}</strong><span>{w.message}</span></div>)}</div>:<div className="healthy-state">No resource pressure thresholds currently triggered.</div>}</section>
