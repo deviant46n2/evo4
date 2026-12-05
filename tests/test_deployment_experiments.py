@@ -71,6 +71,18 @@ class DeploymentExperimentCandidateTests(unittest.TestCase):
         self.assertTrue(candidate["approval_required_before_save_or_execution"])
         self.assertFalse(candidate["execution_performed"])
 
+    def test_candidate_limit_is_hard_bounded_and_rejects_boolean_values(self):
+        plan=build_configuration_candidates(
+            self.profile(),self.sample(),trained_context_length=32768,max_candidates=99,
+        )
+        self.assertEqual(len(plan["candidates"]),12)
+        one=build_configuration_candidates(
+            self.profile(),self.sample(),trained_context_length=32768,max_candidates=1,
+        )
+        self.assertEqual(len(one["candidates"]),1)
+        with self.assertRaises(ValueError):
+            build_configuration_candidates(self.profile(),self.sample(),max_candidates=True)
+
     def test_candidate_arguments_change_only_the_selected_option(self):
         plan = build_configuration_candidates(
             self.profile(), self.sample(), trained_context_length=32768,
