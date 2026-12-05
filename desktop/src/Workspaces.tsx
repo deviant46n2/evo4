@@ -2212,6 +2212,7 @@ function ModelAcquisitionPanel() {
   const [activeModel,setActiveModel]=useState<ActiveModelRuntime|null>(null);
   const deploymentApproved=useRef(false);
   const autoLaunchStarted=useRef("");
+  const pendingDeploymentStorageKey="evo4.pending-model-deployment.v1";
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -2232,9 +2233,43 @@ function ModelAcquisitionPanel() {
     finally {setBusy(false);}
   },[search]);
   useEffect(()=>{void searchModels("");},[]);
-  useEffect(()=>{void api<ActiveModelRuntime>("/hardware/model-deployments/active").then(setActiveModel).catch(()=>setActiveModel({active:false}));},[]);
+  useEffect(()=>{void api<ActiveModelRuntime>("/hardware/model-deployments/active").then(result=>{setActiveModel(result);if(result.active)window.localStorage.removeItem(pendingDeploymentStorageKey);}).catch(()=>setActiveModel({active:false}));},[]);
+
+  // The approval decision is durable on the server; this small browser record
+  // only reconnects the UI to those exact approved job IDs after a reload.
+  useEffect(()=>{
+    const raw=window.localStorage.getItem(pendingDeploymentStorageKey);
+    if(!raw)return;
+    let pending:{schema:number;modelJobId:string;backendJobId:string;destination?:string;repository?:string;quantization?:string};
+    try {pending=JSON.parse(raw);} catch {window.localStorage.removeItem(pendingDeploymentStorageKey);return;}
+    if(pending.schema!==1||typeof pending.modelJobId!=="string"||typeof pending.backendJobId!=="string"){
+      window.localStorage.removeItem(pendingDeploymentStorageKey);return;
+    }
+    deploymentApproved.current=true;
+    if(typeof pending.destination==="string")setDestination(pending.destination);
+    if(typeof pending.repository==="string")setSelectedRepository(pending.repository);
+    if(typeof pending.quantization==="string")setQuantization(pending.quantization);
+    setBusy(true);
+    void (async()=>{
+      try {
+        const [modelState,backendState]=await Promise.all([
+          api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(pending.modelJobId)),
+          api<BackendInstallJob>("/hardware/backend-installations/"+encodeURIComponent(pending.backendJobId)),
+        ]);
+        setJob(modelState);setBackendJob(backendState);
+        if(pending.repository){
+          const report=await api<ModelDiscoveryReport>("/hardware/model-discovery?repository="+encodeURIComponent(pending.repository)+"&destination="+encodeURIComponent(pending.destination||destination));
+          setReport(report);
+        }
+        await resumeApprovedDeployment(modelState,backendState);
+      } catch(e) {
+        setError("Evo found an approved deployment to resume, but could not reconnect to its saved jobs: "+(e instanceof Error?e.message:String(e)));
+      } finally {setBusy(false);}
+    })();
+  },[]);
 
   async function selectModel(repository:string) {
+    window.localStorage.removeItem(pendingDeploymentStorageKey);
     setSelectedRepository(repository);setReport(null);setQuantization("");setJob(null);setBackendJob(null);setBackendProbe(null);setBackendProbeError("");backendProbeStarted.current="";setFitPreview(null);setFitError("");fitStarted.current="";setLaunchResult(null);deploymentApproved.current=false;autoLaunchStarted.current="";setError("");setNotice("");
     setBusy(true);
     try {
@@ -2292,18 +2327,18 @@ function ModelAcquisitionPanel() {
     return()=>window.clearInterval(id);
   },[job?.id,job?.status]);
 
-  async function resumeApprovedDeployment() {
-    if(!deploymentApproved.current||!job||!backendJob)return;
+  async function resumeApprovedDeployment(savedModelJob:ModelAcquisitionJob|null=job,savedBackendJob:BackendInstallJob|null=backendJob) {
+    if(!deploymentApproved.current||!savedModelJob||!savedBackendJob)return;
     setBusy(true);setError("");setNotice("Resuming the deployment steps you already approved…");
     try {
       let modelState=await api<ModelAcquisitionJob>(
-        "/hardware/model-acquisitions/"+encodeURIComponent(job.id)
+        "/hardware/model-acquisitions/"+encodeURIComponent(savedModelJob.id)
       );
       setJob(modelState);
       if(modelState.status==="previewed"){
         modelState=await api<ModelAcquisitionJob>(
-          "/hardware/model-acquisitions/"+encodeURIComponent(job.id)+"/approve",
-          json({approved:true,manifest_sha256:job.manifest_sha256,destination:job.destination})
+          "/hardware/model-acquisitions/"+encodeURIComponent(savedModelJob.id)+"/approve",
+          json({approved:true,manifest_sha256:savedModelJob.manifest_sha256,destination:savedModelJob.destination})
         );
         setJob(modelState);
       }
@@ -2312,13 +2347,13 @@ function ModelAcquisitionPanel() {
         throw new Error("Model acquisition is "+modelState.status+". Review the reported error and prepare a new deployment if needed.");
       }
       let backendState=await api<BackendInstallJob>(
-        "/hardware/backend-installations/"+encodeURIComponent(backendJob.id)
+        "/hardware/backend-installations/"+encodeURIComponent(savedBackendJob.id)
       );
       setBackendJob(backendState);
       if(backendState.status==="previewed"){
         backendState=await api<BackendInstallJob>(
-          "/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/approve",
-          json({approved:true,manifest_sha256:backendJob.manifest_sha256,destination:backendJob.manifest.destination})
+          "/hardware/backend-installations/"+encodeURIComponent(savedBackendJob.id)+"/approve",
+          json({approved:true,manifest_sha256:savedBackendJob.manifest_sha256,destination:savedBackendJob.manifest.destination})
         );
         setBackendJob(backendState);
       }
@@ -2381,6 +2416,7 @@ function ModelAcquisitionPanel() {
   async function preview(repository=selectedRepository,chosenQuantization=quantization) {
     const variant=report?.quantization_sets.find(item=>item.repository===repository&&item.quantization===chosenQuantization);
     if(!repository||!variant||variant.disk_assessment!=="disk_candidate")return;
+    window.localStorage.removeItem(pendingDeploymentStorageKey);
     setBusy(true);setError("");setNotice("");setJob(null);setBackendJob(null);setBackendProbe(null);setBackendProbeError("");setFitPreview(null);setFitError("");fitStarted.current="";setLaunchResult(null);deploymentApproved.current=false;autoLaunchStarted.current="";
     try {
       await createDeploymentPreview(repository,chosenQuantization);
@@ -2417,6 +2453,7 @@ function ModelAcquisitionPanel() {
       );
       setLaunchResult(result);
       if(result.active_in_chat&&result.runtime?.id){
+        window.localStorage.removeItem(pendingDeploymentStorageKey);
         setActiveModel({active:true,runtime_id:result.runtime.id,profile_id:result.profile_id,model_id:result.model_id,base_url:result.base_url,runtime_status:result.runtime.status,readiness_status:result.runtime.readiness_status,smoke_test:result.smoke_test});
         setNotice("Model is running, passed its inference check, and is now active for Evo chat.");
       } else {
@@ -2467,6 +2504,11 @@ function ModelAcquisitionPanel() {
     if(!window.confirm(message))return;
     deploymentApproved.current=true;
     autoLaunchStarted.current="";
+    window.localStorage.setItem(pendingDeploymentStorageKey,JSON.stringify({
+      schema:1,modelJobId:job.id,backendJobId:backendJob.id,
+      destination:job.destination,repository:job.manifest.repository,
+      quantization:job.manifest.quantization
+    }));
     setBusy(true);setError("");setNotice("Download started. Evo is verifying each artifact as it arrives.");
     try {
       const modelResult=await api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id)+"/approve",json({
