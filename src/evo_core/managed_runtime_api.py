@@ -270,6 +270,7 @@ def build_managed_runtime_router(connection, lock):
         connection, lock=lock, reserve_resources=reserve,
         release_resources=release,
     )
+    router._evo_runtime_service = service
     # Resolve interrupted startup rows before reconciling reservations.
     # This runs during router construction, before launch requests are served.
     with lock:
