@@ -1,0 +1,430 @@
+"""End-to-end model deployment proposal, managed launch, and active chat binding."""
+from __future__ import annotations
+
+import hashlib
+import json
+import socket
+import sqlite3
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path, PurePosixPath
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from evo_experiments.gguf import inspect_gguf
+from evo_experiments.intelligence import compute_placement_estimates, save_profile
+from evo_experiments.model_runtime_fitting import build_auto_runtime_profile
+from evo_experiments.monitor import sample_nvidia_smi
+from .provider import OpenAICompatibleProvider
+
+
+class ModelDeploymentFitRequest(BaseModel):
+    model_acquisition_job_id: str = Field(min_length=1, max_length=64)
+    backend_install_job_id: str = Field(min_length=1, max_length=64)
+
+    class Config:
+        extra = "forbid"
+
+
+class ModelDeploymentLaunchRequest(BaseModel):
+    approved: bool
+    fingerprint: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
+
+    class Config:
+        extra = "forbid"
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while True:
+            chunk = stream.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _verify_model_artifacts(manifest, destination):
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("artifacts"), list):
+        raise ValueError("The model acquisition manifest is malformed")
+    root = Path(destination).resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("The model acquisition destination is not a directory")
+    verified = []
+    for artifact in manifest["artifacts"]:
+        if not isinstance(artifact, dict):
+            raise ValueError("The model manifest contains an invalid artifact")
+        relative = PurePosixPath(str(artifact.get("path") or ""))
+        if relative.is_absolute() or not relative.parts or any(part in ("", ".", "..") for part in relative.parts):
+            raise ValueError("The model manifest contains an unsafe artifact path")
+        candidate = root.joinpath(*relative.parts)
+        if candidate.is_symlink() or any(parent.is_symlink() for parent in candidate.parents if parent != root.parent):
+            raise ValueError("A model artifact path traverses a symbolic link")
+        path = candidate.resolve(strict=True)
+        if root not in path.parents or not path.is_file():
+            raise ValueError("A model artifact escaped its approved destination")
+        expected_size = artifact.get("size_bytes")
+        expected_hash = artifact.get("sha256")
+        if not isinstance(expected_size, int) or path.stat().st_size != expected_size:
+            raise ValueError("A model artifact size changed after acquisition")
+        if not isinstance(expected_hash, str) or _sha256(path) != expected_hash:
+            raise ValueError("A model artifact checksum changed after acquisition")
+        verified.append({"path": str(path), "sha256": expected_hash, "size_bytes": expected_size})
+    gguf_files = [item["path"] for item in verified if item["path"].lower().endswith(".gguf")]
+    if not gguf_files:
+        raise ValueError("The acquired model contains no GGUF file")
+    return verified, sorted(gguf_files)[0]
+
+
+def _reserve_loopback_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        return int(listener.getsockname()[1])
+
+
+def _load_completed_jobs(acquisition_connection, acquisition_lock, connection, lock, model_job_id, backend_job_id):
+    with acquisition_lock:
+        model_row = acquisition_connection.execute(
+            "SELECT * FROM model_acquisition_jobs WHERE id=?", (model_job_id,)
+        ).fetchone()
+    with lock:
+        backend_row = connection.execute(
+            "SELECT * FROM backend_install_jobs WHERE id=?", (backend_job_id,)
+        ).fetchone()
+        try:
+            probe_row = connection.execute(
+                """SELECT evidence_json FROM backend_capability_probes
+                   WHERE installation_id=? ORDER BY id DESC LIMIT 1""",
+                (backend_job_id,),
+            ).fetchone()
+        except sqlite3.OperationalError:
+            probe_row = None
+    if model_row is None or model_row["status"] != "completed" or not model_row["result_json"]:
+        raise ValueError("The selected model has not completed checksum-verified acquisition")
+    if backend_row is None or backend_row["status"] != "completed" or not backend_row["result_json"]:
+        raise ValueError("The recommended backend has not completed installation")
+    if probe_row is None:
+        raise ValueError("The installed backend has not passed its bounded capability probe")
+    model_manifest = json.loads(model_row["manifest_json"])
+    model_result = json.loads(model_row["result_json"])
+    backend_manifest = json.loads(backend_row["manifest_json"])
+    backend_result = json.loads(backend_row["result_json"])
+    backend_evidence = json.loads(probe_row["evidence_json"])
+    if model_result.get("status") != "acquired_and_verified":
+        raise ValueError("The model acquisition record is not fully verified")
+    if backend_evidence.get("status") != "verified" or backend_evidence.get("installation_id") != backend_job_id:
+        raise ValueError("The backend probe evidence does not match the selected installation")
+    executable_path = backend_result.get("executable_path")
+    if not isinstance(executable_path, str) or not executable_path:
+        raise ValueError("The installed backend executable path is missing")
+    executable = Path(executable_path).resolve(strict=True)
+    if not executable.is_file() or not executable.stat().st_mode & 0o111:
+        raise ValueError("The installed backend executable is unavailable")
+    executable_sha256 = _sha256(executable)
+    if executable_sha256 != backend_evidence.get("executable_sha256"):
+        raise ValueError("The installed backend changed after its capability probe")
+    if str(executable) != backend_evidence.get("executable_path"):
+        raise ValueError("The probed backend path does not match the installed executable")
+    verified_artifacts, model_file = _verify_model_artifacts(
+        model_manifest, model_result.get("destination") or model_row["destination"]
+    )
+    return {
+        "model_row": dict(model_row), "model_manifest": model_manifest,
+        "model_result": model_result, "model_artifacts": verified_artifacts,
+        "model_file": model_file, "backend_row": dict(backend_row),
+        "backend_manifest": backend_manifest, "backend_result": backend_result,
+        "backend_evidence": backend_evidence, "executable_path": str(executable),
+        "executable_sha256": executable_sha256,
+    }
+
+
+def build_model_deployment_router(acquisition_connection, acquisition_lock, connection, lock, runtime_service):
+    router = APIRouter()
+    with lock:
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS model_deployment_proposals (
+                id TEXT PRIMARY KEY,
+                fingerprint TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                runtime_id TEXT,
+                profile_id TEXT,
+                model_id TEXT,
+                error TEXT NOT NULL DEFAULT ''
+            )"""
+        )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS active_model_runtime (
+                singleton_id INTEGER PRIMARY KEY CHECK(singleton_id=1),
+                runtime_id TEXT NOT NULL,
+                profile_id TEXT NOT NULL,
+                model_id TEXT NOT NULL,
+                base_url TEXT NOT NULL,
+                activated_at TEXT NOT NULL
+            )"""
+        )
+        connection.commit()
+
+    @router.post("/api/v1/hardware/model-deployments/fit-preview")
+    def model_deployment_fit_preview(request: ModelDeploymentFitRequest):
+        try:
+            jobs = _load_completed_jobs(
+                acquisition_connection, acquisition_lock, connection, lock,
+                request.model_acquisition_job_id, request.backend_install_job_id,
+            )
+            gguf_info = inspect_gguf(jobs["model_file"])
+            try:
+                hardware = sample_nvidia_smi()
+            except Exception:
+                hardware = {}
+            port = _reserve_loopback_port()
+            model_name = (
+                jobs["model_manifest"]["repository"].rsplit("/", 1)[-1]
+                + " · " + jobs["model_manifest"]["quantization"]
+            )
+            fit = build_auto_runtime_profile(
+                gguf_info, jobs["backend_evidence"], hardware,
+                model_file=jobs["model_file"], executable_path=jobs["executable_path"],
+                model_name=model_name, port=port,
+            )
+        except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if fit.get("status") != "candidate_ready":
+            return {
+                "status": "blocked", "reason": fit.get("reason", "No safe runtime candidate was found"),
+                "hardware_budget": fit.get("hardware_budget"),
+                "limitations": fit.get("limitations", []),
+                "model": model_name,
+                "backend": jobs["backend_manifest"].get("tag"),
+            }
+        profile = fit["profile"]
+        profile["notes"] = (
+            profile.get("notes", "") + " "
+            + "Source: " + jobs["model_manifest"]["repository"]
+            + "@" + jobs["model_manifest"]["revision"]
+            + " (" + jobs["model_manifest"]["quantization"] + "). "
+            + "Backend: " + jobs["backend_manifest"]["repository"]
+            + "@" + jobs["backend_manifest"]["tag"] + "."
+        )[:4000]
+        payload = {
+            "model_job_id": request.model_acquisition_job_id,
+            "model_manifest_sha256": jobs["model_row"]["manifest_sha256"],
+            "model_manifest": jobs["model_manifest"],
+            "model_result": jobs["model_result"],
+            "model_artifacts": jobs["model_artifacts"],
+            "model_file": jobs["model_file"],
+            "backend_job_id": request.backend_install_job_id,
+            "backend_manifest_sha256": jobs["backend_row"]["manifest_sha256"],
+            "backend_manifest": jobs["backend_manifest"],
+            "backend_executable_path": jobs["executable_path"],
+            "backend_executable_sha256": jobs["executable_sha256"],
+            "backend_evidence": jobs["backend_evidence"],
+            "gguf_info": gguf_info,
+            "profile": profile,
+            "fit": {key: value for key, value in fit.items() if key != "profile"},
+        }
+        fingerprint = hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        ).hexdigest()
+        proposal_id = uuid.uuid4().hex
+        now = datetime.now(timezone.utc)
+        expires = now + timedelta(minutes=5)
+        with lock:
+            connection.execute(
+                """INSERT INTO model_deployment_proposals
+                   (id,fingerprint,payload_json,status,created_at,expires_at)
+                   VALUES(?,?,?,?,?,?)""",
+                (proposal_id, fingerprint, json.dumps(payload, sort_keys=True, separators=(",", ":")),
+                 "previewed", now.isoformat(), expires.isoformat()),
+            )
+            connection.commit()
+        return {
+            "status": "candidate_ready", "proposal_id": proposal_id,
+            "fingerprint": fingerprint, "expires_at": expires.isoformat(),
+            "model": model_name,
+            "backend": jobs["backend_manifest"]["repository"] + " · " + jobs["backend_manifest"]["tag"],
+            "selected": fit["selected"], "estimates": fit["estimates"],
+            "hardware_budget": fit["hardware_budget"],
+            "limitations": fit["limitations"],
+            "advanced": {
+                "profile": profile,
+                "model_artifacts": jobs["model_artifacts"],
+                "backend_executable_path": jobs["executable_path"],
+                "backend_executable_sha256": jobs["executable_sha256"],
+            },
+        }
+
+    @router.post("/api/v1/hardware/model-deployments/{proposal_id}/launch")
+    def model_deployment_launch(proposal_id: str, request: ModelDeploymentLaunchRequest):
+        if request.approved is not True:
+            raise HTTPException(status_code=409, detail="Explicit approval is required before launching the model")
+        with lock:
+            row = connection.execute(
+                "SELECT * FROM model_deployment_proposals WHERE id=?", (proposal_id,)
+            ).fetchone()
+        if row is None or row["status"] != "previewed":
+            raise HTTPException(status_code=404, detail="A current model deployment proposal was not found")
+        if datetime.now(timezone.utc) >= datetime.fromisoformat(row["expires_at"]):
+            with lock:
+                connection.execute(
+                    "UPDATE model_deployment_proposals SET status='expired' WHERE id=? AND status='previewed'",
+                    (proposal_id,),
+                )
+                connection.commit()
+            raise HTTPException(status_code=409, detail="The fit preview expired; prepare the deployment again")
+        if request.fingerprint != row["fingerprint"]:
+            raise HTTPException(status_code=409, detail="The deployment preview changed; review a fresh preview")
+        payload = json.loads(row["payload_json"])
+        try:
+            jobs = _load_completed_jobs(
+                acquisition_connection, acquisition_lock, connection, lock,
+                payload["model_job_id"], payload["backend_job_id"],
+            )
+            if (jobs["model_row"]["manifest_sha256"] != payload["model_manifest_sha256"]
+                    or jobs["backend_row"]["manifest_sha256"] != payload["backend_manifest_sha256"]
+                    or jobs["executable_sha256"] != payload["backend_executable_sha256"]
+                    or jobs["model_file"] != payload["model_file"]):
+                raise ValueError("Model or backend identity changed after fit preview")
+            try:
+                hardware = sample_nvidia_smi()
+            except Exception:
+                hardware = {}
+            fresh_fit = build_auto_runtime_profile(
+                payload["gguf_info"], jobs["backend_evidence"], hardware,
+                model_file=jobs["model_file"], executable_path=jobs["executable_path"],
+                model_name=payload["profile"]["model"],
+                port=payload["profile"]["readiness_probe_port"],
+            )
+            if fresh_fit.get("status") != "candidate_ready" or fresh_fit.get("profile") != {
+                key: value for key, value in payload["profile"].items() if key != "notes"
+            }:
+                # The stored notes include provenance appended after the fit function.
+                expected = dict(fresh_fit.get("profile") or {})
+                expected["notes"] = payload["profile"].get("notes", "")
+                if fresh_fit.get("status") != "candidate_ready" or expected != payload["profile"]:
+                    raise ValueError("Hardware or compatibility evidence changed; prepare a fresh fit preview")
+        except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+        profile = dict(payload["profile"])
+        profile_id = uuid.uuid4().hex
+        profile["id"] = profile_id
+        profile["name"] = (str(profile.get("name") or "Evo automatic model")[:86] + " · " + profile_id[:6])
+        with lock:
+            try:
+                saved_profile = save_profile(connection, profile)
+                connection.commit()
+            except (ValueError, sqlite3.IntegrityError) as exc:
+                connection.rollback()
+                raise HTTPException(status_code=422, detail="Evo could not save the generated runtime profile: " + str(exc)) from exc
+        estimates = compute_placement_estimates(profile)
+        resource_estimates = {
+            "estimated_vram_mib": estimates["estimated_vram_mib"],
+            "estimated_ram_mib": estimates["estimated_ram_mib"],
+            "estimated_cpu_cores": profile.get("estimated_cpu_cores"),
+        }
+        now = datetime.now(timezone.utc)
+        try:
+            runtime = runtime_service.create(
+                name=profile["name"],
+                argv=[profile["executable_path"], *profile["allowed_arguments"]],
+                working_directory=str(Path(profile["model_file"]).parent),
+                authorized=True,
+                resource_estimates=resource_estimates,
+                source_profile_id=profile_id,
+                approval_evidence={
+                    "proposal_id": proposal_id, "fingerprint": row["fingerprint"],
+                    "approved_at": now.isoformat(),
+                    "provenance": {
+                        "channel": "evo_desktop",
+                        "method": "explicit_model_deployment_approval",
+                        "scope": "pinned_model_backend_and_runtime_profile",
+                    },
+                },
+                readiness_probe={"type": "llama_cpp_http", "port": profile["readiness_probe_port"]},
+            )
+        except Exception as exc:
+            with lock:
+                connection.execute(
+                    "UPDATE model_deployment_proposals SET status='failed',profile_id=?,error=? WHERE id=?",
+                    (profile_id, str(exc)[:500], proposal_id),
+                )
+                connection.commit()
+            raise HTTPException(status_code=409, detail="The managed runtime did not start safely: " + str(exc)[:300]) from exc
+
+        base_url = "http://127.0.0.1:" + str(profile["readiness_probe_port"])
+        model_ids = []
+        try:
+            model_ids = OpenAICompatibleProvider(base_url, "no-key", profile["model"]).list_models(timeout_seconds=8)
+        except Exception:
+            model_ids = []
+        if not model_ids:
+            with lock:
+                connection.execute(
+                    """UPDATE model_deployment_proposals SET status='running_not_activated',
+                       runtime_id=?,profile_id=?,error=? WHERE id=?""",
+                    (runtime["id"], profile_id, "Runtime passed /health but its OpenAI-compatible model list could not be verified", proposal_id),
+                )
+                connection.commit()
+            return {
+                "status": "running_not_activated", "runtime": runtime,
+                "profile_id": profile_id, "active_in_chat": False,
+                "reason": "The server is healthy, but Evo could not verify a model identity from /v1/models.",
+            }
+        model_id = model_ids[0]
+        activated_at = datetime.now(timezone.utc).isoformat()
+        with lock:
+            connection.execute(
+                """INSERT INTO active_model_runtime
+                   (singleton_id,runtime_id,profile_id,model_id,base_url,activated_at)
+                   VALUES(1,?,?,?,?,?)
+                   ON CONFLICT(singleton_id) DO UPDATE SET
+                     runtime_id=excluded.runtime_id,profile_id=excluded.profile_id,
+                     model_id=excluded.model_id,base_url=excluded.base_url,
+                     activated_at=excluded.activated_at""",
+                (runtime["id"], profile_id, model_id, base_url, activated_at),
+            )
+            connection.execute(
+                """UPDATE model_deployment_proposals SET status='running',
+                   runtime_id=?,profile_id=?,model_id=?,error='' WHERE id=?""",
+                (runtime["id"], profile_id, model_id, proposal_id),
+            )
+            connection.commit()
+        return {
+            "status": "running", "runtime": runtime, "profile_id": profile_id,
+            "model_id": model_id, "base_url": base_url, "active_in_chat": True,
+        }
+
+    @router.get("/api/v1/hardware/model-deployments/active")
+    def model_deployment_active():
+        with lock:
+            active = connection.execute(
+                "SELECT * FROM active_model_runtime WHERE singleton_id=1"
+            ).fetchone()
+            if active is None:
+                return {"active": False}
+            runtime = connection.execute(
+                "SELECT status,readiness_status,error FROM managed_runtimes WHERE id=?",
+                (active["runtime_id"],),
+            ).fetchone()
+        return {
+            "active": True, "runtime_id": active["runtime_id"],
+            "profile_id": active["profile_id"], "model_id": active["model_id"],
+            "base_url": active["base_url"], "activated_at": active["activated_at"],
+            "runtime_status": runtime["status"] if runtime else "unknown",
+            "readiness_status": runtime["readiness_status"] if runtime else "unknown",
+            "error": runtime["error"] if runtime else "Runtime record is unavailable",
+        }
+
+    @router.delete("/api/v1/hardware/model-deployments/active")
+    def model_deployment_clear_active():
+        with lock:
+            connection.execute("DELETE FROM active_model_runtime WHERE singleton_id=1")
+            connection.commit()
+        return {"active": False, "runtime_stopped": False}
+
+    return router
