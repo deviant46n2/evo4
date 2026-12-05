@@ -2287,6 +2287,20 @@ function ModelAcquisitionPanel() {
     return()=>window.clearInterval(id);
   },[job?.id,job?.status]);
 
+  async function retryBackendProbe() {
+    if(!backendJob||backendJob.status!=="completed"||!backendJob.result?.executable_path)return;
+    setBackendProbeError("");setBackendProbe(null);
+    backendProbeStarted.current=backendJob.id;
+    try {
+      setBackendProbe(await api<BackendProbeEvidence>(
+        "/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/capability-probe",
+        json({approved:true})
+      ));
+    } catch(e) {
+      setBackendProbeError(e instanceof Error?e.message:String(e));
+    }
+  }
+
   async function cancelBackend() {
     if(!backendJob||backendJob.status!=="installing"||backendJob.cancel_requested)return;
     setBusy(true);setError("");
@@ -2470,7 +2484,7 @@ function ModelAcquisitionPanel() {
       {backendJob.error&&<div className="workspace-error" role="alert">{backendJob.error}</div>}
       {backendJob.status==="installing"&&<div className="inline-actions"><button type="button" className="quiet-button danger" disabled={busy||backendJob.cancel_requested} onClick={()=>void cancelBackend()}>Cancel backend setup</button></div>}
       {backendProbe&&<div className="policy-note"><strong>Backend setup: {backendProbe.status==="verified"?"verified":"incomplete"}</strong><p>{backendProbe.executable_path}</p>{selectedRepository.toLowerCase().includes("qwen4")&&<p>Compiled Qwen4 evidence: {backendProbe.static_evidence?.qwen4_architecture?.status==="static_evidence_found"?"architecture reference found":"not confirmed"} · PLE: {backendProbe.static_evidence?.ple_support?.status==="static_evidence_found"?"reference found":"not confirmed"} · MoE: {backendProbe.static_evidence?.moe_graph_support?.status==="static_evidence_found"?"reference found":"not confirmed"}</p>}<small>These checks identify compiled references and available flags; they do not prove that this model loads, uses CUDA, or produces a valid response.</small></div>}
-      {backendProbeError&&<div className="workspace-error" role="alert">Backend verification could not complete: {backendProbeError}</div>}
+      {backendProbeError&&<div className="workspace-error" role="alert">Backend verification could not complete: {backendProbeError}<div className="inline-actions"><button type="button" className="quiet-button" disabled={busy||fitBusy||launchBusy} onClick={()=>void retryBackendProbe()}>Retry backend verification</button></div></div>}
     </div>}
     {job&&<div className="model-deployment-progress">
       <div className="panel-toolbar"><div><h3>{job.status==="completed"?"Model downloaded and verified":job.status==="acquiring"?"Downloading your model":"Download review"}</h3><p>{job.manifest.repository} · {job.manifest.quantization}</p></div><span className={"run-status "+job.status}>{job.status.replaceAll("_"," ")}</span></div>
