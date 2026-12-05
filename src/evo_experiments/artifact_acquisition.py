@@ -333,7 +333,7 @@ def _download_one(item, staging, *, open_url, progress_callback=None):
                 if stream.tell() > item["size_bytes"]:
                     raise AcquisitionError("Downloaded artifact exceeded its pinned size")
                 if progress_callback is not None:
-                    progress_callback(item["path"], offset + stream.tell(), item["size_bytes"])
+                    progress_callback(item["path"], stream.tell(), item["size_bytes"])
             stream.flush()
             os.fsync(stream.fileno())
     finally:
