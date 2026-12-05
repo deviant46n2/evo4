@@ -121,6 +121,23 @@ class DeploymentExperimentCandidateTests(unittest.TestCase):
         self.assertFalse(plan["safety"]["profile_modified"])
         self.assertFalse(plan["safety"]["runtime_launched"])
 
+    def test_moe_offload_rejects_option_token_used_as_missing_layer_value(self):
+        profile = self.profile()
+        profile["allowed_arguments_json"] = json.dumps([
+            "--model", "/models/qwen4.gguf", "--n-cpu-moe",
+            "--ctx-size", "8192",
+        ])
+        plan = build_configuration_candidates(
+            profile, self.sample(),
+            model_metadata={"architecture": "qwen4", "layers": 40,
+                            "expert_count": 8, "expert_used_count": 2},
+        )
+        self.assertFalse(any(item["kind"] == "expert_offload" for item in plan["candidates"]))
+        self.assertTrue(any(
+            "incomplete runtime option: --n-cpu-moe" in item
+            for item in plan["unknowns"]
+        ))
+
     def test_moe_expert_offload_is_not_guessed_without_gguf_metadata(self):
         plan = build_configuration_candidates(self.profile(), self.sample())
         self.assertFalse(any(item["kind"] == "expert_offload" for item in plan["candidates"]))
