@@ -2439,7 +2439,7 @@ function DeploymentPlanPanel() {
 
 type BenchmarkProfile = {id:string;name:string;model:string;profile_fingerprint:string;updated_at:string};
 type ManagedRuntimeOverview = {items:Array<{id:string;name:string;status:string;readiness_status:string}>;resource_reservations:Array<{runtime_id:string;source_profile_id:string|null;status:string}>};
-type RuntimeBenchmarkResult = {status:string;runtime_id:string;profile_id:string;deployment_profile_id:string;experiment_ids:number[];measurements:Array<{experiment_id:number;status:string;finish_reason?:string|null;elapsed_seconds?:number|null;time_to_first_token_seconds?:number|null;prompt_tokens?:number|null;completion_tokens?:number|null;tokens_per_second?:number|null;peak_system_vram_mib?:number|null;peak_system_ram_mib?:number|null;error?:string}>;resource_sample_scope:string;note:string};
+type RuntimeBenchmarkResult = {status:string;runtime_id:string;profile_id:string;deployment_profile_id:string;experiment_ids:number[];measurements:Array<{experiment_id:number;status:string;finish_reason?:string|null;elapsed_seconds?:number|null;time_to_first_token_seconds?:number|null;prompt_tokens?:number|null;completion_tokens?:number|null;tokens_per_second?:number|null;peak_system_vram_mib?:number|null;peak_system_ram_mib?:number|null;peak_owned_process_gpu_mib?:number|null;peak_owned_process_pss_mib?:number|null;error?:string}>;resource_sample_scope:string;note:string};
 type DeploymentProfileSummary = {id:string;source_profile_id:string;runtime_id:string;model_api_id:string;status:string;created_at:string};
 function RuntimeBenchmarkPanel() {
   const [profiles,setProfiles]=useState<BenchmarkProfile[]>([]);
@@ -2491,7 +2491,7 @@ function RuntimeBenchmarkPanel() {
       "Profile: "+profile.name+" · "+profile.model,
       "Runtime: "+runtimeId,
       "Repetitions: "+repetitions+" · maximum output tokens: "+maxTokens,
-      "The prompt will be sent to the running model and results/system-wide telemetry will be saved in Evo Lab."
+      "The prompt will be sent to the running model and host-wide plus verified owned-process resource telemetry will be saved in Evo Lab."
     ].join("\n");
     if(!window.confirm(message))return;
     setBusy(true);setError("");setResult(null);
@@ -2524,13 +2524,13 @@ function RuntimeBenchmarkPanel() {
       <strong>Benchmark result · {result.status}</strong>
       <p>Experiment records: {result.experiment_ids.join(", ")||"None"} · Deployment evidence profile: <code>{result.deployment_profile_id}</code></p>
       <div className="process-table"><div className="process-row process-header"><span>Run</span><span>TTFT</span><span>Generation</span></div>
-        {result.measurements.map(m=><div className="process-row" key={m.experiment_id}><strong>#{m.experiment_id} · {m.status}</strong><span>{m.time_to_first_token_seconds==null?"Unknown":m.time_to_first_token_seconds.toFixed(3)+" s"}</span><span>{m.tokens_per_second==null?"Unknown":m.tokens_per_second.toFixed(2)+" tok/s"}</span></div>)}
+        {result.measurements.map(m=><div className="process-row" key={m.experiment_id}><strong>#{m.experiment_id} · {m.status}</strong><span>{m.time_to_first_token_seconds==null?"Unknown":m.time_to_first_token_seconds.toFixed(3)+" s"}</span><span>{m.tokens_per_second==null?"Unknown":m.tokens_per_second.toFixed(2)+" tok/s"}<small>Owned GPU {m.peak_owned_process_gpu_mib==null?"Unknown":mib(m.peak_owned_process_gpu_mib)} · Owned PSS {m.peak_owned_process_pss_mib==null?"Unknown":mib(m.peak_owned_process_pss_mib)}</small></span></div>)}
       </div>
       <p>Resource samples: {result.resource_sample_scope}. {result.note}</p>
     </div>}
     {snapshots.length>0&&<section className="workspace-panel"><div className="panel-toolbar"><div><h3>Saved deployment evidence</h3><p>Immutable profile snapshots linked to benchmark results.</p></div><span className="workspace-count">{snapshots.length} recent</span></div><div className="process-table"><div className="process-row process-header"><span>Model</span><span>Status</span><span>Created</span></div>{snapshots.slice(0,5).map(p=><div className="process-row" key={p.id}><strong>{p.model_api_id} · {p.id.slice(0,8)}</strong><span>{p.status}</span><span>{new Date(p.created_at).toLocaleString()} <button className="quiet-button" disabled={busy} onClick={()=>void inspectSnapshot(p.id)}>Inspect evidence</button></span></div>)}</div></section>}
     {snapshotDetail&&<section className="workspace-panel"><div className="panel-toolbar"><div><h3>Deployment evidence detail</h3><p>Immutable configuration, artifact identity, launch arguments, and recorded measurements.</p></div><button className="quiet-button" onClick={()=>setSnapshotDetail(null)}>Close detail</button></div><pre className="policy-note">{JSON.stringify(snapshotDetail,null,2)}</pre></section>}
-    <p className="policy-note">This benchmark does not change runtime settings or stop the runtime. Resource samples are system-wide, not process-attributed; use them as context, not as precise per-model GPU accounting.</p>
+    <p className="policy-note">This benchmark does not change runtime configuration or stop the runtime. Samples include host-wide telemetry and GPU/PSS readings attributed only to a verified Evo-owned process group. Unavailable or unverifiable attribution remains unknown.</p>
   </section>;
 }
 
