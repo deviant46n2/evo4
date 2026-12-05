@@ -371,7 +371,6 @@ def create_app(config_path="config.toml", provider_name=None):
     managed_runtime_router = build_managed_runtime_router(lab_db.connection, lab_db.lock)
     app.include_router(managed_runtime_router)
     app.include_router(build_backend_install_router(lab_db.connection, lab_db.lock, backend_install_executor))
-    app.include_router(build_backend_capability_router(lab_db.connection, lab_db.lock))
     from .model_deployment_api import build_model_deployment_router
     app.include_router(build_model_deployment_router(
         store.db, store.lock, lab_db.connection, lab_db.lock,
@@ -2891,5 +2890,8 @@ def create_app(config_path="config.toml", provider_name=None):
         assistant.close()
         lab_db.close()
 
+    # Mount the backend capability routes after the other API registrations.
+    # The router shares the backend-install database and records approved probes.
+    app.include_router(build_backend_capability_router(lab_db.connection, lab_db.lock))
     app.state.run_agent = run_agent
     return app
