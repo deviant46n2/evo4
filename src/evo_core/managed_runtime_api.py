@@ -29,6 +29,67 @@ def _profile_fingerprint(profile):
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _deployment_artifact_evidence(connection, lock, profile):
+    """Capture file identity and any matching verified model-acquisition provenance."""
+    evidence = {"model_file": None, "model_acquisition": None, "backend_executable": None}
+    model_value = str(profile.get("model_file") or "").strip()
+    if model_value:
+        try:
+            model_path = Path(model_value).expanduser().resolve(strict=True)
+            if model_path.is_file():
+                info = model_path.stat()
+                evidence["model_file"] = {
+                    "path": str(model_path), "size_bytes": info.st_size,
+                    "mtime_ns": info.st_mtime_ns,
+                }
+                with lock:
+                    rows = connection.execute(
+                        """SELECT manifest_json,result_json FROM model_acquisition_jobs
+                           WHERE status='completed' AND result_json IS NOT NULL"""
+                    ).fetchall()
+                for row in rows:
+                    try:
+                        manifest = json.loads(row["manifest_json"])
+                        result = json.loads(row["result_json"])
+                        root = Path(result["destination"]).resolve(strict=True)
+                        relative = model_path.relative_to(root).as_posix()
+                    except (KeyError, OSError, ValueError, TypeError):
+                        continue
+                    artifact = next((item for item in result.get("artifacts", [])
+                                     if item.get("path") == relative), None)
+                    if artifact:
+                        evidence["model_acquisition"] = {
+                            "repository": manifest.get("repository"),
+                            "revision": manifest.get("revision"),
+                            "quantization": manifest.get("quantization"),
+                            "manifest_sha256": manifest.get("manifest_sha256"),
+                            "artifact_path": relative,
+                            "artifact_sha256": artifact.get("sha256"),
+                        }
+                        break
+        except OSError:
+            evidence["model_file"] = {"path": model_value, "status": "unavailable"}
+    executable_value = str(profile.get("executable_path") or "").strip()
+    if executable_value:
+        try:
+            executable = Path(executable_value).expanduser().resolve(strict=True)
+            info = executable.stat()
+            item = {"path": str(executable), "size_bytes": info.st_size, "mtime_ns": info.st_mtime_ns}
+            if executable.is_file() and info.st_size <= 256 * 1024 ** 2:
+                digest = hashlib.sha256()
+                with executable.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                item["sha256"] = digest.hexdigest()
+            else:
+                item["sha256"] = None
+                item["hash_status"] = "size_limit_or_not_regular_file"
+            evidence["backend_executable"] = item
+        except OSError:
+            evidence["backend_executable"] = {"path": executable_value, "status": "unavailable"}
+    return evidence
+
+
 
 
 class RuntimeLaunchProposal(BaseModel):
@@ -373,6 +434,8 @@ def build_managed_runtime_router(connection, lock):
             "runtime_id": runtime_id,
             "profile_id": payload.profile_id,
             "profile_fingerprint": payload.profile_fingerprint,
+            "profile_snapshot": profile,
+            "artifact_evidence": _deployment_artifact_evidence(connection, lock, profile),
             "runtime_name": runtime.get("name"),
             "runtime_argv": runtime_argv,
             "readiness_probe": readiness,
