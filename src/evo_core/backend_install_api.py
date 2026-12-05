@@ -267,6 +267,8 @@ def _verify_promoted_installation(destination, manifest_sha256, marker_sha256):
         marker = json.loads(marker_path.read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeError):
         return None
+    if not isinstance(marker, dict):
+        return None
     if marker.get("schema_version") != 1 or marker.get("manifest_sha256") != manifest_sha256:
         return None
     expected = marker.get("entries")
@@ -296,7 +298,13 @@ def _verify_promoted_installation(destination, manifest_sha256, marker_sha256):
     binary_relative = marker.get("binary_relative")
     if not isinstance(binary_relative, str):
         return None
-    binary = root / binary_relative
+    try:
+        relative = _safe_member(binary_relative)
+    except ValueError:
+        return None
+    binary = root.joinpath(*relative.parts)
+    if root not in binary.resolve().parents:
+        return None
     try:
         with binary.open("rb") as stream:
             header = stream.read(20)
