@@ -531,6 +531,15 @@ def build_managed_runtime_router(connection, lock):
                 except Exception:
                     # Telemetry collection is supplementary; benchmark outcome remains authoritative.
                     pass
+            with lock:
+                peaks = connection.execute(
+                    """SELECT MAX(gpu_memory_used_mib) AS peak_vram_mib,
+                              MAX(ram_used_mib) AS peak_ram_mib
+                       FROM resource_samples WHERE experiment_id=?""",
+                    (experiment_id,),
+                ).fetchone()
+            measurements[-1]["peak_system_vram_mib"] = peaks["peak_vram_mib"]
+            measurements[-1]["peak_system_ram_mib"] = peaks["peak_ram_mib"]
             if error:
                 break
         return {
