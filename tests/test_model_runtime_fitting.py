@@ -31,7 +31,8 @@ class AutomaticRuntimeFittingTests(unittest.TestCase):
             "moe_graph_support": {"status": "static_evidence_found", "matches": []},
             "ple_support": {"status": "static_evidence_found", "matches": []},
             "cpu_moe_flag": {"status": "static_evidence_found", "matches": []},
-            "moe_cache": {"status": "static_evidence_found", "matches": [
+            "lazy_mode_flag": {"status": "static_evidence_found", "matches": []},
+            "moe_cache_flag": {"status": "static_evidence_found", "matches": [
                 {"token": "LLAMA_ARG_MOE_CACHE_MIB"}
             ] if cache_unit else []},
         }
