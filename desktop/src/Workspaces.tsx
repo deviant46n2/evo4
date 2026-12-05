@@ -2174,6 +2174,7 @@ type BackendInstallJob = {id:string;status:string;manifest_sha256:string;manifes
 type BackendProbeEvidence = {status:string;executable_path:string;executable_sha256:string;version_text:string;capabilities:Record<string,boolean>;static_evidence?:Record<string,{status:string}>;dependency_status?:string;limitations:string[]};
 type ModelDeploymentFitPreview = {status:string;proposal_id?:string;fingerprint?:string;expires_at?:string;model?:string;backend?:string;reason?:string;selected?:{gpu_layers:number;context_size:number;kv_cache_placement:string;moe_cache_mib:number};estimates?:{estimated_vram_mib:number;estimated_ram_mib:number;kv_cache_mib:number};hardware_budget?:{free_vram_mib:number;available_ram_mib:number;vram_reserve_mib:number;ram_reserve_mib:number};limitations:string[];advanced?:{profile:Record<string,any>;model_artifacts:Array<{path:string;sha256:string;size_bytes:number}>;backend_executable_path:string;backend_executable_sha256:string}};
 type ActiveModelRuntime = {active:boolean;runtime_id?:string;profile_id?:string;model_id?:string;proposal_id?:string;base_url?:string;runtime_status?:string;readiness_status?:string;smoke_test?:{status?:string;completed_at?:string;elapsed_seconds?:number|null;ttft_seconds?:number|null;prompt_tokens?:number|null;completion_tokens?:number|null;finish_reason?:string;gpu_execution?:{status?:string;memory_used_mib?:number;expected_weight_vram_mib?:number}};error?:string};
+type ModelDeploymentProposalState = {id:string;status:string;runtime_id?:string|null;profile_id?:string|null;model_id?:string|null;error?:string;created_at?:string;expires_at?:string};
 type ModelDeploymentLaunchResult = {status:string;proposal_id?:string;runtime?:{id:string;status:string;readiness_status:string};profile_id?:string;model_id?:string;base_url?:string;active_in_chat:boolean;smoke_test?:ActiveModelRuntime["smoke_test"];reason?:string};
 
 type ModelAcquisitionJob = {
@@ -2213,6 +2214,7 @@ function ModelAcquisitionPanel() {
   const deploymentApproved=useRef(false);
   const autoLaunchStarted=useRef("");
   const pendingDeploymentStorageKey="evo4.pending-model-deployment.v1";
+  const [pendingLaunchProposal,setPendingLaunchProposal]=useState("");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -2266,10 +2268,34 @@ function ModelAcquisitionPanel() {
           api<ActiveModelRuntime>("/hardware/model-deployments/active"),
         ]);
         setJob(modelState);setBackendJob(backendState);setActiveModel(activeState);
-        if(activeState.active&&pending.proposalId&&activeState.proposal_id===pending.proposalId){
-          window.localStorage.removeItem(pendingDeploymentStorageKey);
-          setNotice("Your approved model deployment completed before the last page closed. The model is active in Evo chat.");
-          return;
+        if(pending.proposalId){
+          const launchState=await api<ModelDeploymentProposalState>(
+            "/hardware/model-deployments/proposals/"+encodeURIComponent(pending.proposalId)
+          );
+          if(launchState.status==="running"){
+            if(activeState.active&&activeState.proposal_id===pending.proposalId){
+              window.localStorage.removeItem(pendingDeploymentStorageKey);
+              setNotice("Your approved model deployment completed before the last page closed. The model is active in Evo chat.");
+            } else {
+              setError("Evo recorded the deployment as active, but its active-model record does not match this approval. Review deployment evidence before retrying.");
+            }
+            return;
+          }
+          if(launchState.status==="launching"){
+            setPendingLaunchProposal(pending.proposalId);
+            setNotice("Evo is already finishing the approved model launch. This page will reconnect when verification completes.");
+            return;
+          }
+          if(launchState.status==="running_not_activated"||launchState.status==="recovery_required"){
+            setError(launchState.error||"The previous launch needs attention before another attempt.");
+            return;
+          }
+          if(launchState.status==="failed"&&!/interrupted before its activation evidence/i.test(launchState.error||"")){
+            window.localStorage.removeItem(pendingDeploymentStorageKey);
+            deploymentApproved.current=false;
+            setError(launchState.error||"The previous model deployment failed. Review it before preparing a new deployment.");
+            return;
+          }
         }
         if(pending.repository){
           const report=await api<ModelDiscoveryReport>("/hardware/model-discovery?repository="+encodeURIComponent(pending.repository)+"&destination="+encodeURIComponent(pending.destination||destination));
@@ -2281,6 +2307,43 @@ function ModelAcquisitionPanel() {
       } finally {setBusy(false);}
     })();
   },[]);
+
+  useEffect(()=>{
+    if(!pendingLaunchProposal)return;
+    const checkLaunch=async()=>{
+      try {
+        const state=await api<ModelDeploymentProposalState>(
+          "/hardware/model-deployments/proposals/"+encodeURIComponent(pendingLaunchProposal)
+        );
+        if(state.status==="launching")return;
+        setPendingLaunchProposal("");
+        if(state.status==="running"){
+          const active=await api<ActiveModelRuntime>("/hardware/model-deployments/active");
+          if(active.active&&active.proposal_id===pendingLaunchProposal){
+            setActiveModel(active);
+            window.localStorage.removeItem(pendingDeploymentStorageKey);
+            setNotice("Model is running, passed its inference check, and is now active for Evo chat.");
+          } else {
+            setError("Evo completed the launch record, but the active-model identity did not match. Review deployment evidence.");
+          }
+        } else if(state.status==="failed"&&/interrupted before its activation evidence/i.test(state.error||"")){
+          setNotice("The earlier launch was interrupted safely. Evo is rebuilding the fit from the already-approved model and backend.");
+          void resumeApprovedDeployment();
+        } else if(state.status==="recovery_required"){
+          setError(state.error||"The previous runtime still needs recovery. Resolve it in Advanced runtime tools before retrying.");
+        } else {
+          window.localStorage.removeItem(pendingDeploymentStorageKey);
+          deploymentApproved.current=false;
+          setError(state.error||"The previous model launch did not complete. Review the deployment status before trying again.");
+        }
+      } catch(e) {
+        setError("Unable to check the in-progress model launch: "+(e instanceof Error?e.message:String(e)));
+      }
+    };
+    const timer=window.setInterval(()=>void checkLaunch(),1500);
+    void checkLaunch();
+    return()=>window.clearInterval(timer);
+  },[pendingLaunchProposal,job?.id,backendJob?.id]);
 
   async function selectModel(repository:string) {
     window.localStorage.removeItem(pendingDeploymentStorageKey);
