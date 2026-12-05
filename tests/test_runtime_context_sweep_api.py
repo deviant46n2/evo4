@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import sys
 import threading
 import unittest
 from unittest.mock import patch
@@ -52,7 +53,7 @@ class RuntimeContextSweepTests(unittest.TestCase):
         lock = threading.RLock()
         profile = {
             "id": "profile-1", "name": "Sweep fixture", "model": "exact-model",
-            "runtime": "llama.cpp", "executable_path": "/usr/bin/llama-server",
+            "runtime": "llama.cpp", "executable_path": sys.executable,
             "allowed_arguments_json": json.dumps(["--host", "127.0.0.1", "--port", "19000"]),
             "readiness_probe_port": 19000, "updated_at": "now",
         }
@@ -140,6 +141,7 @@ class RuntimeContextSweepTests(unittest.TestCase):
         db.row_factory = sqlite3.Row
         lock = threading.RLock()
         db.execute("CREATE TABLE runtime_profiles (id TEXT)")
+        db.execute("CREATE TABLE managed_runtime_reservations (runtime_id TEXT,source_profile_id TEXT,status TEXT)")
         db.commit()
         router = build_runtime_sweep_router(db, lock, FakeService({}), threading.Lock())
         endpoint = next(
