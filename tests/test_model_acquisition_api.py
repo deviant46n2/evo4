@@ -62,6 +62,45 @@ class ModelAcquisitionApiTests(unittest.TestCase):
             and method in (getattr(route, "methods", None) or set())
         )
 
+    def test_profile_experiment_candidate_endpoint_is_read_only_and_uses_gguf_context(self):
+        from evo_experiments.intelligence import save_profile
+        profile = {
+            "name": "Candidate fixture", "model": "Qwen4 test",
+            "model_file": str(Path(self.temp.name) / "model.gguf"),
+            "runtime": "llama.cpp", "executable_path": "/usr/bin/llama-server",
+            "allowed_arguments": [
+                "--model", str(Path(self.temp.name) / "model.gguf"),
+                "--port", "19001", "--ctx-size", "8192",
+                "--cache-type-k", "f16", "--cache-type-v", "f16",
+                "--batch-size", "512", "--ubatch-size", "128",
+            ],
+            "context_size": 8192, "layers": 40, "kv_heads": 8, "head_dim": 128,
+            "key_bytes": 2, "value_bytes": 2, "resident_vram_mib": 6000,
+            "estimated_ram_mib": 8000, "gpu_layers": "30",
+            "kv_cache_k": "f16", "kv_cache_v": "f16",
+            "batch_size": 512, "ubatch_size": 128,
+            "kv_cache_placement": "gpu",
+        }
+        with self.app.state.lab_db.lock:
+            saved = save_profile(self.app.state.lab_db.connection, profile)
+        with patch("evo_core.api.sample_nvidia_smi", return_value={
+            "gpu_memory_total_mib": 16303, "gpu_memory_used_mib": 2000,
+            "ram_available_bytes": 20 * 1024 ** 3,
+        }), patch("evo_core.api.inspect_gguf", return_value={"trained_context_length": 32768}):
+            result = self._route(
+                "/api/v1/hardware/profiles/{profile_id}/experiment-candidates", "GET"
+            )(saved["id"])
+        names = {item["name"] for item in result["candidates"]}
+        self.assertIn("context-16384", names)
+        self.assertIn("kv-q8_0", names)
+        self.assertFalse(result["safety"]["profile_modified"])
+        self.assertFalse(result["safety"]["runtime_launched"])
+        with self.app.state.lab_db.lock:
+            persisted = self.app.state.lab_db.connection.execute(
+                "SELECT context_size FROM runtime_profiles WHERE id=?", (saved["id"],)
+            ).fetchone()
+        self.assertEqual(persisted["context_size"], 8192)
+
     def test_deployment_environment_fingerprint_records_driver_and_host_evidence(self):
         sample = {"gpu_name": "RTX Test", "sampled_at": "2026-12-04T00:00:00Z"}
         completed = type("Completed", (), {"returncode": 0, "stdout": "620.70.06\n"})()
