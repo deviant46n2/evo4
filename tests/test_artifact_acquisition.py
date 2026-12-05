@@ -10,6 +10,7 @@ from evo_experiments.artifact_acquisition import (
     build_acquisition_manifest,
     manifest_digest,
     validate_manifest,
+    _AllowlistedRedirectHandler,
 )
 
 
@@ -118,6 +119,22 @@ class ArtifactAcquisitionTests(unittest.TestCase):
         )
         with self.assertRaises(AcquisitionError):
             build_acquisition_manifest(report)
+
+    def test_redirect_handler_rejects_authority_spoofing(self):
+        handler = _AllowlistedRedirectHandler()
+        request = __import__("urllib.request", fromlist=["Request"]).Request(
+            "https://huggingface.co/model"
+        )
+        rejected = (
+            "https://attacker@cdn-lfs.huggingface.co/file",
+            "https://cdn-lfs.huggingface.co:8443/file",
+            "http://cdn-lfs.huggingface.co/file",
+            "https://cdn-lfs.huggingface.co/file#fragment",
+        )
+        for url in rejected:
+            with self.subTest(url=url):
+                with self.assertRaises(AcquisitionError):
+                    handler.redirect_request(request, None, 302, "Found", {}, url)
 
     def test_manifest_rejects_missing_checksum(self):
         report, _ = _report()
