@@ -152,7 +152,8 @@ class HardwareIntelligenceApiTests(unittest.TestCase):
         self.assertEqual(result["model_ids"],["exact-model-id"])
         self.assertFalse(result["provider_identity_guessed"])
         self.assertFalse(result["profile_modified"])
-        self.assertFalse(result["runtime_modified"])
+        self.assertFalse(result["runtime_configuration_modified"])
+        self.assertFalse(result["runtime_process_control_used"])
 
     def test_profile_readiness_port_persists_and_validates(self):
         saved = self.routes[("/api/v1/hardware/profiles", "POST")](
