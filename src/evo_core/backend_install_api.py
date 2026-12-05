@@ -294,6 +294,24 @@ def build_backend_install_router(connection, lock):
         except (ValueError, OSError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    @router.get("/api/v1/hardware/backend-installations")
+    def backend_installations():
+        with lock:
+            rows = connection.execute(
+                """SELECT * FROM backend_install_jobs
+                   WHERE status='completed' ORDER BY updated_at DESC LIMIT 100"""
+            ).fetchall()
+        return {"items": [
+            {
+                "id": row["id"], "status": row["status"],
+                "manifest": json.loads(row["manifest_json"]),
+                "manifest_sha256": row["manifest_sha256"],
+                "result": json.loads(row["result_json"]) if row["result_json"] else None,
+                "updated_at": row["updated_at"],
+            }
+            for row in rows
+        ]}
+
     @router.get("/api/v1/hardware/backend-installations/{job_id}")
     def backend_install_status(job_id: str):
         with lock:
