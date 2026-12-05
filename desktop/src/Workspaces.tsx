@@ -2263,9 +2263,11 @@ function BackendInstallPanel() {
 
 type BenchmarkProfile = {id:string;name:string;model:string;profile_fingerprint:string;updated_at:string};
 type ManagedRuntimeOverview = {items:Array<{id:string;name:string;status:string;readiness_status:string}>;resource_reservations:Array<{runtime_id:string;source_profile_id:string|null;status:string}>};
-type RuntimeBenchmarkResult = {status:string;runtime_id:string;profile_id:string;experiment_ids:number[];measurements:Array<{experiment_id:number;status:string;finish_reason?:string|null;elapsed_seconds?:number|null;time_to_first_token_seconds?:number|null;prompt_tokens?:number|null;completion_tokens?:number|null;tokens_per_second?:number|null;error?:string}>;resource_sample_scope:string;note:string};
+type RuntimeBenchmarkResult = {status:string;runtime_id:string;profile_id:string;deployment_profile_id:string;experiment_ids:number[];measurements:Array<{experiment_id:number;status:string;finish_reason?:string|null;elapsed_seconds?:number|null;time_to_first_token_seconds?:number|null;prompt_tokens?:number|null;completion_tokens?:number|null;tokens_per_second?:number|null;peak_system_vram_mib?:number|null;peak_system_ram_mib?:number|null;error?:string}>;resource_sample_scope:string;note:string};
+type DeploymentProfileSummary = {id:string;source_profile_id:string;runtime_id:string;model_api_id:string;status:string;created_at:string};
 function RuntimeBenchmarkPanel() {
   const [profiles,setProfiles]=useState<BenchmarkProfile[]>([]);
+  const [snapshots,setSnapshots]=useState<DeploymentProfileSummary[]>([]);
   const [runtimes,setRuntimes]=useState<ManagedRuntimeOverview|null>(null);
   const [profileId,setProfileId]=useState("");
   const [runtimeId,setRuntimeId]=useState("");
@@ -2278,11 +2280,12 @@ function RuntimeBenchmarkPanel() {
   const refresh=useCallback(async()=>{
     setBusy(true);setError("");
     try{
-      const [p,r]=await Promise.all([
+      const [p,r,d]=await Promise.all([
         api<BenchmarkProfile[]>("/hardware/profiles"),
-        api<ManagedRuntimeOverview>("/hardware/managed-runtimes")
+        api<ManagedRuntimeOverview>("/hardware/managed-runtimes"),
+        api<{items:DeploymentProfileSummary[]}>("/hardware/deployment-profiles")
       ]);
-      setProfiles(p);setRuntimes(r);
+      setProfiles(p);setRuntimes(r);setSnapshots(d.items);
       const first=p[0];
       const chosen=profileId&&p.some(x=>x.id===profileId)?profileId:(first?.id||"");
       setProfileId(chosen);
@@ -2315,6 +2318,8 @@ function RuntimeBenchmarkPanel() {
         prompt,repetitions:Number(repetitions),max_tokens:Number(maxTokens),temperature:0,timeout_seconds:120
       }));
       setResult(value);
+      const saved=await api<{items:DeploymentProfileSummary[]}>("/hardware/deployment-profiles");
+      setSnapshots(saved.items);
     }catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setBusy(false);}
   }
@@ -2334,12 +2339,13 @@ function RuntimeBenchmarkPanel() {
     {!eligible.length&&<div className="empty-state">No ready Evo-managed runtime is currently reserved by this profile. Launch it through the managed runtime controls first.</div>}
     {result&&<div className="policy-note">
       <strong>Benchmark result · {result.status}</strong>
-      <p>Experiment records: {result.experiment_ids.join(", ")||"None"}</p>
+      <p>Experiment records: {result.experiment_ids.join(", ")||"None"} · Deployment evidence profile: <code>{result.deployment_profile_id}</code></p>
       <div className="process-table"><div className="process-row process-header"><span>Run</span><span>TTFT</span><span>Generation</span></div>
         {result.measurements.map(m=><div className="process-row" key={m.experiment_id}><strong>#{m.experiment_id} · {m.status}</strong><span>{m.time_to_first_token_seconds==null?"Unknown":m.time_to_first_token_seconds.toFixed(3)+" s"}</span><span>{m.tokens_per_second==null?"Unknown":m.tokens_per_second.toFixed(2)+" tok/s"}</span></div>)}
       </div>
       <p>Resource samples: {result.resource_sample_scope}. {result.note}</p>
     </div>}
+    {snapshots.length>0&&<section className="workspace-panel"><div className="panel-toolbar"><div><h3>Saved deployment evidence</h3><p>Immutable profile snapshots linked to benchmark results.</p></div><span className="workspace-count">{snapshots.length} recent</span></div><div className="process-table"><div className="process-row process-header"><span>Model</span><span>Status</span><span>Created</span></div>{snapshots.slice(0,5).map(p=><div className="process-row" key={p.id}><strong>{p.model_api_id} · {p.id.slice(0,8)}</strong><span>{p.status}</span><span>{new Date(p.created_at).toLocaleString()}</span></div>)}</div></section>}
     <p className="policy-note">This benchmark does not change runtime settings or stop the runtime. Resource samples are system-wide, not process-attributed; use them as context, not as precise per-model GPU accounting.</p>
   </section>;
 }
