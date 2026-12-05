@@ -1775,6 +1775,15 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('activeState.proposal_id===pending.proposalId', AGENT_WORKSPACES)
 
 
+
+    def test_reload_does_not_duplicate_an_in_progress_or_failed_model_launch(self):
+        self.assertIn('"/hardware/model-deployments/proposals/"+encodeURIComponent(pending.proposalId)', AGENT_WORKSPACES)
+        self.assertIn('setPendingLaunchProposal(pending.proposalId)', AGENT_WORKSPACES)
+        self.assertIn('if(launchState.status==="launching")', AGENT_WORKSPACES)
+        self.assertIn('if(launchState.status==="running_not_activated"||launchState.status==="recovery_required")', AGENT_WORKSPACES)
+        self.assertIn('if(state.status==="running")', AGENT_WORKSPACES)
+
+
     def test_backend_and_runtime_configuration_are_secondary_advanced_workspaces(self):
         self.assertIn('<details className="model-advanced-workspaces">', AGENT_WORKSPACES)
         self.assertIn('Backend management', AGENT_WORKSPACES)
