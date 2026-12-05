@@ -2261,6 +2261,49 @@ function BackendInstallPanel() {
 }
 
 
+type DeploymentPlan = {
+  target:{model_repository:string;gguf_repository:string;model_revision:string|null;quantization:string;artifact_status:string};
+  backend_assessments:Array<{path:string|null;classification:string;runtime_compatibility:string;limitation:string}>;
+  resource_snapshot:{gpu_name:string|null;gpu_memory_free_mib:number|null;ram_available_bytes:number|null;destination_free_bytes:number|null;evidence:string};
+  fit_assessment:{resident_vram:string;resident_host_ram:string;ple_placement:string;expert_placement:string;kv_cache_capacity:string;usable_context:string;throughput:string;stability:string;reason:string};
+  proposal:{status:string;values_not_selected_reason:string};
+  required_evidence_before_execution:string[];unknowns:string[];
+};
+function DeploymentPlanPanel() {
+  const [quantization,setQuantization]=useState("Q4_K_M");
+  const [plan,setPlan]=useState<DeploymentPlan|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  async function refresh() {
+    setBusy(true);setError("");
+    try {setPlan(await api<DeploymentPlan>("/hardware/model-deployment-plan?quantization="+encodeURIComponent(quantization)));}
+    catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
+  return <section className="workspace-panel">
+    <div className="panel-toolbar"><div><h2>Qwen4 deployment assessment</h2><p>Evidence-graded planning only. Unknown memory placement, context, and performance remain unknown until measured.</p></div><span className="workspace-count">READ ONLY</span></div>
+    <div className="inline-actions"><label>Target quantization<select value={quantization} disabled={busy} onChange={e=>{setQuantization(e.target.value);setPlan(null);}}><option>Q4_K_M</option><option>Q3_K_M</option><option>Q5_K_M</option><option>Q4_0</option></select></label><button className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Assessing…":"Build deployment assessment"}</button></div>
+    {error&&<div className="workspace-error" role="alert">{error}</div>}
+    {plan&&<>
+      <div className="runtime-details">
+        <div><small>ARTIFACT STATUS</small><strong>{plan.target.artifact_status}</strong></div>
+        <div><small>PLANNING DECISION</small><strong>{plan.proposal.status}</strong></div>
+        <div><small>GPU FREE AT SNAPSHOT</small><strong>{bytesLabel(plan.resource_snapshot.gpu_memory_free_mib==null?null:plan.resource_snapshot.gpu_memory_free_mib*1024*1024)}</strong></div>
+        <div><small>RAM AVAILABLE</small><strong>{bytesLabel(plan.resource_snapshot.ram_available_bytes)}</strong></div>
+      </div>
+      <div className="process-table"><div className="process-row process-header"><span>Backend candidate</span><span>Classification</span><span>Runtime proof</span></div>
+        {plan.backend_assessments.map((b,i)=><div className="process-row" key={(b.path||"unknown")+i}><strong>{b.path||"Path unknown"}</strong><span>{b.classification}</span><span>{b.runtime_compatibility}</span></div>)}
+        {!plan.backend_assessments.length&&<div className="empty-state">No backend candidates were identified.</div>}
+      </div>
+      <div className="runtime-details">{Object.entries(plan.fit_assessment).filter(([key])=>key!=="reason").map(([key,value])=><div key={key}><small>{key.replaceAll("_"," ").toUpperCase()}</small><strong>{String(value)}</strong></div>)}</div>
+      <p className="policy-note">{plan.fit_assessment.reason}</p>
+      <p className="policy-note">{plan.proposal.values_not_selected_reason}</p>
+      <div><strong>Evidence required before execution</strong><ul>{plan.required_evidence_before_execution.map((item,i)=><li key={i}>{item}</li>)}</ul></div>
+      <div><strong>Unresolved unknowns</strong><ul>{plan.unknowns.map((item,i)=><li key={i}>{item}</li>)}</ul></div>
+    </>}
+  </section>;
+}
+
 type BenchmarkProfile = {id:string;name:string;model:string;profile_fingerprint:string;updated_at:string};
 type ManagedRuntimeOverview = {items:Array<{id:string;name:string;status:string;readiness_status:string}>;resource_reservations:Array<{runtime_id:string;source_profile_id:string|null;status:string}>};
 type RuntimeBenchmarkResult = {status:string;runtime_id:string;profile_id:string;deployment_profile_id:string;experiment_ids:number[];measurements:Array<{experiment_id:number;status:string;finish_reason?:string|null;elapsed_seconds?:number|null;time_to_first_token_seconds?:number|null;prompt_tokens?:number|null;completion_tokens?:number|null;tokens_per_second?:number|null;peak_system_vram_mib?:number|null;peak_system_ram_mib?:number|null;error?:string}>;resource_sample_scope:string;note:string};
@@ -2399,6 +2442,7 @@ export function HardwareWorkspace() {
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Active inference runtime</h2><p>Provider identity from Evo configuration; endpoint shown without credentials.</p></div><span className="workspace-count">{data?.runtime.provider||"—"}</span></div><div className="runtime-details"><div><small>MODEL</small><strong>{data?.runtime.model||"—"}</strong></div><div><small>ENDPOINT</small><strong>{data?.runtime.endpoint||"—"}</strong></div></div></section>
     <ModelAcquisitionPanel/>
     <BackendInstallPanel/>
+    <DeploymentPlanPanel/>
     <RuntimeBenchmarkPanel/>
     <ManagedRuntimePanel/>
     <RuntimeProfilesPanel/>
