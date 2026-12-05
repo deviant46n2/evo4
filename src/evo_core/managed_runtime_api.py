@@ -17,9 +17,9 @@ from pydantic import BaseModel, Field
 from evo_experiments.intelligence import kv_cache_estimate_for_profile, compute_placement_estimates
 from evo_experiments.monitor import sample_nvidia_smi, ResourceMonitor
 from evo_experiments.client import stream_chat_completion
-from evo_experiments.runtime_lifecycle import _sample_runtime_resources
 from evo_experiments.runtime_lifecycle import (
-    ManagedRuntimeLifecycle, _safe_argv, _validate_readiness_probe, initialize_runtime_lifecycle,
+    ManagedRuntimeLifecycle, _sample_runtime_resources, _safe_argv,
+    _validate_readiness_probe, initialize_runtime_lifecycle,
 )
 from evo_experiments.scheduler import (
     reserve_runtime_resources, release_runtime_resources, list_runtime_reservations,
