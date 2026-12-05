@@ -209,9 +209,27 @@ Using known, explicitly validated runtime profiles, Evo can recommend and execut
 - No universal model/backend compatibility claim.
 
 ### Phase 6 — Model deployment discovery and configuration optimization
-**Status: planned; next capability priority. Phase 6 is one integrated product capability with one end-to-end acceptance gate, not a sequence of separately accepted sub-phases. First end-to-end target: acquire and deploy Qwen4-35B-A3B on the user's RTX 5070 Ti system.**
+**Status: implementation in progress; not accepted. Phase 6 is one integrated product capability with one end-to-end acceptance gate, not a sequence of separately accepted sub-phases. First end-to-end target: acquire and deploy Qwen4-35B-A3B on the user's RTX 5070 Ti system.**
 
 Teach Evo to inspect model artifacts and the available machine/runtime environment, derive plausible deployment configurations, acquire an explicitly selected artifact, and discover which configurations actually work through controlled, measurable experiments. This is a model-deployment engineering capability, not merely a larger static KV-cache calculator. The first practical benchmark is the newly released Qwen4-35B-A3B: Evo should do the deployment work, rather than having Kilo or the user manually install and configure the model and then hand Evo a finished setup.
+
+**Implementation snapshot — 2026-12-04 (engineering progress, not acceptance evidence)**
+
+- Read-only Qwen4 repository/quantization discovery, GGUF metadata inspection, local backend inventory, hardware/disk assessment, and conservative evidence-graded deployment planning are implemented.
+- Model artifact acquisition has a durable SQLite preview/approval workflow, exact manifest/destination binding, checksums, progress, cooperative cancellation, and crash reconciliation.
+- Curated llama.cpp release discovery and side-by-side x86-64 Linux archive installation are implemented. Installation is approval-gated, runs in a background worker, records verified installations, and does not execute or activate the binary. The desktop exposes the installed inventory.
+- Runtime profiles, managed-runtime proposal/approval/launch/stop/recovery, a bounded inference smoke benchmark, and immutable deployment-evidence snapshots are implemented. The desktop exposes profile editing, estimates, model acquisition, backend installation, deployment assessment, managed runtime controls, and evidence inspection.
+- The deployment assessment intentionally leaves runtime compatibility, PLE/expert placement, resident memory, KV capacity, context, throughput, and stability unknown until evidence exists. Static strings and successful artifact installation are not runtime proof.
+
+**Remaining Phase 6 work before the single acceptance gate**
+- Verify the exact installed backend build, dependencies, feature flags, and Qwen4/PLE/MoE behavior through managed, explicitly approved tests.
+- Connect discovered/installed backend identities and model artifacts to profile creation without manual transcription; retain complete environment and provenance evidence.
+- Implement justified configuration candidate generation and bounded, approval-bound experiments that compare context, KV placement/type, expert offload, batch, memory, speed, and stability. The current benchmark is a smoke test, not an optimizer or context/stability sweep.
+- Improve backend installation progress/cancellation and crash reconciliation; current installation runs asynchronously but does not yet expose transfer progress or cancellation.
+- Perform the actual Qwen4 acquisition, deployment, measured optimization, and reproducibility run on the target machine without disturbing Qwen3.8.
+- Demonstrate the same workflow on a second supported model/backend combination before making general compatibility claims.
+
+No Qwen4 model acquisition, backend activation, or Qwen4 runtime launch is claimed by this implementation snapshot.
 
 **First target: Qwen4-35B-A3B**
 - Treat the official model release and its supported community conversion/quantization artifacts as research inputs. Verify provenance, architecture, format, licensing/usage terms, quantization method, file size, and runtime compatibility before selecting an artifact.
