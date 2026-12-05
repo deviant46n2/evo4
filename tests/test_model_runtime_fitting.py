@@ -100,6 +100,26 @@ class AutomaticRuntimeFittingTests(unittest.TestCase):
         self.assertEqual(result["status"], "blocked")
         self.assertIn("cache unit", result["reason"])
 
+    def test_qwen4_moe_requires_gpu_headroom_and_never_falls_back_to_cpu_only(self):
+        sample = self._sample()
+        sample["gpu_available"] = False
+        result = build_auto_runtime_profile(
+            self._info(moe=True), self._backend(moe=True), sample,
+            model_file=str(self.model), executable_path=str(self.backend),
+            model_name="Qwen4-35B-A3B", port=18999,
+        )
+        self.assertEqual(result["status"], "blocked")
+        self.assertIn("GPU headroom", result["reason"])
+
+    def test_qwen4_moe_requires_cuda_compilation_evidence_for_gpu_layers(self):
+        result = build_auto_runtime_profile(
+            self._info(moe=True), self._backend(moe=True, cuda=False), self._sample(),
+            model_file=str(self.model), executable_path=str(self.backend),
+            model_name="Qwen4-35B-A3B", port=18999,
+        )
+        self.assertEqual(result["status"], "blocked")
+        self.assertIn("candidate fits", result["reason"])
+
     def test_incomplete_tensor_metadata_blocks_automatic_fit(self):
         result = build_auto_runtime_profile(
             self._info(complete=False), self._backend(moe=False), self._sample(),
