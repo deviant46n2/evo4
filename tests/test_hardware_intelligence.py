@@ -1,4 +1,6 @@
 import sqlite3
+import hashlib
+import json
 import tempfile
 from pathlib import Path
 import unittest
@@ -410,5 +412,23 @@ class HardwareIntelligenceTests(unittest.TestCase):
         estimate=estimate_runtime(profile,{"gpu_memory_total_mib":16384,"gpu_memory_used_mib":1000,"ram_available_bytes":8*1024**3})
         self.assertEqual(estimate["kv_cache_placement"],"nonsense")
         self.assertEqual(estimate["fit_assessment"],"unknown")
+
+
+    def test_list_profiles_exposes_fingerprint_of_exact_persisted_profile(self):
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        initialize_profiles(db)
+        saved = save_profile(db, {
+            "name": "Fingerprint test", "model": "qwen4", "runtime": "llama.cpp",
+            "executable_path": "/usr/bin/llama-server",
+            "allowed_arguments": ["--model", "/models/qwen4.gguf"],
+        })
+        profile = next(item for item in list_profiles(db) if item["id"] == saved["id"])
+        raw = dict(db.execute("SELECT * FROM runtime_profiles WHERE id=?", (saved["id"],)).fetchone())
+        expected = hashlib.sha256(
+            json.dumps(raw, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        ).hexdigest()
+        self.assertEqual(profile["profile_fingerprint"], expected)
+        self.assertEqual(len(profile["profile_fingerprint"]), 64)
 
 if __name__=="__main__": unittest.main()
