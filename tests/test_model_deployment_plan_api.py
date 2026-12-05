@@ -1,22 +1,38 @@
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
+
 from evo_core.api import create_app
+
 
 class ModelDeploymentPlanApiTests(unittest.TestCase):
     def setUp(self):
-        self.app = create_app()
+        self.temp = tempfile.TemporaryDirectory()
+        root = Path(self.temp.name)
+        config = root / "config.toml"
+        config.write_text(
+            f'[server]\nbase_url="http://127.0.0.1:18997/v1"\nmodel="test-model"\n'
+            f'[experiment]\ndatabase="{root / "evo.sqlite3"}"\n',
+            encoding="utf-8",
+        )
+        self.app = create_app(config)
 
     def tearDown(self):
-        assistant = getattr(self.app.state, "assistant", None)
-        if assistant is not None:
-            assistant.close()
-        lab_db = getattr(self.app.state, "lab_db", None)
-        if lab_db is not None:
-            lab_db.close()
+        self.app.state.assistant.close()
+        self.app.state.lab_db.close()
+        self.temp.cleanup()
 
     def _route(self):
+        def iter_routes(routes):
+            for route in routes:
+                included = getattr(route, "original_router", None)
+                if included is not None:
+                    yield from iter_routes(included.routes)
+                else:
+                    yield route
         return next(
-            route.endpoint for route in self.app.routes
+            route.endpoint for route in iter_routes(self.app.routes)
             if getattr(route, "path", None) == "/api/v1/hardware/model-deployment-plan"
             and "GET" in (getattr(route, "methods", None) or set())
         )
@@ -48,6 +64,7 @@ class ModelDeploymentPlanApiTests(unittest.TestCase):
         discover.assert_called_once_with(
             destination_path="/mnt/evo-ssd/evo/models", hardware_sample={}
         )
+
 
 if __name__ == "__main__":
     unittest.main()
