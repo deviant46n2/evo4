@@ -1764,6 +1764,17 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('resumeApprovedDeployment', AGENT_WORKSPACES)
         self.assertIn('Resume approved deployment', AGENT_WORKSPACES)
 
+
+    def test_approved_model_deployment_can_resume_after_page_reload(self):
+        self.assertIn('evo4.pending-model-deployment.v1', AGENT_WORKSPACES)
+        self.assertIn('window.localStorage.setItem(pendingDeploymentStorageKey', AGENT_WORKSPACES)
+        self.assertIn('window.localStorage.getItem(pendingDeploymentStorageKey)', AGENT_WORKSPACES)
+        self.assertIn('api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(pending.modelJobId))', AGENT_WORKSPACES)
+        self.assertIn('api<BackendInstallJob>("/hardware/backend-installations/"+encodeURIComponent(pending.backendJobId))', AGENT_WORKSPACES)
+        self.assertIn('resumeApprovedDeployment(modelState,backendState)', AGENT_WORKSPACES)
+        self.assertIn('activeState.proposal_id===pending.proposalId', AGENT_WORKSPACES)
+
+
     def test_backend_and_runtime_configuration_are_secondary_advanced_workspaces(self):
         self.assertIn('<details className="model-advanced-workspaces">', AGENT_WORKSPACES)
         self.assertIn('Backend management', AGENT_WORKSPACES)
