@@ -2188,7 +2188,7 @@ type ModelDiscoveryReport = {
 const bytesLabel=(value:number|null|undefined)=>value==null?"Unknown":value>=1024**3?(value/1024**3).toFixed(2)+" GiB":(value/1024**2).toFixed(0)+" MiB";
 function ModelAcquisitionPanel() {
   const [destination,setDestination]=useState("/mnt/evo-ssd/evo/models");
-  const [search,setSearch]=useState("Qwen");
+  const [search,setSearch]=useState("");
   const [catalog,setCatalog]=useState<ModelCatalogResponse|null>(null);
   const [selectedRepository,setSelectedRepository]=useState("");
   const [report,setReport]=useState<ModelDiscoveryReport|null>(null);
@@ -2213,7 +2213,7 @@ function ModelAcquisitionPanel() {
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   },[search]);
-  useEffect(()=>{void searchModels("Qwen");},[]);
+  useEffect(()=>{void searchModels("");},[]);
 
   async function selectModel(repository:string) {
     setSelectedRepository(repository);setReport(null);setQuantization("");setJob(null);setBackendJob(null);setBackendProbe(null);setBackendProbeError("");backendProbeStarted.current="";setError("");setNotice("");
@@ -2342,19 +2342,23 @@ function ModelAcquisitionPanel() {
         {!selectedRepository?<div className="model-library-empty"><strong>Choose a model</strong><span>Model details and downloadable versions will appear here.</span></div>:<>
           <div className="model-library-selected-heading"><div><span className="eyebrow">SELECTED MODEL</span><h3>{selectedModel?.name||selectedRepository}</h3><p>{selectedModel?.author||selectedRepository.split("/")[0]}</p></div><button type="button" className="quiet-button" disabled={busy} onClick={()=>void selectModel(selectedRepository)}>Refresh details</button></div>
           {report&&<>
-            <div className="model-library-variants-heading"><strong>Available versions</strong><small>Only complete variants with verified hashes and sufficient disk headroom can be selected.</small></div>
-            <div className="model-library-variants">
-              {variants.map(item=><button type="button" key={item.quantization} className={"model-library-variant "+(quantization===item.quantization?"selected":"")} disabled={busy||item.disk_assessment!=="disk_candidate"} onClick={()=>setQuantization(item.quantization)}>
-                <strong>{item.quantization}</strong><span>{bytesLabel(item.total_size_bytes)}</span><small>{item.disk_assessment==="disk_candidate"?"Ready to download":item.disk_reason||item.disk_assessment.replaceAll("_"," ")}</small>
-              </button>)}
-              {!variants.length&&<div className="empty-state">No GGUF quantization variants were found in this repository.</div>}
+            <div className="model-library-recommendation">
+              <span className="eyebrow">EVO-SELECTED VERSION</span>
+              {selectedVariant?<><strong>{selectedVariant.quantization} · {bytesLabel(selectedVariant.total_size_bytes)}</strong><small>Selected automatically as the default GGUF version. Evo still has to validate runtime fit before it can launch the model.</small></>:<strong>No downloadable version currently passes the storage checks.</strong>}
             </div>
             <div className="model-library-actions">
               <button type="button" className="primary-button" disabled={busy||!selectedVariant} onClick={()=>void preview()}>{busy?"Preparing…":"Prepare deployment"}</button>
-              <span>{selectedVariant?"Evo will pin and verify the exact files before downloading.":"Select a version with sufficient disk space to continue."}</span>
+              <span>{selectedVariant?"Evo will pin the model files and choose a backend for this machine.":"Evo cannot safely prepare this model with the available storage evidence."}</span>
             </div>
             <details className="workflow-details">
-              <summary>Advanced storage and source details</summary>
+              <summary>Advanced version, storage, and source details</summary>
+              <div className="model-library-variants-heading"><strong>Alternative versions</strong><small>Changing the quantization may change quality, storage, and runtime requirements.</small></div>
+              <div className="model-library-variants">
+                {variants.map(item=><button type="button" key={item.quantization} className={"model-library-variant "+(quantization===item.quantization?"selected":"")} disabled={busy||item.disk_assessment!=="disk_candidate"} onClick={()=>setQuantization(item.quantization)}>
+                  <strong>{item.quantization}</strong><span>{bytesLabel(item.total_size_bytes)}</span><small>{item.disk_assessment==="disk_candidate"?"Disk check passed":item.disk_reason||item.disk_assessment.replaceAll("_"," ")}</small>
+                </button>)}
+                {!variants.length&&<div className="empty-state">No GGUF quantization variants were found in this repository.</div>}
+              </div>
               <label>Model storage folder<input value={destination} disabled={busy||!!job} onChange={event=>setDestination(event.target.value)}/></label>
               <div className="runtime-details"><div><small>LICENSE</small><strong>{report.repositories.find(item=>item.repository===selectedRepository)?.license||"Not declared"}</strong></div><div><small>PINNED REVISION</small><strong>{report.repositories.find(item=>item.repository===selectedRepository)?.revision||"Unavailable"}</strong></div></div>
               <div className="policy-note">Repository discovery does not establish local backend compatibility. Evo must verify the backend and runtime before claiming the model is ready to use.</div>
