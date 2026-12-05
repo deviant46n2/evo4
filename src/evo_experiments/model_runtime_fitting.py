@@ -100,12 +100,12 @@ def build_auto_runtime_profile(
         if not _capability(capabilities, flag):
             return {"status": "blocked", "reason": f"The backend does not expose the required {flag.replace('_', ' ')} option", "limitations": limitations}
 
+    architecture = str(gguf_info.get("architecture") or "").casefold()
     expert_count = gguf_info.get("expert_count") or 0
     expert_used_count = gguf_info.get("expert_used_count") or 0
     has_experts = expert_count > 0 or gguf_info.get("expert_tensor_payload_bytes", 0) > 0
     expert_cache_mib = 0
     if has_experts:
-        architecture = str(gguf_info.get("architecture") or "").casefold()
         if "qwen4" not in architecture:
             return {"status": "blocked", "reason": "This MoE architecture is not yet covered by Evo's automatic placement policy", "limitations": limitations}
         if (not isinstance(expert_count, int) or expert_count <= 0
@@ -141,6 +141,9 @@ def build_auto_runtime_profile(
     if ram_available <= RAM_RESERVE_MIB:
         return {"status": "blocked", "reason": "Available system RAM is too close to the desktop safety reserve", "limitations": limitations}
     gpu_available = sample.get("gpu_available") is True and gpu_free > GPU_RESERVE_MIB
+    require_gpu = has_experts and "qwen4" in architecture
+    if require_gpu and not gpu_available:
+        return {"status": "blocked", "reason": "Qwen4 MoE deployment requires verified free NVIDIA GPU headroom; CPU-only fallback is not accepted for this target", "limitations": limitations}
     shared_mib = gguf_info["shared_tensor_payload_bytes"] / MIB
     base_arguments = [
         "--model", str(model_path.resolve()),
@@ -155,6 +158,8 @@ def build_auto_runtime_profile(
 
     candidates = []
     for gpu_layers in range(layers if gpu_available else 0, -1, -1):
+        if require_gpu and gpu_layers == 0:
+            continue
         gpu_weights = sum(value[0] for value in normalized_layers[layers - gpu_layers:]) if gpu_layers else 0
         host_layer_weights = sum(value[0] for value in normalized_layers[:layers - gpu_layers]) if gpu_layers < layers else 0
         resident_vram = math.ceil((gpu_weights / MIB) * WEIGHT_OVERHEAD) if gpu_weights else 0
