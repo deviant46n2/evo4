@@ -129,7 +129,7 @@ class ModelDeploymentRouterTests(unittest.TestCase):
             "executable_path": "/tmp/backends/llama-server",
             "allowed_arguments": ["--model", "/tmp/models/model.gguf", "--host", "127.0.0.1",
                                   "--port", "18999", "--n-gpu-layers", "8"],
-            "readiness_probe_port": 18999, "estimated_cpu_cores": 4, "gpu_layers": "8",
+            "readiness_probe_port": 18999, "estimated_cpu_cores": 4, "gpu_layers": "8", "layers": 32,
             "notes": "verified source and fit",
         }
         payload = {
