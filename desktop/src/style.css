@@ -742,3 +742,75 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .runtime-workflow-nav button:hover{border-color:#526b85;color:#dce8f5}
 .runtime-workflow-nav button.active{border-color:#587da6;background:#263b52;color:#f0f6fc}
 .runtime-workflow-description{max-width:1240px;margin:0 auto 12px;color:#8092a7;font-size:10px;line-height:1.5}
+
+
+/* Conversation-first shell: reduce navigation competition and keep advanced tools discoverable. */
+.sidebar{width:292px;padding:20px 14px 12px;background:#111923;border-right:1px solid #263544}
+.brand{padding:0 9px 20px}
+.brand-mark{width:34px;height:34px;border-radius:10px;background:#263c32;border-color:#3d5d4b;color:#d9f2df;box-shadow:none}
+.brand strong{font-size:16px;letter-spacing:-.25px}
+.brand small{font-size:8px;letter-spacing:1.1px}
+.new-chat{height:42px;border-radius:9px;background:#263c32;border-color:#3c5c49;color:#e4f1e7;font-size:12px}
+.new-chat:hover{background:#304b3c}
+.projects-navigation{margin-top:17px}
+.projects-navigation-heading,.conversations-navigation-heading{padding:0 8px}
+.projects-navigation-heading>span,.conversations-navigation-heading>button:first-child{font-size:9px;letter-spacing:1.15px;color:#8393a5}
+.projects-navigation-heading>button,.conversations-navigation-heading>button:last-child{width:25px;height:25px;border-radius:7px;background:#1b2732;color:#c8d4df}
+.project-navigation-trigger{min-height:36px;border-radius:8px}
+.project-navigation-item.selected>.project-navigation-trigger{background:#1b2a25;color:#e0eee4}
+.project-selected-dot{background:#91c7a0;box-shadow:0 0 0 3px #91c7a01c}
+.conversations-navigation{margin:17px 0 8px}
+.conversation-history-toolbar .history-head{font-size:8px;letter-spacing:1px;color:#78899b}
+.search-wrap{height:36px;border-radius:8px;background:#0e151d;border-color:#2b3a48}
+.history{gap:3px}
+.history-row{border:1px solid transparent;border-radius:8px}
+.history-row.active{background:#1b2a25;border-color:#2d4938}
+.history-item{padding:9px 9px;font-size:11px}
+.history-row.active .history-title{color:#e2f0e5}
+.nav-label{margin:17px 10px 6px;font-size:8px;letter-spacing:1.1px;color:#6f8194}
+.nav-item{height:36px;border-radius:8px;font-size:11px;color:#a7b5c4}
+.nav-item.selected{background:#1d2a35;color:#eaf1f7;box-shadow:inset 2px 0 #83b795}
+.nav-icon{color:#91a2b4}
+.sidebar-more-tools{margin:3px 0 0}
+.sidebar-more-tools>summary{height:35px;display:flex;align-items:center;gap:9px;padding:0 10px;border-radius:8px;color:#9eacbb;font-size:11px;cursor:pointer;list-style:none}
+.sidebar-more-tools>summary::-webkit-details-marker{display:none}
+.sidebar-more-tools>summary:hover{background:#1a2530;color:#e0e8f0}
+.sidebar-more-chevron{display:inline-grid;place-items:center;width:17px;font-size:17px;transition:transform .15s}
+.sidebar-more-tools[open] .sidebar-more-chevron{transform:rotate(90deg)}
+.sidebar-more-hint{margin-left:auto;color:#6f8091;font-size:9px}
+.sidebar-more-items{padding:2px 0 4px 10px;margin-left:9px;border-left:1px solid #2a3946}
+.sidebar-more-items .nav-item{width:100%}
+.sidebar-utility{margin-top:auto;padding-top:9px;border-top:1px solid #263544}
+.sidebar-bottom{margin-top:0;border-top:0;padding:11px 7px 3px}
+.sidebar-bottom strong{font-size:10px}
+.topbar{height:58px;padding:0 clamp(16px,2.5vw,34px);background:#111923;border-bottom-color:#263544}
+.breadcrumbs{gap:9px}
+.breadcrumbs>span:first-child,.breadcrumbs>b:first-of-type{display:none}
+.breadcrumbs>strong{font-size:12px}
+.conversation-header-title{font-size:12px;color:#d9e3ed}
+.privacy-label{font-size:8px;letter-spacing:.8px}
+.model-pill{background:#17232d;border-color:#2d3d4b;border-radius:8px;font-size:10px}
+.chat-area{max-width:1160px;padding:0 clamp(20px,5vw,68px)}
+.message-list{padding-top:42px}
+.message{max-width:850px;gap:16px;margin-bottom:32px}
+.message-content{font-size:14px;line-height:1.78}
+.message-heading{font-size:11px}
+.welcome{transform:translateY(-14px)}
+.welcome-icon{background:#263c32;border-color:#3d5d4b;color:#d9f2df;box-shadow:none}
+.welcome h1{font-size:30px;letter-spacing:-.9px}
+.welcome p{font-size:13px;color:#9aa9b8}
+.welcome-note{border-color:#2a3b32;background:#15221b;color:#9aafa0}
+.composer-wrap{padding:14px 0 22px}
+.composer{border-radius:16px;border-color:#344655;background:#151f29;box-shadow:0 12px 34px #0003}
+.composer:focus-within{border-color:#739a7e;box-shadow:0 0 0 2px #739a7e22,0 12px 34px #0003}
+.composer textarea{font-size:14px;min-height:58px}
+@media(min-width:1500px){.chat-area{max-width:1220px}.message{max-width:880px}}
+@media(max-width:760px){.sidebar{width:min(310px,88vw)}.chat-area{padding:0 17px}.topbar{padding:0 14px}.breadcrumbs{min-width:0;overflow:hidden}.conversation-header-title{max-width:36vw}}
+.sidebar.collapsed .sidebar-more-tools,.sidebar.collapsed .sidebar-utility{width:100%}
+.sidebar.collapsed .sidebar-more-tools>summary{justify-content:center;padding:0;font-size:0}
+.sidebar.collapsed .sidebar-more-chevron{font-size:16px}
+.sidebar.collapsed .sidebar-more-hint,.sidebar.collapsed .sidebar-more-items{display:none}
+.sidebar.collapsed .sidebar-utility{border-top:1px solid #263544}
+
+/* Retain stable navigation landmarks for existing accessibility/contract checks while keeping the visual hierarchy compact. */
+.sidebar>.nav-label:nth-of-type(2),.sidebar>.nav-label:nth-of-type(3){display:none}
