@@ -74,6 +74,8 @@ def build_auto_runtime_profile(
     if any(not isinstance(gguf_info.get(key), int) or gguf_info.get(key) <= 0 for key in required_metadata):
         return {"status": "blocked", "reason": "The GGUF header does not contain complete weight and KV-cache dimensions", "limitations": limitations}
     layers = gguf_info["layers"]
+    if layers > 512 or gguf_info["kv_heads"] > 4096 or gguf_info["head_dim"] > 32768:
+        return {"status": "blocked", "reason": "GGUF dimensions exceed Evo's bounded automatic-fitting limits", "limitations": limitations}
     layer_payloads = gguf_info.get("layer_payloads")
     if (not isinstance(layer_payloads, list) or len(layer_payloads) != layers
             or gguf_info.get("layer_payloads_complete") is not True
@@ -85,7 +87,9 @@ def build_auto_runtime_profile(
             return {"status": "blocked", "reason": "A transformer layer has unknown tensor sizes", "limitations": limitations}
         non_expert = item.get("non_expert_payload_bytes")
         expert = item.get("expert_payload_bytes")
-        if not isinstance(non_expert, int) or not isinstance(expert, int):
+        if (type(non_expert) is not int or type(expert) is not int
+                or non_expert < 0 or expert < 0
+                or non_expert + expert > (1 << 63) - 1):
             return {"status": "blocked", "reason": "Per-layer tensor payloads are not measurable", "limitations": limitations}
         normalized_layers.append((non_expert, expert))
 
