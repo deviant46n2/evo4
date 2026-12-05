@@ -193,6 +193,57 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             connection.execute("ALTER TABLE model_deployment_proposals ADD COLUMN smoke_test_json TEXT")
         connection.commit()
 
+    # A process may be interrupted after the durable proposal claim but before
+    # its final activation transaction. Runtime guardians recover independently;
+    # deployment reconciliation must never infer inference success from a live
+    # process. Stop any process created for the incomplete approval and require
+    # a fresh fit/approval rather than silently activating it after restart.
+    list_runtimes = getattr(runtime_service, "list", None)
+    stop_runtime = getattr(runtime_service, "stop", None)
+    try:
+        recovered_runtimes = list_runtimes() if callable(list_runtimes) else []
+    except Exception:
+        recovered_runtimes = []
+    with lock:
+        interrupted = connection.execute(
+            "SELECT id FROM model_deployment_proposals WHERE status='launching'"
+        ).fetchall()
+    for interrupted_row in interrupted:
+        interrupted_id = interrupted_row["id"]
+        matching = next(
+            (item for item in recovered_runtimes
+             if item.get("approval_proposal_id") == interrupted_id),
+            None,
+        )
+        runtime_id = matching.get("id") if matching else None
+        stopped = matching is None or matching.get("status") in ("stopped", "failed")
+        if matching is not None and not stopped:
+            try:
+                if not callable(stop_runtime):
+                    raise RuntimeError("managed runtime stop operation is unavailable")
+                stop_runtime(runtime_id)
+                stopped = True
+            except Exception:
+                stopped = False
+        stamp = datetime.now(timezone.utc).isoformat()
+        state = "failed" if stopped else "recovery_required"
+        reason = (
+            "Deployment was interrupted before its activation evidence was committed. "
+            + ("The incomplete runtime was stopped; prepare a fresh deployment."
+               if matching is not None else
+               "No matching managed runtime remains; prepare a fresh deployment.")
+        )
+        if not stopped:
+            reason = "Deployment was interrupted and Evo could not verify that its managed runtime stopped. Open Advanced runtime tools and resolve the runtime before retrying."
+        with lock:
+            connection.execute(
+                """UPDATE model_deployment_proposals
+                   SET status=?,runtime_id=?,error=?
+                   WHERE id=? AND status='launching'""",
+                (state, runtime_id, reason, interrupted_id),
+            )
+            connection.commit()
+
     @router.post("/api/v1/hardware/model-deployments/fit-preview")
     def model_deployment_fit_preview(request: ModelDeploymentFitRequest):
         try:
@@ -306,15 +357,16 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             raise HTTPException(status_code=409, detail="The fit preview expired; prepare the deployment again")
         if request.fingerprint != row["fingerprint"]:
             raise HTTPException(status_code=409, detail="The deployment preview changed; review a fresh preview")
+        claim_time = datetime.now(timezone.utc)
         with lock:
             claimed = connection.execute(
                 """UPDATE model_deployment_proposals SET status='launching',error=''
-                   WHERE id=? AND status='previewed' AND fingerprint=?""",
-                (proposal_id, request.fingerprint),
+                   WHERE id=? AND status='previewed' AND fingerprint=? AND expires_at>?""",
+                (proposal_id, request.fingerprint, claim_time.isoformat()),
             )
             connection.commit()
             if claimed.rowcount != 1:
-                raise HTTPException(status_code=409, detail="This deployment is already being launched or is no longer available")
+                raise HTTPException(status_code=409, detail="This deployment is already being launched, expired, or is no longer available")
         try:
             payload = json.loads(row["payload_json"])
             if not isinstance(payload, dict) or not isinstance(payload.get("profile"), dict):
