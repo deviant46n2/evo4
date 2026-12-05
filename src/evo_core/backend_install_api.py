@@ -353,13 +353,16 @@ def initialize_backend_install_store(connection, lock):
             try:
                 manifest = json.loads(row["manifest_json"])
                 destination = Path(manifest["destination"])
+                result = json.loads(row["result_json"])
                 verified = _verify_promoted_installation(
                     destination, row["manifest_sha256"], marker_sha,
                 )
+                if not isinstance(result, dict):
+                    verified = None
             except (KeyError, TypeError, ValueError, OSError):
                 verified = None
-            if verified is not None:
-                result = json.loads(row["result_json"])
+                result = None
+            if verified is not None and result is not None:
                 result.update(verified)
                 connection.execute(
                     """UPDATE backend_install_jobs SET status='completed',updated_at=?,
