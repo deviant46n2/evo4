@@ -290,6 +290,10 @@ def _safe_argv(argv):
         raise ValueError("shell interpreters cannot be launched as managed runtimes")
     return [str(executable.resolve()), *values[1:]]
 
+def normalize_runtime_argv(argv):
+    """Public boundary for validating and canonicalizing a managed runtime argv."""
+    return _safe_argv(argv)
+
 
 def _safe_environment():
     # Do not pass credentials or arbitrary application secrets to long-lived children.
