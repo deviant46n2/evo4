@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from evo_experiments.client import stream_chat_completion
 from evo_experiments.monitor import ResourceMonitor
-from evo_experiments.runtime_lifecycle import sample_runtime_resources, _safe_argv
+from evo_experiments.runtime_lifecycle import sample_runtime_resources, normalize_runtime_argv
 
 
 def _fingerprint(profile):
@@ -86,7 +86,7 @@ def build_runtime_sweep_router(connection, lock, service, sweep_lock):
                 raise HTTPException(status_code=409, detail="Runtime is not actively reserved by the selected profile")
             try:
                 arguments = json.loads(profile.get("allowed_arguments_json") or "[]")
-                expected_argv = _safe_argv([profile.get("executable_path", ""), *arguments])
+                expected_argv = normalize_runtime_argv([profile.get("executable_path", ""), *arguments])
             except (TypeError, ValueError, json.JSONDecodeError) as exc:
                 raise HTTPException(status_code=422, detail="Runtime profile executable policy is invalid") from exc
             service.check_runtime_health(runtime_id)
