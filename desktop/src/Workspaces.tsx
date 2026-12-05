@@ -2233,7 +2233,15 @@ function ModelAcquisitionPanel() {
     finally {setBusy(false);}
   },[search]);
   useEffect(()=>{void searchModels("");},[]);
-  useEffect(()=>{void api<ActiveModelRuntime>("/hardware/model-deployments/active").then(result=>{setActiveModel(result);if(result.active)window.localStorage.removeItem(pendingDeploymentStorageKey);}).catch(()=>setActiveModel({active:false}));},[]);
+  useEffect(()=>{void api<ActiveModelRuntime>("/hardware/model-deployments/active").then(result=>{
+    setActiveModel(result);
+    if(result.active&&result.proposal_id){
+      try {
+        const pending=JSON.parse(window.localStorage.getItem(pendingDeploymentStorageKey)||"null");
+        if(pending?.proposalId===result.proposal_id)window.localStorage.removeItem(pendingDeploymentStorageKey);
+      } catch { /* keep the durable server state; malformed browser metadata is not trusted */ }
+    }
+  }).catch(()=>setActiveModel({active:false}));},[]);
 
   // The approval decision is durable on the server; this small browser record
   // only reconnects the UI to those exact approved job IDs after a reload.
@@ -2252,11 +2260,17 @@ function ModelAcquisitionPanel() {
     setBusy(true);
     void (async()=>{
       try {
-        const [modelState,backendState]=await Promise.all([
+        const [modelState,backendState,activeState]=await Promise.all([
           api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(pending.modelJobId)),
           api<BackendInstallJob>("/hardware/backend-installations/"+encodeURIComponent(pending.backendJobId)),
+          api<ActiveModelRuntime>("/hardware/model-deployments/active"),
         ]);
-        setJob(modelState);setBackendJob(backendState);
+        setJob(modelState);setBackendJob(backendState);setActiveModel(activeState);
+        if(activeState.active&&pending.proposalId&&activeState.proposal_id===pending.proposalId){
+          window.localStorage.removeItem(pendingDeploymentStorageKey);
+          setNotice("Your approved model deployment completed before the last page closed. The model is active in Evo chat.");
+          return;
+        }
         if(pending.repository){
           const report=await api<ModelDiscoveryReport>("/hardware/model-discovery?repository="+encodeURIComponent(pending.repository)+"&destination="+encodeURIComponent(pending.destination||destination));
           setReport(report);
@@ -2447,6 +2461,11 @@ function ModelAcquisitionPanel() {
     if(!deploymentApproved.current)return;
     setLaunchBusy(true);setFitError("");setNotice("Starting the model and checking that it responds…");
     try {
+      const pendingRaw=window.localStorage.getItem(pendingDeploymentStorageKey);
+      if(pendingRaw){
+        try {const pending=JSON.parse(pendingRaw);window.localStorage.setItem(pendingDeploymentStorageKey,JSON.stringify({...pending,proposalId:fitPreview.proposal_id}));}
+        catch { /* the launch request remains bound to its server-side fingerprint */ }
+      }
       const result=await api<ModelDeploymentLaunchResult>(
         "/hardware/model-deployments/"+encodeURIComponent(fitPreview.proposal_id)+"/launch",
         json({approved:true,fingerprint:fitPreview.fingerprint})
