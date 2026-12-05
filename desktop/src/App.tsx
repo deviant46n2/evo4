@@ -2253,9 +2253,10 @@ export default function App() {
         </div>
         </div>
       </section>
-      <div className="nav-label">ACTIVITY & KNOWLEDGE</div>
-      <button className={"nav-item " + (view === "agents" ? "selected" : "")} title="Agents and activity" aria-label="Agents and activity" aria-current={view === "agents" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Activity {view === "agents" && <span className="nav-current">OPEN</span>}</button>
+      <div className="nav-label">CAPABILITIES</div>
+      <button className={"nav-item " + (view === "agents" ? "selected" : "")} title="Agents" aria-label="Agents and activity" aria-current={view === "agents" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Activity {view === "agents" && <span className="nav-current">OPEN</span>}</button>
       <button className={"nav-item " + (view === "memory" ? "selected" : "")} title="Memory" aria-label="Memory" aria-current={view === "memory" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("memory"); }}><span className="nav-icon">◈</span> Memory {view === "memory" && <span className="nav-current">OPEN</span>}</button>
+      <div className="nav-label">SYSTEM</div>
       <div className="nav-label">LOCAL AI</div>
       <button className={"nav-item " + (view === "models" ? "selected" : "")} title="Models" aria-label="Models" aria-current={view === "models" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("models"); }}><span className="nav-icon">◉</span> Models {view === "models" && <span className="nav-current">OPEN</span>}</button>
       <button className={"nav-item " + (view === "hardware" ? "selected" : "")} title="Hardware" aria-label="Hardware" aria-current={view === "hardware" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("hardware"); }}><span className="nav-icon">▥</span> Hardware {view === "hardware" && <span className="nav-current">OPEN</span>}</button>

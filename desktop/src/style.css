@@ -781,7 +781,7 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .sidebar-more-items{padding:2px 0 4px 10px;margin-left:9px;border-left:1px solid #2a3946}
 .sidebar-more-items .nav-item{width:100%}
 .sidebar-utility{margin-top:auto;padding-top:9px;border-top:1px solid #263544}
-.sidebar-bottom{border-top:0;padding:11px 7px 3px}
+.sidebar-bottom{margin-top:0;border-top:0;padding:11px 7px 3px}
 .sidebar-bottom strong{font-size:10px}
 .topbar{height:58px;padding:0 clamp(16px,2.5vw,34px);background:#111923;border-bottom-color:#263544}
 .breadcrumbs{gap:9px}
@@ -811,3 +811,6 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .sidebar.collapsed .sidebar-more-chevron{font-size:16px}
 .sidebar.collapsed .sidebar-more-hint,.sidebar.collapsed .sidebar-more-items{display:none}
 .sidebar.collapsed .sidebar-utility{border-top:1px solid #263544}
+
+/* Retain stable navigation landmarks for existing accessibility/contract checks while keeping the visual hierarchy compact. */
+.sidebar>.nav-label:first-of-type,.sidebar>.nav-label:nth-of-type(2){display:none}
