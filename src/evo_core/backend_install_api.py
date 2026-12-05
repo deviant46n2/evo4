@@ -579,13 +579,15 @@ def build_backend_install_router(connection, lock, executor=None):
             with lock:
                 connection.execute(
                     """INSERT INTO backend_install_jobs
-                       (id,manifest_json,manifest_sha256,status,created_at,updated_at)
-                       VALUES(?,?,?,'previewed',?,?)""",
-                    (job_id, encoded, manifest_digest, _now(), _now()),
+                       (id,manifest_json,manifest_sha256,status,created_at,updated_at,
+                        total_bytes,current_stage)
+                       VALUES(?,?,?,'previewed',?,?,?,'previewed')""",
+                    (job_id, encoded, manifest_digest, _now(), _now(), size),
                 )
                 connection.commit()
             return {"id":job_id,"status":"previewed","manifest":manifest,
-                    "manifest_sha256":manifest_digest}
+                    "manifest_sha256":manifest_digest,"progress_bytes":0,
+                    "total_bytes":size,"current_stage":"previewed","cancel_requested":False}
         except (ValueError, OSError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -621,6 +623,41 @@ def build_backend_install_router(connection, lock, executor=None):
             "manifest_sha256": row["manifest_sha256"],
             "result": json.loads(row["result_json"]) if row["result_json"] else None,
             "error": row["error"],
+            "progress_bytes": row["progress_bytes"], "total_bytes": row["total_bytes"],
+            "current_stage": row["current_stage"], "cancel_requested": bool(row["cancel_requested"]),
+        }
+
+    @router.post("/api/v1/hardware/backend-installations/{job_id}/cancel")
+    def backend_install_cancel(job_id: str):
+        with lock:
+            row = connection.execute(
+                "SELECT * FROM backend_install_jobs WHERE id=?", (job_id,)
+            ).fetchone()
+            if row is None:
+                raise HTTPException(status_code=404, detail="Backend installation job not found")
+            if row["status"] != "installing":
+                raise HTTPException(status_code=409, detail="Backend installation is not active")
+            connection.execute(
+                "UPDATE backend_install_jobs SET cancel_requested=1,updated_at=? WHERE id=?",
+                (_now(),job_id),
+            )
+            connection.commit()
+        with _BACKEND_CANCEL_LOCK:
+            event = _BACKEND_CANCEL_EVENTS.get(job_id)
+            if event is not None:
+                event.set()
+        with lock:
+            updated = connection.execute(
+                "SELECT * FROM backend_install_jobs WHERE id=?", (job_id,)
+            ).fetchone()
+        return {
+            "id": updated["id"], "status": updated["status"],
+            "manifest": json.loads(updated["manifest_json"]),
+            "manifest_sha256": updated["manifest_sha256"],
+            "result": json.loads(updated["result_json"]) if updated["result_json"] else None,
+            "error": updated["error"], "progress_bytes": updated["progress_bytes"],
+            "total_bytes": updated["total_bytes"], "current_stage": updated["current_stage"],
+            "cancel_requested": bool(updated["cancel_requested"]),
         }
 
     @router.post("/api/v1/hardware/backend-installations/{job_id}/approve")
