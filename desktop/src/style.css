@@ -939,4 +939,3 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .runtime-advanced-tools>summary span{color:#84998a;font-size:10px;font-weight:450}
 .runtime-advanced-tools .runtime-workflow-nav{margin:0;padding:0 10px 10px}
 .runtime-workflow-nav.advanced button{font-size:10px}
-@media(max-width:600px){.runtime-advanced-tools>summary{align-items:flex-start;flex-direction:column;gap:3px}.runtime-advanced-tools>summary::after{position:absolute;right:24px}}
