@@ -56,6 +56,22 @@ class AcquisitionWorkflowTests(unittest.TestCase):
         self.assertFalse(__import__("pathlib").Path(destination).exists())
         acquire.assert_not_called()
 
+    def test_preview_rejects_symlinked_destination_ancestor(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            base = __import__("pathlib").Path(root)
+            real = base / "real"
+            real.mkdir()
+            link = base / "link"
+            try:
+                link.symlink_to(real, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("directory symlinks are unavailable")
+            with self.assertRaises(AcquisitionError):
+                create_acquisition_preview(
+                    self.db, self.lock, _manifest(), str(link / "models")
+                )
+
     def test_approval_requires_exact_digest_and_destination(self):
         job = create_acquisition_preview(self.db, self.lock, _manifest(), "/tmp/models")
         with self.assertRaises(AcquisitionError):
