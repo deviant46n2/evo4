@@ -368,12 +368,21 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 )
                 connection.commit()
                 raise HTTPException(status_code=422, detail="Evo could not save the generated runtime profile: " + str(exc)) from exc
-        estimates = compute_placement_estimates(profile)
-        resource_estimates = {
-            "estimated_vram_mib": estimates["estimated_vram_mib"],
-            "estimated_ram_mib": estimates["estimated_ram_mib"],
-            "estimated_cpu_cores": profile.get("estimated_cpu_cores"),
-        }
+        try:
+            estimates = compute_placement_estimates(profile)
+            resource_estimates = {
+                "estimated_vram_mib": estimates["estimated_vram_mib"],
+                "estimated_ram_mib": estimates["estimated_ram_mib"],
+                "estimated_cpu_cores": profile.get("estimated_cpu_cores"),
+            }
+        except (KeyError, TypeError, ValueError) as exc:
+            with lock:
+                connection.execute(
+                    "UPDATE model_deployment_proposals SET status='failed',error=? WHERE id=? AND status='launching'",
+                    (("resource estimate failed: " + str(exc))[:500], proposal_id),
+                )
+                connection.commit()
+            raise HTTPException(status_code=422, detail="Evo could not calculate launch resource estimates: " + str(exc)) from exc
         now = datetime.now(timezone.utc)
         try:
             runtime = runtime_service.create(
@@ -509,25 +518,40 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
         else:
             smoke_evidence["gpu_execution"] = {"status": "not_requested", "process_count": 0}
         activated_at = datetime.now(timezone.utc).isoformat()
-        with lock:
-            connection.execute(
-                """INSERT INTO active_model_runtime
-                   (singleton_id,runtime_id,profile_id,model_id,base_url,activated_at,smoke_test_json)
-                   VALUES(1,?,?,?,?,?,?)
-                   ON CONFLICT(singleton_id) DO UPDATE SET
-                     runtime_id=excluded.runtime_id,profile_id=excluded.profile_id,
-                     model_id=excluded.model_id,base_url=excluded.base_url,
-                     activated_at=excluded.activated_at,smoke_test_json=excluded.smoke_test_json""",
-                (runtime["id"], profile_id, model_id, base_url, activated_at,
-                 json.dumps(smoke_evidence, sort_keys=True)),
-            )
-            connection.execute(
-                """UPDATE model_deployment_proposals SET status='running',
-                   runtime_id=?,profile_id=?,model_id=?,smoke_test_json=?,error='' WHERE id=?""",
-                (runtime["id"], profile_id, model_id,
-                 json.dumps(smoke_evidence, sort_keys=True), proposal_id),
-            )
-            connection.commit()
+        try:
+            with lock:
+                connection.execute(
+                    """INSERT INTO active_model_runtime
+                       (singleton_id,runtime_id,profile_id,model_id,base_url,activated_at,smoke_test_json)
+                       VALUES(1,?,?,?,?,?,?)
+                       ON CONFLICT(singleton_id) DO UPDATE SET
+                         runtime_id=excluded.runtime_id,profile_id=excluded.profile_id,
+                         model_id=excluded.model_id,base_url=excluded.base_url,
+                         activated_at=excluded.activated_at,smoke_test_json=excluded.smoke_test_json""",
+                    (runtime["id"], profile_id, model_id, base_url, activated_at,
+                     json.dumps(smoke_evidence, sort_keys=True)),
+                )
+                connection.execute(
+                    """UPDATE model_deployment_proposals SET status='running',
+                       runtime_id=?,profile_id=?,model_id=?,smoke_test_json=?,error='' WHERE id=?""",
+                    (runtime["id"], profile_id, model_id,
+                     json.dumps(smoke_evidence, sort_keys=True), proposal_id),
+                )
+                connection.commit()
+        except Exception as exc:
+            with lock:
+                connection.rollback()
+                connection.execute(
+                    "UPDATE model_deployment_proposals SET status='failed',error=? WHERE id=?",
+                    (("active model persistence failed: " + str(exc))[:500], proposal_id),
+                )
+                connection.commit()
+            stopped = _stop_unverified_runtime(runtime_service, runtime["id"])
+            raise HTTPException(
+                status_code=409,
+                detail="The model passed inference checks but Evo could not safely persist its active state. "
+                       + ("The new runtime was stopped." if stopped else "Evo could not confirm that the new runtime stopped."),
+            ) from exc
         return {
             "status": "running", "runtime": runtime, "profile_id": profile_id,
             "model_id": model_id, "base_url": base_url, "active_in_chat": True,
