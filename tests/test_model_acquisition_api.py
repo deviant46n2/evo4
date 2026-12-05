@@ -91,26 +91,40 @@ class ModelAcquisitionApiTests(unittest.TestCase):
         self.assertEqual(result["id"], job["id"])
         self.assertEqual(result["status"], "previewed")
 
-    def test_approval_endpoint_binds_user_confirmation_to_stored_digest_and_destination(self):
-        job = {
-            "id": "job-1", "manifest_sha256": "a" * 64,
-            "destination": str(Path(self.temp.name) / "models"),
-        }
+    def test_approval_endpoint_claims_exact_preview_and_queues_background_acquisition(self):
+        from evo_experiments.acquisition_workflow import create_acquisition_preview
+        from evo_experiments.artifact_acquisition import manifest_digest
+        manifest = _manifest()
+        manifest["manifest_sha256"] = manifest_digest(manifest)
+        destination = str(Path(self.temp.name) / "models")
+        job = create_acquisition_preview(
+            self.app.state.store.db, self.app.state.store.lock, manifest, destination,
+        )
+
+        class CaptureExecutor:
+            def __init__(self):
+                self.function = None
+                self.args = None
+            def submit(self, function, *args):
+                self.function = function
+                self.args = args
+                return None
+
+        executor = CaptureExecutor()
+        self.app.state.acquisition_executor = executor
         request = type("Request", (), {
             "approved": True, "manifest_sha256": job["manifest_sha256"],
-            "destination": job["destination"],
+            "destination": destination,
         })()
-        expected = {"status": "completed"}
-        with patch("evo_core.api.approve_and_run_acquisition", return_value=expected) as approve:
-            result = self._route(
-                "/api/v1/hardware/model-acquisitions/{job_id}/approve", "POST"
-            )(job["id"], request)
-        self.assertIs(result, expected)
-        approve.assert_called_once_with(
-            self.app.state.store.db, self.app.state.store.lock, job["id"],
-            approved=True, manifest_sha256=job["manifest_sha256"],
-            destination=job["destination"],
-        )
+        result = self._route(
+            "/api/v1/hardware/model-acquisitions/{job_id}/approve", "POST"
+        )(job["id"], request)
+        self.assertEqual(result["status"], "acquiring")
+        self.assertEqual(result["id"], job["id"])
+        self.assertIsNotNone(executor.function)
+        self.assertEqual(executor.args[2], job["id"])
+        self.assertEqual(executor.args[3], manifest)
+        self.assertEqual(executor.args[4], destination)
 
 
 if __name__ == "__main__":
