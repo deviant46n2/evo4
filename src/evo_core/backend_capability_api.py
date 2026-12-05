@@ -20,6 +20,7 @@ import subprocess
 import tempfile
 
 from fastapi import APIRouter, HTTPException
+from evo_experiments.model_discovery import inspect_backend_executables
 from pydantic import BaseModel
 
 from .backend_install_api import _verify_promoted_installation
@@ -118,6 +119,10 @@ def _capabilities(help_text: str):
         "context_size": "--ctx-size" in help_text or "-c " in help_text,
         "batch_size": "--batch-size" in help_text or "-b " in help_text,
         "ubatch_size": "--ubatch-size" in help_text,
+        "lazy_mode": "--lazy-mode" in help_text,
+        "moe_cache": "--moe-cache" in help_text,
+        "moe_cache_type": "--moe-cache-type" in help_text,
+        "expert_offload": "--cpu-moe" in help_text or "--n-cpu-moe" in help_text,
     }
     return options
 
@@ -152,6 +157,8 @@ def probe_backend_candidate(executable_path: str, expected_sha256: str):
         raise ValueError("Backend candidate changed while it was being probed")
     help_text = help_result["stdout"] + "\n" + help_result["stderr"]
     version_text = version["stdout"] + "\n" + version["stderr"]
+    static_records = inspect_backend_executables((str(executable),))
+    static_evidence = static_records[0]["capabilities"] if static_records else {}
     return {
         "schema_version": 1,
         "status": "verified" if version["status"] == "completed" and help_result["status"] == "completed" else "incomplete",
@@ -162,6 +169,7 @@ def probe_backend_candidate(executable_path: str, expected_sha256: str):
         "help_probe": help_result,
         "version_text": version_text[:4096],
         "capabilities": _capabilities(help_text),
+        "static_evidence": static_evidence,
         "limitations": [
             "A bounded --version/--help probe does not prove model architecture support.",
             "Reported flags do not prove CUDA execution, model loading, PLE/MoE placement, or successful inference.",
@@ -208,6 +216,8 @@ def probe_backend_installation(connection, lock, job_id: str):
         "verified" if version["status"] == "completed"
         and help_result["status"] == "completed" else "incomplete"
     )
+    static_records = inspect_backend_executables((str(executable),))
+    static_evidence = static_records[0]["capabilities"] if static_records else {}
     evidence = {
         "schema_version": 1,
         "installation_id": job_id,
@@ -219,6 +229,7 @@ def probe_backend_installation(connection, lock, job_id: str):
         "help_probe": {key: value for key, value in help_result.items()},
         "version_text": version_text[:4096],
         "capabilities": observed,
+        "static_evidence": static_evidence,
         "dependency_status": (
             "dynamic_loader_resolved" if version["status"] == "completed"
             else "unverified"
