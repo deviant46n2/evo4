@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 try:
     from evo_core.api import create_app
+    from evo_core.managed_runtime_api import _deployment_environment_evidence
     FASTAPI_AVAILABLE = True
 except ImportError:
     FASTAPI_AVAILABLE = False
@@ -60,6 +61,20 @@ class ModelAcquisitionApiTests(unittest.TestCase):
             if getattr(route, "path", None) == path
             and method in (getattr(route, "methods", None) or set())
         )
+
+    def test_deployment_environment_fingerprint_records_driver_and_host_evidence(self):
+        sample = {"gpu_name": "RTX Test", "sampled_at": "2026-12-04T00:00:00Z"}
+        completed = type("Completed", (), {"returncode": 0, "stdout": "620.70.06\\n"})()
+        with patch("evo_core.managed_runtime_api.sample_nvidia_smi", return_value=sample), patch(
+            "evo_core.managed_runtime_api.shutil.which", return_value="/usr/bin/nvidia-smi"
+        ), patch("evo_core.managed_runtime_api.subprocess.run", return_value=completed) as run:
+            evidence = _deployment_environment_evidence()
+        self.assertEqual(evidence["gpu_name"], "RTX Test")
+        self.assertEqual(evidence["driver_version"], "620.70.06")
+        self.assertEqual(evidence["driver_version_evidence"], "nvidia-smi_query")
+        self.assertTrue(evidence["platform"])
+        self.assertTrue(evidence["python_version"])
+        run.assert_called_once()
 
     def test_preview_persists_manifest_without_acquiring(self):
         manifest = _manifest()
