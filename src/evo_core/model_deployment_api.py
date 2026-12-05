@@ -576,6 +576,11 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             "process_start_ticks": process_start_ticks,
             "process_group_id": process_group_id,
             "guardian_pid": guardian_pid,
+            # _verify_guardian compares all persisted guardian identity fields;
+            # omitting any of them makes every otherwise-valid launch fail closed.
+            "guardian_start_ticks": runtime.get("guardian_start_ticks"),
+            "guardian_exe_device": runtime.get("guardian_exe_device"),
+            "guardian_exe_inode": runtime.get("guardian_exe_inode"),
         }
 
         # Verify the live workload process through /proc. The persisted argv_json
@@ -741,6 +746,45 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             }
         else:
             smoke_evidence["gpu_execution"] = {"status": "not_requested", "process_count": 0}
+        # The process may exit or be replaced while the inference smoke test
+        # and GPU attribution are running. Re-check the same live identities
+        # immediately before committing the active-provider binding.
+        final_process_verified = False
+        final_guardian_verified = False
+        final_live_model_path = None
+        try:
+            final_process_verified = _verify_runtime_process(live_record)
+            final_guardian_verified = _verify_guardian(live_record)
+            if final_process_verified and final_guardian_verified:
+                final_live_model_path = _live_model_path_from_proc(pid)
+        except Exception:
+            pass
+        if (not final_process_verified or not final_guardian_verified
+                or final_live_model_path != expected_model_file):
+            stopped = _stop_unverified_runtime(runtime_service, runtime["id"])
+            reason = (
+                "The managed runtime identity changed or became unverifiable "
+                "after inference verification and before provider activation."
+            )
+            with lock:
+                connection.execute(
+                    """UPDATE model_deployment_proposals SET status='running_not_activated',
+                       runtime_id=?,profile_id=?,model_id=?,error=? WHERE id=?""",
+                    (runtime["id"], profile_id, model_id,
+                     reason + (" The unverified runtime was stopped." if stopped
+                               else " Evo could not confirm that the runtime stopped."),
+                     proposal_id),
+                )
+                connection.commit()
+            return {
+                "status": "running_not_activated", "runtime": runtime,
+                "profile_id": profile_id, "model_id": model_id,
+                "active_in_chat": False, "runtime_stopped": stopped,
+                "reason": reason, "process_verified": final_process_verified,
+                "guardian_verified": final_guardian_verified,
+                "live_model_path": final_live_model_path,
+            }
+
         activated_at = datetime.now(timezone.utc).isoformat()
         try:
             with lock:
