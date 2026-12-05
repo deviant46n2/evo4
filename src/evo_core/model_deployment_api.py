@@ -156,6 +156,63 @@ def _load_completed_jobs(acquisition_connection, acquisition_lock, connection, l
     }
 
 
+def _reconcile_interrupted_deployments(connection, lock, runtime_service):
+    """Stop incomplete deployment runtimes; never infer activation from process liveness."""
+    list_runtimes = getattr(runtime_service, "list", None)
+    stop_runtime = getattr(runtime_service, "stop", None)
+    recovery_scan_ok = callable(list_runtimes)
+    try:
+        recovered_runtimes = list_runtimes() if recovery_scan_ok else []
+    except Exception:
+        recovered_runtimes = []
+        recovery_scan_ok = False
+    with lock:
+        interrupted = connection.execute(
+            """SELECT id,status FROM model_deployment_proposals
+               WHERE status IN ('launching','recovery_required')"""
+        ).fetchall()
+    unresolved = []
+    for interrupted_row in interrupted:
+        interrupted_id = interrupted_row["id"]
+        matching = next(
+            (item for item in recovered_runtimes
+             if item.get("approval_proposal_id") == interrupted_id),
+            None,
+        )
+        runtime_id = matching.get("id") if matching else None
+        stopped = recovery_scan_ok and (
+            matching is None or matching.get("status") in ("stopped", "failed")
+        )
+        if matching is not None and not stopped:
+            try:
+                if not callable(stop_runtime):
+                    raise RuntimeError("managed runtime stop operation is unavailable")
+                stop_result = stop_runtime(runtime_id)
+                stopped = isinstance(stop_result, dict) and stop_result.get("status") in ("stopped", "failed")
+            except Exception:
+                stopped = False
+        stamp = datetime.now(timezone.utc).isoformat()
+        state = "failed" if stopped else "recovery_required"
+        reason = (
+            "Deployment was interrupted before its activation evidence was committed. "
+            + ("The incomplete runtime was stopped; prepare a fresh deployment."
+               if matching is not None else
+               "No matching managed runtime remains; prepare a fresh deployment.")
+        )
+        if not stopped:
+            reason = "Deployment was interrupted and Evo could not verify that its managed runtime stopped. Open Advanced runtime tools and resolve the runtime before retrying."
+            unresolved.append(interrupted_id)
+        with lock:
+            connection.execute(
+                """UPDATE model_deployment_proposals
+                   SET status=?,runtime_id=?,error=?
+                   WHERE id=? AND status IN ('launching','recovery_required')""",
+                (state, runtime_id, reason, interrupted_id),
+            )
+            connection.commit()
+    return unresolved
+
+
 def build_model_deployment_router(acquisition_connection, acquisition_lock, connection, lock, runtime_service):
     router = APIRouter()
     with lock:
@@ -196,65 +253,17 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             connection.execute("ALTER TABLE model_deployment_proposals ADD COLUMN smoke_test_json TEXT")
         connection.commit()
 
-    # A process may be interrupted after the durable proposal claim but before
-    # its final activation transaction. Runtime guardians recover independently;
-    # deployment reconciliation must never infer inference success from a live
-    # process. Stop any process created for the incomplete approval and require
-    # a fresh fit/approval rather than silently activating it after restart.
-    list_runtimes = getattr(runtime_service, "list", None)
-    stop_runtime = getattr(runtime_service, "stop", None)
-    recovery_scan_ok = True
-    try:
-        recovered_runtimes = list_runtimes() if callable(list_runtimes) else []
-        if not callable(list_runtimes):
-            recovery_scan_ok = False
-    except Exception:
-        recovered_runtimes = []
-        recovery_scan_ok = False
-    with lock:
-        interrupted = connection.execute(
-            "SELECT id FROM model_deployment_proposals WHERE status='launching'"
-        ).fetchall()
-    for interrupted_row in interrupted:
-        interrupted_id = interrupted_row["id"]
-        matching = next(
-            (item for item in recovered_runtimes
-             if item.get("approval_proposal_id") == interrupted_id),
-            None,
-        )
-        runtime_id = matching.get("id") if matching else None
-        stopped = recovery_scan_ok and (
-            matching is None or matching.get("status") in ("stopped", "failed")
-        )
-        if matching is not None and not stopped:
-            try:
-                if not callable(stop_runtime):
-                    raise RuntimeError("managed runtime stop operation is unavailable")
-                stop_result = stop_runtime(runtime_id)
-                stopped = isinstance(stop_result, dict) and stop_result.get("status") in ("stopped", "failed")
-            except Exception:
-                stopped = False
-        stamp = datetime.now(timezone.utc).isoformat()
-        state = "failed" if stopped else "recovery_required"
-        reason = (
-            "Deployment was interrupted before its activation evidence was committed. "
-            + ("The incomplete runtime was stopped; prepare a fresh deployment."
-               if matching is not None else
-               "No matching managed runtime remains; prepare a fresh deployment.")
-        )
-        if not stopped:
-            reason = "Deployment was interrupted and Evo could not verify that its managed runtime stopped. Open Advanced runtime tools and resolve the runtime before retrying."
-        with lock:
-            connection.execute(
-                """UPDATE model_deployment_proposals
-                   SET status=?,runtime_id=?,error=?
-                   WHERE id=? AND status='launching'""",
-                (state, runtime_id, reason, interrupted_id),
-            )
-            connection.commit()
+    # Reconcile durable claims before accepting any new deployment request.
+    _reconcile_interrupted_deployments(connection, lock, runtime_service)
 
     @router.post("/api/v1/hardware/model-deployments/fit-preview")
     def model_deployment_fit_preview(request: ModelDeploymentFitRequest):
+        unresolved = _reconcile_interrupted_deployments(connection, lock, runtime_service)
+        if unresolved:
+            raise HTTPException(
+                status_code=409,
+                detail="A previous managed model runtime still requires recovery. Stop it in Advanced runtime tools before preparing another deployment.",
+            )
         try:
             jobs = _load_completed_jobs(
                 acquisition_connection, acquisition_lock, connection, lock,
