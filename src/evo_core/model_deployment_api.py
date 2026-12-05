@@ -312,8 +312,8 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             connection.commit()
             if claimed.rowcount != 1:
                 raise HTTPException(status_code=409, detail="This deployment is already being launched or is no longer available")
-        payload = json.loads(row["payload_json"])
         try:
+            payload = json.loads(row["payload_json"])
             jobs = _load_completed_jobs(
                 acquisition_connection, acquisition_lock, connection, lock,
                 payload["model_job_id"], payload["backend_job_id"],
