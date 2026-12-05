@@ -63,6 +63,15 @@ class ModelAcquisitionApiTests(unittest.TestCase):
             and method in (getattr(route, "methods", None) or set())
         )
 
+    def test_model_catalog_endpoint_returns_hugging_face_search_results(self):
+        route = self._route("/api/v1/hardware/model-catalog", "GET")
+        with patch("evo_core.api.search_gguf_repositories", return_value={
+            "query": "qwen", "count": 1, "models": [{"repository": "owner/model-gguf"}],
+        }) as search:
+            result = route(search="qwen", limit=12)
+        self.assertEqual(result["count"], 1)
+        search.assert_called_once_with("qwen", limit=12)
+
     def test_profile_experiment_candidate_endpoint_is_read_only_and_uses_gguf_context(self):
         from evo_experiments.intelligence import save_profile
         profile = {
@@ -131,7 +140,7 @@ class ModelAcquisitionApiTests(unittest.TestCase):
             patch("evo_core.api.build_acquisition_manifest", return_value=manifest),
         ):
             result = self._route("/api/v1/hardware/model-acquisitions/preview", "POST")(
-                type("Request", (), {"destination": destination, "quantization": "Q4_K_M"})()
+                type("Request", (), {"repository": "ggml-org/Qwen4-35B-A3B-GGUF", "destination": destination, "quantization": "Q4_K_M"})()
             )
         self.assertEqual(result["status"], "previewed")
         self.assertEqual(result["manifest_sha256"], manifest["manifest_sha256"])
