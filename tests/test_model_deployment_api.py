@@ -35,6 +35,29 @@ class ModelDeploymentRouterTests(unittest.TestCase):
             if getattr(route, "path", None) == path and method in route.methods
         )
 
+
+    def test_deployment_proposal_status_is_durable_and_readable(self):
+        proposal_id = "status-proposal"
+        self.db.execute(
+            """INSERT INTO model_deployment_proposals
+               (id,fingerprint,payload_json,status,created_at,expires_at)
+               VALUES(?,?,?,?,?,?)""",
+            (proposal_id, "a" * 64, json.dumps({}), "launching",
+             datetime.now(timezone.utc).isoformat(),
+             (datetime.now(timezone.utc) + timedelta(minutes=4)).isoformat()),
+        )
+        self.db.commit()
+        endpoint = self._endpoint(
+            "/api/v1/hardware/model-deployments/proposals/{proposal_id}", "GET"
+        )
+        result = endpoint(proposal_id)
+        self.assertEqual(result["id"], proposal_id)
+        self.assertEqual(result["status"], "launching")
+        with self.assertRaises(HTTPException) as missing:
+            endpoint("missing-proposal")
+        self.assertEqual(missing.exception.status_code, 404)
+
+
     def test_active_runtime_starts_unconfigured_and_can_be_cleared(self):
         active = self._endpoint("/api/v1/hardware/model-deployments/active", "GET")
         clear = self._endpoint("/api/v1/hardware/model-deployments/active", "DELETE")
