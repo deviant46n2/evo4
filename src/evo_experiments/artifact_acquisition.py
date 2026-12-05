@@ -128,6 +128,8 @@ def build_acquisition_manifest(report, *, quantization="Q4_K_M",
         digest = source.get("lfs_sha256")
         if isinstance(size, bool) or not isinstance(size, int) or size <= 0 or size > MAX_ARTIFACT_BYTES:
             raise AcquisitionError("Artifact size is missing, invalid, or exceeds the acquisition limit")
+        if isinstance(digest, str) and digest.lower().startswith("sha256:"):
+            digest = digest[7:]
         if not isinstance(digest, str) or not _SHA256.fullmatch(digest.lower()):
             raise AcquisitionError("Artifact lacks a verified SHA-256 LFS object identifier")
         url = (
