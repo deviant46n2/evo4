@@ -129,7 +129,7 @@ class ModelDeploymentRouterTests(unittest.TestCase):
             "executable_path": "/tmp/backends/llama-server",
             "allowed_arguments": ["--model", "/tmp/models/model.gguf", "--host", "127.0.0.1",
                                   "--port", "18999", "--n-gpu-layers", "8"],
-            "readiness_probe_port": 18999, "estimated_cpu_cores": 4,
+            "readiness_probe_port": 18999, "estimated_cpu_cores": 4, "gpu_layers": "8",
             "notes": "verified source and fit",
         }
         payload = {
@@ -157,7 +157,7 @@ class ModelDeploymentRouterTests(unittest.TestCase):
             "executable_sha256": "c" * 64,
         }
         fresh_fit = {"status": "candidate_ready", "profile": {**profile, "notes": "unappended"}}
-        runtime = {"id": "runtime-1", "status": "running", "readiness_status": "ready"}
+        runtime = {"id": "runtime-1", "status": "running", "readiness_status": "ready", "process_group_id": 4242}
         runtime_service = type("RuntimeService", (), {
             "create": lambda self, **kwargs: runtime,
         })()
@@ -176,7 +176,8 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         endpoint = next(route.endpoint for route in router.routes
                         if getattr(route, "path", None) == "/api/v1/hardware/model-deployments/{proposal_id}/launch")
         with patch("evo_core.model_deployment_api._load_completed_jobs", return_value=fake_jobs), \
-             patch("evo_core.model_deployment_api.sample_nvidia_smi", return_value={}), \
+             patch("evo_core.model_deployment_api.sample_nvidia_smi", return_value={"gpu_processes_available": True, "gpu_processes": [{"pid": 4243, "memory_used_mib": 4096}]}), \
+             patch("evo_core.model_deployment_api.attribute_gpu_processes_to_group", return_value={"status": "attributed", "process_count": 1, "memory_used_mib": 4096}), \
              patch("evo_core.model_deployment_api.build_auto_runtime_profile", return_value=fresh_fit), \
              patch("evo_core.model_deployment_api.save_profile", return_value=None), \
              patch("evo_core.model_deployment_api.compute_placement_estimates", return_value={
@@ -191,6 +192,7 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         self.assertTrue(result["active_in_chat"])
         self.assertEqual(result["model_id"], "verified-model-id")
         self.assertEqual(result["smoke_test"]["status"], "passed")
+        self.assertEqual(result["smoke_test"]["gpu_execution"]["status"], "managed_process_vram_attributed")
         active = self.db.execute(
             "SELECT model_id,smoke_test_json FROM active_model_runtime WHERE singleton_id=1"
         ).fetchone()
