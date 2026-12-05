@@ -58,6 +58,45 @@ class BuildIdentityApiTests(unittest.TestCase):
         second = endpoint()["backend_started_at"]
         self.assertEqual(first, second)
 
+    def test_health_reports_explicitly_activated_local_model_and_configured_fallback(self):
+        health = next(
+            route.endpoint for route in self.app.routes
+            if getattr(route, "path", None) == "/api/v1/health"
+            and "GET" in (route.methods or [])
+        )
+        db = self.app.state.lab_db.connection
+        with self.app.state.lab_db.lock:
+            db.execute(
+                """INSERT INTO managed_runtimes
+                   (id,name,argv_json,working_directory,status,created_at,updated_at,
+                    readiness_status)
+                   VALUES(?,?,?,?,?,?,?,?)""",
+                ("runtime-test", "Test local model", "[]", str(Path(self.temp.name)),
+                 "running", "2026-12-05T00:00:00+00:00",
+                 "2026-12-05T00:00:00+00:00", "ready"),
+            )
+            db.execute(
+                """INSERT INTO active_model_runtime
+                   (singleton_id,runtime_id,profile_id,model_id,base_url,activated_at,smoke_test_json)
+                   VALUES(1,?,?,?,?,?,?)""",
+                ("runtime-test", "profile-test", "local-test-model",
+                 "http://127.0.0.1:18999", "2026-12-05T00:00:00+00:00",
+                 '{"status":"passed"}'),
+            )
+            db.commit()
+        active = health()
+        self.assertEqual(active["status"], "ok")
+        self.assertEqual(active["provider"], "Evo managed local runtime")
+        self.assertEqual(active["model"], "local-test-model")
+        self.assertEqual(active["endpoint"], "http://127.0.0.1:18999")
+        self.assertEqual(active["active_runtime_id"], "runtime-test")
+        with self.app.state.lab_db.lock:
+            db.execute("DELETE FROM active_model_runtime WHERE singleton_id=1")
+            db.commit()
+        fallback = health()
+        self.assertEqual(fallback["provider"], self.app.state.config.provider_name)
+        self.assertEqual(fallback["model"], self.app.state.config.model)
+
 
 class BuildIdentityConfigTests(unittest.TestCase):
     def test_vite_config_injects_build_metadata(self):
