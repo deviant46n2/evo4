@@ -2,7 +2,11 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import platform
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 import threading
 from uuid import uuid4
 
@@ -27,6 +31,43 @@ def _profile_fingerprint(profile):
         profile, sort_keys=True, separators=(",", ":"), allow_nan=False
     ).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _deployment_environment_evidence():
+    """Capture a bounded, read-only environment fingerprint for reproducibility."""
+    evidence = {
+        "platform": platform.platform(),
+        "machine": platform.machine(),
+        "python_version": platform.python_version(),
+        "gpu_name": None,
+        "driver_version": None,
+        "driver_version_evidence": "unknown",
+    }
+    try:
+        sample = sample_nvidia_smi()
+        evidence["gpu_name"] = sample.get("gpu_name")
+        evidence["gpu_sampled_at"] = sample.get("sampled_at")
+    except Exception:
+        evidence["gpu_sampled_at"] = None
+    binary = shutil.which("nvidia-smi")
+    if binary:
+        try:
+            result = subprocess.run(
+                [binary, "--query-gpu=driver_version", "--format=csv,noheader"],
+                capture_output=True, text=True, timeout=3, check=False,
+            )
+            if result.returncode == 0:
+                versions = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+                if versions and len(set(versions)) == 1:
+                    evidence["driver_version"] = versions[0]
+                    evidence["driver_version_evidence"] = "nvidia-smi_query"
+                elif versions:
+                    evidence["driver_version_evidence"] = "multiple_gpu_driver_values"
+            else:
+                evidence["driver_version_evidence"] = "nvidia_smi_query_failed"
+        except (OSError, subprocess.TimeoutExpired):
+            evidence["driver_version_evidence"] = "nvidia_smi_query_unavailable"
+    return evidence
 
 
 def _deployment_artifact_evidence(connection, lock, profile):
@@ -455,6 +496,7 @@ def build_managed_runtime_router(connection, lock):
             "profile_fingerprint": payload.profile_fingerprint,
             "profile_snapshot": profile,
             "artifact_evidence": _deployment_artifact_evidence(connection, lock, profile),
+            "environment_evidence": _deployment_environment_evidence(),
             "runtime_name": runtime.get("name"),
             "runtime_argv": runtime_argv,
             "readiness_probe": readiness,
