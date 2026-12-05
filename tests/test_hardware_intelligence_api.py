@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 from evo_experiments.intelligence import discover_runtimes, initialize_profiles, save_profile
+from evo_core.managed_runtime_api import _discover_model_api_ids
 
 try:
     from fastapi import HTTPException
@@ -94,6 +95,64 @@ class HardwareIntelligenceApiTests(unittest.TestCase):
         self.assertEqual(self.app.state.lab_db.connection.execute(
             "SELECT COUNT(*) FROM managed_runtimes"
         ).fetchone()[0], 0)
+
+    def test_model_api_identity_discovery_is_bounded_and_loopback_only(self):
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self,*args): return False
+            def getcode(self): return 200
+            def read(self,limit): return b'{"data":[{"id":"Qwen4-35B-A3B"},{"id":"Qwen4-35B-A3B"}]}'
+        class Opener:
+            def open(self,request,timeout):
+                self.request=request
+                self.timeout=timeout
+                return Response()
+        opener=Opener()
+        with patch("evo_core.managed_runtime_api.urllib.request.build_opener",return_value=opener):
+            identifiers=_discover_model_api_ids(19000)
+        self.assertEqual(identifiers,["Qwen4-35B-A3B"])
+        self.assertEqual(opener.request.full_url,"http://127.0.0.1:19000/v1/models")
+        self.assertEqual(opener.timeout,3)
+        with self.assertRaises(ValueError):
+            _discover_model_api_ids(70000)
+
+    def test_model_api_identity_route_requires_verified_reserved_runtime(self):
+        executable=Path(self.temp.name)/"llama-server"
+        executable.write_text("#!"+sys.executable+"\npass\n",encoding="utf-8")
+        executable.chmod(0o755)
+        arguments=["--host","127.0.0.1","--port","19000"]
+        profile=self.routes[("/api/v1/hardware/profiles","POST")](
+            RuntimeProfileInput(
+                name="identity probe",runtime="llama.cpp",
+                executable_path=str(executable),allowed_arguments=arguments,
+                readiness_probe_port=19000,
+            )
+        )
+        connection=self.app.state.lab_db.connection
+        connection.execute(
+            """INSERT INTO managed_runtime_reservations
+               (runtime_id,estimated_vram_mib,estimated_ram_mib,source_profile_id,
+                decision_json,status,created_at)
+               VALUES('runtime-identity',0,0,?,'{}','active','now')""",
+            (profile["id"],),
+        )
+        connection.commit()
+        runtime={
+            "id":"runtime-identity","status":"running",
+            "argv_json":json.dumps([str(executable),*arguments]),
+            "readiness_probe_json":json.dumps({"type":"llama_cpp_http","port":19000}),
+            "readiness_status":"ready",
+        }
+        with patch("evo_core.managed_runtime_api.ManagedRuntimeLifecycle.check_runtime_health"), patch(
+            "evo_core.managed_runtime_api.ManagedRuntimeLifecycle.get",return_value=runtime
+        ), patch("evo_core.managed_runtime_api._discover_model_api_ids",return_value=["exact-model-id"]):
+            result=self.routes[
+                ("/api/v1/hardware/managed-runtimes/{runtime_id}/models","GET")
+            ]("runtime-identity",profile["id"])
+        self.assertEqual(result["model_ids"],["exact-model-id"])
+        self.assertFalse(result["provider_identity_guessed"])
+        self.assertFalse(result["profile_modified"])
+        self.assertFalse(result["runtime_modified"])
 
     def test_profile_readiness_port_persists_and_validates(self):
         saved = self.routes[("/api/v1/hardware/profiles", "POST")](
