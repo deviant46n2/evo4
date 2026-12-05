@@ -373,6 +373,242 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         self.assertTrue(result["process_verified"])
         self.assertTrue(result["guardian_verified"])
 
+    def test_launch_guardian_identity_fields_are_passed_to_verification(self):
+        """live_record includes guardian_start_ticks, guardian_exe_device, guardian_exe_inode."""
+        fixture = self._launch_fixture(proposal_id="proposal-guardian-fields")
+        launch = self._endpoint(fixture["endpoint_path"])
+        stopped = []
+        runtime = {
+            "id": "runtime-1", "status": "running", "readiness_status": "ready",
+            "pid": 12345, "process_start_ticks": 987654,
+            "process_group_id": 4242, "guardian_pid": 4242,
+            "guardian_start_ticks": 555666, "guardian_exe_device": 123,
+            "guardian_exe_inode": 456789,
+            "argv_json": json.dumps(["/tmp/backends/llama-server", "--model",
+                                     "/tmp/models/model.gguf", "--host",
+                                     "127.0.0.1", "--port", "18999",
+                                     "--n-gpu-layers", "8"]),
+        }
+        captured = {}
+        def fake_verify_guardian(record):
+            captured["record"] = dict(record)
+            return True
+        runtime_service = type("RuntimeService", (), {
+            "create": lambda self, **kwargs: runtime,
+        })()
+        provider = self._make_provider()
+        router = build_model_deployment_router(
+            self.acquisition, self.lock, self.db, self.lock, runtime_service
+        )
+        endpoint = next(route.endpoint for route in router.routes
+                        if getattr(route, "path", None) == fixture["endpoint_path"])
+        with patch("evo_core.model_deployment_api._load_completed_jobs", return_value=fixture["fake_jobs"]), \
+             patch("evo_core.model_deployment_api.sample_nvidia_smi", return_value={"gpu_processes_available": True, "gpu_processes": [{"pid": 4243, "memory_used_mib": 4096}]}), \
+             patch("evo_core.model_deployment_api.attribute_gpu_processes_to_group", return_value={"status": "attributed", "process_count": 1, "memory_used_mib": 4096}), \
+             patch("evo_core.model_deployment_api.build_auto_runtime_profile", return_value=fixture["fresh_fit"]), \
+             patch("evo_core.model_deployment_api.save_profile", return_value=None), \
+             patch("evo_core.model_deployment_api.compute_placement_estimates", return_value={"estimated_vram_mib": 8000, "estimated_ram_mib": 5000}), \
+             patch("evo_core.model_deployment_api._verify_runtime_process", return_value=True), \
+             patch("evo_core.model_deployment_api._verify_guardian", side_effect=fake_verify_guardian), \
+             patch("evo_core.model_deployment_api._live_model_path_from_proc", return_value=fixture["canonical"]), \
+             patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider):
+            result = endpoint(
+                fixture["proposal_id"],
+                ModelDeploymentLaunchRequest(approved=True, fingerprint=fixture["fingerprint"]),
+            )
+        self.assertEqual(result["status"], "running")
+        self.assertTrue(result["active_in_chat"])
+        self.assertEqual(captured["record"]["guardian_start_ticks"], 555666)
+        self.assertEqual(captured["record"]["guardian_exe_device"], 123)
+        self.assertEqual(captured["record"]["guardian_exe_inode"], 456789)
+
+    def test_launch_runtime_identity_change_after_inference_prevents_activation(self):
+        """A runtime identity change after successful inference blocks provider activation."""
+        fixture = self._launch_fixture(proposal_id="proposal-runtime-change")
+        launch = self._endpoint(fixture["endpoint_path"])
+        stopped = []
+        runtime = self._make_runtime()
+        runtime_service = type("RuntimeService", (), {
+            "create": lambda self, **kwargs: runtime,
+            "stop": lambda self, runtime_id: (stopped.append(runtime_id) or {"id": runtime_id, "status": "stopped"}),
+        })()
+        provider = self._make_provider()
+        router = build_model_deployment_router(
+            self.acquisition, self.lock, self.db, self.lock, runtime_service
+        )
+        endpoint = next(route.endpoint for route in router.routes
+                        if getattr(route, "path", None) == fixture["endpoint_path"])
+        # First verification passes (initial check), but final recheck fails
+        runtime_call_count = {"n": 0}
+        guardian_call_count = {"n": 0}
+        def side_effect_runtime(record):
+            runtime_call_count["n"] += 1
+            return runtime_call_count["n"] == 1  # Pass first, fail second
+        def side_effect_guardian(record):
+            guardian_call_count["n"] += 1
+            return True  # Always pass
+        placement_estimates = {"estimated_vram_mib": 8000, "estimated_ram_mib": 5000}
+        with patch("evo_core.model_deployment_api._load_completed_jobs", return_value=fixture["fake_jobs"]), \
+             patch("evo_core.model_deployment_api.sample_nvidia_smi", return_value={"gpu_processes_available": True, "gpu_processes": [{"pid": 4243, "memory_used_mib": 4096}]}), \
+             patch("evo_core.model_deployment_api.attribute_gpu_processes_to_group", return_value={"status": "attributed", "process_count": 1, "memory_used_mib": 4096}), \
+             patch("evo_core.model_deployment_api.build_auto_runtime_profile", return_value=fixture["fresh_fit"]), \
+             patch("evo_core.model_deployment_api.save_profile", return_value=None), \
+             patch("evo_core.model_deployment_api.compute_placement_estimates", return_value=placement_estimates), \
+             patch("evo_core.model_deployment_api._verify_runtime_process", side_effect=side_effect_runtime), \
+             patch("evo_core.model_deployment_api._verify_guardian", side_effect=side_effect_guardian), \
+             patch("evo_core.model_deployment_api._live_model_path_from_proc", return_value=fixture["canonical"]), \
+             patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider):
+            result = endpoint(
+                fixture["proposal_id"],
+                ModelDeploymentLaunchRequest(approved=True, fingerprint=fixture["fingerprint"]),
+            )
+        self.assertEqual(result["status"], "running_not_activated")
+        self.assertFalse(result["active_in_chat"])
+        self.assertEqual(stopped, ["runtime-1"])
+        self.assertIn("identity changed or became unverifiable", result["reason"])
+        active = self.db.execute(
+            "SELECT model_id FROM active_model_runtime WHERE singleton_id=1"
+        ).fetchone()
+        self.assertIsNone(active)
+
+    def test_launch_guardian_identity_change_prevents_activation(self):
+        """A guardian identity change before activation blocks provider binding."""
+        fixture = self._launch_fixture(proposal_id="proposal-guardian-change")
+        launch = self._endpoint(fixture["endpoint_path"])
+        stopped = []
+        runtime = self._make_runtime()
+        runtime_service = type("RuntimeService", (), {
+            "create": lambda self, **kwargs: runtime,
+            "stop": lambda self, runtime_id: (stopped.append(runtime_id) or {"id": runtime_id, "status": "stopped"}),
+        })()
+        provider = self._make_provider()
+        router = build_model_deployment_router(
+            self.acquisition, self.lock, self.db, self.lock, runtime_service
+        )
+        endpoint = next(route.endpoint for route in router.routes
+                        if getattr(route, "path", None) == fixture["endpoint_path"])
+        # Process passes, guardian fails on final recheck
+        call_count = {"n": 0}
+        def side_effect_guardian(record):
+            call_count["n"] += 1
+            return call_count["n"] == 1
+        placement_estimates = {"estimated_vram_mib": 8000, "estimated_ram_mib": 5000}
+        with patch("evo_core.model_deployment_api._load_completed_jobs", return_value=fixture["fake_jobs"]), \
+             patch("evo_core.model_deployment_api.sample_nvidia_smi", return_value={"gpu_processes_available": True, "gpu_processes": [{"pid": 4243, "memory_used_mib": 4096}]}), \
+             patch("evo_core.model_deployment_api.attribute_gpu_processes_to_group", return_value={"status": "attributed", "process_count": 1, "memory_used_mib": 4096}), \
+             patch("evo_core.model_deployment_api.build_auto_runtime_profile", return_value=fixture["fresh_fit"]), \
+             patch("evo_core.model_deployment_api.save_profile", return_value=None), \
+             patch("evo_core.model_deployment_api.compute_placement_estimates", return_value=placement_estimates), \
+             patch("evo_core.model_deployment_api._verify_runtime_process", return_value=True), \
+             patch("evo_core.model_deployment_api._verify_guardian", side_effect=side_effect_guardian), \
+             patch("evo_core.model_deployment_api._live_model_path_from_proc", return_value=fixture["canonical"]), \
+             patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider):
+            result = endpoint(
+                fixture["proposal_id"],
+                ModelDeploymentLaunchRequest(approved=True, fingerprint=fixture["fingerprint"]),
+            )
+        self.assertEqual(result["status"], "running_not_activated")
+        self.assertFalse(result["active_in_chat"])
+        self.assertEqual(stopped, ["runtime-1"])
+        self.assertIn("identity changed or became unverifiable", result["reason"])
+        active = self.db.execute(
+            "SELECT model_id FROM active_model_runtime WHERE singleton_id=1"
+        ).fetchone()
+        self.assertIsNone(active)
+
+    def test_launch_model_path_mismatch_before_activation_prevents_activation(self):
+        """A model-path mismatch immediately before activation blocks provider binding."""
+        fixture = self._launch_fixture(proposal_id="proposal-path-change")
+        launch = self._endpoint(fixture["endpoint_path"])
+        stopped = []
+        runtime = self._make_runtime()
+        runtime_service = type("RuntimeService", (), {
+            "create": lambda self, **kwargs: runtime,
+            "stop": lambda self, runtime_id: (stopped.append(runtime_id) or {"id": runtime_id, "status": "stopped"}),
+        })()
+        provider = self._make_provider()
+        router = build_model_deployment_router(
+            self.acquisition, self.lock, self.db, self.lock, runtime_service
+        )
+        endpoint = next(route.endpoint for route in router.routes
+                        if getattr(route, "path", None) == fixture["endpoint_path"])
+        # Process and guardian pass, but final /proc model path differs
+        placement_estimates = {"estimated_vram_mib": 8000, "estimated_ram_mib": 5000}
+        with patch("evo_core.model_deployment_api._load_completed_jobs", return_value=fixture["fake_jobs"]), \
+             patch("evo_core.model_deployment_api.sample_nvidia_smi", return_value={"gpu_processes_available": True, "gpu_processes": [{"pid": 4243, "memory_used_mib": 4096}]}), \
+             patch("evo_core.model_deployment_api.attribute_gpu_processes_to_group", return_value={"status": "attributed", "process_count": 1, "memory_used_mib": 4096}), \
+             patch("evo_core.model_deployment_api.build_auto_runtime_profile", return_value=fixture["fresh_fit"]), \
+             patch("evo_core.model_deployment_api.save_profile", return_value=None), \
+             patch("evo_core.model_deployment_api.compute_placement_estimates", return_value=placement_estimates), \
+             patch("evo_core.model_deployment_api._verify_runtime_process", return_value=True), \
+             patch("evo_core.model_deployment_api._verify_guardian", return_value=True), \
+             patch("evo_core.model_deployment_api._live_model_path_from_proc", return_value="/other/models/model.gguf"), \
+             patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider):
+            result = endpoint(
+                fixture["proposal_id"],
+                ModelDeploymentLaunchRequest(approved=True, fingerprint=fixture["fingerprint"]),
+            )
+        self.assertEqual(result["status"], "running_not_activated")
+        self.assertFalse(result["active_in_chat"])
+        self.assertEqual(stopped, ["runtime-1"])
+        self.assertIn("does not specify the approved model path", result["reason"])
+        active = self.db.execute(
+            "SELECT model_id FROM active_model_runtime WHERE singleton_id=1"
+        ).fetchone()
+        self.assertIsNone(active)
+
+    def test_launch_final_recheck_failure_preserves_previous_provider(self):
+        """A failed final recheck preserves the previously active provider."""
+        fixture = self._launch_fixture(proposal_id="proposal-provider-preserve-final")
+        launch = self._endpoint(fixture["endpoint_path"])
+        stopped = []
+        runtime = self._make_runtime()
+        # Insert a pre-existing active provider binding
+        self.db.execute(
+            """INSERT INTO active_model_runtime
+               (singleton_id, runtime_id, profile_id, model_id, base_url,
+                activated_at, smoke_test_json, approval_proposal_id)
+               VALUES(1, 'old-runtime', 'old-profile', '/tmp/models/old.gguf',
+                'http://127.0.0.1:9999', '2024-01-01T00:00:00+00:00',
+                '{}', 'old-proposal')""",
+        )
+        self.db.commit()
+        runtime_service = type("RuntimeService", (), {
+            "create": lambda self, **kwargs: runtime,
+            "stop": lambda self, runtime_id: (stopped.append(runtime_id) or {"id": runtime_id, "status": "stopped"}),
+        })()
+        provider = self._make_provider()
+        router = build_model_deployment_router(
+            self.acquisition, self.lock, self.db, self.lock, runtime_service
+        )
+        endpoint = next(route.endpoint for route in router.routes
+                        if getattr(route, "path", None) == fixture["endpoint_path"])
+        with patch("evo_core.model_deployment_api._load_completed_jobs", return_value=fixture["fake_jobs"]), \
+             patch("evo_core.model_deployment_api.sample_nvidia_smi", return_value={"gpu_processes_available": True, "gpu_processes": []}), \
+             patch("evo_core.model_deployment_api.build_auto_runtime_profile", return_value=fixture["fresh_fit"]), \
+             patch("evo_core.model_deployment_api.save_profile", return_value=None), \
+             patch("evo_core.model_deployment_api.compute_placement_estimates", return_value={
+                 "estimated_vram_mib": 0, "estimated_ram_mib": 0,
+             }), \
+             patch("evo_core.model_deployment_api._verify_runtime_process", return_value=False), \
+             patch("evo_core.model_deployment_api._verify_guardian", return_value=False), \
+             patch("evo_core.model_deployment_api._live_model_path_from_proc", return_value=None), \
+             patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider):
+            endpoint(
+                fixture["proposal_id"],
+                ModelDeploymentLaunchRequest(approved=True, fingerprint=fixture["fingerprint"]),
+            )
+        active = self.db.execute(
+            "SELECT model_id, approval_proposal_id FROM active_model_runtime WHERE singleton_id=1"
+        ).fetchone()
+        self.assertEqual(active["model_id"], "/tmp/models/old.gguf")
+        self.assertEqual(active["approval_proposal_id"], "old-proposal")
+        row = self.db.execute(
+            "SELECT status FROM model_deployment_proposals WHERE id=?",
+            (fixture["proposal_id"],),
+        ).fetchone()
+        self.assertEqual(row["status"], "running_not_activated")
+
     def test_launch_rejects_wrong_model_path_in_process_argv(self):
         """Runtime launched with a different model path must not activate."""
         fixture = self._launch_fixture(proposal_id="proposal-wrong-path")
