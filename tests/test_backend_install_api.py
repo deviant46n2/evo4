@@ -32,6 +32,18 @@ class BackendInstallUrlPolicyTests(unittest.TestCase):
             path_prefix="/ggml-org/llama.cpp/releases/download/",
         )
         self.assertEqual(parsed.hostname, "github.com")
+        exact = _validate_trusted_url(
+            "https://github.com/ggml-org/llama.cpp/releases/download/v1/llama.tar.gz",
+            {"github.com"},
+            exact_path="/ggml-org/llama.cpp/releases/download/v1/llama.tar.gz",
+        )
+        self.assertEqual(exact.path, parsed.path)
+        with self.assertRaises(ValueError):
+            _validate_trusted_url(
+                "https://github.com/ggml-org/llama.cpp/releases/download/v1/other.tar.gz",
+                {"github.com"},
+                exact_path="/ggml-org/llama.cpp/releases/download/v1/llama.tar.gz",
+            )
         redirected = _validate_trusted_url(
             "https://release-assets.githubusercontent.com/assets/123?sig=signed-token",
             {"github.com", "release-assets.githubusercontent.com"},
