@@ -9,6 +9,7 @@ PROJECTS = (ROOT / "desktop" / "src" / "ProjectsWorkspace.tsx").read_text(encodi
 CONFIGURATIONS = (ROOT / "desktop" / "src" / "ConfigurationsWorkspace.tsx").read_text(encoding="utf-8")
 WORKSPACES = (ROOT / "desktop" / "src" / "WorkspaceRegistryWorkspace.tsx").read_text(encoding="utf-8")
 AGENT_WORKSPACES = (ROOT / "desktop" / "src" / "Workspaces.tsx").read_text(encoding="utf-8")
+BACKEND_INSTALL_API = (ROOT / "src" / "evo_core" / "backend_install_api.py").read_text(encoding="utf-8")
 STORE = (ROOT / "src" / "evo_core" / "store.py").read_text(encoding="utf-8")
 CSS = (ROOT / "desktop" / "src" / "style.css").read_text(encoding="utf-8")
 
@@ -1643,6 +1644,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('plan.unknowns', AGENT_WORKSPACES)
         self.assertIn('<DeploymentPlanPanel/>', AGENT_WORKSPACES)
         self.assertIn('READ ONLY', AGENT_WORKSPACES)
+
+    def test_backend_installations_are_listed_as_verified_managed_inventory(self):
+        self.assertIn('@router.get("/api/v1/hardware/backend-installations")', BACKEND_INSTALL_API)
+        self.assertIn("WHERE status='completed' ORDER BY updated_at DESC LIMIT 100", BACKEND_INSTALL_API)
+        self.assertIn('api<{items:InstalledBackend[]}>("/hardware/backend-installations")', AGENT_WORKSPACES)
+        self.assertIn("Installed Evo-managed backends", AGENT_WORKSPACES)
+        self.assertIn("Listing a backend does not execute or activate it.", AGENT_WORKSPACES)
 
 if __name__ == "__main__":
     unittest.main()
