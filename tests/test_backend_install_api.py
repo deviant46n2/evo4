@@ -1,5 +1,8 @@
 import io
+import json
 import os
+import sqlite3
+import threading
 from pathlib import Path
 import stat
 import tarfile
@@ -7,7 +10,12 @@ import tempfile
 import unittest
 import zipfile
 
-from evo_core.backend_install_api import _extract_archive, _safe_component
+from unittest.mock import patch
+
+from evo_core.backend_install_api import (
+    _extract_archive, _safe_component, _install_backend_job,
+    initialize_backend_install_store,
+)
 
 
 ELF_X86_64 = b"\x7fELF" + bytes([2, 1]) + bytes(12) + (62).to_bytes(2, "little")
@@ -72,6 +80,68 @@ class BackendInstallArchiveTests(unittest.TestCase):
                 bundle.writestr("llama-server", b"not an ELF executable")
             with self.assertRaises(ValueError):
                 _extract_archive(archive, Path(root) / "payload")
+
+
+class BackendInstallWorkerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.connection = sqlite3.connect(":memory:")
+        self.connection.row_factory = sqlite3.Row
+        self.addCleanup(self.connection.close)
+        self.lock = threading.RLock()
+        initialize_backend_install_store(self.connection, self.lock)
+        self.root = Path(self.temp.name) / "managed-backends"
+        self.destination = self.root / "ggml-org--llama.cpp" / "test-release"
+        self.manifest = {
+            "repository": "ggml-org/llama.cpp", "tag": "test-release",
+            "asset_name": "llama-linux-x64.tar.gz", "download_url": "https://github.com/ggml-org/llama.cpp/releases/download/test-release/llama-linux-x64.tar.gz",
+            "size_bytes": 1024, "publisher_digest": None,
+            "integrity_mode": "local_sha256_over_https",
+            "destination_root": str(self.root), "destination": str(self.destination),
+        }
+        encoded = json.dumps(self.manifest, sort_keys=True)
+        self.connection.execute(
+            """INSERT INTO backend_install_jobs
+               (id,manifest_json,manifest_sha256,status,created_at,updated_at)
+               VALUES(?,?,?,'installing','now','now')""",
+            ("job-1", encoded, "a" * 64),
+        )
+        self.connection.commit()
+
+    def test_worker_records_completed_install_without_executing_backend(self):
+        def fake_extract(_archive, destination):
+            destination.mkdir()
+            binary = destination / "bin" / "llama-server"
+            binary.parent.mkdir()
+            binary.write_bytes(ELF_X86_64)
+            return "bin/llama-server", len(ELF_X86_64), 1
+
+        with patch("evo_core.backend_install_api._download", return_value="b" * 64), patch(
+            "evo_core.backend_install_api._extract_archive", side_effect=fake_extract
+        ):
+            _install_backend_job(self.connection, self.lock, "job-1", self.manifest, "a" * 64)
+
+        row = self.connection.execute(
+            "SELECT status,result_json FROM backend_install_jobs WHERE id='job-1'"
+        ).fetchone()
+        result = json.loads(row["result_json"])
+        self.assertEqual(row["status"], "completed")
+        self.assertEqual(result["archive_sha256"], "b" * 64)
+        self.assertFalse(result["binary_executed"])
+        self.assertFalse(result["runtime_activated"])
+        self.assertTrue(Path(result["executable_path"]).is_file())
+
+    def test_worker_records_failure_and_preserves_no_partial_install(self):
+        with patch("evo_core.backend_install_api._download", side_effect=OSError("network unavailable")):
+            _install_backend_job(self.connection, self.lock, "job-1", self.manifest, "a" * 64)
+
+        row = self.connection.execute(
+            "SELECT status,error FROM backend_install_jobs WHERE id='job-1'"
+        ).fetchone()
+        self.assertEqual(row["status"], "failed")
+        self.assertIn("network unavailable", row["error"])
+        self.assertFalse(self.destination.exists())
 
 
 if __name__ == "__main__":
