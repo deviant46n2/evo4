@@ -368,14 +368,7 @@ def create_app(config_path="config.toml", provider_name=None):
     from .managed_runtime_api import build_managed_runtime_router
     from .backend_install_api import build_backend_install_router
     from .backend_capability_api import build_backend_capability_router
-    managed_runtime_router = build_managed_runtime_router(lab_db.connection, lab_db.lock)
-    app.include_router(managed_runtime_router)
-    app.include_router(build_backend_install_router(lab_db.connection, lab_db.lock, backend_install_executor))
     from .model_deployment_api import build_model_deployment_router
-    app.include_router(build_model_deployment_router(
-        store.db, store.lock, lab_db.connection, lab_db.lock,
-        managed_runtime_router._evo_runtime_service,
-    ))
     initialize_execution(lab_db.connection)
     background_agent.initialize(lab_db.connection)
     orchestration.initialize(lab_db.connection)
@@ -2890,8 +2883,38 @@ def create_app(config_path="config.toml", provider_name=None):
         assistant.close()
         lab_db.close()
 
-    # Mount the backend capability routes after the other API registrations.
-    # The router shares the backend-install database and records approved probes.
-    app.include_router(build_backend_capability_router(lab_db.connection, lab_db.lock))
+    # Assemble the managed runtime and model-deployment routers after the
+    # application routes are defined. Keep router lifecycle handlers attached,
+    # and verify each APIRoute is present on the final FastAPI application.
+    managed_runtime_router = build_managed_runtime_router(lab_db.connection, lab_db.lock)
+    backend_install_router = build_backend_install_router(
+        lab_db.connection, lab_db.lock, backend_install_executor,
+    )
+    model_deployment_router = build_model_deployment_router(
+        store.db, store.lock, lab_db.connection, lab_db.lock,
+        managed_runtime_router._evo_runtime_service,
+    )
+    backend_capability_router = build_backend_capability_router(
+        lab_db.connection, lab_db.lock,
+    )
+    for router in (
+        managed_runtime_router, backend_install_router,
+        model_deployment_router, backend_capability_router,
+    ):
+        app.include_router(router)
+        registered = {
+            (getattr(route, "path", None),
+             frozenset(getattr(route, "methods", None) or ()))
+            for route in app.routes
+        }
+        for route in router.routes:
+            identity = (
+                getattr(route, "path", None),
+                frozenset(getattr(route, "methods", None) or ()),
+            )
+            if identity not in registered:
+                app.router.routes.append(route)
+                registered.add(identity)
+
     app.state.run_agent = run_agent
     return app
