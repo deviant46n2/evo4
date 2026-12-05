@@ -60,7 +60,8 @@ from evo_experiments.deployment_planner import build_deployment_plan
 from evo_experiments.artifact_acquisition import AcquisitionError, build_acquisition_manifest
 from evo_experiments.acquisition_workflow import (
     initialize_acquisition_store, create_acquisition_preview,
-    get_acquisition_job, approve_and_run_acquisition,
+    get_acquisition_job, begin_acquisition, run_acquisition,
+    request_acquisition_cancel,
 )
 from evo_experiments.scheduler import initialize_scheduler, create_job, list_jobs, list_decision_history, dispatch_jobs, start_job, finish_job, cancel_job
 from evo_experiments.execution import initialize_execution, register_execution, list_executions, run_execution, recover_interrupted_executions, list_interrupted_execution_reconciliation
@@ -309,6 +310,9 @@ def create_app(config_path="config.toml", provider_name=None):
     from .settings import initialize_settings
     initialize_settings(store, assistant)
     app = FastAPI(title="Evo 4 Local API", version="0.1.0")
+    acquisition_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="evo-model-acquisition")
+    app.state.acquisition_executor = acquisition_executor
+    app.add_event_handler("shutdown", lambda: acquisition_executor.shutdown(wait=True, cancel_futures=False))
     from .platform_registry_api import build_configuration_router
     app.include_router(build_configuration_router(store))
     from .settings_api import build_settings_router
@@ -995,6 +999,15 @@ from .backend_install_api import build_backend_install_router
             logging.getLogger("evo.api").exception("model acquisition preview failed")
             raise HTTPException(status_code=500, detail="model acquisition preview failed") from exc
 
+    @app.post("/api/v1/hardware/model-acquisitions/{job_id}/cancel")
+    def hardware_model_acquisition_cancel(job_id: str):
+        try:
+            return request_acquisition_cancel(store.db, store.lock, job_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except AcquisitionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
     @app.get("/api/v1/hardware/model-acquisitions/{job_id}")
     def hardware_model_acquisition_status(job_id: str):
         try:
@@ -1012,22 +1025,25 @@ from .backend_install_api import build_backend_install_router
     ):
         """Download only after approval matches the stored manifest and destination."""
         try:
-            return approve_and_run_acquisition(
+            manifest, approved_destination = begin_acquisition(
                 store.db, store.lock, job_id,
                 approved=request.approved,
                 manifest_sha256=request.manifest_sha256,
                 destination=request.destination,
             )
+            app.state.acquisition_executor.submit(
+                run_acquisition, store.db, store.lock, job_id,
+                manifest, approved_destination,
+            )
+            return get_acquisition_job(store.db, store.lock, job_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except AcquisitionError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        except OSError as exc:
-            raise HTTPException(status_code=502, detail="model artifact acquisition failed") from exc
         except Exception as exc:
             import logging
-            logging.getLogger("evo.api").exception("model acquisition failed")
-            raise HTTPException(status_code=500, detail="model acquisition failed") from exc
+            logging.getLogger("evo.api").exception("model acquisition could not be queued")
+            raise HTTPException(status_code=500, detail="model acquisition could not be queued") from exc
 
     @app.get("/api/v1/hardware/current")
     def hardware_current():
