@@ -1666,6 +1666,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('build_backend_install_router(lab_db.connection, lab_db.lock, backend_install_executor)', API)
         self.assertIn('job.status!=="installing"', AGENT_WORKSPACES)
         self.assertIn('/hardware/backend-installations/"+encodeURIComponent(job.id)', AGENT_WORKSPACES)
+        self.assertIn('def backend_install_cancel(job_id: str):', BACKEND_INSTALL_API)
+        self.assertIn('progress_bytes', BACKEND_INSTALL_API)
+        self.assertIn('promotion_marker_sha256', BACKEND_INSTALL_API)
+        self.assertIn('Request cancellation', AGENT_WORKSPACES)
+        self.assertIn('job.current_stage', AGENT_WORKSPACES)
+        self.assertIn('<progress', AGENT_WORKSPACES)
+        self.assertIn('_verify_promoted_installation', BACKEND_INSTALL_API)
 
     def test_installed_backend_can_be_selected_for_a_profile_without_auto_activation(self):
         self.assertIn('api<{items:InstalledBackend[]}>("/hardware/backend-installations")', AGENT_WORKSPACES)
