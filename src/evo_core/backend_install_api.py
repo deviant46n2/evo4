@@ -400,15 +400,46 @@ class BackendInstallApprovalInput(BaseModel):
         extra = "forbid"
 
 
-def _install_backend_job(connection, lock, job_id, manifest, manifest_sha256):
+def _install_backend_job(connection, lock, job_id, manifest, manifest_sha256, cancel_event=None):
     stage_root = None
+    event = cancel_event or threading.Event()
+    with _BACKEND_CANCEL_LOCK:
+        _BACKEND_CANCEL_EVENTS[job_id] = event
+
+    def cancelled():
+        if event.is_set():
+            return True
+        with lock:
+            row = connection.execute(
+                "SELECT cancel_requested FROM backend_install_jobs WHERE id=?", (job_id,)
+            ).fetchone()
+        if row is not None and bool(row["cancel_requested"]):
+            event.set()
+            return True
+        return False
+
+    def update(**values):
+        values["updated_at"] = _now()
+        assignments = ",".join(key + "=?" for key in values)
+        with lock:
+            connection.execute(
+                "UPDATE backend_install_jobs SET " + assignments + " WHERE id=? AND status='installing'",
+                [*values.values(), job_id],
+            )
+            connection.commit()
+
     try:
+        if cancelled():
+            raise BackendInstallCancelled("Backend installation cancelled before starting")
         root = _assert_no_symlink_ancestors(manifest["destination_root"])
         destination = _assert_no_symlink_ancestors(manifest["destination"])
         root.mkdir(parents=True, exist_ok=True)
         root = _assert_no_symlink_ancestors(root)
+        update(current_stage="checking_disk")
         usage = shutil.disk_usage(root)
-        expanded_budget = min(MAX_EXTRACTED_BYTES, max(manifest["size_bytes"] * 3, manifest["size_bytes"] + 2 * 1024 ** 3))
+        expanded_budget = min(MAX_EXTRACTED_BYTES, max(
+            manifest["size_bytes"] * 3, manifest["size_bytes"] + 2 * 1024 ** 3
+        ))
         required_space = manifest["size_bytes"] + expanded_budget + 1024 ** 3
         if usage.free < required_space:
             raise ValueError("Insufficient free disk space for the archive, extraction, and safety reserve")
@@ -416,18 +447,39 @@ def _install_backend_job(connection, lock, job_id, manifest, manifest_sha256):
             raise ValueError("Versioned backend destination already exists; existing installations are never overwritten")
         stage_root = Path(tempfile.mkdtemp(prefix=".backend-install-", dir=root))
         archive = stage_root / "backend-asset"
-        archive_digest = _download(manifest["download_url"], archive, manifest["size_bytes"])
+        update(current_stage="downloading", progress_bytes=0, total_bytes=manifest["size_bytes"])
+        last_reported = [0]
+
+        def report_progress(value):
+            if value - last_reported[0] >= 16 * 1024 * 1024 or value >= manifest["size_bytes"]:
+                last_reported[0] = value
+                update(current_stage="downloading", progress_bytes=value)
+
+        archive_digest = _download(
+            manifest["download_url"], archive, manifest["size_bytes"],
+            progress=report_progress, cancelled=cancelled,
+        )
+        if cancelled():
+            raise BackendInstallCancelled("Backend installation cancelled before verification")
         publisher_digest = manifest.get("publisher_digest")
         if publisher_digest:
             expected = publisher_digest.removeprefix("sha256:").lower()
             if expected != archive_digest:
                 raise ValueError("Downloaded backend archive does not match the publisher SHA-256 digest")
         payload = stage_root / "payload"
-        binary_relative, extracted_bytes, member_count = _extract_archive(archive, payload)
+        update(current_stage="extracting", progress_bytes=manifest["size_bytes"])
+        binary_relative, extracted_bytes, member_count = _extract_archive(
+            archive, payload, cancelled=cancelled,
+        )
+        if cancelled():
+            raise BackendInstallCancelled("Backend installation cancelled before promotion")
         destination.parent.mkdir(parents=True, exist_ok=True)
         if destination.exists():
             raise ValueError("Versioned backend destination appeared during installation")
-        os.replace(payload, destination)
+        marker_sha = _write_promotion_marker(
+            payload, manifest_sha256, archive_digest, binary_relative,
+            extracted_bytes, member_count,
+        )
         result = {
             "status":"installed_and_integrity_checked","repository":manifest["repository"],
             "tag":manifest["tag"],"asset_name":manifest["asset_name"],
@@ -437,23 +489,35 @@ def _install_backend_job(connection, lock, job_id, manifest, manifest_sha256):
             "extracted_bytes":extracted_bytes,"archive_members":member_count,
             "binary_executed":False,"runtime_activated":False,
             "runtime_profiles_modified":False,"existing_backends_modified":False,
+            "promotion_marker_sha256":marker_sha,
         }
         with lock:
             connection.execute(
-                "UPDATE backend_install_jobs SET status='completed',updated_at=?,result_json=?,error=NULL WHERE id=?",
-                (_now(),json.dumps(result,sort_keys=True),job_id),
+                """UPDATE backend_install_jobs SET updated_at=?,result_json=?,
+                   promotion_marker_sha256=?,current_stage='promoting'
+                   WHERE id=? AND status='installing'""",
+                (_now(),json.dumps(result,sort_keys=True),marker_sha,job_id),
             )
             connection.commit()
+        if cancelled():
+            raise BackendInstallCancelled("Backend installation cancelled before atomic promotion")
+        os.replace(payload, destination)
+        update(
+            status="completed", current_stage="completed",
+            progress_bytes=manifest["size_bytes"], result_json=json.dumps(result,sort_keys=True),
+            error=None, cancel_requested=0,
+        )
+    except BackendInstallCancelled as exc:
+        update(status="cancelled", current_stage="cancelled", error=str(exc)[:1000])
     except Exception as exc:
-        with lock:
-            connection.execute(
-                "UPDATE backend_install_jobs SET status='failed',updated_at=?,error=? WHERE id=?",
-                (_now(),str(exc)[:1000],job_id),
-            )
-            connection.commit()
+        update(status="failed", current_stage="failed", error=str(exc)[:1000])
     finally:
         if stage_root is not None:
             shutil.rmtree(stage_root, ignore_errors=True)
+        with _BACKEND_CANCEL_LOCK:
+            if _BACKEND_CANCEL_EVENTS.get(job_id) is event:
+                _BACKEND_CANCEL_EVENTS.pop(job_id, None)
+
 
 def build_backend_install_router(connection, lock, executor=None):
     router = APIRouter()
