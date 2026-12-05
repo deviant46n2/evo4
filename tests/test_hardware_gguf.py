@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from evo_experiments.gguf import inspect_gguf
+from evo_experiments.gguf import inspect_gguf, inspect_gguf_set
 
 
 def _gguf(metadata, tensors=()):
@@ -32,6 +32,9 @@ def _gguf(metadata, tensors=()):
 def _u32(value):
     return struct.pack("<I", value)
 
+def _u16(value):
+    return struct.pack("<H", value)
+
 
 def _string(value):
     encoded = value.encode()
@@ -45,6 +48,57 @@ class GgufInspectionTests(unittest.TestCase):
         temp.close()
         self.addCleanup(Path(temp.name).unlink, missing_ok=True)
         return temp.name
+
+    def test_aggregates_complete_sharded_model_payloads(self):
+        common = [
+            ("general.architecture", 8, _string("qwen4")),
+            ("qwen4.block_count", 4, _u32(2)),
+            ("qwen4.embedding_length", 4, _u32(128)),
+            ("qwen4.attention.head_count", 4, _u32(8)),
+            ("qwen4.attention.head_count_kv", 4, _u32(2)),
+            ("qwen4.attention.key_length", 4, _u32(16)),
+            ("qwen4.attention.value_length", 4, _u32(16)),
+            ("split.count", 2, _u16(2)),
+        ]
+        shard0 = self.write(_gguf(common + [("split.no", 2, _u16(0))], [
+            ("blk.0.attn_q.weight", (32,), 2, 0),
+            ("output.weight", (32,), 1, 32),
+        ]))
+        shard1 = self.write(_gguf(common + [("split.no", 2, _u16(1))], [
+            ("blk.1.attn_k.weight", (32,), 2, 0),
+        ]))
+        result = inspect_gguf_set([shard1, shard0])
+        self.assertEqual(result["shard_count"], 2)
+        self.assertEqual(result["shard_files"], [str(Path(shard0).resolve()), str(Path(shard1).resolve())])
+        self.assertEqual(result["tensor_count"], 3)
+        self.assertEqual([item["layer"] for item in result["layer_payloads"]], [0, 1])
+        self.assertEqual(result["shared_tensor_payload_bytes"], 64)
+        self.assertEqual(result["tensor_payload_bytes"], 100)
+        self.assertTrue(result["tensor_payload_complete"])
+
+    def test_sharded_model_inspection_rejects_missing_or_duplicate_shards(self):
+        common = [
+            ("general.architecture", 8, _string("qwen4")),
+            ("qwen4.block_count", 4, _u32(2)),
+            ("qwen4.embedding_length", 4, _u32(128)),
+            ("qwen4.attention.head_count", 4, _u32(8)),
+            ("qwen4.attention.head_count_kv", 4, _u32(2)),
+            ("split.count", 2, _u16(2)),
+        ]
+        shard0 = self.write(_gguf(common + [("split.no", 2, _u16(0))], [
+            ("blk.0.attn_q.weight", (32,), 2, 0),
+        ]))
+        shard1 = self.write(_gguf(common + [("split.no", 2, _u16(1))], [
+            ("blk.1.attn_k.weight", (32,), 2, 0),
+        ]))
+        with self.assertRaisesRegex(ValueError, "complete selected shard count"):
+            inspect_gguf_set([shard0])
+        with self.assertRaisesRegex(ValueError, "duplicated"):
+            inspect_gguf_set([shard0, shard0])
+        with self.assertRaisesRegex(ValueError, "missing"):
+            inspect_gguf_set([shard0, self.write(_gguf(common + [("split.no", 2, _u16(0))], [
+                ("blk.1.attn_k.weight", (32,), 2, 0),
+            ]))])
 
     def test_extracts_architecture_and_derives_head_dimension(self):
         path = self.write(_gguf([
