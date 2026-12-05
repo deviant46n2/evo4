@@ -192,7 +192,7 @@ def _validate_trusted_url(url, hosts, *, path_prefix=None):
         raise ValueError("Backend download URL is malformed")
     if (parsed.scheme != "https" or hostname not in hosts or parsed.username is not None
             or parsed.password is not None or port is not None or parsed.query or parsed.fragment
-            or not decoded_path.startswith("/") or "\\\\" in decoded_path
+            or not decoded_path.startswith("/") or "\\" in decoded_path
             or any(part in (".", "..") for part in decoded_path.split("/"))):
         raise ValueError("Backend download URL is outside the approved HTTPS origin and path policy")
     if path_prefix is not None and not decoded_path.startswith(path_prefix):
