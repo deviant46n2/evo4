@@ -122,13 +122,51 @@ class AcquisitionWorkflowTests(unittest.TestCase):
         self.assertEqual(retried["status"], "completed")
 
     def test_startup_marks_interrupted_downloads_without_replaying_them(self):
-        job = create_acquisition_preview(self.db, self.lock, _manifest(), "/tmp/models")
-        with self.lock:
-            self.db.execute("UPDATE model_acquisition_jobs SET status='acquiring' WHERE id=?", (job["id"],))
-            self.db.commit()
-        initialize_acquisition_store(self.db, self.lock)
-        recovered = get_acquisition_job(self.db, self.lock, job["id"])
-        self.assertEqual(recovered["status"], "interrupted")
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            job = create_acquisition_preview(self.db, self.lock, _manifest(), root)
+            with self.lock:
+                self.db.execute("UPDATE model_acquisition_jobs SET status='acquiring' WHERE id=?", (job["id"],))
+                self.db.commit()
+            initialize_acquisition_store(self.db, self.lock)
+            recovered = get_acquisition_job(self.db, self.lock, job["id"])
+            self.assertEqual(recovered["status"], "interrupted")
+            self.assertIsNone(recovered["result"])
+
+    def test_startup_reconciles_fully_promoted_installation_after_crash(self):
+        import tempfile
+        from pathlib import Path
+        manifest = _manifest()
+        with tempfile.TemporaryDirectory() as root:
+            job = create_acquisition_preview(self.db, self.lock, manifest, root)
+            final = Path(root) / "ggml-org--Qwen4-35B-A3B-GGUF" / manifest["revision"]
+            final.mkdir(parents=True)
+            (final / manifest["artifacts"][0]["path"]).write_bytes(b"tiny model")
+            with self.lock:
+                self.db.execute("UPDATE model_acquisition_jobs SET status='acquiring' WHERE id=?", (job["id"],))
+                self.db.commit()
+            initialize_acquisition_store(self.db, self.lock)
+            recovered = get_acquisition_job(self.db, self.lock, job["id"])
+            self.assertEqual(recovered["status"], "completed")
+            self.assertTrue(recovered["result"]["recovered_after_process_interruption"])
+            self.assertEqual(recovered["result"]["manifest_sha256"], manifest["manifest_sha256"])
+
+    def test_startup_does_not_adopt_corrupt_or_extra_files_in_promoted_directory(self):
+        import tempfile
+        from pathlib import Path
+        manifest = _manifest()
+        with tempfile.TemporaryDirectory() as root:
+            job = create_acquisition_preview(self.db, self.lock, manifest, root)
+            final = Path(root) / "ggml-org--Qwen4-35B-A3B-GGUF" / manifest["revision"]
+            final.mkdir(parents=True)
+            (final / manifest["artifacts"][0]["path"]).write_bytes(b"tampered")
+            with self.lock:
+                self.db.execute("UPDATE model_acquisition_jobs SET status='acquiring' WHERE id=?", (job["id"],))
+                self.db.commit()
+            initialize_acquisition_store(self.db, self.lock)
+            recovered = get_acquisition_job(self.db, self.lock, job["id"])
+            self.assertEqual(recovered["status"], "interrupted")
+            self.assertIsNone(recovered["result"])
 
 
 if __name__ == "__main__":
