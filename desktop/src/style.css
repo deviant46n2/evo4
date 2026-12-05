@@ -928,3 +928,15 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .demo-data-details .workspace-error{margin:8px 0}
 .demo-data-details .inline-actions{margin-top:9px}
 @media(max-width:620px){.demo-data-toggle{flex-wrap:wrap;gap:7px}.demo-data-toggle>small{width:100%}}
+
+
+/* Keep the default runtime path focused; secondary tuning and evidence remain one click away. */
+.runtime-advanced-tools{max-width:1240px;margin:0 auto 10px;border:1px solid var(--evo-border,#34483b);border-radius:9px;background:#141e18}
+.runtime-advanced-tools>summary{display:flex;align-items:center;gap:10px;min-height:38px;padding:8px 12px;color:#d4e3d6;font-size:11px;font-weight:650;cursor:pointer;list-style:none}
+.runtime-advanced-tools>summary::-webkit-details-marker{display:none}
+.runtime-advanced-tools>summary::after{content:"＋";margin-left:auto;color:#9bc5a3}
+.runtime-advanced-tools[open]>summary::after{content:"−"}
+.runtime-advanced-tools>summary span{color:#84998a;font-size:10px;font-weight:450}
+.runtime-advanced-tools .runtime-workflow-nav{margin:0;padding:0 10px 10px}
+.runtime-workflow-nav.advanced button{font-size:10px}
+@media(max-width:600px){.runtime-advanced-tools>summary{align-items:flex-start;flex-direction:column;gap:3px}.runtime-advanced-tools>summary::after{position:absolute;right:24px}}
