@@ -76,6 +76,29 @@ class ArtifactAcquisitionTests(unittest.TestCase):
         self.assertEqual(manifest["total_size_bytes"], sum(len(data) for _, data in files))
         self.assertTrue(validate_manifest(manifest))
 
+    def test_acquisition_supports_an_explicitly_selected_public_hub_repository(self):
+        report, _ = _report()
+        repository = "community/model-gguf"
+        report["repositories"][0]["repository"] = repository
+        report["quantization_sets"][0]["repository"] = repository
+        manifest = build_acquisition_manifest(report, repository=repository)
+        self.assertEqual(manifest["repository"], repository)
+        self.assertIn("/" + repository + "/resolve/", manifest["artifacts"][0]["url"])
+        self.assertTrue(validate_manifest(manifest))
+
+    def test_acquisition_rejects_unsafe_repository_identifiers(self):
+        report, _ = _report()
+        with self.assertRaises(AcquisitionError):
+            build_acquisition_manifest(report, repository="../escape/model")
+        manifest = build_acquisition_manifest(report)
+        manifest["repository"] = "attacker/other-model"
+        manifest["artifacts"][0]["url"] = manifest["artifacts"][0]["url"].replace(
+            "ggml-org/Qwen4-35B-A3B-GGUF", "attacker/other-model"
+        )
+        manifest["manifest_sha256"] = manifest_digest(manifest)
+        with self.assertRaises(AcquisitionError):
+            validate_manifest(manifest)
+
     def test_accepts_prefixed_and_bare_sha256_lfs_identifiers(self):
         report, _ = _report()
         manifest = build_acquisition_manifest(report)

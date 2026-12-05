@@ -84,6 +84,15 @@ def _reserve_loopback_port():
         return int(listener.getsockname()[1])
 
 
+def _stop_unverified_runtime(runtime_service, runtime_id):
+    """Release resources when a launched server cannot pass model/inference checks."""
+    try:
+        runtime_service.stop(runtime_id)
+        return True
+    except Exception:
+        return False
+
+
 def _load_completed_jobs(acquisition_connection, acquisition_lock, connection, lock, model_job_id, backend_job_id):
     try:
         with acquisition_lock:
@@ -157,6 +166,7 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 runtime_id TEXT,
                 profile_id TEXT,
                 model_id TEXT,
+                smoke_test_json TEXT,
                 error TEXT NOT NULL DEFAULT ''
             )"""
         )
@@ -167,9 +177,16 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 profile_id TEXT NOT NULL,
                 model_id TEXT NOT NULL,
                 base_url TEXT NOT NULL,
-                activated_at TEXT NOT NULL
+                activated_at TEXT NOT NULL,
+                smoke_test_json TEXT NOT NULL DEFAULT '{}'
             )"""
         )
+        active_columns = {row[1] for row in connection.execute("PRAGMA table_info(active_model_runtime)")}
+        if "smoke_test_json" not in active_columns:
+            connection.execute("ALTER TABLE active_model_runtime ADD COLUMN smoke_test_json TEXT NOT NULL DEFAULT '{}'")
+        proposal_columns = {row[1] for row in connection.execute("PRAGMA table_info(model_deployment_proposals)")}
+        if "smoke_test_json" not in proposal_columns:
+            connection.execute("ALTER TABLE model_deployment_proposals ADD COLUMN smoke_test_json TEXT")
         connection.commit()
 
     @router.post("/api/v1/hardware/model-deployments/fit-preview")
@@ -370,40 +387,85 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
         except Exception:
             model_ids = []
         if not model_ids:
+            stopped = _stop_unverified_runtime(runtime_service, runtime["id"])
+            reason = "The server passed /health, but Evo could not verify a model identity from /v1/models."
             with lock:
                 connection.execute(
                     """UPDATE model_deployment_proposals SET status='running_not_activated',
                        runtime_id=?,profile_id=?,error=? WHERE id=?""",
-                    (runtime["id"], profile_id, "Runtime passed /health but its OpenAI-compatible model list could not be verified", proposal_id),
+                    (runtime["id"], profile_id,
+                     reason + (" The unverified runtime was stopped." if stopped else " Evo could not confirm that the runtime stopped."),
+                     proposal_id),
                 )
                 connection.commit()
             return {
                 "status": "running_not_activated", "runtime": runtime,
                 "profile_id": profile_id, "active_in_chat": False,
-                "reason": "The server is healthy, but Evo could not verify a model identity from /v1/models.",
+                "runtime_stopped": stopped, "reason": reason,
             }
         model_id = model_ids[0]
+        smoke_provider = OpenAICompatibleProvider(base_url, "no-key", model_id, timeout=45)
+        try:
+            smoke_result = smoke_provider.chat(
+                [{"role": "user", "content": "Reply with exactly EVO_READY."}],
+                max_tokens=16, temperature=0.0, timeout_seconds=45,
+            )
+            smoke_content = str(smoke_result.get("content") or "").strip()
+            smoke_finish = smoke_result.get("finish_reason")
+            if not smoke_content or smoke_finish not in ("stop", "length"):
+                raise ValueError("The model returned no completed text response")
+            smoke_evidence = {
+                "status": "passed",
+                "completed_at": datetime.now(timezone.utc).isoformat(),
+                "response_sha256": hashlib.sha256(smoke_content.encode("utf-8")).hexdigest(),
+                "elapsed_seconds": smoke_result.get("elapsed_seconds"),
+                "ttft_seconds": smoke_result.get("ttft_seconds"),
+                "prompt_tokens": smoke_result.get("prompt_tokens"),
+                "completion_tokens": smoke_result.get("completion_tokens"),
+                "finish_reason": smoke_finish,
+                "response_content_recorded": False,
+            }
+        except Exception as exc:
+            reason = "The bounded inference smoke test failed: " + str(exc)[:300]
+            stopped = _stop_unverified_runtime(runtime_service, runtime["id"])
+            with lock:
+                connection.execute(
+                    """UPDATE model_deployment_proposals SET status='running_not_activated',
+                       runtime_id=?,profile_id=?,model_id=?,error=? WHERE id=?""",
+                    (runtime["id"], profile_id, model_id,
+                     reason + (" The unverified runtime was stopped." if stopped else " Evo could not confirm that the runtime stopped."),
+                     proposal_id),
+                )
+                connection.commit()
+            return {
+                "status": "running_not_activated", "runtime": runtime,
+                "profile_id": profile_id, "model_id": model_id,
+                "active_in_chat": False, "runtime_stopped": stopped, "reason": reason,
+            }
         activated_at = datetime.now(timezone.utc).isoformat()
         with lock:
             connection.execute(
                 """INSERT INTO active_model_runtime
-                   (singleton_id,runtime_id,profile_id,model_id,base_url,activated_at)
-                   VALUES(1,?,?,?,?,?)
+                   (singleton_id,runtime_id,profile_id,model_id,base_url,activated_at,smoke_test_json)
+                   VALUES(1,?,?,?,?,?,?)
                    ON CONFLICT(singleton_id) DO UPDATE SET
                      runtime_id=excluded.runtime_id,profile_id=excluded.profile_id,
                      model_id=excluded.model_id,base_url=excluded.base_url,
-                     activated_at=excluded.activated_at""",
-                (runtime["id"], profile_id, model_id, base_url, activated_at),
+                     activated_at=excluded.activated_at,smoke_test_json=excluded.smoke_test_json""",
+                (runtime["id"], profile_id, model_id, base_url, activated_at,
+                 json.dumps(smoke_evidence, sort_keys=True)),
             )
             connection.execute(
                 """UPDATE model_deployment_proposals SET status='running',
-                   runtime_id=?,profile_id=?,model_id=?,error='' WHERE id=?""",
-                (runtime["id"], profile_id, model_id, proposal_id),
+                   runtime_id=?,profile_id=?,model_id=?,smoke_test_json=?,error='' WHERE id=?""",
+                (runtime["id"], profile_id, model_id,
+                 json.dumps(smoke_evidence, sort_keys=True), proposal_id),
             )
             connection.commit()
         return {
             "status": "running", "runtime": runtime, "profile_id": profile_id,
             "model_id": model_id, "base_url": base_url, "active_in_chat": True,
+            "smoke_test": smoke_evidence,
         }
 
     @router.get("/api/v1/hardware/model-deployments/active")
@@ -424,6 +486,7 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             "base_url": active["base_url"], "activated_at": active["activated_at"],
             "runtime_status": runtime["status"] if runtime else "unknown",
             "readiness_status": runtime["readiness_status"] if runtime else "unknown",
+            "smoke_test": json.loads(active["smoke_test_json"] or "{}"),
             "error": runtime["error"] if runtime else "Runtime record is unavailable",
         }
 
