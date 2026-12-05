@@ -328,6 +328,14 @@ def build_managed_runtime_router(connection, lock):
         if profile_row is None:
             raise HTTPException(status_code=404, detail="Runtime profile not found")
         profile = dict(profile_row)
+        with lock:
+            reservation = connection.execute(
+                """SELECT source_profile_id,status FROM managed_runtime_reservations
+                   WHERE runtime_id=?""", (runtime_id,)
+            ).fetchone()
+        if (reservation is None or reservation["status"] != "active"
+                or reservation["source_profile_id"] != payload.profile_id):
+            raise HTTPException(status_code=409, detail="Managed runtime is not actively reserved by the selected profile")
         if _profile_fingerprint(profile) != payload.profile_fingerprint:
             raise HTTPException(status_code=409, detail="Runtime profile changed; refresh and review the benchmark")
         try:
