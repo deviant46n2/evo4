@@ -2242,8 +2242,13 @@ function ModelAcquisitionPanel() {
       setReport(result);
       const available=result.quantization_sets.filter(item=>item.repository===repository&&item.disk_assessment==="disk_candidate");
       const preferred=available.find(item=>item.quantization==="Q4_K_M")||available[0];
-      if(preferred)setQuantization(preferred.quantization);
-      if(!available.length)setNotice("No complete GGUF version currently passes the disk-space and integrity checks.");
+      if(preferred){
+        setQuantization(preferred.quantization);
+        setNotice("Evo is preparing the model and backend checks. Nothing downloads until you approve.");
+        await createDeploymentPreview(repository,preferred.quantization);
+      } else {
+        setNotice("No complete GGUF version currently passes the disk-space and integrity checks.");
+      }
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   }
@@ -2362,16 +2367,23 @@ function ModelAcquisitionPanel() {
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   }
-  async function preview() {
-    if(!selectedRepository||!selectedVariant)return;
+  async function createDeploymentPreview(repository:string,chosenQuantization:string) {
+    const [modelPreview,backendPreview]=await Promise.all([
+      api<ModelAcquisitionJob>("/hardware/model-acquisitions/preview",json({
+        repository,destination,quantization:chosenQuantization
+      })),
+      api<BackendInstallJob>("/hardware/backend-installations/recommended-preview",json({})),
+    ]);
+    setJob(modelPreview);setBackendJob(backendPreview);
+    setNotice("Ready for one approval. Evo has checked storage and selected a backend build for this machine.");
+  }
+
+  async function preview(repository=selectedRepository,chosenQuantization=quantization) {
+    const variant=report?.quantization_sets.find(item=>item.repository===repository&&item.quantization===chosenQuantization);
+    if(!repository||!variant||variant.disk_assessment!=="disk_candidate")return;
     setBusy(true);setError("");setNotice("");setJob(null);setBackendJob(null);setBackendProbe(null);setBackendProbeError("");setFitPreview(null);setFitError("");fitStarted.current="";setLaunchResult(null);deploymentApproved.current=false;autoLaunchStarted.current="";
     try {
-      const [modelPreview,backendPreview]=await Promise.all([
-        api<ModelAcquisitionJob>("/hardware/model-acquisitions/preview",json({repository:selectedRepository,destination,quantization})),
-        api<BackendInstallJob>("/hardware/backend-installations/recommended-preview",json({})),
-      ]);
-      setJob(modelPreview);setBackendJob(backendPreview);
-      setNotice("Evo has prepared the model download and selected a backend build for this machine. Review both before approving.");
+      await createDeploymentPreview(repository,chosenQuantization);
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   }
@@ -2498,19 +2510,20 @@ function ModelAcquisitionPanel() {
               {selectedVariant?<><strong>{selectedVariant.quantization} · {bytesLabel(selectedVariant.total_size_bytes)}</strong><small>Selected automatically as the default GGUF version. Evo still has to validate runtime fit before it can launch the model.</small></>:<strong>No downloadable version currently passes the storage checks.</strong>}
             </div>
             <div className="model-library-actions">
-              <button type="button" className="primary-button" disabled={busy||!selectedVariant} onClick={()=>void preview()}>{busy?"Preparing…":"Prepare deployment"}</button>
-              <span>{selectedVariant?"Evo will pin the model files and choose a backend for this machine.":"Evo cannot safely prepare this model with the available storage evidence."}</span>
+              <span>{busy?"Evo is checking the model files, storage, and recommended backend…":job?"Deployment preview ready. One approval will start the complete process.":selectedVariant?"Evo prepares the deployment automatically when you choose a model.":"Evo cannot safely prepare this model with the available storage evidence."}</span>
+              {error&&selectedVariant&&!job&&<button type="button" className="quiet-button" disabled={busy} onClick={()=>void preview()}>Retry preparation</button>}
             </div>
             <details className="workflow-details">
               <summary>Advanced version, storage, and source details</summary>
               <div className="model-library-variants-heading"><strong>Alternative versions</strong><small>Changing the quantization may change quality, storage, and runtime requirements.</small></div>
               <div className="model-library-variants">
-                {variants.map(item=><button type="button" key={item.quantization} className={"model-library-variant "+(quantization===item.quantization?"selected":"")} disabled={busy||!!job||!!backendJob||item.disk_assessment!=="disk_candidate"} onClick={()=>setQuantization(item.quantization)}>
+                {variants.map(item=><button type="button" key={item.quantization} className={"model-library-variant "+(quantization===item.quantization?"selected":"")} disabled={deploymentLocked||item.disk_assessment!=="disk_candidate"} onClick={()=>{setQuantization(item.quantization);void preview(selectedRepository,item.quantization);}}>
                   <strong>{item.quantization}</strong><span>{bytesLabel(item.total_size_bytes)}</span><small>{item.disk_assessment==="disk_candidate"?"Disk check passed":item.disk_reason||item.disk_assessment.replaceAll("_"," ")}</small>
                 </button>)}
                 {!variants.length&&<div className="empty-state">No GGUF quantization variants were found in this repository.</div>}
               </div>
-              <label>Model storage folder<input value={destination} disabled={busy||!!job} onChange={event=>setDestination(event.target.value)}/></label>
+              <label>Model storage folder<input value={destination} disabled={deploymentLocked} onChange={event=>setDestination(event.target.value)}/></label>
+              <button type="button" className="quiet-button" disabled={deploymentLocked||!selectedVariant} onClick={()=>void preview()}>Recheck selected version and storage folder</button>
               <div className="runtime-details"><div><small>LICENSE</small><strong>{report.repositories.find(item=>item.repository===selectedRepository)?.license||"Not declared"}</strong></div><div><small>PINNED REVISION</small><strong>{report.repositories.find(item=>item.repository===selectedRepository)?.revision||"Unavailable"}</strong></div></div>
               <div className="policy-note">Repository discovery does not establish local backend compatibility. Evo must verify the backend and runtime before claiming the model is ready to use.</div>
             </details>
