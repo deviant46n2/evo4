@@ -2172,6 +2172,10 @@ function ManagedRuntimePanel() {
 
 type BackendInstallJob = {id:string;status:string;manifest_sha256:string;manifest:{repository:string;tag:string;asset_name:string;size_bytes:number;publisher_digest:string|null;integrity_mode:string;destination:string;destination_root:string};result?:{executable_path?:string;archive_sha256?:string;integrity_mode?:string;runtime_activated?:boolean}|null;error?:string|null;progress_bytes:number;total_bytes:number;current_stage:string;cancel_requested:boolean;recommendation?:{reason:string;build_channel:string;size_bytes:number|null;asset_name:string;tag:string}};
 type BackendProbeEvidence = {status:string;executable_path:string;executable_sha256:string;version_text:string;capabilities:Record<string,boolean>;static_evidence?:Record<string,{status:string}>;dependency_status?:string;limitations:string[]};
+type ModelDeploymentFitPreview = {status:string;proposal_id?:string;fingerprint?:string;expires_at?:string;model?:string;backend?:string;reason?:string;selected?:{gpu_layers:number;context_size:number;kv_cache_placement:string;moe_cache_mib:number};estimates?:{estimated_vram_mib:number;estimated_ram_mib:number;kv_cache_mib:number};hardware_budget?:{free_vram_mib:number;available_ram_mib:number;vram_reserve_mib:number;ram_reserve_mib:number};limitations:string[];advanced?:{profile:Record<string,any>;model_artifacts:Array<{path:string;sha256:string;size_bytes:number}>;backend_executable_path:string;backend_executable_sha256:string}};
+type ActiveModelRuntime = {active:boolean;runtime_id?:string;profile_id?:string;model_id?:string;base_url?:string;runtime_status?:string;readiness_status?:string;error?:string};
+type ModelDeploymentLaunchResult = {status:string;runtime?:{id:string;status:string;readiness_status:string};profile_id?:string;model_id?:string;base_url?:string;active_in_chat:boolean;reason?:string};
+
 type ModelAcquisitionJob = {
   id:string; status:string; manifest_sha256:string; destination:string; progress_bytes:number; total_bytes:number; current_artifact:string|null; cancel_requested:boolean;
   manifest:{repository:string;revision:string;quantization:string;total_size_bytes:number;artifact_count:number;artifacts:Array<{path:string;size_bytes:number;sha256:string}>};
@@ -2198,6 +2202,13 @@ function ModelAcquisitionPanel() {
   const [backendProbe,setBackendProbe]=useState<BackendProbeEvidence|null>(null);
   const [backendProbeError,setBackendProbeError]=useState("");
   const backendProbeStarted=useRef("");
+  const [fitPreview,setFitPreview]=useState<ModelDeploymentFitPreview|null>(null);
+  const [fitBusy,setFitBusy]=useState(false);
+  const [fitError,setFitError]=useState("");
+  const fitStarted=useRef("");
+  const [launchBusy,setLaunchBusy]=useState(false);
+  const [launchResult,setLaunchResult]=useState<ModelDeploymentLaunchResult|null>(null);
+  const [activeModel,setActiveModel]=useState<ActiveModelRuntime|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -2214,9 +2225,10 @@ function ModelAcquisitionPanel() {
     finally {setBusy(false);}
   },[search]);
   useEffect(()=>{void searchModels("");},[]);
+  useEffect(()=>{void api<ActiveModelRuntime>("/hardware/model-deployments/active").then(setActiveModel).catch(()=>setActiveModel({active:false}));},[]);
 
   async function selectModel(repository:string) {
-    setSelectedRepository(repository);setReport(null);setQuantization("");setJob(null);setBackendJob(null);setBackendProbe(null);setBackendProbeError("");backendProbeStarted.current="";setError("");setNotice("");
+    setSelectedRepository(repository);setReport(null);setQuantization("");setJob(null);setBackendJob(null);setBackendProbe(null);setBackendProbeError("");backendProbeStarted.current="";setFitPreview(null);setFitError("");fitStarted.current="";setLaunchResult(null);setError("");setNotice("");
     setBusy(true);
     try {
       const result=await api<ModelDiscoveryReport>("/hardware/model-discovery?repository="+encodeURIComponent(repository)+"&destination="+encodeURIComponent(destination));
@@ -2242,6 +2254,17 @@ function ModelAcquisitionPanel() {
     void api<BackendProbeEvidence>("/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/capability-probe",json({approved:true}))
       .then(setBackendProbe).catch(e=>setBackendProbeError(e instanceof Error?e.message:String(e)));
   },[backendJob?.id,backendJob?.status,backendJob?.result?.executable_path]);
+
+  useEffect(()=>{
+    if(!job||job.status!=="completed"||!backendJob||backendJob.status!=="completed"||backendProbe?.status!=="verified")return;
+    const key=job.id+":"+backendJob.id;
+    if(fitStarted.current===key)return;
+    fitStarted.current=key;
+    setFitBusy(true);setFitError("");setFitPreview(null);
+    void api<ModelDeploymentFitPreview>("/hardware/model-deployments/fit-preview",json({
+      model_acquisition_job_id:job.id,backend_install_job_id:backendJob.id
+    })).then(setFitPreview).catch(e=>setFitError(e instanceof Error?e.message:String(e))).finally(()=>setFitBusy(false));
+  },[job?.id,job?.status,backendJob?.id,backendJob?.status,backendProbe?.status]);
 
   useEffect(()=>{
     if(!job||job.status!=="acquiring")return;
@@ -2270,7 +2293,7 @@ function ModelAcquisitionPanel() {
   }
   async function preview() {
     if(!selectedRepository||!selectedVariant)return;
-    setBusy(true);setError("");setNotice("");setJob(null);
+    setBusy(true);setError("");setNotice("");setJob(null);setBackendJob(null);setBackendProbe(null);setBackendProbeError("");setFitPreview(null);setFitError("");fitStarted.current="";setLaunchResult(null);
     try {
       const [modelPreview,backendPreview]=await Promise.all([
         api<ModelAcquisitionJob>("/hardware/model-acquisitions/preview",json({repository:selectedRepository,destination,quantization})),
@@ -2281,6 +2304,53 @@ function ModelAcquisitionPanel() {
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   }
+  async function launchModel() {
+    if(!fitPreview||fitPreview.status!=="candidate_ready"||!fitPreview.proposal_id||!fitPreview.fingerprint)return;
+    const selected=fitPreview.selected!;
+    const estimates=fitPreview.estimates!;
+    const message=[
+      "Start this model and make it active for new Evo chats?",
+      "Model: "+fitPreview.model,
+      "Backend: "+fitPreview.backend,
+      "Context: "+selected.context_size.toLocaleString(),
+      "GPU layers: "+selected.gpu_layers,
+      "Estimated VRAM: "+mib(estimates.estimated_vram_mib),
+      "Estimated system RAM: "+mib(estimates.estimated_ram_mib),
+      "KV cache: "+mib(estimates.kv_cache_mib)+" · "+selected.kv_cache_placement,
+      selected.moe_cache_mib>0?"MoE expert cache limit: "+mib(selected.moe_cache_mib):"",
+      "",
+      "Evo will launch an isolated local runtime, wait for its HTTP health check, and switch new chats to it.",
+      "Your existing configured provider and other inference services will not be modified.",
+      "You can switch new chats back to the configured provider at any time."
+    ].filter(Boolean).join("\n");
+    if(!window.confirm(message))return;
+    setLaunchBusy(true);setFitError("");setNotice("Starting the model and checking that it responds…");
+    try {
+      const result=await api<ModelDeploymentLaunchResult>(
+        "/hardware/model-deployments/"+encodeURIComponent(fitPreview.proposal_id)+"/launch",
+        json({approved:true,fingerprint:fitPreview.fingerprint})
+      );
+      setLaunchResult(result);
+      if(result.active_in_chat&&result.runtime_id){
+        setActiveModel({active:true,runtime_id:result.runtime.id,profile_id:result.profile_id,model_id:result.model_id,base_url:result.base_url,runtime_status:result.runtime.status,readiness_status:result.runtime.readiness_status});
+        setNotice("Model is running, passed its health check, and is now active for new Evo chats.");
+      } else {
+        setNotice(result.reason||"The runtime started, but Evo could not activate it for chat.");
+      }
+    } catch(e) {setFitError(e instanceof Error?e.message:String(e));}
+    finally {setLaunchBusy(false);}
+  }
+
+  async function switchBackToConfiguredProvider() {
+    setBusy(true);setError("");
+    try {
+      await api("/hardware/model-deployments/active",{method:"DELETE"});
+      setActiveModel({active:false});
+      setNotice("New chats now use the configured provider again. The local model process remains running until you stop it in Advanced runtime tools.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+
   async function approve() {
     if(!job)return;
     if(!backendJob)return;
@@ -2321,6 +2391,7 @@ function ModelAcquisitionPanel() {
 
   return <section className="workspace-panel model-library-panel">
     <div className="panel-toolbar"><div><h2>Model library</h2><p>Find a model, choose a verified GGUF version, and let Evo handle the download.</p></div><span className="workspace-count">GGUF LIBRARY</span></div>
+    {activeModel?.active&&<div className="model-library-active"><div><span className="eyebrow">ACTIVE IN CHAT</span><strong>{activeModel.model_id}</strong><small>Local runtime · {activeModel.runtime_status} · {activeModel.readiness_status}</small></div><button type="button" className="quiet-button" disabled={busy} onClick={()=>void switchBackToConfiguredProvider()}>Use configured provider</button></div>}
     <form className="model-library-search" onSubmit={event=>{event.preventDefault();void searchModels();}}>
       <label className="model-library-search-field"><span className="sr-only">Search models</span><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search models, families, or publishers" disabled={busy}/></label>
       <button type="submit" className="primary-button" disabled={busy}>{busy?"Searching…":"Search models"}</button>
@@ -2354,7 +2425,7 @@ function ModelAcquisitionPanel() {
               <summary>Advanced version, storage, and source details</summary>
               <div className="model-library-variants-heading"><strong>Alternative versions</strong><small>Changing the quantization may change quality, storage, and runtime requirements.</small></div>
               <div className="model-library-variants">
-                {variants.map(item=><button type="button" key={item.quantization} className={"model-library-variant "+(quantization===item.quantization?"selected":"")} disabled={busy||item.disk_assessment!=="disk_candidate"} onClick={()=>setQuantization(item.quantization)}>
+                {variants.map(item=><button type="button" key={item.quantization} className={"model-library-variant "+(quantization===item.quantization?"selected":"")} disabled={busy||!!job||!!backendJob||item.disk_assessment!=="disk_candidate"} onClick={()=>setQuantization(item.quantization)}>
                   <strong>{item.quantization}</strong><span>{bytesLabel(item.total_size_bytes)}</span><small>{item.disk_assessment==="disk_candidate"?"Disk check passed":item.disk_reason||item.disk_assessment.replaceAll("_"," ")}</small>
                 </button>)}
                 {!variants.length&&<div className="empty-state">No GGUF quantization variants were found in this repository.</div>}
@@ -2387,6 +2458,15 @@ function ModelAcquisitionPanel() {
       {job.status==="acquiring"&&<div className="inline-actions"><button type="button" className="quiet-button danger" disabled={busy||job.cancel_requested} onClick={()=>void cancel()}>Cancel download</button></div>}
       {job.status==="completed"&&backendJob?.status==="completed"&&backendProbe&&<div className="policy-note">Model files are verified and the recommended backend is installed and probed. Automatic memory fitting, runtime configuration, model launch, and a real inference check are the remaining deployment steps; Evo has not claimed the model is ready yet.</div>}
       <details className="workflow-details"><summary>Technical details</summary><p>Destination: <code>{job.destination}</code></p><p>Manifest SHA-256: <code>{job.manifest_sha256}</code></p><div className="process-table"><div className="process-row process-header"><span>Artifact</span><span>Size</span><span>SHA-256</span></div>{job.manifest.artifacts.map(item=><div className="process-row" key={item.path}><strong>{item.path}</strong><span>{bytesLabel(item.size_bytes)}</span><code>{item.sha256.slice(0,16)}…</code></div>)}</div></details>
+    </div>}
+    {(fitBusy||fitError||fitPreview||launchResult)&&<div className="model-deployment-progress model-fit-panel">
+      <div className="panel-toolbar"><div><h3>{fitBusy?"Fitting model to this PC":fitPreview?.status==="candidate_ready"?"Ready to start":fitPreview?.status==="blocked"?"Evo cannot safely fit this model yet":launchResult?.status==="running"?"Model is running":"Runtime fit"}</h3><p>{fitPreview?.model||selectedModel?.name||selectedRepository}</p></div><span className={"run-status "+(fitPreview?.status||launchResult?.status||"running")}>{fitBusy?"checking":fitPreview?.status||launchResult?.status||"ready"}</span></div>
+      {fitError&&<div className="workspace-error" role="alert">{fitError}</div>}
+      {fitBusy&&<div className="empty-state">Analyzing GGUF tensor sizes, backend capabilities, and current VRAM/RAM headroom…</div>}
+      {fitPreview?.status==="blocked"&&<div className="workspace-error" role="status">{fitPreview.reason||"No safe automatic runtime configuration was found."}</div>}
+      {fitPreview?.status==="candidate_ready"&&<><div className="model-fit-summary"><div><small>ESTIMATED VRAM</small><strong>{mib(fitPreview.estimates!.estimated_vram_mib)}</strong></div><div><small>ESTIMATED RAM</small><strong>{mib(fitPreview.estimates!.estimated_ram_mib)}</strong></div><div><small>CONTEXT</small><strong>{fitPreview.selected!.context_size.toLocaleString()}</strong></div><div><small>GPU LAYERS</small><strong>{fitPreview.selected!.gpu_layers}</strong></div></div><p className="policy-note">Evo found a candidate that fits the current resource budget with desktop reserves. The actual model load and health check still have to succeed.</p><div className="inline-actions"><button type="button" className="primary-button" disabled={launchBusy} onClick={()=>void launchModel()}>{launchBusy?"Starting model…":"Start model and use in chat"}</button><button type="button" className="quiet-button" disabled={fitBusy||launchBusy} onClick={()=>{fitStarted.current="";setFitPreview(null);}}>Refresh fit</button></div><details className="workflow-details"><summary>Advanced deployment details</summary><p>Backend: {fitPreview.backend}</p><p>KV cache: {fitPreview.selected!.kv_cache_placement} · {mib(fitPreview.estimates!.kv_cache_mib)}</p><p>MoE cache: {mib(fitPreview.selected!.moe_cache_mib)}</p><p>Resource headroom: {mib(fitPreview.hardware_budget!.free_vram_mib)} free VRAM · {mib(fitPreview.hardware_budget!.available_ram_mib)} available RAM</p><pre>{fitPreview.advanced?.profile.allowed_arguments.join(" ")}</pre><p>{fitPreview.limitations.join(" ")}</p></details></>}
+      {launchResult?.status==="running_not_activated"&&<div className="workspace-error" role="alert">{launchResult.reason}</div>}
+      {launchResult?.status==="running"&&launchResult.active_in_chat&&<div className="policy-note"><strong>Ready to chat.</strong> New Evo conversations now use {launchResult.model_id}. Your configured provider remains unchanged.</div>}
     </div>}
     <p className="policy-note">Catalog results are community-published models, not compatibility endorsements. Evo checks pinned metadata, shard completeness, disk reserves, and per-artifact SHA-256 before accepting a download.</p>
   </section>;
