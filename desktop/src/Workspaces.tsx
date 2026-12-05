@@ -2593,11 +2593,20 @@ type ModelManagementTab = "models" | "backends" | "runtime";
 
 export function ModelManagementWorkspace() {
   const [tab,setTab]=useState<ModelManagementTab>("models");
+  const [runtimeTab,setRuntimeTab]=useState<"plan"|"managed"|"profiles"|"benchmarks"|"scheduler"|"evidence">("plan");
   const tabs: Array<{id:ModelManagementTab;label:string;description:string}> = [
     {id:"models",label:"Models",description:"Discover compatible models, inspect files, and acquire approved downloads."},
     {id:"backends",label:"Backends",description:"Find inference engines, review release assets, and install approved backends."},
     {id:"runtime",label:"Runtime",description:"Fit a model to available resources, review launch plans, and manage Evo-owned runtimes."},
   ];
+  const runtimeTabs = [
+    {id:"plan",label:"Fit & launch",description:"Review resource fit and deployment candidates"},
+    {id:"managed",label:"Managed runtime",description:"Start, inspect, and stop Evo-owned runtimes"},
+    {id:"profiles",label:"Profiles",description:"Save and select runtime configurations"},
+    {id:"benchmarks",label:"Benchmarks",description:"Measure performance and compare approved candidates"},
+    {id:"scheduler",label:"Workload",description:"Review workload scheduling and resource admission"},
+    {id:"evidence",label:"Evidence",description:"Reconcile execution records and runtime evidence"},
+  ] as const;
   const active=tabs.find(item=>item.id===tab)!;
   return <div className="workspace-page model-management-page">
     <DemoDataBanner/>
@@ -2606,7 +2615,11 @@ export function ModelManagementWorkspace() {
       {tabs.map((item,index)=><button type="button" key={item.id} className={"model-workflow-step "+(tab===item.id?"active":"")} aria-current={tab===item.id?"step":undefined} onClick={()=>setTab(item.id)}><span className="model-workflow-number">{index+1}</span><span><strong>{item.label}</strong><small>{item.description}</small></span></button>)}
     </nav>
     <div className="model-workflow-intro"><div><span className="eyebrow">STEP {tabs.findIndex(item=>item.id===tab)+1} OF 3</span><h2>{active.label}</h2><p>{active.description}</p></div><div className="model-workflow-actions">{tab!=="models"&&<button type="button" className="quiet-button" onClick={()=>setTab(tab==="runtime"?"backends":"models")}>Previous</button>}{tab!=="runtime"&&<button type="button" className="primary-button" onClick={()=>setTab(tab==="models"?"backends":"runtime")}>Continue to {tab==="models"?"Backends":"Runtime"} →</button>}</div></div>
-    {tab==="models"?<ModelAcquisitionPanel/>:tab==="backends"?<BackendInstallPanel/>:<div className="model-runtime-stack"><DeploymentPlanPanel/><ManagedRuntimePanel/><RuntimeProfilesPanel/><RuntimeBenchmarkPanel/><WorkloadSchedulerPanel/><ExecutionReconciliationPanel/></div>}
+    {tab==="models"?<ModelAcquisitionPanel/>:tab==="backends"?<BackendInstallPanel/>:<div className="model-runtime-stack">
+      <nav className="runtime-workflow-nav" aria-label="Runtime tools">{runtimeTabs.map(item=><button type="button" key={item.id} className={runtimeTab===item.id?"active":""} aria-pressed={runtimeTab===item.id} onClick={()=>setRuntimeTab(item.id)}>{item.label}</button>)}</nav>
+      <p className="runtime-workflow-description">{runtimeTabs.find(item=>item.id===runtimeTab)?.description}</p>
+      {runtimeTab==="plan"?<DeploymentPlanPanel/>:runtimeTab==="managed"?<ManagedRuntimePanel/>:runtimeTab==="profiles"?<RuntimeProfilesPanel/>:runtimeTab==="benchmarks"?<RuntimeBenchmarkPanel/>:runtimeTab==="scheduler"?<WorkloadSchedulerPanel/>:<ExecutionReconciliationPanel/>}
+    </div>}
     <div className="policy-note">Evo does not silently replace models, activate newly installed backends, or change existing inference services. Review and approve each consequential action in its workflow.</div>
   </div>;
 }
