@@ -1727,6 +1727,8 @@ const optionalNumber = (value: string): number | null => value.trim() ? Number(v
 
 function RuntimeProfilesPanel() {
   const [profiles,setProfiles]=useState<RuntimeProfile[]>([]);
+  const [installedBackends,setInstalledBackends]=useState<InstalledBackend[]>([]);
+  const [selectedInstalledBackend,setSelectedInstalledBackend]=useState("");
   const [selectedId,setSelectedId]=useState("");
   const [form,setForm]=useState({
     name:"",model:"",model_file:"",runtime:"llama.cpp",executable_path:"",allowed_arguments:"",context_size:"",layers:"",
@@ -1740,8 +1742,11 @@ function RuntimeProfilesPanel() {
   const [busy,setBusy]=useState(false);
   const refresh=useCallback(async()=>{
     try {
-      const items=await api<RuntimeProfile[]>("/hardware/profiles");
-      setProfiles(items);
+      const [items,backends]=await Promise.all([
+        api<RuntimeProfile[]>("/hardware/profiles"),
+        api<{items:InstalledBackend[]}>("/hardware/backend-installations")
+      ]);
+      setProfiles(items);setInstalledBackends(backends.items);
       if(selectedId&&!items.some(item=>item.id===selectedId))setSelectedId("");
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
   },[selectedId]);
@@ -1853,6 +1858,11 @@ function RuntimeProfilesPanel() {
       <label>Model<input value={form.model} disabled={busy} onChange={event=>update("model",event.target.value)} maxLength={200} placeholder="e.g. Qwen 27B"/></label>
       <label>Runtime<input value={form.runtime} disabled={busy} onChange={event=>update("runtime",event.target.value)} maxLength={100} placeholder="e.g. llama.cpp"/></label>
       <label>Approved executable path<input value={form.executable_path} disabled={busy} onChange={event=>update("executable_path",event.target.value)} maxLength={4096} placeholder="/usr/bin/llama-server"/></label>
+      <label>Installed Evo-managed backend<select value={selectedInstalledBackend} disabled={busy||!installedBackends.length} onChange={event=>{const selected=installedBackends.find(item=>item.id===event.target.value);setSelectedInstalledBackend(event.target.value);if(selected?.result?.executable_path)update("executable_path",selected.result.executable_path);}}>
+        <option value="">Choose an installed backend to fill executable path…</option>
+        {installedBackends.map(item=><option key={item.id} value={item.id}>{item.manifest.repository} · {item.manifest.tag}</option>)}
+      </select></label>
+      <small>Selecting an installation only fills the executable field. The runtime profile changes only when you explicitly save it; activation still requires a separate managed-runtime approval.</small>
       <label className="scheduler-command">Exact allowed arguments (one argv item per line)<textarea value={form.allowed_arguments} disabled={busy} onChange={event=>update("allowed_arguments",event.target.value)} rows={4} maxLength={32768} placeholder={"--model\n/path/to/model.gguf\n--port\n19000"}/></label>
       <small>Managed launch proposals use only this saved executable and exact argument list. Each line is one argument; no shell expansion or interpolation occurs. Review the profile revision before approving a launch.</small>
       <label>Model file path<input value={form.model_file} disabled={busy} onChange={event=>update("model_file",event.target.value)} maxLength={1000} placeholder="Optional local model path"/></label>
