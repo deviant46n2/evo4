@@ -91,7 +91,7 @@ class GgufInspectionTests(unittest.TestCase):
         shard1 = self.write(_gguf(common + [("split.no", 2, _u16(1))], [
             ("blk.1.attn_k.weight", (32,), 2, 0),
         ]))
-        with self.assertRaisesRegex(ValueError, "complete selected shard count"):
+        with self.assertRaisesRegex(ValueError, "belongs to a multi-file shard set"):
             inspect_gguf_set([shard0])
         with self.assertRaisesRegex(ValueError, "unique GGUF shard set"):
             inspect_gguf_set([shard0, shard0])
