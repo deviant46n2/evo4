@@ -1683,6 +1683,11 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Discover model API IDs', AGENT_WORKSPACES)
         self.assertIn('Model IDs reported by this local runtime', AGENT_WORKSPACES)
         self.assertIn('These identifiers were returned by the endpoint, not inferred', AGENT_WORKSPACES)
+        self.assertIn('sampler=lambda: _sample_runtime_resources(connection, lock, runtime_id)', MANAGED_RUNTIME_API)
+        self.assertIn('peak_owned_process_gpu_mib', MANAGED_RUNTIME_API)
+        self.assertIn('peak_owned_process_pss_mib', MANAGED_RUNTIME_API)
+        self.assertIn('peak_owned_process_gpu_mib', AGENT_WORKSPACES)
+        self.assertIn('peak_owned_process_pss_mib', AGENT_WORKSPACES)
 
     def test_installed_backend_can_be_selected_for_a_profile_without_auto_activation(self):
         self.assertIn('api<{items:InstalledBackend[]}>("/hardware/backend-installations")', AGENT_WORKSPACES)
