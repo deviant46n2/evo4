@@ -1859,7 +1859,7 @@ function RuntimeProfilesPanel() {
     <div className="inline-actions">
       <label>Saved profile<select value={selectedId} disabled={busy} onChange={event=>selectProfile(event.target.value)}><option value="">New profile…</option>{profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.name} · {profile.model||"model unspecified"}</option>)}</select></label>
       {selectedId&&<><button className="quiet-button" type="button" disabled={busy} onClick={inspectModel}>Inspect GGUF metadata</button><button className="quiet-button" type="button" disabled={busy} onClick={runEstimate}>Estimate current fit</button></>}
-      <button className="quiet-button" type="button" disabled={busy} onClick={()=>selectProfile("")}>New profile</button><button className="quiet-button" type="button" disabled={busy} onClick={()=>void refresh()}>Refresh profiles and backend inventory</button>
+      <button className="quiet-button" type="button" disabled={busy} onClick={()=>selectProfile("")}>New profile</button><button className="quiet-button" type="button" disabled={busy} onClick={()=>void refresh()}>Refresh profiles, models, and backends</button>
     </div>
     <form className="scheduler-form" onSubmit={save}>
       <label>Profile name<input value={form.name} disabled={busy} onChange={event=>update("name",event.target.value)} maxLength={100} required/></label>
