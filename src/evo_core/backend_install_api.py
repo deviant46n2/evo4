@@ -402,21 +402,15 @@ class BackendInstallApprovalInput(BaseModel):
 
 def _install_backend_job(connection, lock, job_id, manifest, manifest_sha256, cancel_event=None):
     stage_root = None
+    destination = None
+    marker_sha = None
+    result = None
     event = cancel_event or threading.Event()
     with _BACKEND_CANCEL_LOCK:
         _BACKEND_CANCEL_EVENTS[job_id] = event
 
     def cancelled():
-        if event.is_set():
-            return True
-        with lock:
-            row = connection.execute(
-                "SELECT cancel_requested FROM backend_install_jobs WHERE id=?", (job_id,)
-            ).fetchone()
-        if row is not None and bool(row["cancel_requested"]):
-            event.set()
-            return True
-        return False
+        return event.is_set()
 
     def update(**values):
         values["updated_at"] = _now()
@@ -510,7 +504,22 @@ def _install_backend_job(connection, lock, job_id, manifest, manifest_sha256, ca
     except BackendInstallCancelled as exc:
         update(status="cancelled", current_stage="cancelled", error=str(exc)[:1000])
     except Exception as exc:
-        update(status="failed", current_stage="failed", error=str(exc)[:1000])
+        if destination is not None and marker_sha and result is not None:
+            try:
+                verified = _verify_promoted_installation(destination, manifest_sha256, marker_sha)
+            except (OSError, ValueError):
+                verified = None
+            if verified is not None:
+                result.update(verified)
+                update(
+                    status="completed", current_stage="completed",
+                    progress_bytes=manifest["size_bytes"],
+                    result_json=json.dumps(result,sort_keys=True),error=None,cancel_requested=0,
+                )
+            else:
+                update(status="failed", current_stage="failed", error=str(exc)[:1000])
+        else:
+            update(status="failed", current_stage="failed", error=str(exc)[:1000])
     finally:
         if stage_root is not None:
             shutil.rmtree(stage_root, ignore_errors=True)
