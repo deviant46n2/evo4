@@ -2,6 +2,8 @@ import io
 import json
 import os
 import sqlite3
+import subprocess
+import sys
 import threading
 from pathlib import Path
 import stat
@@ -308,6 +310,91 @@ class BackendInstallWorkerTests(unittest.TestCase):
         recovered = json.loads(row["result_json"])
         self.assertEqual(recovered["executable_path"], str(binary))
         self.assertFalse(recovered["runtime_activated"])
+
+    @unittest.skipUnless(sys.platform == "linux", "hard process-exit recovery test requires Linux")
+    def test_real_process_crash_after_promotion_is_reconciled_and_stage_cleaned(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database = root / "backend-installs.sqlite3"
+            destination_root = root / "managed-backends"
+            destination = destination_root / "ggml-org--llama.cpp" / "test-release"
+            manifest = dict(self.manifest)
+            manifest["destination_root"] = str(destination_root)
+            manifest["destination"] = str(destination)
+            script = r'''
+import json, os, sqlite3, sys, threading
+from pathlib import Path
+from types import SimpleNamespace
+import evo_core.backend_install_api as api
+
+database, manifest_json = sys.argv[1], sys.argv[2]
+manifest = json.loads(manifest_json)
+connection = sqlite3.connect(database)
+connection.row_factory = sqlite3.Row
+lock = threading.RLock()
+api.initialize_backend_install_store(connection, lock)
+connection.execute(
+    """INSERT INTO backend_install_jobs
+       (id,manifest_json,manifest_sha256,status,created_at,updated_at,total_bytes)
+       VALUES(?,?,?,?,?,?,?)""",
+    ("crash-job", json.dumps(manifest, sort_keys=True), "a" * 64,
+     "installing", "now", "now", manifest["size_bytes"]),
+)
+connection.commit()
+api.shutil.disk_usage = lambda _path: SimpleNamespace(free=10**12)
+
+def fake_download(_url, target, _size, **_kwargs):
+    Path(target).write_bytes(b"fake backend archive")
+    return "b" * 64
+
+def fake_extract(_archive, payload, *, cancelled=None):
+    payload.mkdir()
+    binary = payload / "bin" / "llama-server"
+    binary.parent.mkdir()
+    binary.write_bytes(b"\x7fELF" + bytes([2, 1]) + bytes(12) + (62).to_bytes(2, "little"))
+    binary.chmod(0o755)
+    return "bin/llama-server", binary.stat().st_size, 1
+
+api._download = fake_download
+api._extract_archive = fake_extract
+real_replace = os.replace
+
+def exit_after_atomic_promotion(source, target):
+    real_replace(source, target)
+    os._exit(73)
+
+api.os.replace = exit_after_atomic_promotion
+api._install_backend_job(connection, lock, "crash-job", manifest, "a" * 64)
+'''
+            process = subprocess.run(
+                [sys.executable, "-c", script, str(database), json.dumps(manifest)],
+                capture_output=True, text=True, timeout=20,
+            )
+            self.assertEqual(process.returncode, 73, process.stderr)
+            connection = sqlite3.connect(database)
+            connection.row_factory = sqlite3.Row
+            self.addCleanup(connection.close)
+            crashed = connection.execute(
+                "SELECT status,staging_path FROM backend_install_jobs WHERE id='crash-job'"
+            ).fetchone()
+            self.assertEqual(crashed["status"], "installing")
+            self.assertTrue(crashed["staging_path"])
+            staging = Path(crashed["staging_path"])
+            self.assertTrue(staging.is_dir())
+            self.assertTrue((staging / "backend-asset").is_file())
+
+            initialize_backend_install_store(connection, threading.RLock())
+            recovered = connection.execute(
+                "SELECT status,staging_path,result_json FROM backend_install_jobs WHERE id='crash-job'"
+            ).fetchone()
+            self.assertEqual(recovered["status"], "completed")
+            self.assertIsNone(recovered["staging_path"])
+            self.assertFalse(staging.exists())
+            result = json.loads(recovered["result_json"])
+            self.assertEqual(result["executable_path"], str(destination / "bin" / "llama-server"))
+            self.assertTrue(Path(result["executable_path"]).is_file())
+            self.assertFalse(result["runtime_activated"])
+            self.assertFalse(result["binary_executed"])
 
     def test_worker_cancellation_during_download_persists_progress_and_preserves_destination(self):
         event=threading.Event()
