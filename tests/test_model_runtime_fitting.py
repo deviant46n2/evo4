@@ -109,6 +109,17 @@ class AutomaticRuntimeFittingTests(unittest.TestCase):
         self.assertEqual(result["status"], "blocked")
         self.assertIn("incomplete", result["reason"].lower())
 
+    def test_untrusted_oversized_layer_count_is_bounded(self):
+        info = self._info()
+        info["layers"] = 10**9
+        result = build_auto_runtime_profile(
+            info, self._backend(moe=False), self._sample(),
+            model_file=str(self.model), executable_path=str(self.backend),
+            model_name="Malformed model metadata", port=18999,
+        )
+        self.assertEqual(result["status"], "blocked")
+        self.assertIn("bounded", result["reason"].lower())
+
 
 if __name__ == "__main__":
     unittest.main()
