@@ -20,7 +20,8 @@ class BackendCapabilityProbeTests(unittest.TestCase):
         found = _capabilities(
             "  --cpu-moe\n  --n-cpu-moe N\n  --cache-type-k TYPE\n"
             "  --cache-type-v TYPE\n  --no-kv-offload\n  --n-gpu-layers N\n"
-            "  --ctx-size N\n  --batch-size N\n  --ubatch-size N"
+            "  --ctx-size N\n  --batch-size N\n  --ubatch-size N\n"
+            "  --lazy-mode --moe-cache N --moe-cache-type TYPE"
         )
         self.assertTrue(all(found.values()))
         self.assertFalse(_capabilities("unrelated help text")["cpu_moe_all"])
