@@ -1760,7 +1760,7 @@ function RuntimeProfilesPanel() {
   },[selectedId]);
   useEffect(()=>{void refresh();},[refresh]);
   function selectProfile(id:string) {
-    setSelectedId(id);setSelectedInstalledBackend("");setEstimate(null);setInspection(null);setError("");
+    setSelectedId(id);setSelectedInstalledBackend("");setSelectedAcquiredArtifact("");setEstimate(null);setInspection(null);setError("");
     const profile=profiles.find(item=>item.id===id);
     if(!profile){setForm({name:"",model:"",model_file:"",runtime:"llama.cpp",executable_path:"",allowed_arguments:"",context_size:"",layers:"",
       kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",
@@ -1874,7 +1874,7 @@ function RuntimeProfilesPanel() {
       <label className="scheduler-command">Exact allowed arguments (one argv item per line)<textarea value={form.allowed_arguments} disabled={busy} onChange={event=>update("allowed_arguments",event.target.value)} rows={4} maxLength={32768} placeholder={"--model\n/path/to/model.gguf\n--port\n19000"}/></label>
       <small>Managed launch proposals use only this saved executable and exact argument list. Each line is one argument; no shell expansion or interpolation occurs. Review the profile revision before approving a launch.</small>
       <label>Model file path<input value={form.model_file} disabled={busy} onChange={event=>update("model_file",event.target.value)} maxLength={1000} placeholder="Optional local model path"/></label>
-      <label>Acquired Evo model artifact<select value={selectedAcquiredArtifact} disabled={busy||!acquiredModels.length} onChange={event=>{const [jobId,artifactPath]=event.target.value.split("::");const model=acquiredModels.find(item=>item.id===jobId);if(model&&artifactPath){setSelectedAcquiredArtifact(event.target.value);update("model_file",model.result.destination+"/"+artifactPath);if(!form.model.trim())update("model",model.manifest.repository+" · "+model.manifest.quantization);}}}>
+      <label>Acquired Evo model artifact<select value={selectedAcquiredArtifact} disabled={busy||!acquiredModels.length} onChange={event=>{const [jobId,artifactPath]=event.target.value.split("::");const model=acquiredModels.find(item=>item.id===jobId);if(model&&artifactPath){setSelectedAcquiredArtifact(event.target.value);update("model_file",model.result.destination+"/"+artifactPath);}}}>
         <option value="">Choose a verified acquired artifact to fill model path…</option>
         {acquiredModels.flatMap(model=>model.result.artifacts.map(artifact=><option key={model.id+"::"+artifact.path} value={model.id+"::"+artifact.path}>{model.manifest.repository} · {model.manifest.quantization} · {artifact.path}</option>))}
       </select></label>
