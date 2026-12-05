@@ -1692,6 +1692,16 @@ type AcquiredModel = {
   manifest:{repository:string;revision:string;quantization:string};
   result:{destination:string;artifacts:Array<{path:string;size_bytes:number;sha256:string;status:string}>};
 };
+type ConfigurationCandidate = {
+  id:string;name:string;kind:string;assumptions:string[];
+  profile:{name:string;context_size:number|null;gpu_layers:string;kv_cache_k:string;kv_cache_v:string;kv_cache_placement:"gpu"|"host";batch_size:number|null;ubatch_size:number|null;allowed_arguments:string[]};
+  estimate:{kv_cache_mib_estimate:number|null;estimated_vram_mib:number|null;estimated_ram_mib:number|null;fit_assessment:string;fit_assessment_reason:string};
+};
+type ConfigurationCandidatePlan = {
+  baseline:{kv_cache_mib_estimate:number|null;estimated_vram_mib:number|null;estimated_ram_mib:number|null;fit_assessment:string};
+  candidates:ConfigurationCandidate[];unknowns:string[];limitations:string[];
+  safety:{profile_modified:boolean;runtime_launched:boolean;downloads_performed:boolean};
+};
 type RuntimeProfile = {
   id:string;name:string;model:string;model_file:string;runtime:string;
   executable_path:string;allowed_arguments:string[];
@@ -1744,6 +1754,7 @@ function RuntimeProfilesPanel() {
     kv_cache_placement:"gpu",
   });
   const [estimate,setEstimate]=useState<RuntimeProfileEstimate|null>(null);
+  const [candidatePlan,setCandidatePlan]=useState<ConfigurationCandidatePlan|null>(null);
   const [inspection,setInspection]=useState<GgufInspection|null>(null);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
@@ -1760,7 +1771,7 @@ function RuntimeProfilesPanel() {
   },[selectedId]);
   useEffect(()=>{void refresh();},[refresh]);
   function selectProfile(id:string) {
-    setSelectedId(id);setSelectedInstalledBackend("");setSelectedAcquiredArtifact("");setEstimate(null);setInspection(null);setError("");
+    setSelectedId(id);setSelectedInstalledBackend("");setSelectedAcquiredArtifact("");setEstimate(null);setInspection(null);setCandidatePlan(null);setError("");
     const profile=profiles.find(item=>item.id===id);
     if(!profile){setForm({name:"",model:"",model_file:"",runtime:"llama.cpp",executable_path:"",allowed_arguments:"",context_size:"",layers:"",
       kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",
@@ -1782,7 +1793,7 @@ function RuntimeProfilesPanel() {
     });
   }
   function update<K extends keyof typeof form>(key:K,value:string) {
-    setForm(current=>({...current,[key]:value}));setEstimate(null);setInspection(null);
+    setForm(current=>({...current,[key]:value}));setEstimate(null);setInspection(null);setCandidatePlan(null);
   }
   async function save(event:FormEvent) {
     event.preventDefault();if(busy||!form.name.trim())return;
@@ -1808,6 +1819,31 @@ function RuntimeProfilesPanel() {
       await refresh();setSelectedId(saved.id);setEstimate(null);setInspection(null);
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
+  }
+  async function planCandidates(){
+    if(!selectedId||busy)return;
+    setBusy(true);setError("");
+    try {
+      setCandidatePlan(await api<ConfigurationCandidatePlan>(
+        "/hardware/profiles/"+encodeURIComponent(selectedId)+"/experiment-candidates"
+      ));
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  function loadCandidate(candidate:ConfigurationCandidate){
+    setSelectedId("");setSelectedInstalledBackend("");setSelectedAcquiredArtifact("");
+    setEstimate(null);setInspection(null);setCandidatePlan(null);setError("");
+    setForm(current=>({...current,
+      name:candidate.profile.name,
+      context_size:candidate.profile.context_size==null?"":String(candidate.profile.context_size),
+      gpu_layers:candidate.profile.gpu_layers==null?"":String(candidate.profile.gpu_layers),
+      kv_cache_k:candidate.profile.kv_cache_k||"",
+      kv_cache_v:candidate.profile.kv_cache_v||"",
+      kv_cache_placement:candidate.profile.kv_cache_placement,
+      batch_size:candidate.profile.batch_size==null?"":String(candidate.profile.batch_size),
+      ubatch_size:candidate.profile.ubatch_size==null?"":String(candidate.profile.ubatch_size),
+      allowed_arguments:candidate.profile.allowed_arguments.join("\n"),
+    }));
   }
   async function runEstimate() {
     if(!selectedId||busy)return;
@@ -1858,7 +1894,7 @@ function RuntimeProfilesPanel() {
     {error&&<div className="workspace-error" role="alert">{error}</div>}
     <div className="inline-actions">
       <label>Saved profile<select value={selectedId} disabled={busy} onChange={event=>selectProfile(event.target.value)}><option value="">New profile…</option>{profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.name} · {profile.model||"model unspecified"}</option>)}</select></label>
-      {selectedId&&<><button className="quiet-button" type="button" disabled={busy} onClick={inspectModel}>Inspect GGUF metadata</button><button className="quiet-button" type="button" disabled={busy} onClick={runEstimate}>Estimate current fit</button></>}
+      {selectedId&&<><button className="quiet-button" type="button" disabled={busy} onClick={inspectModel}>Inspect GGUF metadata</button><button className="quiet-button" type="button" disabled={busy} onClick={runEstimate}>Estimate current fit</button><button className="quiet-button" type="button" disabled={busy||!selectedId} onClick={()=>void planCandidates()}>Plan configuration candidates</button></>}
       <button className="quiet-button" type="button" disabled={busy} onClick={()=>selectProfile("")}>New profile</button><button className="quiet-button" type="button" disabled={busy} onClick={()=>void refresh()}>Refresh profiles, models, and backends</button>
     </div>
     <form className="scheduler-form" onSubmit={save}>
@@ -1902,6 +1938,21 @@ function RuntimeProfilesPanel() {
       <label className="scheduler-command">Notes<textarea value={form.notes} disabled={busy} onChange={event=>update("notes",event.target.value)} rows={2} maxLength={4000}/></label>
       <div className="inline-actions"><button type="submit" disabled={busy||!form.name.trim()}>{busy?"Saving…":selectedId?"Save profile":"Save new profile"}</button></div>
     </form>
+    {candidatePlan&&<div className="budget-recommendation">
+      <strong>Bounded configuration candidates · not executed</strong>
+      <span>Baseline KV: {candidatePlan.baseline.kv_cache_mib_estimate==null?"unknown":mib(candidatePlan.baseline.kv_cache_mib_estimate)} · estimated VRAM: {candidatePlan.baseline.estimated_vram_mib==null?"unknown":mib(candidatePlan.baseline.estimated_vram_mib)} · assessment: {candidatePlan.baseline.fit_assessment}</span>
+      {candidatePlan.candidates.map(candidate=><div className="process-row" key={candidate.id}>
+        <strong>{candidate.name}</strong>
+        <span>KV {candidate.estimate.kv_cache_mib_estimate==null?"unknown":mib(candidate.estimate.kv_cache_mib_estimate)} · VRAM {candidate.estimate.estimated_vram_mib==null?"unknown":mib(candidate.estimate.estimated_vram_mib)} · RAM {candidate.estimate.estimated_ram_mib==null?"unknown":mib(candidate.estimate.estimated_ram_mib)} · {candidate.estimate.fit_assessment}</span>
+        <button type="button" className="quiet-button" disabled={busy} onClick={()=>loadCandidate(candidate)}>Load into new profile</button>
+        <small>{candidate.assumptions.join(" ")}</small>
+        <small>{candidate.estimate.fit_assessment_reason}</small>
+      </div>)}
+      {!candidatePlan.candidates.length&&<p>No candidates can be safely derived from this profile.</p>}
+      {candidatePlan.unknowns.map((item,index)=><small key={"unknown-"+index}>{item}</small>)}
+      {candidatePlan.limitations.map((item,index)=><small key={"limitation-"+index}>{item}</small>)}
+      <small>Loading a candidate only fills the unsaved profile editor. Saving the profile and approving a managed-runtime launch are separate actions. These are estimates, not an optimizer or proof of fit.</small>
+    </div>}
     {inspection&&<div className="budget-recommendation">
       <strong>GGUF metadata found: {inspection.architecture} · version {inspection.version}</strong>
       <span>Layers: {inspection.layers??"unknown"} · KV heads: {inspection.kv_heads??"unknown"} · Head dimension: {inspection.head_dim??"unknown"}</span>
