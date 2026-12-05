@@ -84,6 +84,15 @@ def _reserve_loopback_port():
         return int(listener.getsockname()[1])
 
 
+def _stop_unverified_runtime(runtime_service, runtime_id):
+    """Release resources when a launched server cannot pass model/inference checks."""
+    try:
+        runtime_service.stop(runtime_id)
+        return True
+    except Exception:
+        return False
+
+
 def _load_completed_jobs(acquisition_connection, acquisition_lock, connection, lock, model_job_id, backend_job_id):
     try:
         with acquisition_lock:
@@ -378,17 +387,21 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
         except Exception:
             model_ids = []
         if not model_ids:
+            stopped = _stop_unverified_runtime(runtime_service, runtime["id"])
+            reason = "The server passed /health, but Evo could not verify a model identity from /v1/models."
             with lock:
                 connection.execute(
                     """UPDATE model_deployment_proposals SET status='running_not_activated',
                        runtime_id=?,profile_id=?,error=? WHERE id=?""",
-                    (runtime["id"], profile_id, "Runtime passed /health but its OpenAI-compatible model list could not be verified", proposal_id),
+                    (runtime["id"], profile_id,
+                     reason + (" The unverified runtime was stopped." if stopped else " Evo could not confirm that the runtime stopped."),
+                     proposal_id),
                 )
                 connection.commit()
             return {
                 "status": "running_not_activated", "runtime": runtime,
                 "profile_id": profile_id, "active_in_chat": False,
-                "reason": "The server is healthy, but Evo could not verify a model identity from /v1/models.",
+                "runtime_stopped": stopped, "reason": reason,
             }
         model_id = model_ids[0]
         smoke_provider = OpenAICompatibleProvider(base_url, "no-key", model_id, timeout=45)
@@ -413,18 +426,21 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 "response_content_recorded": False,
             }
         except Exception as exc:
-            reason = "The model process started but the bounded inference smoke test failed: " + str(exc)[:300]
+            reason = "The bounded inference smoke test failed: " + str(exc)[:300]
+            stopped = _stop_unverified_runtime(runtime_service, runtime["id"])
             with lock:
                 connection.execute(
                     """UPDATE model_deployment_proposals SET status='running_not_activated',
                        runtime_id=?,profile_id=?,model_id=?,error=? WHERE id=?""",
-                    (runtime["id"], profile_id, model_id, reason, proposal_id),
+                    (runtime["id"], profile_id, model_id,
+                     reason + (" The unverified runtime was stopped." if stopped else " Evo could not confirm that the runtime stopped."),
+                     proposal_id),
                 )
                 connection.commit()
             return {
                 "status": "running_not_activated", "runtime": runtime,
                 "profile_id": profile_id, "model_id": model_id,
-                "active_in_chat": False, "reason": reason,
+                "active_in_chat": False, "runtime_stopped": stopped, "reason": reason,
             }
         activated_at = datetime.now(timezone.utc).isoformat()
         with lock:
