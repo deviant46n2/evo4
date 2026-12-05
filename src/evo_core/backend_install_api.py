@@ -10,6 +10,9 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import platform
+import re
+import subprocess
 from pathlib import Path, PurePosixPath
 import shutil
 import sqlite3
@@ -486,6 +489,67 @@ class BackendInstallApprovalInput(BaseModel):
         extra = "forbid"
 
 
+def _recommended_backend_asset():
+    """Choose an official archive for the detected Linux architecture and NVIDIA driver ceiling."""
+    system = platform.system().lower()
+    machine = platform.machine().lower()
+    if system != "linux":
+        raise ValueError("Automatic backend selection currently supports Linux hosts only")
+    if machine in ("x86_64", "amd64"):
+        arch_suffix = "x64"
+    elif machine in ("aarch64", "arm64"):
+        arch_suffix = "arm64"
+    else:
+        raise ValueError("No curated llama.cpp release asset is available for this CPU architecture")
+
+    nvidia_smi = shutil.which("nvidia-smi")
+    if nvidia_smi:
+        try:
+            result = subprocess.run(
+                [nvidia_smi], capture_output=True, text=True, timeout=3, check=True,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ValueError("NVIDIA driver capability could not be read; refusing to guess a CUDA backend") from exc
+        match = re.search(r"CUDA Version:\\s*(\\d+)\\.(\\d+)", result.stdout)
+        if not match:
+            raise ValueError("NVIDIA driver did not report its supported CUDA version; refusing to guess a backend")
+        cuda_major, cuda_minor = int(match.group(1)), int(match.group(2))
+        cuda_value = cuda_major + cuda_minor / 10
+        if cuda_value >= 13.5:
+            variant = f"ubuntu-cuda-13.5-{arch_suffix}"
+            reason = "NVIDIA driver reports CUDA 13.5 compatibility"
+        elif cuda_value >= 12.8:
+            variant = f"ubuntu-cuda-12.8-{arch_suffix}"
+            reason = f"NVIDIA driver reports CUDA {cuda_major}.{cuda_minor} compatibility"
+        else:
+            raise ValueError("The detected NVIDIA driver is older than Evo's curated CUDA backend builds")
+    else:
+        variant = "ubuntu-" + arch_suffix
+        reason = "No NVIDIA GPU was detected; selecting the CPU backend"
+
+    catalog = build_backend_release_catalog()
+    for source in catalog:
+        if source.get("repository") != "ggml-org/llama.cpp" or source.get("status") != "available":
+            continue
+        for release in source.get("releases", []):
+            if release.get("draft") is True:
+                continue
+            expected = f"llama-{release.get('tag')}-bin-{variant}.tar.gz"
+            for asset in release.get("assets", []):
+                digest = asset.get("digest")
+                if asset.get("name") != expected or not isinstance(asset.get("download_url"), str):
+                    continue
+                if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
+                    continue
+                return {
+                    "repository": source["repository"], "tag": release["tag"],
+                    "asset_name": asset["name"], "reason": reason,
+                    "build_channel": "pre-release" if release.get("prerelease") else "stable",
+                    "size_bytes": asset.get("size_bytes"),
+                }
+    raise ValueError("No official llama.cpp release has a matching, publisher-checksummed backend archive")
+
+
 def _install_backend_job(connection, lock, job_id, manifest, manifest_sha256, cancel_event=None):
     stage_root = None
     destination = None
@@ -646,6 +710,20 @@ def build_backend_install_router(connection, lock, executor=None):
     @router.get("/api/v1/hardware/backend-releases")
     def backend_releases():
         return {"catalog": build_backend_release_catalog()}
+
+    @router.post("/api/v1/hardware/backend-installations/recommended-preview")
+    def backend_install_recommended_preview():
+        try:
+            recommendation = _recommended_backend_asset()
+            preview = backend_install_preview(BackendInstallPreviewInput(
+                repository=recommendation["repository"],
+                tag=recommendation["tag"],
+                asset_name=recommendation["asset_name"],
+            ))
+            preview["recommendation"] = recommendation
+            return preview
+        except (ValueError, OSError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @router.post("/api/v1/hardware/backend-installations/preview")
     def backend_install_preview(request: BackendInstallPreviewInput):
