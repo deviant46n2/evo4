@@ -14,6 +14,7 @@ from .artifact_acquisition import (
     AcquisitionError,
     acquire_artifact_manifest,
     validate_manifest,
+    _hash_file,
 )
 
 
@@ -33,8 +34,71 @@ def _destination(value):
     return str(path.resolve())
 
 
+def _reconcile_promoted_installation(manifest, destination):
+    """Return verified acquisition evidence if atomic promotion beat the DB commit."""
+    validate_manifest(manifest)
+    base = Path(_destination(destination))
+    repository_dir = manifest["repository"].replace("/", "--")
+    final_path = base / repository_dir / manifest["revision"]
+    if not final_path.exists():
+        return None
+    if final_path.is_symlink() or not final_path.is_dir():
+        return None
+
+    verified = []
+    expected_paths = set()
+    for artifact in manifest["artifacts"]:
+        relative = Path(artifact["path"])
+        target = final_path.joinpath(*relative.parts)
+        current = final_path
+        for part in relative.parts[:-1]:
+            current = current / part
+            if current.is_symlink():
+                return None
+        if target.is_symlink() or not target.is_file():
+            return None
+        if target.stat().st_size != artifact["size_bytes"]:
+            return None
+        if _hash_file(target) != artifact["sha256"]:
+            return None
+        expected_paths.add(relative.as_posix())
+        verified.append({
+            "path": relative.as_posix(),
+            "size_bytes": artifact["size_bytes"],
+            "sha256": artifact["sha256"],
+            "status": "verified",
+        })
+
+    # Atomic promotion moves the complete staging tree. Reject unexpected
+    # files rather than silently adopting a directory with ambiguous contents.
+    actual_paths = set()
+    for candidate in final_path.rglob("*"):
+        if candidate.is_symlink():
+            return None
+        if candidate.is_file():
+            actual_paths.add(candidate.relative_to(final_path).as_posix())
+    if actual_paths != expected_paths:
+        return None
+
+    return {
+        "status": "acquired_and_verified",
+        "repository": manifest["repository"],
+        "revision": manifest["revision"],
+        "quantization": manifest["quantization"],
+        "manifest_sha256": manifest["manifest_sha256"],
+        "destination": str(final_path),
+        "artifact_count": len(verified),
+        "total_size_bytes": manifest["total_size_bytes"],
+        "artifacts": verified,
+        "activation_performed": False,
+        "runtime_profiles_modified": False,
+        "existing_services_modified": False,
+        "recovered_after_process_interruption": True,
+    }
+
+
 def initialize_acquisition_store(connection, lock):
-    """Create durable workflow state and fail closed on interrupted acquisitions."""
+    """Create durable workflow state and reconcile interrupted atomic promotions."""
     with lock:
         connection.execute(
             """CREATE TABLE IF NOT EXISTS model_acquisition_jobs (
@@ -50,12 +114,34 @@ def initialize_acquisition_store(connection, lock):
                 error TEXT
             )"""
         )
-        connection.execute(
-            """UPDATE model_acquisition_jobs
-               SET status='interrupted', updated_at=?, error=COALESCE(error, 'Process stopped during acquisition')
-               WHERE status='acquiring'""",
-            (_now(),),
-        )
+        rows = connection.execute(
+            """SELECT id, manifest_json, destination
+               FROM model_acquisition_jobs WHERE status='acquiring'"""
+        ).fetchall()
+        for row in rows:
+            result = None
+            try:
+                manifest = json.loads(row["manifest_json"])
+                result = _reconcile_promoted_installation(manifest, row["destination"])
+            except (AcquisitionError, OSError, ValueError, TypeError):
+                # Recovery is intentionally conservative. Unverifiable output
+                # remains interrupted and is never deleted or overwritten.
+                result = None
+            if result is not None:
+                connection.execute(
+                    """UPDATE model_acquisition_jobs
+                       SET status='completed', updated_at=?, result_json=?, error=NULL
+                       WHERE id=? AND status='acquiring'""",
+                    (_now(), json.dumps(result, sort_keys=True), row["id"]),
+                )
+            else:
+                connection.execute(
+                    """UPDATE model_acquisition_jobs
+                       SET status='interrupted', updated_at=?,
+                           error=COALESCE(error, 'Process stopped before a verifiable atomic promotion') 
+                       WHERE id=? AND status='acquiring'""",
+                    (_now(), row["id"]),
+                )
         connection.commit()
 
 
