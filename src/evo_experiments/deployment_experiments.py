@@ -66,7 +66,9 @@ def _candidate(profile, sample, name, kind, overrides, arguments, assumptions):
     candidate_profile.pop("id", None)
     candidate_profile.pop("created_at", None)
     candidate_profile.pop("updated_at", None)
-    candidate_profile["name"] = str(profile.get("name") or "Runtime profile") + " · " + name
+    suffix = " · " + name
+    base_name = str(profile.get("name") or "Runtime profile")[:max(1, 100 - len(suffix))]
+    candidate_profile["name"] = base_name + suffix
     estimate = estimate_runtime(candidate_profile, sample or {})
     identity = {
         "name": name, "kind": kind, "overrides": overrides,
@@ -113,6 +115,8 @@ def build_configuration_candidates(profile, hardware_sample=None, *, trained_con
     context = profile.get("context_size")
     if _positive_int(context):
         lower = max(1024, context // 2)
+        if _positive_int(trained_context_length):
+            lower = min(lower, trained_context_length)
         if lower < context:
             try:
                 argv = _replace_option(arguments, ("--ctx-size", "-c"), "--ctx-size", lower)
@@ -129,6 +133,8 @@ def build_configuration_candidates(profile, hardware_sample=None, *, trained_con
                         ["Doubles saved context without exceeding the inspected GGUF trained-context metadata."])
                 except ValueError as exc:
                     unknowns.append(str(exc))
+        if not _positive_int(trained_context_length):
+            unknowns.append("Trained context metadata is unavailable; verify model limits before executing context candidates.")
     else:
         unknowns.append("Context candidates unavailable: the saved profile has no positive context size.")
 
