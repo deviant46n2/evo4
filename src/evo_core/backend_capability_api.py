@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import resource
 import shutil
+import signal
 import subprocess
 import tempfile
 
@@ -42,6 +43,7 @@ def _bounded_child_limits():
 
 
 def _run_probe(executable: Path, arguments: list[str], workdir: Path):
+    """Run one bounded probe and kill its entire process group on timeout."""
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
         environment = {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
@@ -49,23 +51,33 @@ def _run_probe(executable: Path, arguments: list[str], workdir: Path):
             "LC_ALL": "C",
             "HOME": str(workdir),
         }
+        process = subprocess.Popen(
+            [str(executable), *arguments],
+            cwd=str(workdir),
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=stdout,
+            stderr=stderr,
+            close_fds=True,
+            start_new_session=True,
+            preexec_fn=_bounded_child_limits,
+        )
+        timed_out = False
         try:
-            completed = subprocess.run(
-                [str(executable), *arguments],
-                cwd=str(workdir),
-                env=environment,
-                stdin=subprocess.DEVNULL,
-                stdout=stdout,
-                stderr=stderr,
-                timeout=_TIMEOUT_SECONDS,
-                check=False,
-                close_fds=True,
-                preexec_fn=_bounded_child_limits,
-            )
-            timed_out = False
+            returncode = process.wait(timeout=_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:
-            completed = None
             timed_out = True
+            # A backend executable is third-party code. Do not leave descendants
+            # running if the approved probe exceeds its strict time budget.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                returncode = process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                returncode = process.wait(timeout=2)
         stdout.seek(0)
         stderr.seek(0)
         out = stdout.read(_MAX_OUTPUT_BYTES + 1)
@@ -73,13 +85,13 @@ def _run_probe(executable: Path, arguments: list[str], workdir: Path):
         if len(out) > _MAX_OUTPUT_BYTES or len(err) > _MAX_OUTPUT_BYTES:
             return {
                 "status": "output_limit_exceeded", "returncode": None,
-                "stdout": "", "stderr": "", "timed_out": False,
+                "stdout": "", "stderr": "", "timed_out": timed_out,
             }
         return {
             "status": "timeout" if timed_out else (
-                "completed" if completed.returncode in (0, 1) else "nonzero_exit"
+                "completed" if returncode in (0, 1) else "nonzero_exit"
             ),
-            "returncode": None if completed is None else completed.returncode,
+            "returncode": returncode,
             "stdout": out.decode("utf-8", errors="replace")[:_MAX_OUTPUT_BYTES],
             "stderr": err.decode("utf-8", errors="replace")[:_MAX_OUTPUT_BYTES],
             "timed_out": timed_out,
