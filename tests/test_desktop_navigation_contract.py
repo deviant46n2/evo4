@@ -17,6 +17,16 @@ SETTINGS = (ROOT / "desktop" / "src" / "SettingsWorkspace.tsx").read_text(encodi
 
 
 class DesktopNavigationContractTests(unittest.TestCase):
+    def test_active_model_status_is_subtle_and_details_are_disclosed_on_demand(self):
+        self.assertIn('<details className="model-status">', APP)
+        self.assertIn('<summary className="model-pill" aria-label="Active model details">', APP)
+        self.assertIn('className="model-status-panel" role="group" aria-label="Active model connection details"', APP)
+        self.assertIn('{health?.provider || "Unavailable"}', APP)
+        self.assertIn('{health?.endpoint || "Unavailable"}', APP)
+        self.assertIn("This panel reports the active connection; it does not change model or provider settings.", APP)
+        self.assertIn('.model-status-panel{position:absolute', CSS)
+        self.assertIn('.model-status>summary::-webkit-details-marker', CSS)
+
     def test_settings_history_is_progressively_disclosed_and_remains_restorable(self):
         self.assertIn('<details className="settings-group settings-history">', SETTINGS)
         self.assertIn('<summary className="settings-history-toggle">', SETTINGS)

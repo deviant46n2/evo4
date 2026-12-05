@@ -2303,7 +2303,20 @@ export default function App() {
       <div className="topbar-right">
           {view === "chat" && active && activeConversation && <button type="button" className="quiet-button" onClick={() => void setConversationArchived(activeConversation, !activeConversation.archived_at)} disabled={conversationActionBusy || busy || exportingConversation} aria-label={activeConversation.archived_at ? "Restore active conversation" : "Archive active conversation"}>{activeConversation.archived_at ? "Restore chat" : "Archive chat"}</button>}
           {view === "chat" && active && <button type="button" className="quiet-button" onClick={() => void exportActiveConversation()} disabled={exportingConversation || busy} aria-busy={exportingConversation}>{exportingConversation ? "Exporting…" : "Export chat"}</button>}
-          <span className="privacy-label"><span/> LOCAL API</span><div className="model-pill">{health?.model || "Model unavailable"}</div></div>
+          <span className="privacy-label"><span/> LOCAL API</span>
+          <details className="model-status">
+            <summary className="model-pill" aria-label="Active model details">{health?.model || "Model unavailable"}</summary>
+            <div className="model-status-panel" role="group" aria-label="Active model connection details">
+              <div className="model-status-panel-heading"><strong>Active model</strong><span className={status === "connected" ? "status-dot" : "status-dot offline"}/></div>
+              <dl>
+                <div><dt>Model</dt><dd>{health?.model || "Unavailable"}</dd></div>
+                <div><dt>Provider</dt><dd>{health?.provider || "Unavailable"}</dd></div>
+                <div><dt>Connection</dt><dd>{status === "connected" ? "Connected" : status === "offline" ? "API unavailable" : "Connecting"}</dd></div>
+                <div><dt>API endpoint</dt><dd>{health?.endpoint || "Unavailable"}</dd></div>
+              </dl>
+              <p>This panel reports the active connection; it does not change model or provider settings.</p>
+            </div>
+          </details></div>
       </header>
       {view === "chat" ? <section className="chat-area">
         {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error">×</button></div>}
