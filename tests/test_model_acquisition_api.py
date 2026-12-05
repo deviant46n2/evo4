@@ -51,7 +51,6 @@ class ModelAcquisitionApiTests(unittest.TestCase):
     def tearDown(self):
         self.app.state.assistant.close()
         self.app.state.lab_db.close()
-        self.app.state.store.db.close()
         self.temp.cleanup()
 
     def _route(self, path, method):
