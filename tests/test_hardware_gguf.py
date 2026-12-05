@@ -66,6 +66,24 @@ class GgufInspectionTests(unittest.TestCase):
         self.assertEqual(result["expert_count"], 8)
         self.assertEqual(result["expert_used_count"], 2)
 
+    def test_reports_per_layer_and_expert_tensor_payload_breakdown(self):
+        path = self.write(_gguf([
+            ("general.architecture", 8, _string("qwen4")),
+        ], [
+            ("blk.0.attn_q.weight", (32,), 2, 0),
+            ("blk.0.ffn_gate_exps.weight", (64,), 2, 32),
+            ("blk.1.attn_k.weight", (32,), 2, 64),
+            ("output.weight", (32,), 1, 96),
+        ]))
+        result = inspect_gguf(path)
+        self.assertEqual([item["layer"] for item in result["layer_payloads"]], [0, 1])
+        self.assertEqual(result["layer_payloads"][0]["non_expert_payload_bytes"], 18)
+        self.assertEqual(result["layer_payloads"][0]["expert_payload_bytes"], 36)
+        self.assertEqual(result["layer_payloads"][1]["non_expert_payload_bytes"], 18)
+        self.assertEqual(result["expert_tensor_payload_bytes"], 36)
+        self.assertEqual(result["shared_tensor_payload_bytes"], 64)
+        self.assertTrue(result["layer_payloads_complete"])
+
     def test_reports_parameter_count_and_tensor_type_inventory(self):
         path = self.write(_gguf([
             ("general.architecture", 8, _string("llama")),
