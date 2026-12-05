@@ -109,11 +109,15 @@ def build_acquisition_manifest(report, *, quantization="Q4_K_M",
         # explicit evidence contract rather than trusting a caller assertion.
         raise AcquisitionError("Unexpected discovery completeness state")
 
-    artifacts_by_path = {
-        item.get("path"): item
-        for item in repos[0].get("artifacts", [])
-        if isinstance(item, dict) and isinstance(item.get("path"), str)
-    }
+    artifacts_by_path = {}
+    for item in repos[0].get("artifacts", []):
+        if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+            continue
+        if item["path"] in artifacts_by_path:
+            raise AcquisitionError("Pinned repository metadata contains duplicate artifact paths")
+        artifacts_by_path[item["path"]] = item
+    if quant_set.get("revision") != revision:
+        raise AcquisitionError("Quantization set revision does not match pinned repository revision")
     artifacts = []
     seen = set()
     for raw_path in listed_paths:
@@ -147,7 +151,11 @@ def build_acquisition_manifest(report, *, quantization="Q4_K_M",
     expected_total = quant_set.get("total_size_bytes")
     if total_size > MAX_TOTAL_BYTES:
         raise AcquisitionError("Combined artifact set exceeds the acquisition size limit")
-    if isinstance(expected_total, int) and not isinstance(expected_total, bool) and expected_total != total_size:
+    if (
+        isinstance(expected_total, bool)
+        or not isinstance(expected_total, int)
+        or expected_total != total_size
+    ):
         raise AcquisitionError("Pinned artifact sizes do not match the discovery quantization-set total")
     manifest = {
         "schema_version": 1,
