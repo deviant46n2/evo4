@@ -10,6 +10,7 @@ CONFIGURATIONS = (ROOT / "desktop" / "src" / "ConfigurationsWorkspace.tsx").read
 WORKSPACES = (ROOT / "desktop" / "src" / "WorkspaceRegistryWorkspace.tsx").read_text(encoding="utf-8")
 AGENT_WORKSPACES = (ROOT / "desktop" / "src" / "Workspaces.tsx").read_text(encoding="utf-8")
 BACKEND_INSTALL_API = (ROOT / "src" / "evo_core" / "backend_install_api.py").read_text(encoding="utf-8")
+MANAGED_RUNTIME_API = (ROOT / "src" / "evo_core" / "managed_runtime_api.py").read_text(encoding="utf-8")
 STORE = (ROOT / "src" / "evo_core" / "store.py").read_text(encoding="utf-8")
 CSS = (ROOT / "desktop" / "src" / "style.css").read_text(encoding="utf-8")
 
@@ -1673,6 +1674,15 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('job.current_stage', AGENT_WORKSPACES)
         self.assertIn('<progress', AGENT_WORKSPACES)
         self.assertIn('_verify_promoted_installation', BACKEND_INSTALL_API)
+
+    def test_ready_managed_runtime_exposes_exact_model_api_identity_discovery(self):
+        self.assertIn('def _discover_model_api_ids(port):', MANAGED_RUNTIME_API)
+        self.assertIn('http://127.0.0.1:', MANAGED_RUNTIME_API)
+        self.assertIn('def managed_runtime_models(runtime_id: str, profile_id: str):', MANAGED_RUNTIME_API)
+        self.assertIn('provider_identity_guessed', MANAGED_RUNTIME_API)
+        self.assertIn('Discover model API IDs', AGENT_WORKSPACES)
+        self.assertIn('Model IDs reported by this local runtime', AGENT_WORKSPACES)
+        self.assertIn('These identifiers were returned by the endpoint, not inferred', AGENT_WORKSPACES)
 
     def test_installed_backend_can_be_selected_for_a_profile_without_auto_activation(self):
         self.assertIn('api<{items:InstalledBackend[]}>("/hardware/backend-installations")', AGENT_WORKSPACES)
