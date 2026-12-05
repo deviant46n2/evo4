@@ -218,12 +218,12 @@ Teach Evo to inspect model artifacts and the available machine/runtime environme
 - Read-only Qwen4 repository/quantization discovery, GGUF metadata inspection, local backend inventory, hardware/disk assessment, and conservative evidence-graded deployment planning are implemented.
 - Model artifact acquisition has a durable SQLite preview/approval workflow, exact manifest/destination binding, checksums, progress, cooperative cancellation, and crash reconciliation.
 - Curated llama.cpp release discovery and side-by-side x86-64 Linux archive installation are implemented. Installation is approval-gated, runs in a background worker, records verified installations, and does not execute or activate the binary. The desktop exposes the installed inventory.
-- Runtime profiles, managed-runtime proposal/approval/launch/stop/recovery, a bounded inference smoke benchmark, and immutable deployment-evidence snapshots are implemented. The desktop exposes profile editing, estimates, model acquisition, backend installation, deployment assessment, managed runtime controls, and evidence inspection.
+- Runtime profiles, managed-runtime proposal/approval/launch/stop/recovery, a bounded inference smoke benchmark, and immutable deployment-evidence snapshots are implemented. The desktop exposes profile editing, estimates, model acquisition, backend installation and inventory, backend selection for profiles, deployment assessment, managed runtime controls, and evidence inspection.
 - The deployment assessment intentionally leaves runtime compatibility, PLE/expert placement, resident memory, KV capacity, context, throughput, and stability unknown until evidence exists. Static strings and successful artifact installation are not runtime proof.
 
 **Remaining Phase 6 work before the single acceptance gate**
 - Verify the exact installed backend build, dependencies, feature flags, and Qwen4/PLE/MoE behavior through managed, explicitly approved tests.
-- Connect discovered/installed backend identities and model artifacts to profile creation without manual transcription; retain complete environment and provenance evidence.
+- Connect model artifact acquisition directly to profile creation without manual transcription, and retain complete environment identity alongside model/backend provenance evidence.
 - Implement justified configuration candidate generation and bounded, approval-bound experiments that compare context, KV placement/type, expert offload, batch, memory, speed, and stability. The current benchmark is a smoke test, not an optimizer or context/stability sweep.
 - Improve backend installation progress/cancellation and crash reconciliation; current installation runs asynchronously but does not yet expose transfer progress or cancellation.
 - Perform the actual Qwen4 acquisition, deployment, measured optimization, and reproducibility run on the target machine without disturbing Qwen3.8.
