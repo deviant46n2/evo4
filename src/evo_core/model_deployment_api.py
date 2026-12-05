@@ -200,10 +200,14 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
     # a fresh fit/approval rather than silently activating it after restart.
     list_runtimes = getattr(runtime_service, "list", None)
     stop_runtime = getattr(runtime_service, "stop", None)
+    recovery_scan_ok = True
     try:
         recovered_runtimes = list_runtimes() if callable(list_runtimes) else []
+        if not callable(list_runtimes):
+            recovery_scan_ok = False
     except Exception:
         recovered_runtimes = []
+        recovery_scan_ok = False
     with lock:
         interrupted = connection.execute(
             "SELECT id FROM model_deployment_proposals WHERE status='launching'"
@@ -216,13 +220,15 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             None,
         )
         runtime_id = matching.get("id") if matching else None
-        stopped = matching is None or matching.get("status") in ("stopped", "failed")
+        stopped = recovery_scan_ok and (
+            matching is None or matching.get("status") in ("stopped", "failed")
+        )
         if matching is not None and not stopped:
             try:
                 if not callable(stop_runtime):
                     raise RuntimeError("managed runtime stop operation is unavailable")
-                stop_runtime(runtime_id)
-                stopped = True
+                stop_result = stop_runtime(runtime_id)
+                stopped = isinstance(stop_result, dict) and stop_result.get("status") in ("stopped", "failed")
             except Exception:
                 stopped = False
         stamp = datetime.now(timezone.utc).isoformat()
