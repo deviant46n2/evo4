@@ -2347,7 +2347,7 @@ function ModelAcquisitionPanel() {
       );
       setLaunchResult(result);
       if(result.active_in_chat&&result.runtime?.id){
-        setActiveModel({active:true,runtime_id:result.runtime.id,profile_id:result.profile_id,model_id:result.model_id,base_url:result.base_url,runtime_status:result.runtime.status,readiness_status:result.runtime.readiness_status});
+        setActiveModel({active:true,runtime_id:result.runtime.id,profile_id:result.profile_id,model_id:result.model_id,base_url:result.base_url,runtime_status:result.runtime.status,readiness_status:result.runtime.readiness_status,smoke_test:result.smoke_test});
         setNotice("Model is running, passed its health check, and is now active for new Evo chats.");
       } else {
         setNotice(result.reason||"The runtime started, but Evo could not activate it for chat.");
