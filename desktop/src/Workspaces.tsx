@@ -2413,9 +2413,9 @@ function ModelAcquisitionPanel() {
   return <section className="workspace-panel model-library-panel">
     <div className="panel-toolbar"><div><h2>Model library</h2><p>Find a model, choose a verified GGUF version, and let Evo handle the download.</p></div><span className="workspace-count">GGUF LIBRARY</span></div>
     {activeModel?.active&&<div className="model-library-active"><div><span className="eyebrow">ACTIVE IN CHAT</span><strong>{activeModel.model_id}</strong><small>Local runtime · {activeModel.runtime_status} · {activeModel.readiness_status} · inference check {activeModel.smoke_test?.status||"unavailable"}</small></div><button type="button" className="quiet-button" disabled={busy} onClick={()=>void switchBackToConfiguredProvider()}>Use configured provider</button></div>}
-    <form className="model-library-search" onSubmit={event=>{event.preventDefault();void searchModels();}}>
-      <label className="model-library-search-field"><span className="sr-only">Search models</span><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search models, families, or publishers" disabled={busy}/></label>
-      <button type="submit" className="primary-button" disabled={busy}>{busy?"Searching…":"Search models"}</button>
+    <form className="model-library-search" onSubmit={event=>{event.preventDefault();if(!deploymentLocked)void searchModels();}}>
+      <label className="model-library-search-field"><span className="sr-only">Search models</span><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search models, families, or publishers" disabled={deploymentLocked}/></label>
+      <button type="submit" className="primary-button" disabled={deploymentLocked}>{busy?"Searching…":"Search models"}</button>
     </form>
     {error&&<div className="workspace-error" role="alert">{error}</div>}
     {notice&&<div className="policy-note" role="status">{notice}</div>}
