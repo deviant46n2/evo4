@@ -10,7 +10,7 @@ import zipfile
 from evo_core.backend_install_api import _extract_archive, _safe_component
 
 
-ELF_X86_64 = b"\x7fELF" + bytes([2, 1]) + bytes(10) + (62).to_bytes(2, "little")
+ELF_X86_64 = b"\x7fELF" + bytes([2, 1]) + bytes(12) + (62).to_bytes(2, "little")
 
 
 class BackendInstallArchiveTests(unittest.TestCase):
