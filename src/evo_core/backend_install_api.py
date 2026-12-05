@@ -225,8 +225,18 @@ def initialize_backend_install_store(connection, lock):
                 result_json TEXT, error TEXT
             )"""
         )
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(backend_install_jobs)")}
+        for name, definition in (
+            ("progress_bytes", "INTEGER NOT NULL DEFAULT 0"),
+            ("total_bytes", "INTEGER NOT NULL DEFAULT 0"),
+            ("current_stage", "TEXT NOT NULL DEFAULT 'previewed'"),
+            ("cancel_requested", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if name not in columns:
+                connection.execute("ALTER TABLE backend_install_jobs ADD COLUMN " + name + " " + definition)
         connection.execute(
             """UPDATE backend_install_jobs SET status='interrupted', updated_at=?,
+               current_stage='interrupted',
                error=COALESCE(error,'Process stopped during backend installation')
                WHERE status='installing'""", (_now(),)
         )
