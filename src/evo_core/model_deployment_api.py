@@ -182,12 +182,15 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 model_id TEXT NOT NULL,
                 base_url TEXT NOT NULL,
                 activated_at TEXT NOT NULL,
-                smoke_test_json TEXT NOT NULL DEFAULT '{}'
+                smoke_test_json TEXT NOT NULL DEFAULT '{}',
+                approval_proposal_id TEXT NOT NULL DEFAULT ''
             )"""
         )
         active_columns = {row[1] for row in connection.execute("PRAGMA table_info(active_model_runtime)")}
         if "smoke_test_json" not in active_columns:
             connection.execute("ALTER TABLE active_model_runtime ADD COLUMN smoke_test_json TEXT NOT NULL DEFAULT '{}'")
+        if "approval_proposal_id" not in active_columns:
+            connection.execute("ALTER TABLE active_model_runtime ADD COLUMN approval_proposal_id TEXT NOT NULL DEFAULT ''")
         proposal_columns = {row[1] for row in connection.execute("PRAGMA table_info(model_deployment_proposals)")}
         if "smoke_test_json" not in proposal_columns:
             connection.execute("ALTER TABLE model_deployment_proposals ADD COLUMN smoke_test_json TEXT")
@@ -599,14 +602,15 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             with lock:
                 connection.execute(
                     """INSERT INTO active_model_runtime
-                       (singleton_id,runtime_id,profile_id,model_id,base_url,activated_at,smoke_test_json)
-                       VALUES(1,?,?,?,?,?,?)
+                       (singleton_id,runtime_id,profile_id,model_id,base_url,activated_at,smoke_test_json,approval_proposal_id)
+                       VALUES(1,?,?,?,?,?,?,?)
                        ON CONFLICT(singleton_id) DO UPDATE SET
                          runtime_id=excluded.runtime_id,profile_id=excluded.profile_id,
                          model_id=excluded.model_id,base_url=excluded.base_url,
-                         activated_at=excluded.activated_at,smoke_test_json=excluded.smoke_test_json""",
+                         activated_at=excluded.activated_at,smoke_test_json=excluded.smoke_test_json,
+                         approval_proposal_id=excluded.approval_proposal_id""",
                     (runtime["id"], profile_id, model_id, base_url, activated_at,
-                     json.dumps(smoke_evidence, sort_keys=True)),
+                     json.dumps(smoke_evidence, sort_keys=True), proposal_id),
                 )
                 connection.execute(
                     """UPDATE model_deployment_proposals SET status='running',
@@ -632,7 +636,7 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
         return {
             "status": "running", "runtime": runtime, "profile_id": profile_id,
             "model_id": model_id, "base_url": base_url, "active_in_chat": True,
-            "smoke_test": smoke_evidence,
+            "proposal_id": proposal_id, "smoke_test": smoke_evidence,
         }
 
     @router.get("/api/v1/hardware/model-deployments/active")
@@ -650,6 +654,7 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
         return {
             "active": True, "runtime_id": active["runtime_id"],
             "profile_id": active["profile_id"], "model_id": active["model_id"],
+            "proposal_id": active["approval_proposal_id"],
             "base_url": active["base_url"], "activated_at": active["activated_at"],
             "runtime_status": runtime["status"] if runtime else "unknown",
             "readiness_status": runtime["readiness_status"] if runtime else "unknown",
