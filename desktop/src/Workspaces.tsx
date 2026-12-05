@@ -2199,6 +2199,14 @@ function BackendInstallPanel() {
     finally{setBusy(false);}
   },[]);
   useEffect(()=>{void refresh();},[refresh]);
+  useEffect(()=>{
+    if(!job||job.status!=="installing")return;
+    const id=window.setInterval(()=>{
+      void api<BackendInstallJob>("/hardware/backend-installations/"+encodeURIComponent(job.id))
+        .then(setJob).catch(e=>setError(e instanceof Error?e.message:String(e)));
+    },1000);
+    return()=>window.clearInterval(id);
+  },[job?.id,job?.status]);
   async function preview(){
     if(!selected||!assetName)return;
     setBusy(true);setError("");setNotice("");setJob(null);
@@ -2266,6 +2274,7 @@ function BackendInstallPanel() {
       {job.manifest.publisher_digest===null&&<p className="workspace-error">The upstream release does not publish a SHA-256 digest. Evo will calculate a local archive hash over HTTPS, but this is not publisher-authenticated integrity evidence.</p>}
       {job.status==="previewed"&&<div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void approve()}>Approve side-by-side installation</button></div>}
       {job.status==="completed"&&<p>Installed executable: <code>{job.result?.executable_path||"Path not reported"}</code>. Runtime activation was not performed.</p>}
+      {job.status==="installing"&&<p>Installation is running in the background. This panel refreshes the durable job status automatically; the backend is not executed or activated.</p>}
       {job.status!=="previewed"&&job.status!=="completed"&&<p>Installation status: {job.status}</p>}
     </div>}
     <p className="policy-note">Installation is limited to Linux x86-64 llama-server archives. Archives containing links, special files, unsafe paths, or an unexpected executable are rejected. Transfer progress and cancellation are not yet available.</p>
