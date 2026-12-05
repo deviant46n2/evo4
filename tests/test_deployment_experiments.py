@@ -44,11 +44,32 @@ class DeploymentExperimentCandidateTests(unittest.TestCase):
         self.assertIn("batch-256", names)
         self.assertIn("batch-1024", names)
         self.assertIn("gpu-layers-15", names)
-        self.assertEqual(len(plan["candidates"]), 8)
+        self.assertEqual(len(plan["candidates"]), 12)
+        self.assertIn("context-4096+kv-q8_0", names)
+        self.assertIn("context-4096+kv-placement-host", names)
+        self.assertIn("batch-256+gpu-layers-15", names)
+        self.assertIn("kv-q8_0+gpu-layers-15", names)
         self.assertEqual(profile, original)
         self.assertFalse(plan["safety"]["profile_modified"])
         self.assertFalse(plan["safety"]["runtime_launched"])
         self.assertTrue(all(item["approval_required_before_save_or_execution"] for item in plan["candidates"]))
+
+    def test_pairwise_candidate_changes_two_independent_settings_without_execution(self):
+        plan=build_configuration_candidates(
+            self.profile(),self.sample(),trained_context_length=32768,
+        )
+        candidate=next(
+            item for item in plan["candidates"]
+            if item["name"]=="context-4096+kv-q8_0"
+        )
+        self.assertEqual(candidate["kind"],"combined")
+        self.assertEqual(candidate["profile"]["context_size"],4096)
+        self.assertEqual(candidate["profile"]["kv_cache_k"],"q8_0")
+        argv=candidate["profile"]["allowed_arguments"]
+        self.assertEqual(argv[argv.index("--ctx-size")+1],"4096")
+        self.assertEqual(argv[argv.index("--cache-type-k")+1],"q8_0")
+        self.assertTrue(candidate["approval_required_before_save_or_execution"])
+        self.assertFalse(candidate["execution_performed"])
 
     def test_candidate_arguments_change_only_the_selected_option(self):
         plan = build_configuration_candidates(
