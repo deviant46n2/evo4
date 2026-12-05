@@ -792,4 +792,7 @@ def build_managed_runtime_router(connection, lock):
                 "reservation_reconciliation": current_reconciliation,
             }
 
+    from .runtime_sweep_api import build_runtime_sweep_router
+    router.include_router(build_runtime_sweep_router(connection, lock, service, benchmark_lock))
+
     return router
