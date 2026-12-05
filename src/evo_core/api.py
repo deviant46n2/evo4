@@ -44,7 +44,6 @@ from .task_workspace_files import (
     apply_task_workspace_file, list_task_workspace_file_changes,
 )
 from . import background_agent, lifecycle, orchestration
-from evo_experiments.model_discovery import search_gguf_repositories
 from . import workspaces as workspace_registry
 from .config import load_config
 from .command_policy import CommandPolicyError, effective_project_command_prefixes
@@ -56,7 +55,7 @@ from evo_experiments.monitor import sample_nvidia_smi
 from evo_experiments.db import ResultsDB
 from evo_experiments.intelligence import assess_workload, discover_runtimes, estimate_runtime, initialize_profiles, list_profiles, save_profile
 from evo_experiments.gguf import inspect_gguf
-from evo_experiments.model_discovery import build_discovery_report
+from evo_experiments.model_discovery import build_discovery_report, search_gguf_repositories
 from evo_experiments.deployment_planner import build_deployment_plan
 from evo_experiments.deployment_experiments import build_configuration_candidates
 from evo_experiments.artifact_acquisition import AcquisitionError, build_acquisition_manifest
@@ -961,13 +960,15 @@ def create_app(config_path="config.toml", provider_name=None):
             return search_gguf_repositories(search, limit=limit)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except (OSError, TimeoutError) as exc:
+            raise HTTPException(status_code=502, detail="The public model catalog is temporarily unavailable") from exc
 
     @app.get("/api/v1/hardware/model-discovery")
     def hardware_model_discovery(
         destination: str = "/mnt/evo-ssd/evo/models",
         repository: str | None = None,
     ):
-        """Read-only Qwen4 artifact, disk, hardware, and backend discovery."""
+        """Read-only selected-model artifact, disk, hardware, and backend discovery."""
         try:
             sample = sample_nvidia_smi()
         except Exception:
