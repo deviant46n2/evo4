@@ -314,6 +314,8 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 raise HTTPException(status_code=409, detail="This deployment is already being launched or is no longer available")
         try:
             payload = json.loads(row["payload_json"])
+            if not isinstance(payload, dict) or not isinstance(payload.get("profile"), dict):
+                raise ValueError("The deployment proposal payload is malformed")
             jobs = _load_completed_jobs(
                 acquisition_connection, acquisition_lock, connection, lock,
                 payload["model_job_id"], payload["backend_job_id"],
