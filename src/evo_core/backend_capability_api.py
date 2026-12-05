@@ -21,7 +21,7 @@ import tempfile
 
 from fastapi import APIRouter, HTTPException
 from evo_experiments.model_discovery import inspect_backend_executables
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .backend_install_api import _verify_promoted_installation
 
