@@ -42,8 +42,8 @@ class ModelAcquisitionApiTests(unittest.TestCase):
         root = Path(self.temp.name)
         config = root / "config.toml"
         config.write_text(
-            f'[server]\\nbase_url="http://127.0.0.1:18997/v1"\\nmodel="test-model"\\n'
-            f'[experiment]\\ndatabase="{root / "evo.sqlite3"}"\\n',
+            f'[server]\nbase_url="http://127.0.0.1:18997/v1"\nmodel="test-model"\n'
+            f'[experiment]\ndatabase="{root / "evo.sqlite3"}"\n',
             encoding="utf-8",
         )
         self.app = create_app(config)
