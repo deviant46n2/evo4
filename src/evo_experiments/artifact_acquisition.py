@@ -23,6 +23,7 @@ MAX_TOTAL_BYTES = 500 * 1024 ** 3
 CHUNK_BYTES = 1024 * 1024
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _REVISION = re.compile(r"^[0-9a-f]{40}$")
+_REPOSITORY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}/[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$")
 _SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
 
 
@@ -84,8 +85,8 @@ def build_acquisition_manifest(report, *, quantization="Q4_K_M",
     Completeness is proven from numbered shard filenames; every artifact must
     have a positive size and a SHA-256 supplied by the Hub's LFS metadata.
     """
-    if repository != MODEL_REPOSITORY:
-        raise AcquisitionError("Repository is not in the Phase 6 model allowlist")
+    if not isinstance(repository, str) or not _REPOSITORY.fullmatch(repository) or any(part in (".", "..") for part in repository.split("/")):
+        raise AcquisitionError("Repository must be a safe Hugging Face owner/name identifier")
     if not isinstance(report, dict):
         raise AcquisitionError("Discovery report must be an object")
     sets = [
@@ -194,8 +195,9 @@ def validate_manifest(manifest):
     """Validate all security-relevant manifest fields before any filesystem write."""
     if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
         raise AcquisitionError("Unsupported acquisition manifest")
-    if manifest.get("repository") != MODEL_REPOSITORY:
-        raise AcquisitionError("Manifest repository is not allowlisted")
+    repository = manifest.get("repository")
+    if not isinstance(repository, str) or not _REPOSITORY.fullmatch(repository) or any(part in (".", "..") for part in repository.split("/")):
+        raise AcquisitionError("Manifest repository must be a safe Hugging Face owner/name identifier")
     revision = manifest.get("revision")
     if not isinstance(revision, str) or not _REVISION.fullmatch(revision):
         raise AcquisitionError("Manifest revision is not pinned")
@@ -233,7 +235,7 @@ def validate_manifest(manifest):
         ):
             raise AcquisitionError("Artifact URL must use the exact pinned HTTPS Hub authority and query")
         expected_url_path = (
-            "/" + MODEL_REPOSITORY + "/resolve/" + revision + "/"
+            "/" + repository + "/resolve/" + revision + "/"
             + urllib.parse.quote(path, safe="/")
         )
         if parsed.path != expected_url_path:

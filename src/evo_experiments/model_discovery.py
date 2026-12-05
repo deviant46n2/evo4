@@ -59,12 +59,71 @@ def _request_json(url, timeout=8.0):
     return payload, next_url
 
 
+def search_gguf_repositories(query="", *, limit=24, request_json=None, timeout=8.0):
+    """Search public Hugging Face GGUF repositories without downloading artifacts."""
+    if not isinstance(query, str) or len(query) > 160:
+        raise DiscoveryError("Model search query is invalid or too long")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+        raise DiscoveryError("Model search limit must be between 1 and 50")
+    parameters = {"filter": "gguf", "sort": "downloads", "direction": "-1", "limit": str(limit)}
+    if query.strip():
+        parameters["search"] = query.strip()
+    url = "https://huggingface.co/api/models?" + urllib.parse.urlencode(parameters)
+    if request_json is None:
+        request = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "Evo-Model-Catalog/1.0"})
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read(MAX_METADATA_BYTES + 1)
+        if len(raw) > MAX_METADATA_BYTES:
+            raise DiscoveryError("Model catalog response exceeded the size limit")
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeError, ValueError) as exc:
+            raise DiscoveryError("Model catalog returned invalid JSON") from exc
+    else:
+        payload = request_json(url)
+    if not isinstance(payload, list):
+        raise DiscoveryError("Model catalog response must be a JSON array")
+    models, seen = [], set()
+    for item in payload[:limit]:
+        if not isinstance(item, dict):
+            continue
+        repository = item.get("id") or item.get("modelId")
+        try:
+            _validate_repository_name(repository)
+        except DiscoveryError:
+            continue
+        if repository in seen or item.get("private") is True:
+            continue
+        seen.add(repository)
+        tags = item.get("tags") if isinstance(item.get("tags"), list) else []
+        models.append({
+            "repository": repository, "name": repository.rsplit("/", 1)[-1],
+            "author": repository.split("/", 1)[0],
+            "downloads": item.get("downloads") if isinstance(item.get("downloads"), int) and not isinstance(item.get("downloads"), bool) else None,
+            "likes": item.get("likes") if isinstance(item.get("likes"), int) and not isinstance(item.get("likes"), bool) else None,
+            "last_modified": item.get("lastModified") if isinstance(item.get("lastModified"), str) else None,
+            "pipeline_tag": item.get("pipeline_tag") if isinstance(item.get("pipeline_tag"), str) else None,
+            "tags": [tag for tag in tags[:24] if isinstance(tag, str)],
+            "source": "huggingface_hub_public_model_search",
+            "runtime_compatibility": "not_assessed",
+        })
+    return {"query": query.strip(), "count": len(models), "models": models,
+            "source": "Hugging Face Hub", "artifacts_downloaded": False,
+            "limitations": ["Search results are community-published repositories, not endorsements.",
+                            "Compatibility, licensing, and artifact integrity must be assessed after selection."]}
+
+
+def _validate_repository_name(repository):
+    if not isinstance(repository, str) or not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}/[A-Za-z0-9][A-Za-z0-9_.-]{0,95}", repository
+    ) or any(part in (".", "..") for part in repository.split("/")):
+        raise DiscoveryError("Repository must be a safe Hugging Face owner/name identifier")
+    return repository
+
+
 def fetch_repository_metadata(repository, *, request_json=None, timeout=8.0):
     """Fetch bounded repository metadata only; never request artifact bytes."""
-    if not isinstance(repository, str) or not repository or repository.count("/") != 1:
-        raise DiscoveryError("Repository must use owner/name form")
-    if any(part in repository for part in ("..", "?", "#", "\\", " ")):
-        raise DiscoveryError("Repository name contains invalid characters")
+    _validate_repository_name(repository)
     fetch = request_json or (lambda url: _request_json(url, timeout=timeout))
     url = HF_API + urllib.parse.quote(repository, safe="/") + "?blobs=true"
     pages = []
