@@ -42,7 +42,7 @@ class BackendCapabilityProbeTests(unittest.TestCase):
                 encoding="utf-8",
             )
             executable.chmod(0o755)
-            with patch("evo_core.backend_capability_api._TIMEOUT_SECONDS", 0.2):
+            with patch("evo_core.backend_capability_api._TIMEOUT_SECONDS", 2.0):
                 result = _run_probe(executable, ["--version"], work)
             self.assertEqual(result["status"], "timeout")
             child_pid_file = work / "child.pid"
