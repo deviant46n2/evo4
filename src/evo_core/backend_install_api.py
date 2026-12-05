@@ -528,10 +528,11 @@ def _recommended_backend_asset():
         reason = "No NVIDIA GPU was detected; selecting the CPU backend"
 
     catalog = build_backend_release_catalog()
+    candidates = []
     for source in catalog:
         if source.get("repository") != "ggml-org/llama.cpp" or source.get("status") != "available":
             continue
-        for release in source.get("releases", []):
+        for release_index, release in enumerate(source.get("releases", [])):
             if release.get("draft") is True:
                 continue
             expected = f"llama-{release.get('tag')}-bin-{variant}.tar.gz"
@@ -541,12 +542,20 @@ def _recommended_backend_asset():
                     continue
                 if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
                     continue
-                return {
+                candidates.append({
                     "repository": source["repository"], "tag": release["tag"],
                     "asset_name": asset["name"], "reason": reason,
                     "build_channel": "pre-release" if release.get("prerelease") else "stable",
                     "size_bytes": asset.get("size_bytes"),
-                }
+                    "_release_index": release_index,
+                })
+    if candidates:
+        # Prefer the newest stable archive; use a pre-release only when no
+        # stable release publishes a matching, publisher-checksummed build.
+        candidates.sort(key=lambda item: (item["build_channel"] != "stable", item["_release_index"]))
+        selected = candidates[0]
+        selected.pop("_release_index", None)
+        return selected
     raise ValueError("No official llama.cpp release has a matching, publisher-checksummed backend archive")
 
 
