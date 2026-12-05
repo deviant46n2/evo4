@@ -290,6 +290,22 @@ def build_backend_install_router(connection, lock):
         except (ValueError, OSError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    @router.get("/api/v1/hardware/backend-installations/{job_id}")
+    def backend_install_status(job_id: str):
+        with lock:
+            row = connection.execute(
+                "SELECT * FROM backend_install_jobs WHERE id=?", (job_id,)
+            ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Backend installation job not found")
+        return {
+            "id": row["id"], "status": row["status"],
+            "manifest": json.loads(row["manifest_json"]),
+            "manifest_sha256": row["manifest_sha256"],
+            "result": json.loads(row["result_json"]) if row["result_json"] else None,
+            "error": row["error"],
+        }
+
     @router.post("/api/v1/hardware/backend-installations/{job_id}/approve")
     def backend_install_approve(job_id: str, request: BackendInstallApprovalInput):
         if request.approved is not True:
