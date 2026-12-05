@@ -2062,6 +2062,95 @@ function ManagedRuntimePanel() {
   </section>;
 }
 
+
+type ModelAcquisitionJob = {
+  id:string; status:string; manifest_sha256:string; destination:string;
+  manifest:{repository:string;revision:string;quantization:string;total_size_bytes:number;artifact_count:number;artifacts:Array<{path:string;size_bytes:number;sha256:string}>};
+  result?:{destination?:string;artifact_count?:number;total_size_bytes?:number}|null;
+  error?:string|null;
+};
+type ModelDiscoveryReport = {
+  generated_at:string; repositories:Array<{repository:string;revision:string|null;status:string;error?:string}>;
+  quantization_sets:Array<{repository:string;quantization:string;total_size_bytes:number;disk_assessment:string;set_completeness:string;shard_count:number}>;
+  backend_catalog:Array<{repository:string;status:string;releases:Array<{tag:string;name:string;published_at:string|null;assets:Array<{name:string;size_bytes:number|null;digest:string|null}>}>}>;
+  backends:Array<{path:string;sha256:string|null;size_bytes:number;classification:string;capabilities?:Record<string,{status:string}>}>;
+};
+const bytesLabel=(value:number|null|undefined)=>value==null?"Unknown":value>=1024**3?(value/1024**3).toFixed(2)+" GiB":(value/1024**2).toFixed(0)+" MiB";
+function ModelAcquisitionPanel() {
+  const [destination,setDestination]=useState("/mnt/evo-ssd/evo/models");
+  const [quantization,setQuantization]=useState("Q4_K_M");
+  const [report,setReport]=useState<ModelDiscoveryReport|null>(null);
+  const [job,setJob]=useState<ModelAcquisitionJob|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const refresh=useCallback(async()=>{
+    setBusy(true);setError("");setNotice("");
+    try { setReport(await api<ModelDiscoveryReport>("/hardware/model-discovery?destination="+encodeURIComponent(destination))); }
+    catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  },[destination]);
+  useEffect(()=>{void refresh();},[refresh]);
+  async function preview() {
+    setBusy(true);setError("");setNotice("");setJob(null);
+    try {
+      const result=await api<ModelAcquisitionJob>("/hardware/model-acquisitions/preview",json({destination,quantization}));
+      setJob(result);setNotice("Preview stored. No model files have been downloaded and the destination has not been created.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  async function approve() {
+    if(!job)return;
+    const message=[
+      "Approve downloading and verifying the model artifacts?",
+      "Repository: "+job.manifest.repository,"Revision: "+job.manifest.revision,
+      "Quantization: "+job.manifest.quantization,"Size: "+bytesLabel(job.manifest.total_size_bytes),
+      "Destination: "+job.destination,"Manifest SHA-256: "+job.manifest_sha256,
+      "This does not activate or launch the model."
+    ].join("\n");
+    if(!window.confirm(message))return;
+    setBusy(true);setError("");setNotice("Acquisition request submitted. The transfer is running; this request may take some time.");
+    try {
+      const result=await api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id)+"/approve",json({
+        approved:true,manifest_sha256:job.manifest_sha256,destination:job.destination
+      }));
+      setJob(result);setNotice("Acquisition workflow returned status: "+result.status+". Model activation was not performed.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  return <section className="workspace-panel">
+    <div className="panel-toolbar"><div><h2>Qwen4 model acquisition</h2><p>Discover pinned artifacts, review the exact manifest, then explicitly authorize download. Acquisition never activates a model.</p></div><span className="workspace-count">APPROVAL GATED</span></div>
+    <div className="runtime-details">
+      <label>Model destination<input aria-label="Model destination" value={destination} onChange={e=>setDestination(e.target.value)} disabled={busy}/></label>
+      <label>Quantization<select aria-label="Model quantization" value={quantization} onChange={e=>setQuantization(e.target.value)} disabled={busy}><option value="Q4_K_M">Q4_K_M</option><option value="Q3_K_M">Q3_K_M</option><option value="Q5_K_M">Q5_K_M</option><option value="Q4_0">Q4_0</option></select></label>
+    </div>
+    <div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Working…":"Refresh discovery"}</button><button className="quiet-button" disabled={busy||!destination.trim()} onClick={()=>void preview()}>Prepare acquisition preview</button></div>
+    {error&&<div className="workspace-error" role="alert">{error}</div>}
+    {notice&&<div className="policy-note" role="status">{notice}</div>}
+    {report&&<div className="runtime-details">
+      <div><small>MODEL REPOSITORIES</small><strong>{report.repositories.map(x=>x.repository+": "+x.status).join(" · ")||"No repository results"}</strong></div>
+      <div><small>LOCAL BACKEND CANDIDATES</small><strong>{report.backends.length?report.backends.map(x=>x.path.split("/").slice(-1)[0]+" ("+x.classification+")").join(" · "):"No candidate found"}</strong></div>
+    </div>}
+    {report&&<div className="process-table">
+      <div className="process-row process-header"><span>Backend release</span><span>Assets</span><span>Evidence</span></div>
+      {report.backend_catalog.flatMap(c=>c.releases.slice(0,5).map(r=><div className="process-row" key={c.repository+":"+r.tag}><strong>{r.name||r.tag}</strong><span>{r.assets.length} · {r.assets.filter(a=>a.digest).length} with SHA-256</span><span>Upstream metadata only</span></div>))}
+      {report.backend_catalog.every(c=>c.releases.length===0)&&<div className="empty-state">Backend release metadata is unavailable. Local compatibility remains unproven.</div>}
+    </div>}
+    {job&&<div className="policy-note">
+      <strong>Preview {job.status}</strong>
+      <p>{job.manifest.repository} · {job.manifest.revision} · {job.manifest.quantization}</p>
+      <p>{job.manifest.artifact_count} artifacts · {bytesLabel(job.manifest.total_size_bytes)} · destination {job.destination}</p>
+      <p>Manifest SHA-256: <code>{job.manifest_sha256}</code></p>
+      <div className="process-table"><div className="process-row process-header"><span>Artifact</span><span>Size</span><span>SHA-256</span></div>
+        {job.manifest.artifacts.map(a=><div className="process-row" key={a.path}><strong>{a.path}</strong><span>{bytesLabel(a.size_bytes)}</span><code>{a.sha256.slice(0,16)}…</code></div>)}
+      </div>
+      {job.status==="previewed"&&<div className="inline-actions"><button className="primary-button" disabled={busy} onClick={()=>void approve()}>Approve download and verify</button></div>}
+      {job.status!=="previewed"&&<p>Workflow status: {job.status}. No runtime activation was performed.</p>}
+    </div>}
+    <p className="policy-note">Backend releases shown here are discovery candidates, not installable compatibility decisions. Release assets without a verified digest are not treated as trusted binaries. The acquisition endpoint is synchronous; transfer progress and cancellation are still outstanding.</p>
+  </section>;
+}
+
 export function HardwareWorkspace() {
   const [data,setData]=useState<HardwareResponse|null>(null);
   const [history,setHistory]=useState<HardwareHistory[]>([]);
@@ -2109,6 +2198,7 @@ export function HardwareWorkspace() {
       <Metric label="Probe duration" value={s?.collection_duration_seconds==null?"—":fmt(s.collection_duration_seconds*1000,0)+" ms"} detail="Complete hardware snapshot collection time"/>
     </div>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Active inference runtime</h2><p>Provider identity from Evo configuration; endpoint shown without credentials.</p></div><span className="workspace-count">{data?.runtime.provider||"—"}</span></div><div className="runtime-details"><div><small>MODEL</small><strong>{data?.runtime.model||"—"}</strong></div><div><small>ENDPOINT</small><strong>{data?.runtime.endpoint||"—"}</strong></div></div></section>
+    <ModelAcquisitionPanel/>
     <ManagedRuntimePanel/>
     <RuntimeProfilesPanel/>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Resource policy</h2><p>Observe-first guardrails. No process control is enabled in this milestone.</p></div><span className="run-status">ADVISORY ONLY</span></div><p className="policy-copy">{data?.policy.description||"Waiting for telemetry…"}</p><div className="budget-recommendation"><strong>{data?.budget.background_work==="defer"?"Defer background work":"Limited background work"}</strong><span>{data?.budget.reason||"Waiting for telemetry…"}</span><small>Free VRAM: {mib(data?.budget.vram_free_mib)} · Available RAM: {mib(data?.budget.ram_free_mib)}</small></div>{data?.warnings.length?<div className="warning-list">{data.warnings.map(w=><div className={"resource-warning "+w.level} key={w.code}><strong>{w.level.toUpperCase()}</strong><span>{w.message}</span></div>)}</div>:<div className="healthy-state">No resource pressure thresholds currently triggered.</div>}</section>
