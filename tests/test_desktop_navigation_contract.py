@@ -1756,8 +1756,10 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('run bounded --version/--help checks', AGENT_WORKSPACES)
         self.assertIn('"/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/approve"', AGENT_WORKSPACES)
         self.assertIn('"/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/capability-probe"', AGENT_WORKSPACES)
-        self.assertIn('This approval does not authorize launching the model yet.', AGENT_WORKSPACES)
-        self.assertIn('automatic memory fitting, runtime configuration, model launch', AGENT_WORKSPACES)
+        self.assertIn('Approve the complete model deployment?', AGENT_WORKSPACES)
+        self.assertIn('launch it in an isolated local process', AGENT_WORKSPACES)
+        self.assertIn('bounded --version/--help checks', AGENT_WORKSPACES)
+        self.assertIn('No launch arguments or memory settings are required from you.', AGENT_WORKSPACES)
 
     def test_backend_and_runtime_configuration_are_secondary_advanced_workspaces(self):
         self.assertIn('<details className="model-advanced-workspaces">', AGENT_WORKSPACES)
