@@ -7,6 +7,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import threading
+import urllib.error
+import urllib.request
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
@@ -30,6 +32,49 @@ def _profile_fingerprint(profile):
         profile, sort_keys=True, separators=(",", ":"), allow_nan=False
     ).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+class _RejectModelApiRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        return None
+
+
+def _discover_model_api_ids(port):
+    """Read model identifiers from the verified local OpenAI-compatible endpoint."""
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise ValueError("A valid loopback readiness port is required")
+    url = "http://127.0.0.1:" + str(port) + "/v1/models"
+    request = urllib.request.Request(
+        url, headers={"Accept": "application/json", "User-Agent": "Evo-Model-Identity/1.0"},
+    )
+    opener = urllib.request.build_opener(_RejectModelApiRedirect)
+    try:
+        with opener.open(request, timeout=3) as response:
+            if response.getcode() != 200:
+                raise ValueError("The local model identity endpoint did not return HTTP 200")
+            body = response.read(65537)
+    except (OSError, urllib.error.URLError, TimeoutError) as exc:
+        raise ValueError("Unable to read model identifiers from the verified loopback endpoint") from exc
+    if len(body) > 65536:
+        raise ValueError("The local model identity response exceeded the 64 KiB limit")
+    try:
+        payload = json.loads(body.decode("utf-8"))
+    except (UnicodeError, ValueError) as exc:
+        raise ValueError("The local model identity endpoint returned invalid JSON") from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+        raise ValueError("The local model identity response has an unsupported shape")
+    identifiers = []
+    for item in payload["data"]:
+        if not isinstance(item, dict):
+            continue
+        value = item.get("id")
+        if isinstance(value, str) and value.strip() and len(value) <= 256 and value not in identifiers:
+            identifiers.append(value)
+        if len(identifiers) >= 32:
+            break
+    if not identifiers:
+        raise ValueError("The local model identity endpoint returned no usable model IDs")
+    return identifiers
 
 
 def _deployment_environment_evidence():
@@ -236,6 +281,58 @@ def build_managed_runtime_router(connection, lock):
                 "reservation_reconciliation": reservation_reconciliation,
                 "ownership_model": "Evo-created process groups only",
             }
+
+    @router.get("/api/v1/hardware/managed-runtimes/{runtime_id}/models")
+    def managed_runtime_models(runtime_id: str, profile_id: str):
+        with lock:
+            profile_row = connection.execute(
+                "SELECT * FROM runtime_profiles WHERE id=?", (profile_id,)
+            ).fetchone()
+            reservation = connection.execute(
+                """SELECT source_profile_id,status FROM managed_runtime_reservations
+                   WHERE runtime_id=?""", (runtime_id,)
+            ).fetchone()
+        if profile_row is None:
+            raise HTTPException(status_code=404, detail="Runtime profile not found")
+        if (reservation is None or reservation["status"] != "active"
+                or reservation["source_profile_id"] != profile_id):
+            raise HTTPException(status_code=409, detail="Runtime is not actively reserved by the selected profile")
+        profile = dict(profile_row)
+        try:
+            allowed = json.loads(profile.get("allowed_arguments_json") or "[]")
+            expected_argv = _safe_argv([profile.get("executable_path", ""), *allowed])
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=422, detail="Runtime profile executable policy is invalid") from exc
+        service.check_runtime_health(runtime_id)
+        runtime = service.get(runtime_id)
+        if runtime is None:
+            raise HTTPException(status_code=404, detail="Managed runtime not found")
+        if runtime.get("status") != "running":
+            raise HTTPException(status_code=409, detail="Managed runtime is not running")
+        try:
+            runtime_argv = json.loads(runtime.get("argv_json") or "[]")
+            readiness = json.loads(runtime.get("readiness_probe_json") or "{}")
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=409, detail="Managed runtime launch evidence is malformed")
+        port = profile.get("readiness_probe_port")
+        if (runtime_argv != expected_argv or readiness.get("type") != "llama_cpp_http"
+                or readiness.get("port") != port or runtime.get("readiness_status") != "ready"
+                or isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535):
+            raise HTTPException(
+                status_code=409,
+                detail="Model identity discovery requires the selected profile's verified ready loopback runtime",
+            )
+        try:
+            identifiers = _discover_model_api_ids(port)
+        except ValueError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return {
+            "runtime_id": runtime_id, "profile_id": profile_id,
+            "endpoint": "http://127.0.0.1:" + str(port) + "/v1/models",
+            "discovery": "verified_loopback_openai_compatible_models_endpoint",
+            "model_ids": identifiers, "provider_identity_guessed": False,
+            "profile_modified": False, "runtime_modified": False,
+        }
 
     @router.post("/api/v1/hardware/managed-runtimes/proposals")
     def managed_runtime_propose(payload: RuntimeLaunchProposal):
