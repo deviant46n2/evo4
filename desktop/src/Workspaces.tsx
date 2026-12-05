@@ -2171,9 +2171,11 @@ function ModelAcquisitionPanel() {
 
 
 type BackendReleaseCatalog = {catalog:Array<{repository:string;status:string;releases:Array<{tag:string;name:string;release_url:string;published_at:string|null;assets:Array<{name:string;size_bytes:number|null;digest:string|null;download_url:string|null}>}>}>};
+type InstalledBackend = {id:string;status:string;manifest:{repository:string;tag:string;asset_name:string;integrity_mode:string};manifest_sha256:string;result:{executable_path:string;archive_sha256:string;publisher_digest:string|null;runtime_activated:boolean}|null;updated_at:string};
 type BackendInstallJob = {id:string;status:string;manifest_sha256:string;manifest:{repository:string;tag:string;asset_name:string;size_bytes:number;publisher_digest:string|null;integrity_mode:string;destination:string;destination_root:string};result?:{executable_path?:string;archive_sha256?:string;integrity_mode?:string;runtime_activated?:boolean}|null;error?:string|null};
 function BackendInstallPanel() {
   const [catalog,setCatalog]=useState<BackendReleaseCatalog|null>(null);
+  const [installed,setInstalled]=useState<InstalledBackend[]>([]);
   const [releaseKey,setReleaseKey]=useState("");
   const [assetName,setAssetName]=useState("");
   const [job,setJob]=useState<BackendInstallJob|null>(null);
@@ -2186,8 +2188,11 @@ function BackendInstallPanel() {
   const refresh=useCallback(async()=>{
     setBusy(true);setError("");setNotice("");
     try {
-      const result=await api<BackendReleaseCatalog>("/hardware/backend-releases");
-      setCatalog(result);
+      const [result,inventory]=await Promise.all([
+        api<BackendReleaseCatalog>("/hardware/backend-releases"),
+        api<{items:InstalledBackend[]}>("/hardware/backend-installations")
+      ]);
+      setCatalog(result);setInstalled(inventory.items);
       const first=(result.catalog||[]).flatMap(c=>c.releases.map(r=>({...r,repository:c.repository})))[0];
       if(first){setReleaseKey(first.repository+":"+first.tag);setAssetName("");}
     } catch(e){setError(e instanceof Error?e.message:String(e));}
@@ -2230,6 +2235,13 @@ function BackendInstallPanel() {
     <div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Working…":"Refresh release catalog"}</button></div>
     {error&&<div className="workspace-error" role="alert">{error}</div>}
     {notice&&<div className="policy-note" role="status">{notice}</div>}
+    <section className="workspace-panel">
+      <div className="panel-toolbar"><div><h3>Installed Evo-managed backends</h3><p>Verified side-by-side installations. Listing a backend does not execute or activate it.</p></div><span className="workspace-count">{installed.length} installed</span></div>
+      {installed.length?<div className="process-table">
+        <div className="process-row process-header"><span>Release</span><span>Integrity</span><span>Executable</span></div>
+        {installed.map(item=><div className="process-row" key={item.id}><strong>{item.manifest.repository} · {item.manifest.tag}</strong><span>{item.manifest.integrity_mode}</span><code>{item.result?.executable_path||"Path unavailable"}</code></div>)}
+      </div>:<div className="empty-state">No completed Evo-managed backend installations are recorded.</div>}
+    </section>
     {catalog&&<div className="runtime-details">
       <label>Release<select aria-label="Backend release" value={releaseKey} disabled={busy} onChange={e=>{setReleaseKey(e.target.value);setAssetName("");setJob(null);}}>
         {releases.map(r=><option key={r.repository+":"+r.tag} value={r.repository+":"+r.tag}>{r.repository} · {r.tag}</option>)}
