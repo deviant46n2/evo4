@@ -78,7 +78,7 @@ def _safe_member(name):
     return item
 
 
-def _write_member(source, target, size, mode, total):
+def _write_member(source, target, size, mode, total, *, cancelled=None):
     if size < 0 or size > MAX_EXTRACTED_BYTES or total[0] + size > MAX_EXTRACTED_BYTES:
         raise ValueError("Backend archive exceeds the extracted-size limit")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -88,6 +88,8 @@ def _write_member(source, target, size, mode, total):
     try:
         with os.fdopen(fd, "wb") as output:
             while written < size:
+                if cancelled and cancelled():
+                    raise BackendInstallCancelled("Backend installation cancelled during extraction")
                 chunk = source.read(min(1024 * 1024, size - written))
                 if not chunk:
                     raise ValueError("Backend archive member was truncated")
@@ -103,7 +105,7 @@ def _write_member(source, target, size, mode, total):
     total[0] += written
 
 
-def _extract_archive(archive, destination):
+def _extract_archive(archive, destination, *, cancelled=None):
     root = Path(destination).resolve()
     root.mkdir(parents=True, exist_ok=False)
     total = [0]
@@ -123,6 +125,8 @@ def _extract_archive(archive, destination):
                 raise ValueError("Backend archive contains too many entries")
             for info in infos:
                 count += 1
+                if cancelled and cancelled():
+                    raise BackendInstallCancelled("Backend installation cancelled during extraction")
                 target = target_for(info.filename.rstrip("/")) if info.filename.rstrip("/") else None
                 mode = (info.external_attr >> 16) & 0xFFFF
                 kind = stat.S_IFMT(mode)
@@ -135,7 +139,7 @@ def _extract_archive(archive, destination):
                 if target is None:
                     raise ValueError("Backend ZIP contains an empty file path")
                 with bundle.open(info, "r") as source:
-                    _write_member(source, target, info.file_size, mode, total)
+                    _write_member(source, target, info.file_size, mode, total, cancelled=cancelled)
     else:
         with tarfile.open(archive, mode="r:*") as bundle:
             members = bundle.getmembers()
@@ -143,6 +147,8 @@ def _extract_archive(archive, destination):
                 raise ValueError("Backend archive contains too many entries")
             for member in members:
                 count += 1
+                if cancelled and cancelled():
+                    raise BackendInstallCancelled("Backend installation cancelled during extraction")
                 target = target_for(member.name.rstrip("/")) if member.name.rstrip("/") else None
                 if member.isdir():
                     if target is not None:
@@ -156,7 +162,7 @@ def _extract_archive(archive, destination):
                 if source is None:
                     raise ValueError("Backend TAR member could not be read")
                 with source:
-                    _write_member(source, target, member.size, member.mode, total)
+                    _write_member(source, target, member.size, member.mode, total, cancelled=cancelled)
 
     binaries = [p for p in root.rglob("llama-server") if p.is_file() and not p.is_symlink()]
     valid = []
@@ -176,7 +182,7 @@ def _extract_archive(archive, destination):
     return valid[0].relative_to(root).as_posix(), total[0], count
 
 
-def _download(url, target, expected_size):
+def _download(url, target, expected_size, *, progress=None, cancelled=None):
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or parsed.hostname != "github.com":
         raise ValueError("Backend download URL is outside the approved GitHub release origin")
@@ -195,11 +201,15 @@ def _download(url, target, expected_size):
                 chunk = response.read(1024 * 1024)
                 if not chunk:
                     break
+                if cancelled and cancelled():
+                    raise BackendInstallCancelled("Backend installation cancelled during download")
                 total += len(chunk)
                 if total > MAX_ARCHIVE_BYTES or total > expected_size:
                     raise ValueError("Backend release asset exceeded its approved size")
                 digest.update(chunk)
                 output.write(chunk)
+                if progress:
+                    progress(total)
     if total != expected_size:
         raise ValueError("Backend release asset size did not match the approved preview")
     return digest.hexdigest()
