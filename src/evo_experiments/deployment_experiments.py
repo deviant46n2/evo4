@@ -276,18 +276,21 @@ def build_configuration_candidates(profile, hardware_sample=None, *, trained_con
                 except ValueError:
                     existing_partial = None
         partial_layers = max(1, (model_layers + 1) // 2)
-        if (not existing_all and existing_partial != partial_layers
-                and len(candidates) < max_candidates):
-            argv = _set_moe_offload(arguments, partial_layers)
-            add("cpu-moe-first-" + str(partial_layers), "expert_offload",
-                {"cpu_moe_layers": partial_layers}, argv,
-                ["Keeps MoE expert weights for the first " + str(partial_layers) + " model layers in host RAM using llama.cpp --n-cpu-moe.",
-                 "GGUF metadata confirms an MoE expert count; actual backend support and host-memory cost remain unverified."])
-        if not existing_all and len(candidates) < max_candidates:
-            argv = _set_moe_offload(arguments, "all")
-            add("cpu-moe-all", "expert_offload", {"cpu_moe_layers": "all"}, argv,
-                ["Keeps all MoE expert weights in host RAM using llama.cpp --cpu-moe.",
-                 "This can reduce VRAM demand while increasing host-RAM use and CPU transfer/compute cost; measure before retaining."])
+        try:
+            if (not existing_all and existing_partial != partial_layers
+                    and len(candidates) < max_candidates):
+                argv = _set_moe_offload(arguments, partial_layers)
+                add("cpu-moe-first-" + str(partial_layers), "expert_offload",
+                    {"cpu_moe_layers": partial_layers}, argv,
+                    ["Keeps MoE expert weights for the first " + str(partial_layers) + " model layers in host RAM using llama.cpp --n-cpu-moe.",
+                     "GGUF metadata confirms an MoE expert count; actual backend support and host-memory cost remain unverified."])
+            if not existing_all and len(candidates) < max_candidates:
+                argv = _set_moe_offload(arguments, "all")
+                add("cpu-moe-all", "expert_offload", {"cpu_moe_layers": "all"}, argv,
+                    ["Keeps all MoE expert weights in host RAM using llama.cpp --cpu-moe.",
+                     "This can reduce VRAM demand while increasing host-RAM use and CPU transfer/compute cost; measure before retaining."])
+        except ValueError as exc:
+            unknowns.append(str(exc))
     elif expert_count is None:
         unknowns.append("Expert-offload candidates unavailable: GGUF expert_count metadata is absent or unrecognized.")
     else:
