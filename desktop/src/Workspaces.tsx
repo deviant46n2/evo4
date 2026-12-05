@@ -2387,7 +2387,7 @@ function ModelAcquisitionPanel() {
     if(!backendJob)return;
     const message=[
       "Approve the complete model deployment?",
-      "Evo will download and verify this exact model, install a separate backend build if needed, derive a safe runtime configuration, launch it in an isolated local process, and test a real inference response before making it the active model for Evo chat.",
+      "Evo will download and verify this exact model, install a separate backend build alongside existing backends, derive a safe runtime configuration, launch it in an isolated local process, and test a real inference response before making it the active model for Evo chat.",
       "If hardware, compatibility, readiness, or inference checks fail, Evo will stop before activation and explain why.",
       "Existing models, backends, configured providers, and inference services will not be replaced or stopped.",
       "",
