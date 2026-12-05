@@ -2252,15 +2252,18 @@ function ModelAcquisitionPanel() {
     <div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Working…":"Refresh discovery"}</button><button className="quiet-button" disabled={busy||!destination.trim()} onClick={()=>void preview()}>Prepare acquisition preview</button></div>
     {error&&<div className="workspace-error" role="alert">{error}</div>}
     {notice&&<div className="policy-note" role="status">{notice}</div>}
-    {report&&<div className="runtime-details">
-      <div><small>MODEL REPOSITORIES</small><strong>{report.repositories.map(x=>x.repository+": "+x.status).join(" · ")||"No repository results"}</strong></div>
-      <div><small>LOCAL BACKEND CANDIDATES</small><strong>{report.backends.length?report.backends.map(x=>x.path.split("/").slice(-1)[0]+" ("+(x.sha256?"SHA-256 recorded":"hash unavailable")+")").join(" · "):"No candidate found"}</strong></div>
-    </div>}
-    {report&&<div className="process-table">
-      <div className="process-row process-header"><span>Backend release</span><span>Assets</span><span>Evidence</span></div>
-      {report.backend_catalog.flatMap(c=>c.releases.slice(0,5).map(r=><div className="process-row" key={c.repository+":"+r.tag}><strong>{r.name||r.tag}</strong><span>{r.assets.length} · {r.assets.filter(a=>a.digest).length} with SHA-256</span><span>Upstream metadata only</span></div>))}
-      {report.backend_catalog.every(c=>c.releases.length===0)&&<div className="empty-state">Backend release metadata is unavailable. Local compatibility remains unproven.</div>}
-    </div>}
+    {report&&<details className="workflow-details">
+      <summary>Discovery evidence <span>Repositories, local backends, and upstream release metadata</span></summary>
+      <div className="runtime-details">
+        <div><small>MODEL REPOSITORIES</small><strong>{report.repositories.map(x=>x.repository+": "+x.status).join(" · ")||"No repository results"}</strong></div>
+        <div><small>LOCAL BACKEND CANDIDATES</small><strong>{report.backends.length?report.backends.map(x=>x.path.split("/").slice(-1)[0]+" ("+(x.sha256?"SHA-256 recorded":"hash unavailable")+")").join(" · "):"No candidate found"}</strong></div>
+      </div>
+      <div className="process-table">
+        <div className="process-row process-header"><span>Backend release</span><span>Assets</span><span>Evidence</span></div>
+        {report.backend_catalog.flatMap(c=>c.releases.slice(0,5).map(r=><div className="process-row" key={c.repository+":"+r.tag}><strong>{r.name||r.tag}</strong><span>{r.assets.length} · {r.assets.filter(a=>a.digest).length} with SHA-256</span><span>Upstream metadata only</span></div>))}
+        {report.backend_catalog.every(c=>c.releases.length===0)&&<div className="empty-state">Backend release metadata is unavailable. Local compatibility remains unproven.</div>}
+      </div>
+    </details>}
     {job&&<div className="policy-note">
       <strong>Preview {job.status}</strong>
       <p>{job.manifest.repository} · {job.manifest.revision} · {job.manifest.quantization}</p>
