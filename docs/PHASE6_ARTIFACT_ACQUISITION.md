@@ -43,9 +43,30 @@ database is changed, and no existing service is touched.
 - A verified download proves artifact integrity, not model compatibility or
   successful inference.
 
-## API integration
+## Durable API workflow
 
-This increment exposes a backend service primitive and unit tests. The
-existing read-only discovery/planning APIs remain read-only. A subsequent
-integration step will expose manifest preview and an approval workflow through
-Evo's task/approval boundary; it must not turn a GET request into a download.
+The API integration adds three endpoints while keeping the existing discovery
+and planning GET routes strictly read-only:
+
+- `POST /api/v1/hardware/model-acquisitions/preview` performs fresh discovery,
+  builds and validates the exact manifest, and stores a durable preview in
+  Evo's primary SQLite database. It does not create the destination or start
+  a transfer.
+- `GET /api/v1/hardware/model-acquisitions/{job_id}` returns the stored
+  manifest, digest, destination, and durable state.
+- `POST /api/v1/hardware/model-acquisitions/{job_id}/approve` starts transfer
+  only when the request explicitly sets `approved=true` and repeats the exact
+  stored manifest digest and normalized destination.
+
+The SQLite record is authoritative. States are `previewed`, `acquiring`,
+`completed`, `failed`, and `interrupted`. Startup recovery changes an
+orphaned `acquiring` record to `interrupted`; it never replays a download.
+A failed or interrupted acquisition can be retried only with a fresh explicit
+approval for the same immutable manifest and destination. Completed records
+cannot be approved again.
+
+The current API performs acquisition in the synchronous request worker and
+returns the terminal result. Durable status can be queried after the request,
+but per-shard progress streaming, user cancellation, and a desktop approval
+surface are not yet implemented. Those are integration requirements before
+this workflow is considered complete. No GET route triggers a download.
