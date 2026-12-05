@@ -92,7 +92,7 @@ def build_auto_runtime_profile(
     capabilities = backend_evidence.get("capabilities") if isinstance(backend_evidence.get("capabilities"), dict) else {}
     static = backend_evidence.get("static_evidence") if isinstance(backend_evidence.get("static_evidence"), dict) else {}
     help_text = _help_text(backend_evidence)
-    for flag in ("gpu_layer_offload", "context_size", "batch_size", "ubatch_size", "host", "port"):
+    for flag in ("gpu_layer_offload", "context_size", "model_path", "host", "port", "batch_size", "ubatch_size"):
         if not _capability(capabilities, flag):
             return {"status": "blocked", "reason": f"The backend does not expose the required {flag.replace('_', ' ')} option", "limitations": limitations}
 
@@ -114,7 +114,12 @@ def build_auto_runtime_profile(
         for key in ("expert_offload", "lazy_mode", "moe_cache"):
             if not _capability(capabilities, key):
                 return {"status": "blocked", "reason": f"The backend does not expose the required {key.replace('_', ' ')} control", "limitations": limitations}
-        if "--moe-cache" not in help_text or "LLAMA_ARG_MOE_CACHE_MIB" not in str(static.get("moe_cache", {}).get("matched_tokens", [])):
+        cache_matches = static.get("moe_cache", {}).get("matches", [])
+        cache_unit_verified = any(
+            isinstance(item, dict) and item.get("token") == "LLAMA_ARG_MOE_CACHE_MIB"
+            for item in cache_matches
+        )
+        if "--moe-cache" not in help_text or not cache_unit_verified:
             # Static evidence is required to establish that the CLI cache value is MiB.
             return {"status": "blocked", "reason": "The backend's MoE cache unit could not be verified", "limitations": limitations}
         expert_cache_mib = MOE_CACHE_MIB
@@ -151,6 +156,11 @@ def build_auto_runtime_profile(
             + expert_cache_mib + RUNTIME_RAM_OVERHEAD_MIB
         )
         placement = "gpu" if gpu_layers > 0 else "host"
+        if placement == "host" and not _capability(capabilities, "host_kv_cache"):
+            continue
+        if gpu_layers > 0 and sample.get("gpu_available") is True:
+            if not _static_found(static, "cuda_backend_library"):
+                continue
         profile = {
             "name": f"Evo auto · {model_name[:72]}",
             "model": str(model_name)[:200],
