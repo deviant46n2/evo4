@@ -207,5 +207,41 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         self.assertIn(duplicate.exception.status_code, (404, 409))
 
 
+    def test_startup_reconciles_interrupted_launch_and_stops_its_runtime(self):
+        proposal_id = "interrupted-proposal"
+        self.db.execute(
+            """INSERT INTO model_deployment_proposals
+               (id,fingerprint,payload_json,status,created_at,expires_at,runtime_id)
+               VALUES(?,?,?,?,?,?,?)""",
+            (proposal_id, "a" * 64, json.dumps({}), "launching",
+             datetime.now(timezone.utc).isoformat(),
+             (datetime.now(timezone.utc) + timedelta(minutes=4)).isoformat(),
+             "runtime-recovered"),
+        )
+        self.db.commit()
+        stopped = []
+        runtime_service = type("RuntimeService", (), {
+            "list": lambda self: [{
+                "id": "runtime-recovered",
+                "approval_proposal_id": proposal_id,
+                "status": "running",
+            }],
+            "stop": lambda self, runtime_id: stopped.append(runtime_id),
+        })()
+
+        build_model_deployment_router(
+            self.acquisition, self.lock, self.db, self.lock, runtime_service
+        )
+
+        self.assertEqual(stopped, ["runtime-recovered"])
+        row = self.db.execute(
+            "SELECT status,runtime_id,error FROM model_deployment_proposals WHERE id=?",
+            (proposal_id,),
+        ).fetchone()
+        self.assertEqual(row["status"], "failed")
+        self.assertEqual(row["runtime_id"], "runtime-recovered")
+        self.assertIn("interrupted", row["error"].lower())
+
+
 if __name__ == "__main__":
     unittest.main()
