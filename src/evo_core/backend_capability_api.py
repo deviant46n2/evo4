@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import resource
 import shutil
+import stat
 import signal
 import subprocess
 import tempfile
@@ -29,6 +30,14 @@ _TIMEOUT_SECONDS = 8
 
 
 class BackendCapabilityApproval(BaseModel):
+    approved: bool
+
+    class Config:
+        extra = "forbid"
+
+class BackendCandidateProbeRequest(BaseModel):
+    executable_path: str = Field(min_length=1, max_length=4096)
+    executable_sha256: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
     approved: bool
 
     class Config:
@@ -113,6 +122,54 @@ def _capabilities(help_text: str):
     return options
 
 
+def probe_backend_candidate(executable_path: str, expected_sha256: str):
+    """Run bounded identity probes against one exact local executable selected by the user."""
+    candidate = Path(executable_path).expanduser()
+    if not candidate.is_absolute():
+        raise ValueError("Backend candidate path must be absolute")
+    if any(parent.is_symlink() for parent in (candidate, *candidate.parents)):
+        raise ValueError("Backend candidate path must not traverse symbolic links")
+    executable = candidate.resolve(strict=True)
+    before = executable.stat()
+    if not stat.S_ISREG(before.st_mode) or before.st_size <= 0 or before.st_size > 256 * 1024 ** 2:
+        raise ValueError("Backend candidate must be a regular file no larger than 256 MiB")
+    if not os.access(executable, os.X_OK):
+        raise ValueError("Backend candidate is not executable")
+    if os.name != "posix":
+        raise ValueError("Bounded backend capability probing is supported only on POSIX hosts")
+    digest_before = _sha256(executable)
+    if digest_before != expected_sha256:
+        raise ValueError("Backend candidate changed after discovery; refresh discovery before probing")
+    with tempfile.TemporaryDirectory(prefix="evo-backend-candidate-probe-") as work:
+        working = Path(work)
+        version = _run_probe(executable, ["--version"], working)
+        help_result = _run_probe(executable, ["--help"], working)
+    after = executable.stat()
+    digest_after = _sha256(executable)
+    identity_before = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
+    identity_after = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
+    if identity_before != identity_after or digest_before != digest_after:
+        raise ValueError("Backend candidate changed while it was being probed")
+    help_text = help_result["stdout"] + "\n" + help_result["stderr"]
+    version_text = version["stdout"] + "\n" + version["stderr"]
+    return {
+        "schema_version": 1,
+        "status": "verified" if version["status"] == "completed" and help_result["status"] == "completed" else "incomplete",
+        "executable_path": str(executable),
+        "executable_sha256": digest_after,
+        "file_size_bytes": after.st_size,
+        "version_probe": version,
+        "help_probe": help_result,
+        "version_text": version_text[:4096],
+        "capabilities": _capabilities(help_text),
+        "limitations": [
+            "A bounded --version/--help probe does not prove model architecture support.",
+            "Reported flags do not prove CUDA execution, model loading, PLE/MoE placement, or successful inference.",
+            "The executable is user-managed; Evo did not install, replace, or modify it.",
+        ],
+    }
+
+
 def probe_backend_installation(connection, lock, job_id: str):
     with lock:
         row = connection.execute(
@@ -193,6 +250,45 @@ def probe_backend_installation(connection, lock, job_id: str):
 
 def build_backend_capability_router(connection, lock):
     router = APIRouter()
+
+    with lock:
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS backend_candidate_probes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                executable_path TEXT NOT NULL,
+                executable_sha256 TEXT NOT NULL,
+                evidence_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )"""
+        )
+        connection.commit()
+
+    @router.post("/api/v1/hardware/backend-candidate-probes")
+    def run_backend_candidate_probe(request: BackendCandidateProbeRequest):
+        if request.approved is not True:
+            raise HTTPException(status_code=409, detail="Explicit approval is required before executing a local backend candidate")
+        try:
+            evidence = probe_backend_candidate(request.executable_path, request.executable_sha256)
+        except (OSError, ValueError, TypeError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        with lock:
+            connection.execute(
+                """INSERT INTO backend_candidate_probes
+                   (executable_path,executable_sha256,evidence_json,created_at)
+                   VALUES(?,?,?,?)""",
+                (evidence["executable_path"], evidence["executable_sha256"],
+                 json.dumps(evidence, sort_keys=True), datetime.now(timezone.utc).isoformat()),
+            )
+            connection.commit()
+        return evidence
+
+    @router.get("/api/v1/hardware/backend-candidate-probes")
+    def list_backend_candidate_probes():
+        with lock:
+            rows = connection.execute(
+                "SELECT evidence_json FROM backend_candidate_probes ORDER BY id DESC LIMIT 50"
+            ).fetchall()
+        return {"items": [json.loads(row["evidence_json"]) for row in rows]}
 
     @router.post("/api/v1/hardware/backend-installations/{job_id}/capability-probe")
     def run_capability_probe(job_id: str, request: BackendCapabilityApproval):
