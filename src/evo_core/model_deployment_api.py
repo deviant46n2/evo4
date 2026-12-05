@@ -125,6 +125,9 @@ def _load_completed_jobs(acquisition_connection, acquisition_lock, connection, l
     backend_manifest = json.loads(backend_row["manifest_json"])
     backend_result = json.loads(backend_row["result_json"])
     backend_evidence = json.loads(probe_row["evidence_json"])
+    if (model_manifest.get("manifest_sha256") != model_row["manifest_sha256"]
+            or model_result.get("manifest_sha256") != model_row["manifest_sha256"]):
+        raise ValueError("The acquired model manifest identity does not match its durable job record")
     if model_result.get("status") != "acquired_and_verified":
         raise ValueError("The model acquisition record is not fully verified")
     if backend_evidence.get("status") != "verified" or backend_evidence.get("installation_id") != backend_job_id:
