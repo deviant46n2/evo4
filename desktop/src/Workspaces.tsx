@@ -2287,6 +2287,48 @@ function ModelAcquisitionPanel() {
     return()=>window.clearInterval(id);
   },[job?.id,job?.status]);
 
+  async function resumeApprovedDeployment() {
+    if(!deploymentApproved.current||!job||!backendJob)return;
+    setBusy(true);setError("");setNotice("Resuming the deployment steps you already approved…");
+    try {
+      let modelState=await api<ModelAcquisitionJob>(
+        "/hardware/model-acquisitions/"+encodeURIComponent(job.id)
+      );
+      setJob(modelState);
+      if(modelState.status==="previewed"){
+        modelState=await api<ModelAcquisitionJob>(
+          "/hardware/model-acquisitions/"+encodeURIComponent(job.id)+"/approve",
+          json({approved:true,manifest_sha256:job.manifest_sha256,destination:job.destination})
+        );
+        setJob(modelState);
+      }
+      if(!["acquiring","completed"].includes(modelState.status)){
+        deploymentApproved.current=false;
+        throw new Error("Model acquisition is "+modelState.status+". Review the reported error and prepare a new deployment if needed.");
+      }
+      let backendState=await api<BackendInstallJob>(
+        "/hardware/backend-installations/"+encodeURIComponent(backendJob.id)
+      );
+      setBackendJob(backendState);
+      if(backendState.status==="previewed"){
+        backendState=await api<BackendInstallJob>(
+          "/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/approve",
+          json({approved:true,manifest_sha256:backendJob.manifest_sha256,destination:backendJob.manifest.destination})
+        );
+        setBackendJob(backendState);
+      }
+      if(!["installing","completed"].includes(backendState.status)){
+        deploymentApproved.current=false;
+        throw new Error("Backend setup is "+backendState.status+". Review the reported error and prepare a new deployment if needed.");
+      }
+      setError("");setNotice("Deployment resumed. Evo is completing the already-approved download and backend setup.");
+    } catch(e) {
+      setError(e instanceof Error?e.message:String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function retryBackendProbe() {
     if(!backendJob||backendJob.status!=="completed"||!backendJob.result?.executable_path)return;
     setBackendProbeError("");setBackendProbe(null);
@@ -2492,7 +2534,9 @@ function ModelAcquisitionPanel() {
       <div className="model-deployment-progress-track"><span style={{width:(job.total_bytes>0?Math.min(100,job.progress_bytes/job.total_bytes*100):0)+"%"}}/></div>
       <div className="model-deployment-progress-meta"><strong>{bytesLabel(job.progress_bytes)} / {bytesLabel(job.total_bytes)}</strong><small>{job.manifest.artifact_count} verified artifacts · {job.current_artifact||job.status}</small></div>
       {job.error&&<div className="workspace-error" role="alert">{job.error}</div>}
-      {job.status==="previewed"&&<div className="inline-actions"><button type="button" className="primary-button" disabled={busy} onClick={()=>void approve()}>Approve deployment</button></div>}
+      {job.status==="previewed"&&<div className="inline-actions"><button type="button" className="primary-button" disabled={busy} onClick={()=>void approve()}>{deploymentApproved.current?"Continue approved deployment":"Approve deployment"}</button></div>}
+      {deploymentApproved.current&&backendJob?.status==="previewed"&&job.status!=="previewed"&&<div className="inline-actions"><button type="button" className="quiet-button" disabled={busy} onClick={()=>void resumeApprovedDeployment()}>Resume approved deployment</button></div>}
+      {error&&deploymentApproved.current&&<div className="inline-actions"><button type="button" className="quiet-button" disabled={busy} onClick={()=>void resumeApprovedDeployment()}>Retry deployment step</button></div>}
       {job.status==="acquiring"&&<div className="inline-actions"><button type="button" className="quiet-button danger" disabled={busy||job.cancel_requested} onClick={()=>void cancel()}>Cancel download</button></div>}
       {job.status==="completed"&&backendJob?.status==="completed"&&backendProbe&&<div className="policy-note">Model files are verified and the recommended backend is installed and probed. Automatic memory fitting, runtime configuration, model launch, and a real inference check are the remaining deployment steps; Evo has not claimed the model is ready yet.</div>}
       <details className="workflow-details"><summary>Technical details</summary><p>Destination: <code>{job.destination}</code></p><p>Manifest SHA-256: <code>{job.manifest_sha256}</code></p><div className="process-table"><div className="process-row process-header"><span>Artifact</span><span>Size</span><span>SHA-256</span></div>{job.manifest.artifacts.map(item=><div className="process-row" key={item.path}><strong>{item.path}</strong><span>{bytesLabel(item.size_bytes)}</span><code>{item.sha256.slice(0,16)}…</code></div>)}</div></details>
