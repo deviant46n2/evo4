@@ -1036,3 +1036,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .model-advanced-tabs button{padding:8px 11px;border:1px solid #344558;border-radius:7px;background:#182330;color:#aebdcd;font-size:11px;cursor:pointer}
 .model-advanced-tabs button.active{border-color:#658c76;background:#20342b;color:#dcebe1}
 @media(max-width:560px){.model-advanced-workspaces>summary{align-items:flex-start;flex-wrap:wrap}.model-advanced-workspaces>summary span{width:100%;margin-left:0}}
+
+.model-library-recommendation{display:grid;gap:6px;margin:12px 0 16px;padding:13px;border:1px solid #3c5b4b;border-radius:9px;background:#17271f}
+.model-library-recommendation>strong{font-size:15px;color:#e0eee4}
+.model-library-recommendation>small{font-size:10px;line-height:1.5;color:#9eb5a5}
