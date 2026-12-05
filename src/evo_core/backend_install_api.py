@@ -331,6 +331,7 @@ def initialize_backend_install_store(connection, lock):
             ("total_bytes", "INTEGER NOT NULL DEFAULT 0"),
             ("current_stage", "TEXT NOT NULL DEFAULT 'previewed'"),
             ("cancel_requested", "INTEGER NOT NULL DEFAULT 0"),
+            ("promotion_marker_sha256", "TEXT"),
         ):
             if name not in columns:
                 connection.execute("ALTER TABLE backend_install_jobs ADD COLUMN " + name + " " + definition)
@@ -340,6 +341,45 @@ def initialize_backend_install_store(connection, lock):
                error=COALESCE(error,'Process stopped during backend installation')
                WHERE status='installing'""", (_now(),)
         )
+        interrupted = connection.execute(
+            """SELECT id,manifest_json,manifest_sha256,result_json,
+                      promotion_marker_sha256,total_bytes
+               FROM backend_install_jobs WHERE status='interrupted'"""
+        ).fetchall()
+        for row in interrupted:
+            marker_sha = row["promotion_marker_sha256"]
+            if not marker_sha or not row["result_json"]:
+                continue
+            try:
+                manifest = json.loads(row["manifest_json"])
+                destination = Path(manifest["destination"])
+                verified = _verify_promoted_installation(
+                    destination, row["manifest_sha256"], marker_sha,
+                )
+            except (KeyError, TypeError, ValueError, OSError):
+                verified = None
+            if verified is not None:
+                result = json.loads(row["result_json"])
+                result.update(verified)
+                connection.execute(
+                    """UPDATE backend_install_jobs SET status='completed',updated_at=?,
+                       current_stage='completed',progress_bytes=total_bytes,
+                       result_json=?,error=NULL,cancel_requested=0 WHERE id=?""",
+                    (_now(),json.dumps(result,sort_keys=True),row["id"]),
+                )
+            else:
+                try:
+                    destination = Path(json.loads(row["manifest_json"])["destination"])
+                    promoted = destination.exists()
+                except (KeyError, TypeError, ValueError, OSError):
+                    promoted = False
+                if promoted:
+                    connection.execute(
+                        """UPDATE backend_install_jobs SET error=COALESCE(error,?)
+                           WHERE id=?""",
+                        ("Promoted backend failed crash-recovery integrity verification; inspect manually.",
+                         row["id"]),
+                    )
         connection.commit()
 
 
