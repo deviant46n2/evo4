@@ -108,13 +108,16 @@ def build_auto_runtime_profile(
                 or not isinstance(expert_used_count, int) or not 1 <= expert_used_count <= expert_count
                 or not isinstance(gguf_info.get("expert_tensor_payload_bytes"), int)):
             return {"status": "blocked", "reason": "The model's expert topology or tensor sizes are incomplete", "limitations": limitations}
-        for key in ("qwen4_architecture", "moe_graph_support", "ple_support", "cpu_moe_flag", "moe_cache"):
+        for key in (
+            "qwen4_architecture", "moe_graph_support", "ple_support",
+            "cpu_moe_flag", "lazy_mode_flag", "moe_cache_flag",
+        ):
             if not _static_found(static, key):
                 return {"status": "blocked", "reason": f"The installed backend has no static evidence for {key.replace('_', ' ')}", "limitations": limitations}
         for key in ("expert_offload", "lazy_mode", "moe_cache"):
             if not _capability(capabilities, key):
                 return {"status": "blocked", "reason": f"The backend does not expose the required {key.replace('_', ' ')} control", "limitations": limitations}
-        cache_matches = static.get("moe_cache", {}).get("matches", [])
+        cache_matches = static.get("moe_cache_flag", {}).get("matches", [])
         cache_unit_verified = any(
             isinstance(item, dict) and item.get("token") == "LLAMA_ARG_MOE_CACHE_MIB"
             for item in cache_matches
