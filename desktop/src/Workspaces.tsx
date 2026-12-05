@@ -2168,6 +2168,7 @@ function ModelAcquisitionPanel() {
       <p>{job.manifest.repository} · {job.manifest.revision} · {job.manifest.quantization}</p>
       <p>{job.manifest.artifact_count} artifacts · {bytesLabel(job.manifest.total_size_bytes)} · destination {job.destination}</p>
       <p>Manifest SHA-256: <code>{job.manifest_sha256}</code></p>
+      {job.error&&<div className="workspace-error" role="alert">{job.error}</div>}
       <div className="process-table"><div className="process-row process-header"><span>Artifact</span><span>Size</span><span>SHA-256</span></div>
         {job.manifest.artifacts.map(a=><div className="process-row" key={a.path}><strong>{a.path}</strong><span>{bytesLabel(a.size_bytes)}</span><code>{a.sha256.slice(0,16)}…</code></div>)}
       </div>
