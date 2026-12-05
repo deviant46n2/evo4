@@ -46,6 +46,26 @@ def _set_flag(arguments, flag, enabled):
     return output
 
 
+def _apply_candidate_overrides(arguments, overrides):
+    """Apply a bounded set of independent candidate dimensions to an argv list."""
+    output = list(arguments)
+    if "context_size" in overrides:
+        output = _replace_option(output, ("--ctx-size", "-c"), "--ctx-size", overrides["context_size"])
+    if "kv_cache_k" in overrides:
+        output = _replace_option(output, ("--cache-type-k",), "--cache-type-k", overrides["kv_cache_k"])
+    if "kv_cache_v" in overrides:
+        output = _replace_option(output, ("--cache-type-v",), "--cache-type-v", overrides["kv_cache_v"])
+    if "kv_cache_placement" in overrides:
+        output = _set_flag(output, "--no-kv-offload", overrides["kv_cache_placement"] == "host")
+    if "batch_size" in overrides:
+        output = _replace_option(output, ("--batch-size", "-b"), "--batch-size", overrides["batch_size"])
+    if "ubatch_size" in overrides:
+        output = _replace_option(output, ("--ubatch-size",), "--ubatch-size", overrides["ubatch_size"])
+    if "gpu_layers" in overrides:
+        output = _replace_option(output, ("--n-gpu-layers", "-ngl"), "--n-gpu-layers", overrides["gpu_layers"])
+    return output
+
+
 def _profile_arguments(profile):
     value = profile.get("allowed_arguments")
     if value is None:
@@ -86,12 +106,13 @@ def _candidate(profile, sample, name, kind, overrides, arguments, assumptions):
         "assumptions": assumptions,
         "approval_required_before_save_or_execution": True,
         "execution_performed": False,
+        "overrides": dict(overrides),
     }
 
 
 def build_configuration_candidates(profile, hardware_sample=None, *, trained_context_length=None,
-                                   max_candidates=8):
-    """Return a small one-factor-at-a-time candidate set for a saved llama.cpp profile."""
+                                   max_candidates=12):
+    """Return bounded one-factor and pairwise candidates for a saved llama.cpp profile."""
     profile = dict(profile or {})
     if profile.get("runtime") != "llama.cpp":
         return {
@@ -206,11 +227,39 @@ def build_configuration_candidates(profile, hardware_sample=None, *, trained_con
             {"gpu_layers": str(lower_layers)}, argv,
             ["Reduces GPU layer offload; model-specific layer placement and throughput require measurement."])
 
+    # Preserve the full one-factor set first, then add a fixed, deterministic
+    # pairwise set. No higher-order Cartesian sweep is attempted.
+    by_name = {item["name"]: item for item in candidates}
+    combinations = (
+        ("context-4096", "kv-q8_0"),
+        ("context-4096", "kv-placement-host"),
+        ("batch-256", "gpu-layers-15"),
+        ("kv-q8_0", "gpu-layers-15"),
+    )
+    for left_name, right_name in combinations:
+        if len(candidates) >= max_candidates:
+            break
+        left, right = by_name.get(left_name), by_name.get(right_name)
+        if left is None or right is None or left["kind"] == right["kind"]:
+            continue
+        overrides = dict(left["overrides"])
+        if set(overrides).intersection(right["overrides"]):
+            continue
+        overrides.update(right["overrides"])
+        name = left_name + "+" + right_name
+        argv = _apply_candidate_overrides(arguments, overrides)
+        add(
+            name, "combined", overrides, argv,
+            list(left["assumptions"]) + list(right["assumptions"]) + [
+                "This pairwise hypothesis changes two independent settings; it is not evidence of optimality."
+            ],
+        )
+
     baseline = estimate_runtime(profile, hardware_sample or {})
     return {
         "schema_version": 1,
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "mode": "read_only_one_factor_at_a_time_candidates",
+        "mode": "read_only_bounded_one_factor_and_pairwise_candidates",
         "profile_id": profile.get("id"),
         "baseline": baseline,
         "candidates": candidates,
@@ -222,7 +271,7 @@ def build_configuration_candidates(profile, hardware_sample=None, *, trained_con
             "candidate_values_are_estimates_not_guarantees": True,
         },
         "limitations": [
-            "Candidates vary one known setting at a time; combinations and expert-offload controls are not generated.",
+            "Candidates include a small fixed set of pairwise combinations; higher-order interactions and expert-offload controls are not generated.",
             "The resource estimate covers configured resident estimates and KV projection, not every backend buffer or allocator overhead.",
             "Every saved candidate and runtime launch requires separate user action and managed-runtime approval.",
         ],
