@@ -35,6 +35,7 @@ function DemoDataBanner() {
   const [status,setStatus]=useState<DemoStatus|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const [expanded,setExpanded]=useState(false);
   const refresh=useCallback(async()=>{try{setStatus(await api<DemoStatus>("/demo/status"));setError("");}catch(e){setError(e instanceof Error?e.message:String(e));}},[]);
   useEffect(()=>{void refresh();},[refresh]);
   async function change(seed:boolean) {
@@ -43,16 +44,22 @@ function DemoDataBanner() {
     catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setBusy(false);}
   }
-  return <section className="demo-data-banner">
-    <div><div className="demo-data-title"><span className="demo-tag">SAMPLE DATA</span><strong>Explore populated workspaces</strong></div>
+  return <section className={"demo-data-banner "+(expanded?"expanded":"")}>
+    <button type="button" className="demo-data-toggle" aria-expanded={expanded} onClick={()=>setExpanded(value=>!value)}>
+      <span className="demo-tag">SAMPLE DATA</span>
+      <strong>{status?.active?"Sample data loaded":"Explore sample data"}</strong>
+      <small>{status?.active?"Illustrative records are present":"Optional · does not represent real activity"}</small>
+      <span className="demo-data-chevron" aria-hidden="true">{expanded?"−":"＋"}</span>
+    </button>
+    {expanded&&<div className="demo-data-details">
       <p>Clearly labeled illustrative memories, agent activity, experiment results, and historical telemetry. These are not real measurements or completed work.</p>
       {status&&status.active&&<small>{status.memories} memories · {status.candidates} candidates · {status.agent_runs} agent runs · {status.experiments} experiments</small>}
       {error&&<small className="workspace-error">{error}</small>}
-    </div>
-    <div className="inline-actions">
-      <button className="quiet-button" disabled={busy||!!status?.active} onClick={()=>void change(true)}>{busy?"Working…":"Load sample data"}</button>
-      {status?.active&&<button className="quiet-button danger" disabled={busy} onClick={()=>{if(window.confirm("Remove only Evo sample records? Your real data will not be touched."))void change(false);}}>Remove samples</button>}
-    </div>
+      <div className="inline-actions">
+        <button className="quiet-button" disabled={busy||!!status?.active} onClick={()=>void change(true)}>{busy?"Working…":"Load sample data"}</button>
+        {status?.active&&<button className="quiet-button danger" disabled={busy} onClick={()=>{if(window.confirm("Remove only Evo sample records? Your real data will not be touched."))void change(false);}}>Remove samples</button>}
+      </div>
+    </div>}
   </section>;
 }
 
