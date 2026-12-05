@@ -2189,6 +2189,7 @@ function ModelAcquisitionPanel() {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
+  const [capabilityEvidence,setCapabilityEvidence]=useState<Record<string,{status:string;version_text:string;capabilities:Record<string,boolean>;dependency_status:string;limitations:string[]}>>({});
   const refresh=useCallback(async()=>{
     setBusy(true);setError("");setNotice("");
     try { setReport(await api<ModelDiscoveryReport>("/hardware/model-discovery?destination="+encodeURIComponent(destination))); }
@@ -2355,6 +2356,19 @@ function BackendInstallPanel() {
     }catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setBusy(false);}
   }
+  async function probeBackend(item:InstalledBackend){
+    if(!window.confirm("Approve executing this exact integrity-verified backend installation with --version and --help?\\n\\n"+item.manifest.repository+" @ "+item.manifest.tag+"\\n"+(item.result?.executable_path||"Executable path unavailable")+"\\n\\nEvo will record the observed flags and whether the dynamic loader resolves dependencies for these invocations. This is not a model compatibility test."))return;
+    setBusy(true);setError("");setNotice("");
+    try{
+      const result=await api<{status:string;version_text:string;capabilities:Record<string,boolean>;dependency_status:string;limitations:string[]}>(
+        "/hardware/backend-installations/"+encodeURIComponent(item.id)+"/capability-probe",
+        json({approved:true})
+      );
+      setCapabilityEvidence(current=>({...current,[item.id]:result}));
+      setNotice("Backend capability probe recorded. This does not prove Qwen4 compatibility or CUDA execution.");
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
   return <section className="workspace-panel">
     <div className="panel-toolbar"><div><h2>Backend discovery and installation</h2><p>Curated llama.cpp releases can be installed side-by-side. Evo never overwrites an existing backend or activates an installation automatically.</p></div><span className="workspace-count">VERSIONED INSTALLS</span></div>
     <div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Working…":"Refresh release catalog"}</button></div>
@@ -2364,7 +2378,7 @@ function BackendInstallPanel() {
       <div className="panel-toolbar"><div><h3>Installed Evo-managed backends</h3><p>Verified side-by-side installations. Listing a backend does not execute or activate it.</p></div><span className="workspace-count">{installed.length} installed</span></div>
       {installed.length?<div className="process-table">
         <div className="process-row process-header"><span>Release</span><span>Integrity</span><span>Executable</span></div>
-        {installed.map(item=><div className="process-row" key={item.id}><strong>{item.manifest.repository} · {item.manifest.tag}</strong><span>{item.manifest.integrity_mode}</span><code>{item.result?.executable_path||"Path unavailable"}</code></div>)}
+        {installed.map(item=><div className="process-row" key={item.id}><strong>{item.manifest.repository} · {item.manifest.tag}<small>{item.result?.executable_path||"Path unavailable"}</small><button className="quiet-button" disabled={busy||!item.result?.executable_path} onClick={()=>void probeBackend(item)}>Approve capability probe</button></strong><span>{item.manifest.integrity_mode}</span><div>{capabilityEvidence[item.id]?<><strong>Probe: {capabilityEvidence[item.id].status} · dependencies: {capabilityEvidence[item.id].dependency_status}</strong><small>{Object.entries(capabilityEvidence[item.id].capabilities).filter(([,supported])=>supported).map(([flag])=>flag.replaceAll("_"," ")).join(" · ")||"No known flags observed"}</small></>:<span>Not probed</span>}</div></div>)}
       </div>:<div className="empty-state">No completed Evo-managed backend installations are recorded.</div>}
     </section>
     {catalog&&<div className="runtime-details">
