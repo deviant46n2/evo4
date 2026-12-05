@@ -135,6 +135,34 @@ class ArtifactAcquisitionTests(unittest.TestCase):
             self.assertFalse((Path(root) / ".evo-staging" / manifest["manifest_sha256"]).exists())
             self.assertEqual(len(calls), 2)
 
+    def test_resumes_partial_artifact_with_validated_content_range(self):
+        report, files = _report()
+        manifest = build_acquisition_manifest(report)
+        first_name, first_data = files[0]
+        calls = []
+
+        def open_url(request):
+            calls.append(request.headers.get("Range"))
+            self.assertEqual(request.headers.get("Range"), "bytes=5-")
+            response = _Response(first_data[5:])
+            response.status = 206
+            response.headers = {"Content-Range": f"bytes 5-{len(first_data) - 1}/{len(first_data)}"}
+            return response
+
+        with tempfile.TemporaryDirectory() as root:
+            staging = Path(root) / ".evo-staging" / manifest["manifest_sha256"]
+            partial = staging / (first_name + ".part")
+            partial.parent.mkdir(parents=True)
+            partial.write_bytes(first_data[:5])
+            result = acquire_artifact_manifest(
+                manifest, root, approved=True,
+                approved_manifest_sha256=manifest["manifest_sha256"],
+                approved_destination=root, open_url=open_url,
+            )
+            final = Path(result["destination"])
+            self.assertEqual((final / first_name).read_bytes(), first_data)
+            self.assertEqual(calls, ["bytes=5-"])
+
     def test_existing_revision_is_never_overwritten(self):
         report, _ = _report()
         manifest = build_acquisition_manifest(report)
