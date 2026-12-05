@@ -2277,6 +2277,7 @@ function ModelAcquisitionPanel() {
               window.localStorage.removeItem(pendingDeploymentStorageKey);
               setNotice("Your approved model deployment completed before the last page closed. The model is active in Evo chat.");
             } else {
+              deploymentApproved.current=false;
               setError("Evo recorded the deployment as active, but its active-model record does not match this approval. Review deployment evidence before retrying.");
             }
             return;
@@ -2330,6 +2331,7 @@ function ModelAcquisitionPanel() {
             window.localStorage.removeItem(pendingDeploymentStorageKey);
             setNotice("Model is running, passed its inference check, and is now active for Evo chat.");
           } else {
+            deploymentApproved.current=false;
             setError("Evo completed the launch record, but the active-model identity did not match. Review deployment evidence.");
           }
         } else if(state.status==="failed"&&/interrupted before its activation evidence/i.test(state.error||"")){
