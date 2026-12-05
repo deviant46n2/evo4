@@ -1,0 +1,118 @@
+"""API contracts for the durable, approval-gated model acquisition workflow."""
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+try:
+    from evo_core.api import create_app
+    FASTAPI_AVAILABLE = True
+except ImportError:
+    FASTAPI_AVAILABLE = False
+
+
+def _manifest():
+    return {
+        "schema_version": 1,
+        "repository": "ggml-org/Qwen4-35B-A3B-GGUF",
+        "revision": "a" * 40,
+        "quantization": "Q4_K_M",
+        "created_at": "2026-12-04T00:00:00+00:00",
+        "artifact_count": 1,
+        "total_size_bytes": 4,
+        "completeness": "single_artifact_verified",
+        "artifacts": [{
+            "path": "Qwen4-Q4_K_M.gguf",
+            "size_bytes": 4,
+            "sha256": hashlib.sha256(b"data").hexdigest(),
+            "url": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/" + "a" * 40 + "/Qwen4-Q4_K_M.gguf?download=true",
+            "source": "huggingface_hub_lfs_metadata",
+        }],
+        "authorization_required": True,
+        "activation_performed": False,
+        "manifest_sha256": "",
+    }
+
+
+@unittest.skipUnless(FASTAPI_AVAILABLE, "FastAPI desktop dependencies are not installed")
+class ModelAcquisitionApiTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        root = Path(self.temp.name)
+        config = root / "config.toml"
+        config.write_text(
+            f'[server]\\nbase_url="http://127.0.0.1:18997/v1"\\nmodel="test-model"\\n'
+            f'[experiment]\\ndatabase="{root / "evo.sqlite3"}"\\n',
+            encoding="utf-8",
+        )
+        self.app = create_app(config)
+
+    def tearDown(self):
+        self.app.state.assistant.close()
+        self.app.state.lab_db.close()
+        self.app.state.store.db.close()
+        self.temp.cleanup()
+
+    def _route(self, path, method):
+        return next(
+            route.endpoint for route in self.app.routes
+            if getattr(route, "path", None) == path
+            and method in (getattr(route, "methods", None) or set())
+        )
+
+    def test_preview_persists_manifest_without_acquiring(self):
+        manifest = _manifest()
+        from evo_experiments.artifact_acquisition import manifest_digest
+        manifest["manifest_sha256"] = manifest_digest(manifest)
+        destination = str(Path(self.temp.name) / "not-created")
+        with (
+            patch("evo_core.api.sample_nvidia_smi", return_value={}),
+            patch("evo_core.api.build_discovery_report", return_value={"discovery": "fixture"}),
+            patch("evo_core.api.build_acquisition_manifest", return_value=manifest),
+        ):
+            result = self._route("/api/v1/hardware/model-acquisitions/preview", "POST")(
+                type("Request", (), {"destination": destination, "quantization": "Q4_K_M"})()
+            )
+        self.assertEqual(result["status"], "previewed")
+        self.assertEqual(result["manifest_sha256"], manifest["manifest_sha256"])
+        self.assertEqual(result["manifest"], manifest)
+        self.assertFalse(Path(destination).exists())
+
+    def test_status_endpoint_returns_durable_preview(self):
+        from evo_experiments.acquisition_workflow import create_acquisition_preview
+        manifest = _manifest()
+        from evo_experiments.artifact_acquisition import manifest_digest
+        manifest["manifest_sha256"] = manifest_digest(manifest)
+        job = create_acquisition_preview(
+            self.app.state.store.db, self.app.state.store.lock,
+            manifest, str(Path(self.temp.name) / "models"),
+        )
+        result = self._route("/api/v1/hardware/model-acquisitions/{job_id}", "GET")(job["id"])
+        self.assertEqual(result["id"], job["id"])
+        self.assertEqual(result["status"], "previewed")
+
+    def test_approval_endpoint_binds_user_confirmation_to_stored_digest_and_destination(self):
+        job = {
+            "id": "job-1", "manifest_sha256": "a" * 64,
+            "destination": str(Path(self.temp.name) / "models"),
+        }
+        request = type("Request", (), {
+            "approved": True, "manifest_sha256": job["manifest_sha256"],
+            "destination": job["destination"],
+        })()
+        expected = {"status": "completed"}
+        with patch("evo_core.api.approve_and_run_acquisition", return_value=expected) as approve:
+            result = self._route(
+                "/api/v1/hardware/model-acquisitions/{job_id}/approve", "POST"
+            )(job["id"], request)
+        self.assertIs(result, expected)
+        approve.assert_called_once_with(
+            self.app.state.store.db, self.app.state.store.lock, job["id"],
+            approved=True, manifest_sha256=job["manifest_sha256"],
+            destination=job["destination"],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
