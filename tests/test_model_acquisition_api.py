@@ -1,5 +1,6 @@
 """API contracts for the durable, approval-gated model acquisition workflow."""
 import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -90,6 +91,33 @@ class ModelAcquisitionApiTests(unittest.TestCase):
         result = self._route("/api/v1/hardware/model-acquisitions/{job_id}", "GET")(job["id"])
         self.assertEqual(result["id"], job["id"])
         self.assertEqual(result["status"], "previewed")
+
+    def test_completed_acquisitions_are_listed_with_verified_artifact_paths(self):
+        from evo_experiments.acquisition_workflow import create_acquisition_preview
+        from evo_experiments.artifact_acquisition import manifest_digest
+        manifest = _manifest()
+        manifest["manifest_sha256"] = manifest_digest(manifest)
+        destination = str(Path(self.temp.name) / "models")
+        job = create_acquisition_preview(
+            self.app.state.store.db, self.app.state.store.lock, manifest, destination,
+        )
+        result = {
+            "destination": destination + "/ggml-org--Qwen4-35B-A3B-GGUF/" + manifest["revision"],
+            "artifacts": [{
+                "path": "Qwen4-Q4_K_M.gguf", "size_bytes": 4,
+                "sha256": manifest["artifacts"][0]["sha256"], "status": "verified",
+            }],
+        }
+        with self.app.state.store.lock:
+            self.app.state.store.db.execute(
+                """UPDATE model_acquisition_jobs SET status='completed',result_json=?
+                   WHERE id=?""", (json.dumps(result), job["id"]),
+            )
+            self.app.state.store.db.commit()
+        listed = self._route("/api/v1/hardware/model-acquisitions", "GET")()
+        self.assertEqual(len(listed["items"]), 1)
+        self.assertEqual(listed["items"][0]["id"], job["id"])
+        self.assertEqual(listed["items"][0]["result"]["artifacts"][0]["path"], "Qwen4-Q4_K_M.gguf")
 
     def test_approval_endpoint_claims_exact_preview_and_queues_background_acquisition(self):
         from evo_experiments.acquisition_workflow import create_acquisition_preview
