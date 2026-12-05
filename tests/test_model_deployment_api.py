@@ -182,6 +182,12 @@ class ModelDeploymentRouterTests(unittest.TestCase):
              patch("evo_core.model_deployment_api.compute_placement_estimates", return_value={
                  "estimated_vram_mib": 8000, "estimated_ram_mib": 5000,
              }), \
+             patch("evo_core.model_deployment_api.sample_runtime_resources", return_value={
+                 "execution_gpu_attribution_status": "attributed",
+                 "execution_gpu_process_count": 1,
+                 "execution_gpu_memory_used_mib": 7800,
+                 "sampled_at": now.isoformat(),
+             }), \
              patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider):
             result = endpoint(
                 proposal_id,
@@ -196,6 +202,118 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(active["model_id"], "verified-model-id")
         self.assertEqual(json.loads(active["smoke_test_json"])["status"], "passed")
+
+
+    def test_launch_rejects_a_proposal_already_claimed_by_another_request(self):
+        launch = self._endpoint("/api/v1/hardware/model-deployments/{proposal_id}/launch")
+        now = datetime.now(timezone.utc)
+        proposal_id = "already-claimed"
+        fingerprint = "e" * 64
+        self.db.execute(
+            """INSERT INTO model_deployment_proposals
+               (id,fingerprint,payload_json,status,created_at,expires_at)
+               VALUES(?,?,?,?,?,?)""",
+            (proposal_id, fingerprint, json.dumps({}), "launching",
+             now.isoformat(), (now + timedelta(minutes=4)).isoformat()),
+        )
+        self.db.commit()
+
+        with self.assertRaises(HTTPException) as error:
+            launch(
+                proposal_id,
+                ModelDeploymentLaunchRequest(approved=True, fingerprint=fingerprint),
+            )
+
+        self.assertEqual(error.exception.status_code, 409)
+        row = self.db.execute(
+            "SELECT status FROM model_deployment_proposals WHERE id=?",
+            (proposal_id,),
+        ).fetchone()
+        self.assertEqual(row["status"], "launching")
+
+
+    def test_gpu_attribution_failure_prevents_chat_activation(self):
+        launch = self._endpoint("/api/v1/hardware/model-deployments/{proposal_id}/launch")
+        now = datetime.now(timezone.utc)
+        profile = {
+            "name": "Evo auto test", "model": "owner/model · Q4_K_M",
+            "model_file": "/tmp/models/model.gguf",
+            "executable_path": "/tmp/backends/llama-server",
+            "allowed_arguments": ["--model", "/tmp/models/model.gguf", "--host", "127.0.0.1",
+                                  "--port", "18999", "--n-gpu-layers", "8"],
+            "readiness_probe_port": 18999, "estimated_cpu_cores": 4,
+            "notes": "verified source and fit",
+        }
+        payload = {
+            "model_job_id": "model-job", "model_manifest_sha256": "a" * 64,
+            "backend_job_id": "backend-job", "backend_manifest_sha256": "b" * 64,
+            "backend_executable_sha256": "c" * 64,
+            "model_file": "/tmp/models/model.gguf", "profile": profile,
+            "gguf_info": {"architecture": "llama"},
+        }
+        fingerprint = "d" * 64
+        proposal_id = "proposal-1"
+        self.db.execute(
+            """INSERT INTO model_deployment_proposals
+               (id,fingerprint,payload_json,status,created_at,expires_at)
+               VALUES(?,?,?,?,?,?)""",
+            (proposal_id, fingerprint, json.dumps(payload), "previewed",
+             now.isoformat(), (now + timedelta(minutes=4)).isoformat()),
+        )
+        self.db.commit()
+        fake_jobs = {
+            "model_row": {"manifest_sha256": "a" * 64},
+            "backend_row": {"manifest_sha256": "b" * 64},
+            "model_file": "/tmp/models/model.gguf",
+            "executable_path": "/tmp/backends/llama-server",
+            "executable_sha256": "c" * 64,
+        }
+        fresh_fit = {"status": "candidate_ready", "profile": {**profile, "notes": "unappended"}}
+        runtime = {"id": "runtime-1", "status": "running", "readiness_status": "ready"}
+        runtime_service = type("RuntimeService", (), {
+            "create": lambda self, **kwargs: runtime,
+            "stop": lambda self, runtime_id: {"id": runtime_id, "status": "stopped"},
+        })()
+        provider = type("Provider", (), {
+            "list_models": lambda self, **kwargs: ["verified-model-id"],
+            "chat": lambda self, *args, **kwargs: {
+                "content": "EVO_READY", "finish_reason": "stop",
+                "elapsed_seconds": 0.5, "ttft_seconds": 0.2,
+                "prompt_tokens": 8, "completion_tokens": 2,
+            },
+        })()
+        # Replace the opaque service captured by the router with a test double.
+        router = build_model_deployment_router(
+            self.acquisition, self.lock, self.db, self.lock, runtime_service
+        )
+        endpoint = next(route.endpoint for route in router.routes
+                        if getattr(route, "path", None) == "/api/v1/hardware/model-deployments/{proposal_id}/launch")
+        with patch("evo_core.model_deployment_api._load_completed_jobs", return_value=fake_jobs), \
+             patch("evo_core.model_deployment_api.sample_nvidia_smi", return_value={}), \
+             patch("evo_core.model_deployment_api.build_auto_runtime_profile", return_value=fresh_fit), \
+             patch("evo_core.model_deployment_api.save_profile", return_value=None), \
+             patch("evo_core.model_deployment_api.compute_placement_estimates", return_value={
+                 "estimated_vram_mib": 8000, "estimated_ram_mib": 5000,
+             }), \
+             patch("evo_core.model_deployment_api.sample_runtime_resources", return_value={
+                 "execution_gpu_attribution_status": "gpu_process_probe_unavailable",
+                 "execution_gpu_process_count": None,
+                 "execution_gpu_memory_used_mib": None,
+                 "sampled_at": now.isoformat(),
+             }), \
+             patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider):
+            result = endpoint(
+                proposal_id,
+                ModelDeploymentLaunchRequest(approved=True, fingerprint=fingerprint),
+            )
+        self.assertEqual(result["status"], "running_not_activated")
+        self.assertFalse(result["active_in_chat"])
+        self.assertTrue(result["runtime_stopped"])
+        self.assertEqual(result["gpu_attribution"]["status"], "gpu_process_probe_unavailable")
+        active = self.db.execute(
+            "SELECT model_id FROM active_model_runtime WHERE singleton_id=1"
+        ).fetchone()
+        self.assertIsNone(active)
 
 
     def test_launch_rejects_a_proposal_already_claimed_by_another_request(self):
