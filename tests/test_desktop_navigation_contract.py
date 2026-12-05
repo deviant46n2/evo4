@@ -1658,5 +1658,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Deployment evidence detail', AGENT_WORKSPACES)
         self.assertIn('JSON.stringify(snapshotDetail,null,2)', AGENT_WORKSPACES)
 
+    def test_backend_install_uses_background_worker_and_durable_status_polling(self):
+        self.assertIn('def build_backend_install_router(connection, lock, executor=None):', BACKEND_INSTALL_API)
+        self.assertIn('executor.submit(', BACKEND_INSTALL_API)
+        self.assertIn('def _install_backend_job(', BACKEND_INSTALL_API)
+        self.assertIn('backend_install_executor = ThreadPoolExecutor', API)
+        self.assertIn('build_backend_install_router(lab_db.connection, lab_db.lock, backend_install_executor)', API)
+        self.assertIn('job.status!=="installing"', AGENT_WORKSPACES)
+        self.assertIn('/hardware/backend-installations/"+encodeURIComponent(job.id)', AGENT_WORKSPACES)
+
 if __name__ == "__main__":
     unittest.main()
