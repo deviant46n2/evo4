@@ -142,12 +142,16 @@ class ArtifactAcquisitionTests(unittest.TestCase):
         calls = []
 
         def open_url(request):
+            name = Path(request.full_url.split("?")[0]).name
+            if name == first_name:
+                calls.append(request.headers.get("Range"))
+                self.assertEqual(request.headers.get("Range"), "bytes=5-")
+                response = _Response(first_data[5:])
+                response.status = 206
+                response.headers = {"Content-Range": f"bytes 5-{len(first_data) - 1}/{len(first_data)}"}
+                return response
             calls.append(request.headers.get("Range"))
-            self.assertEqual(request.headers.get("Range"), "bytes=5-")
-            response = _Response(first_data[5:])
-            response.status = 206
-            response.headers = {"Content-Range": f"bytes 5-{len(first_data) - 1}/{len(first_data)}"}
-            return response
+            return _Response(files[1][1])
 
         with tempfile.TemporaryDirectory() as root:
             staging = Path(root) / ".evo-staging" / manifest["manifest_sha256"]
@@ -161,7 +165,7 @@ class ArtifactAcquisitionTests(unittest.TestCase):
             )
             final = Path(result["destination"])
             self.assertEqual((final / first_name).read_bytes(), first_data)
-            self.assertEqual(calls, ["bytes=5-"])
+            self.assertEqual(calls, ["bytes=5-", None])
 
     def test_existing_revision_is_never_overwritten(self):
         report, _ = _report()
