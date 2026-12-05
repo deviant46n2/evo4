@@ -296,18 +296,19 @@ def build_configuration_candidates(profile, hardware_sample=None, *, trained_con
     # Preserve one-factor candidates first, then add a fixed, deterministic
     # pairwise set. No higher-order Cartesian sweep is attempted.
     by_name = {item["name"]: item for item in candidates}
-    combinations = [
-        ("context-4096", "kv-q8_0"),
-        ("context-4096", "kv-placement-host"),
-        ("batch-256", "gpu-layers-15"),
-        ("kv-q8_0", "gpu-layers-15"),
-    ]
     moe_candidate = next(
         (item["name"] for item in candidates if item["kind"] == "expert_offload"),
         None,
     )
+    combinations = []
     if moe_candidate:
         combinations.append((moe_candidate, "kv-q8_0"))
+    combinations.extend([
+        ("context-4096", "kv-q8_0"),
+        ("context-4096", "kv-placement-host"),
+        ("batch-256", "gpu-layers-15"),
+        ("kv-q8_0", "gpu-layers-15"),
+    ])
     for left_name, right_name in combinations:
         if len(candidates) >= max_candidates:
             break
