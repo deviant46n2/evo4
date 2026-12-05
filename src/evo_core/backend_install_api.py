@@ -308,7 +308,7 @@ def _verify_promoted_installation(destination, manifest_sha256, marker_sha256):
     try:
         with binary.open("rb") as stream:
             header = stream.read(20)
-        if not (len(header) >= 20 and header[:4] == b"\\x7fELF"
+        if not (len(header) >= 20 and header[:4] == b"\x7fELF"
                 and header[4] == 2 and header[5] == 1
                 and int.from_bytes(header[18:20], "little") == 62
                 and os.access(binary, os.X_OK)):
