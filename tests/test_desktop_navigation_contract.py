@@ -1752,7 +1752,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
     def test_model_deployment_approval_covers_model_backend_and_bounded_probe(self):
         self.assertIn('"/hardware/model-acquisitions/preview"', AGENT_WORKSPACES)
         self.assertIn('"/hardware/backend-installations/recommended-preview"', AGENT_WORKSPACES)
-        self.assertIn('Approve deployment', AGENT_WORKSPACES)
+        self.assertIn('Approve the complete model deployment?', AGENT_WORKSPACES)
         self.assertIn('run bounded --version/--help checks', AGENT_WORKSPACES)
         self.assertIn('"/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/approve"', AGENT_WORKSPACES)
         self.assertIn('"/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/capability-probe"', AGENT_WORKSPACES)
