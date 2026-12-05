@@ -1652,5 +1652,11 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("Installed Evo-managed backends", AGENT_WORKSPACES)
         self.assertIn("Listing a backend does not execute or activate it.", AGENT_WORKSPACES)
 
+    def test_deployment_evidence_snapshots_can_be_opened_for_reproduction(self):
+        self.assertIn('/hardware/deployment-profiles/"+encodeURIComponent(id)', AGENT_WORKSPACES)
+        self.assertIn('Inspect evidence', AGENT_WORKSPACES)
+        self.assertIn('Deployment evidence detail', AGENT_WORKSPACES)
+        self.assertIn('JSON.stringify(snapshotDetail,null,2)', AGENT_WORKSPACES)
+
 if __name__ == "__main__":
     unittest.main()
