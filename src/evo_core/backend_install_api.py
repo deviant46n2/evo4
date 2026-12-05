@@ -15,6 +15,7 @@ import shutil
 import sqlite3
 import stat
 import tarfile
+import threading
 import tempfile
 import urllib.parse
 import urllib.request
@@ -36,6 +37,12 @@ ALLOWED_DOWNLOAD_HOSTS = {
     "objects.githubusercontent.com",
 }
 SUPPORTED_SUFFIXES = (".tar.gz", ".tar.xz", ".tgz", ".zip")
+_BACKEND_CANCEL_EVENTS = {}
+_BACKEND_CANCEL_LOCK = threading.RLock()
+
+
+class BackendInstallCancelled(Exception):
+    pass
 
 
 def _now():
