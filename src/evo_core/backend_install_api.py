@@ -350,6 +350,26 @@ def _verify_promoted_installation(destination, manifest_sha256, marker_sha256):
     }
 
 
+def _cleanup_backend_install_stage(manifest, staging_path):
+    """Remove only a recorded Evo staging directory beneath its approved root."""
+    if not isinstance(staging_path, str) or not staging_path:
+        return False
+    try:
+        root = _assert_no_symlink_ancestors(manifest["destination_root"])
+        stage = _assert_no_symlink_ancestors(staging_path)
+        if stage.parent != root or not stage.name.startswith(".backend-install-"):
+            return False
+        if stage.is_symlink():
+            return False
+        if stage.exists():
+            if not stage.is_dir():
+                return False
+            shutil.rmtree(stage)
+        return True
+    except (KeyError, TypeError, ValueError, OSError):
+        return False
+
+
 def initialize_backend_install_store(connection, lock):
     with lock:
         connection.execute(
@@ -367,6 +387,7 @@ def initialize_backend_install_store(connection, lock):
             ("current_stage", "TEXT NOT NULL DEFAULT 'previewed'"),
             ("cancel_requested", "INTEGER NOT NULL DEFAULT 0"),
             ("promotion_marker_sha256", "TEXT"),
+            ("staging_path", "TEXT"),
         ):
             if name not in columns:
                 connection.execute("ALTER TABLE backend_install_jobs ADD COLUMN " + name + " " + definition)
@@ -378,22 +399,25 @@ def initialize_backend_install_store(connection, lock):
         )
         interrupted = connection.execute(
             """SELECT id,manifest_json,manifest_sha256,result_json,
-                      promotion_marker_sha256,total_bytes
+                      promotion_marker_sha256,total_bytes,staging_path
                FROM backend_install_jobs WHERE status='interrupted'"""
         ).fetchall()
         for row in interrupted:
             marker_sha = row["promotion_marker_sha256"]
-            if not marker_sha or not row["result_json"]:
-                continue
+            manifest = None
+            destination = None
+            result = None
+            verified = None
             try:
                 manifest = json.loads(row["manifest_json"])
                 destination = Path(manifest["destination"])
-                result = json.loads(row["result_json"])
-                verified = _verify_promoted_installation(
-                    destination, row["manifest_sha256"], marker_sha,
-                )
-                if not isinstance(result, dict):
-                    verified = None
+                if marker_sha and row["result_json"]:
+                    result = json.loads(row["result_json"])
+                    verified = _verify_promoted_installation(
+                        destination, row["manifest_sha256"], marker_sha,
+                    )
+                    if not isinstance(result, dict):
+                        verified = None
             except (KeyError, TypeError, ValueError, OSError):
                 verified = None
                 result = None
@@ -405,19 +429,44 @@ def initialize_backend_install_store(connection, lock):
                        result_json=?,error=NULL,cancel_requested=0 WHERE id=?""",
                     (_now(),json.dumps(result,sort_keys=True),row["id"]),
                 )
-            else:
-                try:
-                    destination = Path(json.loads(row["manifest_json"])["destination"])
-                    promoted = destination.exists()
-                except (KeyError, TypeError, ValueError, OSError):
-                    promoted = False
-                if promoted:
+            elif destination is not None and destination.exists():
+                connection.execute(
+                    """UPDATE backend_install_jobs SET error=COALESCE(error,?)
+                       WHERE id=?""",
+                    ("Promoted backend failed crash-recovery integrity verification; inspect manually.",
+                     row["id"]),
+                )
+            # A pre-promotion crash has no final destination; a verified
+            # post-promotion crash has a durable installation. In either case
+            # the temporary archive/extraction tree is no longer needed.
+            if manifest is not None and destination is not None and (
+                verified is not None or not destination.exists()
+            ):
+                if _cleanup_backend_install_stage(manifest, row["staging_path"]):
                     connection.execute(
-                        """UPDATE backend_install_jobs SET error=COALESCE(error,?)
-                           WHERE id=?""",
-                        ("Promoted backend failed crash-recovery integrity verification; inspect manually.",
-                         row["id"]),
+                        "UPDATE backend_install_jobs SET staging_path=NULL WHERE id=?",
+                        (row["id"],),
                     )
+
+        # A crash can occur after the terminal SQLite update but before the
+        # worker's finally block removes its temporary directory.
+        terminal = connection.execute(
+            """SELECT id,manifest_json,status,staging_path
+               FROM backend_install_jobs
+               WHERE staging_path IS NOT NULL AND status IN ('completed','cancelled','failed')"""
+        ).fetchall()
+        for row in terminal:
+            try:
+                manifest = json.loads(row["manifest_json"])
+                destination = Path(manifest["destination"])
+                safe_to_clean = row["status"] in {"completed", "cancelled"} or not destination.exists()
+                if safe_to_clean and _cleanup_backend_install_stage(manifest, row["staging_path"]):
+                    connection.execute(
+                        "UPDATE backend_install_jobs SET staging_path=NULL WHERE id=?",
+                        (row["id"],),
+                    )
+            except (KeyError, TypeError, ValueError, OSError):
+                continue
         connection.commit()
 
 
