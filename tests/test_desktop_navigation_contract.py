@@ -9,6 +9,8 @@ PROJECTS = (ROOT / "desktop" / "src" / "ProjectsWorkspace.tsx").read_text(encodi
 CONFIGURATIONS = (ROOT / "desktop" / "src" / "ConfigurationsWorkspace.tsx").read_text(encoding="utf-8")
 WORKSPACES = (ROOT / "desktop" / "src" / "WorkspaceRegistryWorkspace.tsx").read_text(encoding="utf-8")
 AGENT_WORKSPACES = (ROOT / "desktop" / "src" / "Workspaces.tsx").read_text(encoding="utf-8")
+BACKEND_INSTALL_API = (ROOT / "src" / "evo_core" / "backend_install_api.py").read_text(encoding="utf-8")
+MANAGED_RUNTIME_API = (ROOT / "src" / "evo_core" / "managed_runtime_api.py").read_text(encoding="utf-8")
 STORE = (ROOT / "src" / "evo_core" / "store.py").read_text(encoding="utf-8")
 CSS = (ROOT / "desktop" / "src" / "style.css").read_text(encoding="utf-8")
 
@@ -1634,6 +1636,82 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('"fit_assessment":fit_assessment', (ROOT / "src" / "evo_experiments" / "intelligence.py").read_text(encoding="utf-8"))
         self.assertIn("No runtime is started or changed.", AGENT_WORKSPACES)
 
+
+    def test_qwen4_deployment_planner_is_exposed_as_read_only_evidence(self):
+        self.assertIn('function DeploymentPlanPanel()', AGENT_WORKSPACES)
+        self.assertIn('/hardware/model-deployment-plan?quantization=', AGENT_WORKSPACES)
+        self.assertIn('plan.fit_assessment.reason', AGENT_WORKSPACES)
+        self.assertIn('plan.required_evidence_before_execution', AGENT_WORKSPACES)
+        self.assertIn('plan.unknowns', AGENT_WORKSPACES)
+        self.assertIn('<DeploymentPlanPanel/>', AGENT_WORKSPACES)
+        self.assertIn('READ ONLY', AGENT_WORKSPACES)
+
+    def test_backend_installations_are_listed_as_verified_managed_inventory(self):
+        self.assertIn('@router.get("/api/v1/hardware/backend-installations")', BACKEND_INSTALL_API)
+        self.assertIn("WHERE status='completed' ORDER BY updated_at DESC LIMIT 100", BACKEND_INSTALL_API)
+        self.assertIn('api<{items:InstalledBackend[]}>("/hardware/backend-installations")', AGENT_WORKSPACES)
+        self.assertIn("Installed Evo-managed backends", AGENT_WORKSPACES)
+        self.assertIn("Listing a backend does not execute or activate it.", AGENT_WORKSPACES)
+
+    def test_deployment_evidence_snapshots_can_be_opened_for_reproduction(self):
+        self.assertIn('/hardware/deployment-profiles/"+encodeURIComponent(id)', AGENT_WORKSPACES)
+        self.assertIn('Inspect evidence', AGENT_WORKSPACES)
+        self.assertIn('Deployment evidence detail', AGENT_WORKSPACES)
+        self.assertIn('JSON.stringify(snapshotDetail,null,2)', AGENT_WORKSPACES)
+
+    def test_backend_install_uses_background_worker_and_durable_status_polling(self):
+        self.assertIn('def build_backend_install_router(connection, lock, executor=None):', BACKEND_INSTALL_API)
+        self.assertIn('executor.submit(', BACKEND_INSTALL_API)
+        self.assertIn('def _install_backend_job(', BACKEND_INSTALL_API)
+        self.assertIn('backend_install_executor = ThreadPoolExecutor', API)
+        self.assertIn('build_backend_install_router(lab_db.connection, lab_db.lock, backend_install_executor)', API)
+        self.assertIn('job.status!=="installing"', AGENT_WORKSPACES)
+        self.assertIn('/hardware/backend-installations/"+encodeURIComponent(job.id)', AGENT_WORKSPACES)
+        self.assertIn('def backend_install_cancel(job_id: str):', BACKEND_INSTALL_API)
+        self.assertIn('progress_bytes', BACKEND_INSTALL_API)
+        self.assertIn('promotion_marker_sha256', BACKEND_INSTALL_API)
+        self.assertIn('Request cancellation', AGENT_WORKSPACES)
+        self.assertIn('job.current_stage', AGENT_WORKSPACES)
+        self.assertIn('<progress', AGENT_WORKSPACES)
+        self.assertIn('_verify_promoted_installation', BACKEND_INSTALL_API)
+
+    def test_ready_managed_runtime_exposes_exact_model_api_identity_discovery(self):
+        self.assertIn('def _discover_model_api_ids(port):', MANAGED_RUNTIME_API)
+        self.assertIn('http://127.0.0.1:', MANAGED_RUNTIME_API)
+        self.assertIn('def managed_runtime_models(runtime_id: str, profile_id: str):', MANAGED_RUNTIME_API)
+        self.assertIn('provider_identity_guessed', MANAGED_RUNTIME_API)
+        self.assertIn('Discover model API IDs', AGENT_WORKSPACES)
+        self.assertIn('Model IDs reported by this local runtime', AGENT_WORKSPACES)
+        self.assertIn('These identifiers were returned by the endpoint, not inferred', AGENT_WORKSPACES)
+        self.assertIn('sampler=lambda: sample_runtime_resources(connection, lock, runtime_id)', MANAGED_RUNTIME_API)
+        self.assertIn('peak_owned_process_gpu_mib', MANAGED_RUNTIME_API)
+        self.assertIn('peak_owned_process_pss_mib', MANAGED_RUNTIME_API)
+        self.assertIn('peak_owned_process_gpu_mib', AGENT_WORKSPACES)
+        self.assertIn('peak_owned_process_pss_mib', AGENT_WORKSPACES)
+
+    def test_installed_backend_can_be_selected_for_a_profile_without_auto_activation(self):
+        self.assertIn('api<{items:InstalledBackend[]}>("/hardware/backend-installations")', AGENT_WORKSPACES)
+        self.assertIn('Installed Evo-managed backend', AGENT_WORKSPACES)
+        self.assertIn('update("executable_path",selected.result.executable_path)', AGENT_WORKSPACES)
+        self.assertIn('The runtime profile changes only when you explicitly save it', AGENT_WORKSPACES)
+        self.assertIn('activation still requires a separate managed-runtime approval', AGENT_WORKSPACES)
+
+    def test_verified_model_acquisitions_can_be_selected_for_runtime_profiles(self):
+        self.assertIn('def hardware_model_acquisition_list(limit: int = 50):', API)
+        self.assertIn('WHERE status=\'completed\' AND result_json IS NOT NULL', API)
+        self.assertIn('api<{items:AcquiredModel[]}>("/hardware/model-acquisitions")', AGENT_WORKSPACES)
+        self.assertIn('Acquired Evo model artifact', AGENT_WORKSPACES)
+        self.assertIn('update("model_file",model.result.destination+"/"+artifactPath)', AGENT_WORKSPACES)
+        self.assertIn('The profile changes only when you explicitly save it', AGENT_WORKSPACES)
+        self.assertIn('model acquisition itself never activates a runtime', AGENT_WORKSPACES)
+
+    def test_profile_editor_exposes_read_only_configuration_candidates(self):
+        self.assertIn('/hardware/profiles/"+encodeURIComponent(selectedId)+"/experiment-candidates', AGENT_WORKSPACES)
+        self.assertIn('function planCandidates()', AGENT_WORKSPACES)
+        self.assertIn('Bounded configuration candidates · not executed', AGENT_WORKSPACES)
+        self.assertIn('Load into new profile', AGENT_WORKSPACES)
+        self.assertIn('Loading a candidate only fills the unsaved profile editor', AGENT_WORKSPACES)
+        self.assertIn('candidatePlan.limitations', AGENT_WORKSPACES)
 
 if __name__ == "__main__":
     unittest.main()

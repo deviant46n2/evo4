@@ -1,5 +1,6 @@
 """API contracts for the durable, approval-gated model acquisition workflow."""
 import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 try:
     from evo_core.api import create_app
+    from evo_core.managed_runtime_api import _deployment_environment_evidence
     FASTAPI_AVAILABLE = True
 except ImportError:
     FASTAPI_AVAILABLE = False
@@ -21,6 +23,7 @@ def _manifest():
         "created_at": "2026-12-04T00:00:00+00:00",
         "artifact_count": 1,
         "total_size_bytes": 4,
+        "disk_reserve_bytes": 0,
         "completeness": "single_artifact_verified",
         "artifacts": [{
             "path": "Qwen4-Q4_K_M.gguf",
@@ -60,6 +63,63 @@ class ModelAcquisitionApiTests(unittest.TestCase):
             and method in (getattr(route, "methods", None) or set())
         )
 
+    def test_profile_experiment_candidate_endpoint_is_read_only_and_uses_gguf_context(self):
+        from evo_experiments.intelligence import save_profile
+        profile = {
+            "name": "Candidate fixture", "model": "Qwen4 test",
+            "model_file": str(Path(self.temp.name) / "model.gguf"),
+            "runtime": "llama.cpp", "executable_path": "/usr/bin/llama-server",
+            "allowed_arguments": [
+                "--model", str(Path(self.temp.name) / "model.gguf"),
+                "--port", "19001", "--ctx-size", "8192",
+                "--cache-type-k", "f16", "--cache-type-v", "f16",
+                "--batch-size", "512", "--ubatch-size", "128",
+            ],
+            "context_size": 8192, "layers": 40, "kv_heads": 8, "head_dim": 128,
+            "key_bytes": 2, "value_bytes": 2, "resident_vram_mib": 6000,
+            "estimated_ram_mib": 8000, "gpu_layers": "30",
+            "kv_cache_k": "f16", "kv_cache_v": "f16",
+            "batch_size": 512, "ubatch_size": 128,
+            "kv_cache_placement": "gpu",
+        }
+        with self.app.state.lab_db.lock:
+            saved = save_profile(self.app.state.lab_db.connection, profile)
+        with patch("evo_core.api.sample_nvidia_smi", return_value={
+            "gpu_memory_total_mib": 16303, "gpu_memory_used_mib": 2000,
+            "ram_available_bytes": 20 * 1024 ** 3,
+        }), patch("evo_core.api.inspect_gguf", return_value={"trained_context_length": 32768}):
+            result = self._route(
+                "/api/v1/hardware/profiles/{profile_id}/experiment-candidates", "GET"
+            )(saved["id"])
+        names = {item["name"] for item in result["candidates"]}
+        self.assertIn("context-16384", names)
+        self.assertIn("kv-q8_0", names)
+        self.assertFalse(result["safety"]["profile_modified"])
+        self.assertFalse(result["safety"]["runtime_launched"])
+        with self.app.state.lab_db.lock:
+            persisted = self.app.state.lab_db.connection.execute(
+                "SELECT context_size FROM runtime_profiles WHERE id=?", (saved["id"],)
+            ).fetchone()
+        self.assertEqual(persisted["context_size"], 8192)
+
+    def test_deployment_environment_fingerprint_records_driver_and_host_evidence(self):
+        sample = {"gpu_name": "RTX Test", "sampled_at": "2026-12-04T00:00:00Z"}
+        completed = type("Completed", (), {"returncode": 0, "stdout": "620.70.06\n"})()
+        with patch("evo_core.managed_runtime_api.sample_nvidia_smi", return_value=sample), patch(
+            "evo_core.managed_runtime_api.shutil.which", return_value="/usr/bin/nvidia-smi"
+        ), patch("evo_core.managed_runtime_api.subprocess.run", return_value=completed) as run:
+            evidence = _deployment_environment_evidence()
+        self.assertEqual(evidence["gpu_name"], "RTX Test")
+        self.assertEqual(evidence["driver_version"], "620.70.06")
+        self.assertEqual(evidence["driver_version_evidence"], "nvidia-smi_query")
+        self.assertTrue(evidence["platform"])
+        self.assertTrue(evidence["python_version"])
+        self.assertGreaterEqual(run.call_count, 1)
+        self.assertEqual(
+            run.call_args_list[-1].args[0],
+            ["/usr/bin/nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+        )
+
     def test_preview_persists_manifest_without_acquiring(self):
         manifest = _manifest()
         from evo_experiments.artifact_acquisition import manifest_digest
@@ -91,26 +151,67 @@ class ModelAcquisitionApiTests(unittest.TestCase):
         self.assertEqual(result["id"], job["id"])
         self.assertEqual(result["status"], "previewed")
 
-    def test_approval_endpoint_binds_user_confirmation_to_stored_digest_and_destination(self):
-        job = {
-            "id": "job-1", "manifest_sha256": "a" * 64,
-            "destination": str(Path(self.temp.name) / "models"),
+    def test_completed_acquisitions_are_listed_with_verified_artifact_paths(self):
+        from evo_experiments.acquisition_workflow import create_acquisition_preview
+        from evo_experiments.artifact_acquisition import manifest_digest
+        manifest = _manifest()
+        manifest["manifest_sha256"] = manifest_digest(manifest)
+        destination = str(Path(self.temp.name) / "models")
+        job = create_acquisition_preview(
+            self.app.state.store.db, self.app.state.store.lock, manifest, destination,
+        )
+        result = {
+            "destination": destination + "/ggml-org--Qwen4-35B-A3B-GGUF/" + manifest["revision"],
+            "artifacts": [{
+                "path": "Qwen4-Q4_K_M.gguf", "size_bytes": 4,
+                "sha256": manifest["artifacts"][0]["sha256"], "status": "verified",
+            }],
         }
+        with self.app.state.store.lock:
+            self.app.state.store.db.execute(
+                """UPDATE model_acquisition_jobs SET status='completed',result_json=?
+                   WHERE id=?""", (json.dumps(result), job["id"]),
+            )
+            self.app.state.store.db.commit()
+        listed = self._route("/api/v1/hardware/model-acquisitions", "GET")()
+        self.assertEqual(len(listed["items"]), 1)
+        self.assertEqual(listed["items"][0]["id"], job["id"])
+        self.assertEqual(listed["items"][0]["result"]["artifacts"][0]["path"], "Qwen4-Q4_K_M.gguf")
+
+    def test_approval_endpoint_claims_exact_preview_and_queues_background_acquisition(self):
+        from evo_experiments.acquisition_workflow import create_acquisition_preview
+        from evo_experiments.artifact_acquisition import manifest_digest
+        manifest = _manifest()
+        manifest["manifest_sha256"] = manifest_digest(manifest)
+        destination = str(Path(self.temp.name) / "models")
+        job = create_acquisition_preview(
+            self.app.state.store.db, self.app.state.store.lock, manifest, destination,
+        )
+
+        class CaptureExecutor:
+            def __init__(self):
+                self.function = None
+                self.args = None
+            def submit(self, function, *args):
+                self.function = function
+                self.args = args
+                return None
+
+        executor = CaptureExecutor()
+        self.app.state.acquisition_executor = executor
         request = type("Request", (), {
             "approved": True, "manifest_sha256": job["manifest_sha256"],
-            "destination": job["destination"],
+            "destination": destination,
         })()
-        expected = {"status": "completed"}
-        with patch("evo_core.api.approve_and_run_acquisition", return_value=expected) as approve:
-            result = self._route(
-                "/api/v1/hardware/model-acquisitions/{job_id}/approve", "POST"
-            )(job["id"], request)
-        self.assertIs(result, expected)
-        approve.assert_called_once_with(
-            self.app.state.store.db, self.app.state.store.lock, job["id"],
-            approved=True, manifest_sha256=job["manifest_sha256"],
-            destination=job["destination"],
-        )
+        result = self._route(
+            "/api/v1/hardware/model-acquisitions/{job_id}/approve", "POST"
+        )(job["id"], request)
+        self.assertEqual(result["status"], "acquiring")
+        self.assertEqual(result["id"], job["id"])
+        self.assertIsNotNone(executor.function)
+        self.assertEqual(executor.args[2], job["id"])
+        self.assertEqual(executor.args[3], manifest)
+        self.assertEqual(executor.args[4], destination)
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path, PurePosixPath
 import re
 import urllib.parse
@@ -27,6 +28,10 @@ _SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
 
 class AcquisitionError(ValueError):
     """An artifact manifest or acquisition operation is unsafe or incomplete."""
+
+
+class AcquisitionCancelled(AcquisitionError):
+    """An approved acquisition was cancelled by the user; verified partials may resume."""
 
 
 def _safe_relative_path(value):
@@ -108,6 +113,12 @@ def build_acquisition_manifest(report, *, quantization="Q4_K_M",
         # Discovery currently cannot establish completeness; require a future
         # explicit evidence contract rather than trusting a caller assertion.
         raise AcquisitionError("Unexpected discovery completeness state")
+    if quant_set.get("disk_assessment") != "disk_candidate":
+        raise AcquisitionError("Destination disk assessment is not a safe acquisition candidate")
+    disk_reserve_bytes = quant_set.get("disk_reserve_bytes")
+    if (isinstance(disk_reserve_bytes, bool) or not isinstance(disk_reserve_bytes, int)
+            or disk_reserve_bytes < 0):
+        raise AcquisitionError("Destination disk reserve is missing or invalid")
 
     artifacts_by_path = {}
     for item in repos[0].get("artifacts", []):
@@ -165,6 +176,7 @@ def build_acquisition_manifest(report, *, quantization="Q4_K_M",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "artifact_count": len(artifacts),
         "total_size_bytes": total_size,
+        "disk_reserve_bytes": disk_reserve_bytes,
         "completeness": (
             "numbered_shard_sequence_verified" if len(artifacts) > 1
             or _SHARD.search(artifacts[0]["path"])
@@ -187,6 +199,10 @@ def validate_manifest(manifest):
     revision = manifest.get("revision")
     if not isinstance(revision, str) or not _REVISION.fullmatch(revision):
         raise AcquisitionError("Manifest revision is not pinned")
+    disk_reserve_bytes = manifest.get("disk_reserve_bytes")
+    if (isinstance(disk_reserve_bytes, bool) or not isinstance(disk_reserve_bytes, int)
+            or disk_reserve_bytes < 0):
+        raise AcquisitionError("Manifest disk reserve is missing or invalid")
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, list) or not artifacts or len(artifacts) > MAX_ARTIFACTS:
         raise AcquisitionError("Manifest artifact list is empty or exceeds the limit")
@@ -293,7 +309,7 @@ def _contained_path(root, relative):
     return target
 
 
-def _download_one(item, staging, *, open_url):
+def _download_one(item, staging, *, open_url, progress_callback=None):
     target = _contained_path(staging, item["path"])
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(target.name + ".part")
@@ -328,6 +344,8 @@ def _download_one(item, staging, *, open_url):
                 stream.write(chunk)
                 if stream.tell() > item["size_bytes"]:
                     raise AcquisitionError("Downloaded artifact exceeded its pinned size")
+                if progress_callback is not None:
+                    progress_callback(item["path"], stream.tell(), item["size_bytes"])
             stream.flush()
             os.fsync(stream.fileno())
     finally:
@@ -344,7 +362,7 @@ def _download_one(item, staging, *, open_url):
 
 def acquire_artifact_manifest(manifest, destination, *, approved=False,
                               approved_manifest_sha256=None, approved_destination=None,
-                              open_url=None):
+                              open_url=None, progress_callback=None):
     """Download, verify, and atomically promote one approved model artifact set.
 
     Approval must bind both the exact manifest digest and exact destination.
@@ -379,8 +397,40 @@ def acquire_artifact_manifest(manifest, destination, *, approved=False,
     destination_path.mkdir(parents=True, exist_ok=True)
     staging_parent.mkdir(exist_ok=True)
     staging.mkdir(exist_ok=True)
+
+    # Account for verified staged files and resumable partials, then preserve
+    # the disk reserve captured in the approved manifest. Recheck at execution
+    # time because free space may have changed since preview creation.
+    remaining_bytes = 0
+    for item in manifest["artifacts"]:
+        target = _contained_path(staging, item["path"])
+        if target.exists():
+            if (target.is_symlink() or target.stat().st_size != item["size_bytes"]
+                    or _hash_file(target) != item["sha256"]):
+                raise AcquisitionError("Existing staged artifact failed integrity verification")
+            continue
+        part = target.with_name(target.name + ".part")
+        if part.is_symlink():
+            raise AcquisitionError("Refusing to resume through a symbolic link")
+        part_size = part.stat().st_size if part.exists() else 0
+        remaining_bytes += (
+            item["size_bytes"] - part_size
+            if 0 <= part_size <= item["size_bytes"] else item["size_bytes"]
+        )
+    try:
+        free_bytes = shutil.disk_usage(destination_path).free
+    except OSError as exc:
+        raise AcquisitionError("Unable to verify free space on the model destination filesystem") from exc
+    required_bytes = remaining_bytes + manifest["disk_reserve_bytes"]
+    if free_bytes < required_bytes:
+        raise AcquisitionError(
+            "Insufficient free disk space for the remaining model artifacts and approved safety reserve"
+        )
+
     downloader = open_url or _default_open
     verified = []
+    completed_bytes = 0
+    total_bytes = manifest["total_size_bytes"]
     for item in manifest["artifacts"]:
         target = _contained_path(staging, item["path"])
         if target.exists():
@@ -388,8 +438,18 @@ def acquire_artifact_manifest(manifest, destination, *, approved=False,
                 raise AcquisitionError("Existing staged artifact failed integrity verification")
             verified.append({"path": item["path"], "size_bytes": item["size_bytes"],
                              "sha256": item["sha256"], "status": "verified"})
+            completed_bytes += item["size_bytes"]
+            if progress_callback is not None:
+                progress_callback(completed_bytes, total_bytes, item["path"])
         else:
-            verified.append(_download_one(item, staging, open_url=downloader))
+            def report_item_progress(path, current_bytes, _item_total):
+                if progress_callback is not None:
+                    progress_callback(completed_bytes + current_bytes, total_bytes, path)
+            verified.append(_download_one(
+                item, staging, open_url=downloader,
+                progress_callback=report_item_progress,
+            ))
+            completed_bytes += item["size_bytes"]
     final_parent.mkdir(exist_ok=True)
     if final_path.exists() or final_path.is_symlink():
         raise AcquisitionError("Final installation appeared during acquisition; refusing overwrite")

@@ -21,6 +21,8 @@ from evo_experiments.runtime_lifecycle import (
     _sample_runtime_resources, save_runtime_measurements,
 )
 from evo_experiments.resource_measurements import ResourceMeasurementCollector
+from evo_experiments.monitor import ResourceMonitor
+from evo_experiments.db import ResultsDB
 
 
 class FakePopen:
@@ -93,6 +95,46 @@ class RuntimeMeasurementTests(unittest.TestCase):
                 except Exception:
                     pass
         self.db.close()
+
+    def test_resource_monitor_uses_injected_verified_runtime_sampler(self):
+        sampled=threading.Event()
+        observed=[]
+        monitor=ResourceMonitor(
+            0.01,lambda value:(observed.append(value),sampled.set()),
+            sampler=lambda:{"execution_gpu_memory_used_mib":321.0},
+        )
+        monitor.start()
+        self.assertTrue(sampled.wait(1))
+        monitor.stop()
+        self.assertEqual(observed[0]["execution_gpu_memory_used_mib"],321.0)
+
+    def test_legacy_experiment_samples_migrate_execution_attribution_columns(self):
+        with tempfile.TemporaryDirectory() as root:
+            path=Path(root)/"legacy.sqlite3"
+            legacy=sqlite3.connect(path)
+            legacy.execute(
+                "CREATE TABLE resource_samples (id INTEGER PRIMARY KEY,experiment_id INTEGER,sampled_at TEXT)"
+            )
+            legacy.execute(
+                "INSERT INTO resource_samples(id,experiment_id,sampled_at) VALUES(1,7,'before-migration')"
+            )
+            legacy.commit()
+            legacy.close()
+            database=ResultsDB(path)
+            try:
+                columns={row[1] for row in database.connection.execute("PRAGMA table_info(resource_samples)")}
+                for name in (
+                    "execution_gpu_attribution_status","execution_gpu_process_count",
+                    "execution_gpu_memory_used_mib","execution_process_memory_status",
+                    "execution_process_memory_used_mib","execution_process_count",
+                ):
+                    self.assertIn(name,columns)
+                row=database.connection.execute(
+                    "SELECT sampled_at FROM resource_samples WHERE id=1"
+                ).fetchone()
+                self.assertEqual(row["sampled_at"],"before-migration")
+            finally:
+                database.close()
 
     # ── Migration ──────────────────────────────────────────────────────
 

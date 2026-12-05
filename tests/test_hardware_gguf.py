@@ -54,6 +54,8 @@ class GgufInspectionTests(unittest.TestCase):
             ("qwen3.attention.head_count", 4, _u32(32)),
             ("qwen3.attention.head_count_kv", 4, _u32(8)),
             ("qwen3.context_length", 4, _u32(32768)),
+            ("qwen3.expert_count", 4, _u32(8)),
+            ("qwen3.expert_used_count", 4, _u32(2)),
         ]))
         result = inspect_gguf(path)
         self.assertEqual(result["architecture"], "qwen3")
@@ -61,6 +63,8 @@ class GgufInspectionTests(unittest.TestCase):
         self.assertEqual(result["kv_heads"], 8)
         self.assertEqual(result["head_dim"], 128)
         self.assertEqual(result["trained_context_length"], 32768)
+        self.assertEqual(result["expert_count"], 8)
+        self.assertEqual(result["expert_used_count"], 2)
 
     def test_reports_parameter_count_and_tensor_type_inventory(self):
         path = self.write(_gguf([

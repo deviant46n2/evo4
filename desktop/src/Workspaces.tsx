@@ -1687,6 +1687,21 @@ function WorkloadSchedulerPanel() {
   </section>;
 }
 
+type AcquiredModel = {
+  id:string;status:string;updated_at:string;
+  manifest:{repository:string;revision:string;quantization:string};
+  result:{destination:string;artifacts:Array<{path:string;size_bytes:number;sha256:string;status:string}>};
+};
+type ConfigurationCandidate = {
+  id:string;name:string;kind:string;assumptions:string[];
+  profile:{name:string;context_size:number|null;gpu_layers:string;kv_cache_k:string;kv_cache_v:string;kv_cache_placement:"gpu"|"host";batch_size:number|null;ubatch_size:number|null;allowed_arguments:string[]};
+  estimate:{kv_cache_mib_estimate:number|null;estimated_vram_mib:number|null;estimated_ram_mib:number|null;fit_assessment:string;fit_assessment_reason:string};
+};
+type ConfigurationCandidatePlan = {
+  baseline:{kv_cache_mib_estimate:number|null;estimated_vram_mib:number|null;estimated_ram_mib:number|null;fit_assessment:string};
+  candidates:ConfigurationCandidate[];unknowns:string[];limitations:string[];
+  safety:{profile_modified:boolean;runtime_launched:boolean;downloads_performed:boolean};
+};
 type RuntimeProfile = {
   id:string;name:string;model:string;model_file:string;runtime:string;
   executable_path:string;allowed_arguments:string[];
@@ -1727,6 +1742,10 @@ const optionalNumber = (value: string): number | null => value.trim() ? Number(v
 
 function RuntimeProfilesPanel() {
   const [profiles,setProfiles]=useState<RuntimeProfile[]>([]);
+  const [installedBackends,setInstalledBackends]=useState<InstalledBackend[]>([]);
+  const [acquiredModels,setAcquiredModels]=useState<AcquiredModel[]>([]);
+  const [selectedAcquiredArtifact,setSelectedAcquiredArtifact]=useState("");
+  const [selectedInstalledBackend,setSelectedInstalledBackend]=useState("");
   const [selectedId,setSelectedId]=useState("");
   const [form,setForm]=useState({
     name:"",model:"",model_file:"",runtime:"llama.cpp",executable_path:"",allowed_arguments:"",context_size:"",layers:"",
@@ -1735,19 +1754,24 @@ function RuntimeProfilesPanel() {
     kv_cache_placement:"gpu",
   });
   const [estimate,setEstimate]=useState<RuntimeProfileEstimate|null>(null);
+  const [candidatePlan,setCandidatePlan]=useState<ConfigurationCandidatePlan|null>(null);
   const [inspection,setInspection]=useState<GgufInspection|null>(null);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
   const refresh=useCallback(async()=>{
     try {
-      const items=await api<RuntimeProfile[]>("/hardware/profiles");
-      setProfiles(items);
+      const [items,backends,models]=await Promise.all([
+        api<RuntimeProfile[]>("/hardware/profiles"),
+        api<{items:InstalledBackend[]}>("/hardware/backend-installations"),
+        api<{items:AcquiredModel[]}>("/hardware/model-acquisitions")
+      ]);
+      setProfiles(items);setInstalledBackends(backends.items);setAcquiredModels(models.items);
       if(selectedId&&!items.some(item=>item.id===selectedId))setSelectedId("");
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
   },[selectedId]);
   useEffect(()=>{void refresh();},[refresh]);
   function selectProfile(id:string) {
-    setSelectedId(id);setEstimate(null);setInspection(null);setError("");
+    setSelectedId(id);setSelectedInstalledBackend("");setSelectedAcquiredArtifact("");setEstimate(null);setInspection(null);setCandidatePlan(null);setError("");
     const profile=profiles.find(item=>item.id===id);
     if(!profile){setForm({name:"",model:"",model_file:"",runtime:"llama.cpp",executable_path:"",allowed_arguments:"",context_size:"",layers:"",
       kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",
@@ -1769,7 +1793,7 @@ function RuntimeProfilesPanel() {
     });
   }
   function update<K extends keyof typeof form>(key:K,value:string) {
-    setForm(current=>({...current,[key]:value}));setEstimate(null);setInspection(null);
+    setForm(current=>({...current,[key]:value}));setEstimate(null);setInspection(null);setCandidatePlan(null);
   }
   async function save(event:FormEvent) {
     event.preventDefault();if(busy||!form.name.trim())return;
@@ -1795,6 +1819,31 @@ function RuntimeProfilesPanel() {
       await refresh();setSelectedId(saved.id);setEstimate(null);setInspection(null);
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
+  }
+  async function planCandidates(){
+    if(!selectedId||busy)return;
+    setBusy(true);setError("");
+    try {
+      setCandidatePlan(await api<ConfigurationCandidatePlan>(
+        "/hardware/profiles/"+encodeURIComponent(selectedId)+"/experiment-candidates"
+      ));
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  function loadCandidate(candidate:ConfigurationCandidate){
+    setSelectedId("");setSelectedInstalledBackend("");setSelectedAcquiredArtifact("");
+    setEstimate(null);setInspection(null);setCandidatePlan(null);setError("");
+    setForm(current=>({...current,
+      name:candidate.profile.name,
+      context_size:candidate.profile.context_size==null?"":String(candidate.profile.context_size),
+      gpu_layers:candidate.profile.gpu_layers==null?"":String(candidate.profile.gpu_layers),
+      kv_cache_k:candidate.profile.kv_cache_k||"",
+      kv_cache_v:candidate.profile.kv_cache_v||"",
+      kv_cache_placement:candidate.profile.kv_cache_placement,
+      batch_size:candidate.profile.batch_size==null?"":String(candidate.profile.batch_size),
+      ubatch_size:candidate.profile.ubatch_size==null?"":String(candidate.profile.ubatch_size),
+      allowed_arguments:candidate.profile.allowed_arguments.join("\n"),
+    }));
   }
   async function runEstimate() {
     if(!selectedId||busy)return;
@@ -1845,17 +1894,27 @@ function RuntimeProfilesPanel() {
     {error&&<div className="workspace-error" role="alert">{error}</div>}
     <div className="inline-actions">
       <label>Saved profile<select value={selectedId} disabled={busy} onChange={event=>selectProfile(event.target.value)}><option value="">New profile…</option>{profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.name} · {profile.model||"model unspecified"}</option>)}</select></label>
-      {selectedId&&<><button className="quiet-button" type="button" disabled={busy} onClick={inspectModel}>Inspect GGUF metadata</button><button className="quiet-button" type="button" disabled={busy} onClick={runEstimate}>Estimate current fit</button></>}
-      <button className="quiet-button" type="button" disabled={busy} onClick={()=>selectProfile("")}>New profile</button>
+      {selectedId&&<><button className="quiet-button" type="button" disabled={busy} onClick={inspectModel}>Inspect GGUF metadata</button><button className="quiet-button" type="button" disabled={busy} onClick={runEstimate}>Estimate current fit</button><button className="quiet-button" type="button" disabled={busy||!selectedId} onClick={()=>void planCandidates()}>Plan configuration candidates</button></>}
+      <button className="quiet-button" type="button" disabled={busy} onClick={()=>selectProfile("")}>New profile</button><button className="quiet-button" type="button" disabled={busy} onClick={()=>void refresh()}>Refresh profiles, models, and backends</button>
     </div>
     <form className="scheduler-form" onSubmit={save}>
       <label>Profile name<input value={form.name} disabled={busy} onChange={event=>update("name",event.target.value)} maxLength={100} required/></label>
       <label>Model<input value={form.model} disabled={busy} onChange={event=>update("model",event.target.value)} maxLength={200} placeholder="e.g. Qwen 27B"/></label>
       <label>Runtime<input value={form.runtime} disabled={busy} onChange={event=>update("runtime",event.target.value)} maxLength={100} placeholder="e.g. llama.cpp"/></label>
       <label>Approved executable path<input value={form.executable_path} disabled={busy} onChange={event=>update("executable_path",event.target.value)} maxLength={4096} placeholder="/usr/bin/llama-server"/></label>
+      <label>Installed Evo-managed backend<select value={selectedInstalledBackend} disabled={busy||!installedBackends.length} onChange={event=>{const selected=installedBackends.find(item=>item.id===event.target.value);setSelectedInstalledBackend(event.target.value);if(selected?.result?.executable_path)update("executable_path",selected.result.executable_path);}}>
+        <option value="">Choose an installed backend to fill executable path…</option>
+        {installedBackends.map(item=><option key={item.id} value={item.id}>{item.manifest.repository} · {item.manifest.tag}</option>)}
+      </select></label>
+      <small>Selecting an installation only fills the executable field. The runtime profile changes only when you explicitly save it; activation still requires a separate managed-runtime approval.</small>
       <label className="scheduler-command">Exact allowed arguments (one argv item per line)<textarea value={form.allowed_arguments} disabled={busy} onChange={event=>update("allowed_arguments",event.target.value)} rows={4} maxLength={32768} placeholder={"--model\n/path/to/model.gguf\n--port\n19000"}/></label>
       <small>Managed launch proposals use only this saved executable and exact argument list. Each line is one argument; no shell expansion or interpolation occurs. Review the profile revision before approving a launch.</small>
       <label>Model file path<input value={form.model_file} disabled={busy} onChange={event=>update("model_file",event.target.value)} maxLength={1000} placeholder="Optional local model path"/></label>
+      <label>Acquired Evo model artifact<select value={selectedAcquiredArtifact} disabled={busy||!acquiredModels.length} onChange={event=>{if(!event.target.value){setSelectedAcquiredArtifact("");return;}const [jobId,artifactPath]=JSON.parse(event.target.value) as [string,string];const model=acquiredModels.find(item=>item.id===jobId);if(model&&artifactPath){setSelectedAcquiredArtifact(event.target.value);update("model_file",model.result.destination+"/"+artifactPath);}}}>
+        <option value="">Choose a verified acquired artifact to fill model path…</option>
+        {acquiredModels.flatMap(model=>model.result.artifacts.map(artifact=><option key={model.id+"::"+artifact.path} value={JSON.stringify([model.id,artifact.path])}>{model.manifest.repository} · {model.manifest.quantization} · {artifact.path}</option>))}
+      </select></label>
+      <small>Selecting an artifact only fills the model path. The profile changes only when you explicitly save it; model acquisition itself never activates a runtime.</small>
       {numeric("context_size","Context tokens")}
       {numeric("layers","Model layers")}
       {numeric("kv_heads","KV heads")}
@@ -1879,6 +1938,25 @@ function RuntimeProfilesPanel() {
       <label className="scheduler-command">Notes<textarea value={form.notes} disabled={busy} onChange={event=>update("notes",event.target.value)} rows={2} maxLength={4000}/></label>
       <div className="inline-actions"><button type="submit" disabled={busy||!form.name.trim()}>{busy?"Saving…":selectedId?"Save profile":"Save new profile"}</button></div>
     </form>
+    {candidatePlan&&<div className="budget-recommendation">
+      <strong>Bounded configuration candidates · not executed</strong>
+      <span>Baseline KV: {candidatePlan.baseline.kv_cache_mib_estimate==null?"unknown":mib(candidatePlan.baseline.kv_cache_mib_estimate)} · estimated VRAM: {candidatePlan.baseline.estimated_vram_mib==null?"unknown":mib(candidatePlan.baseline.estimated_vram_mib)} · assessment: {candidatePlan.baseline.fit_assessment}</span>
+      {candidatePlan.candidates.map(candidate=><div className="process-row" key={candidate.id}>
+        <strong>{candidate.name}</strong>
+        <span>KV {candidate.estimate.kv_cache_mib_estimate==null?"unknown":mib(candidate.estimate.kv_cache_mib_estimate)} · VRAM {candidate.estimate.estimated_vram_mib==null?"unknown":mib(candidate.estimate.estimated_vram_mib)} · RAM {candidate.estimate.estimated_ram_mib==null?"unknown":mib(candidate.estimate.estimated_ram_mib)} · {candidate.estimate.fit_assessment}</span>
+        <button type="button" className="quiet-button" disabled={busy} onClick={()=>loadCandidate(candidate)}>Load into new profile</button>
+        <details className="tensor-breakdown">
+          <summary>Review exact argv tokens (not shell syntax)</summary>
+          <code>{candidate.profile.allowed_arguments.map(value=>JSON.stringify(value)).join(" ")}</code>
+        </details>
+        <small>{candidate.assumptions.join(" ")}</small>
+        <small>{candidate.estimate.fit_assessment_reason}</small>
+      </div>)}
+      {!candidatePlan.candidates.length&&<p>No candidates can be safely derived from this profile.</p>}
+      {candidatePlan.unknowns.map((item,index)=><small key={"unknown-"+index}>{item}</small>)}
+      {candidatePlan.limitations.map((item,index)=><small key={"limitation-"+index}>{item}</small>)}
+      <small>Loading a candidate only fills the unsaved profile editor. Saving the profile and approving a managed-runtime launch are separate actions. These are estimates, not an optimizer or proof of fit.</small>
+    </div>}
     {inspection&&<div className="budget-recommendation">
       <strong>GGUF metadata found: {inspection.architecture} · version {inspection.version}</strong>
       <span>Layers: {inspection.layers??"unknown"} · KV heads: {inspection.kv_heads??"unknown"} · Head dimension: {inspection.head_dim??"unknown"}</span>
@@ -1945,7 +2023,8 @@ type ManagedRuntimeMeasurementSummary = {
   limitations?: string[];
 };
 type ManagedRuntimeRecord = {id:string;name:string;command:string;status:string;pid:number|null;updated_at:string;error:string;readiness_status:string;readiness_checked_at:string|null;readiness_probe:{type:string;port:number}|Record<string,never>;resource_measurements?:ManagedRuntimeMeasurementSummary};
-type ManagedRuntimeList = {items:ManagedRuntimeRecord[];resource_reservations:Array<{runtime_id:string;estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null}>};
+type ManagedRuntimeList = {items:ManagedRuntimeRecord[];resource_reservations:Array<{runtime_id:string;source_profile_id:string|null;status:string;estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null}>};
+type ManagedRuntimeModelIds = {runtime_id:string;profile_id:string;endpoint:string;discovery:string;model_ids:string[];provider_identity_guessed:boolean;profile_modified:boolean;runtime_modified:boolean};
 type ManagedRuntimeProposal = {proposal_id:string;expires_at:string;name:string;command:string;executable_path:string;arguments:string[];working_directory:string;profile:{name:string;model:string;runtime:string;kv_cache_placement:"gpu"|"host"};resource_estimates:{estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null};kv_cache_estimate_mib:number;readiness_probe:{type:string;port:number}|null;limitations:string[]};
 function ManagedRuntimePanel() {
   const [profiles,setProfiles]=useState<RuntimeProfile[]>([]);
@@ -1954,6 +2033,7 @@ function ManagedRuntimePanel() {
   const [profileId,setProfileId]=useState("");
   const [workingDirectory,setWorkingDirectory]=useState("");
    const [proposal,setProposal]=useState<ManagedRuntimeProposal|null>(null);
+  const [modelIds,setModelIds]=useState<Record<string,ManagedRuntimeModelIds>>({});
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const refresh=useCallback(async()=>{
@@ -1998,6 +2078,19 @@ function ManagedRuntimePanel() {
       setProposal(null);await refresh();
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
+  }
+  async function discoverModelIds(runtime:ManagedRuntimeRecord) {
+    const reservation=data?.resource_reservations.find(item=>item.runtime_id===runtime.id);
+    const sourceProfileId=reservation?.source_profile_id;
+    if(!sourceProfileId||runtime.status!=="running"||runtime.readiness_status!=="ready")return;
+    setBusy(true);setError("");
+    try{
+      const result=await api<ManagedRuntimeModelIds>(
+        "/hardware/managed-runtimes/"+encodeURIComponent(runtime.id)+"/models?profile_id="+encodeURIComponent(sourceProfileId)
+      );
+      setModelIds(current=>({...current,[runtime.id]:result}));
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
   }
   async function stopRuntime(runtime:ManagedRuntimeRecord) {
     if(!window.confirm("Stop Evo-managed runtime '"+runtime.name+"' and its verified process group?"))return;
@@ -2055,10 +2148,444 @@ function ManagedRuntimePanel() {
           {(runtime.resource_measurements.limitations||[]).map((item,index)=><small key={index}>{item}</small>)}
         </div>}
         {runtime.error&&<p className="failed-note">{runtime.error}</p>}
+        {runtime.status==="running"&&runtime.readiness_status==="ready"&&reservation?.source_profile_id&&<div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void discoverModelIds(runtime)}>Discover model API IDs</button></div>}
+        {modelIds[runtime.id]&&<div className="budget-recommendation">
+          <strong>Model IDs reported by this local runtime</strong>
+          <small>Read-only result from {modelIds[runtime.id].endpoint}. These identifiers were returned by the endpoint, not inferred. The saved profile and runtime configuration are not changed by this probe; the health check may refresh lifecycle status.</small>
+          {modelIds[runtime.id].model_ids.map(id=><code key={id}>{id}</code>)}
+          <small>Use the exact identifier in the matching runtime profile's Model/API ID field before saving. Discovery does not change the profile.</small>
+        </div>}
         {["running","recovery_required","stopping","starting"].includes(runtime.status)&&<div className="inline-actions"><button className="quiet-button danger" disabled={busy} onClick={()=>void stopRuntime(runtime)}>Stop owned runtime</button></div>}
       </article>;
     })}{!data?.items.length&&<div className="empty-state">No Evo-managed inference runtimes. External processes are not listed as managed or controllable here.</div>}</div>
     <small>Reservations remain held while a runtime is starting, running, stopping, or requires recovery. Evo releases capacity only after verifying that the managed process group is empty. Readiness is an opt-in startup check; it is not a continuous application-health guarantee.</small>
+  </section>;
+}
+
+
+type ModelAcquisitionJob = {
+  id:string; status:string; manifest_sha256:string; destination:string; progress_bytes:number; total_bytes:number; current_artifact:string|null; cancel_requested:boolean;
+  manifest:{repository:string;revision:string;quantization:string;total_size_bytes:number;artifact_count:number;artifacts:Array<{path:string;size_bytes:number;sha256:string}>};
+  result?:{destination?:string;artifact_count?:number;total_size_bytes?:number}|null;
+  error?:string|null;
+};
+type ModelDiscoveryReport = {
+  generated_at:string; repositories:Array<{repository:string;revision:string|null;status:string;error?:string}>;
+  quantization_sets:Array<{repository:string;quantization:string;total_size_bytes:number;disk_assessment:string;set_completeness:string;shard_count:number}>;
+  backend_catalog:Array<{repository:string;status:string;releases:Array<{tag:string;name:string;published_at:string|null;assets:Array<{name:string;size_bytes:number|null;digest:string|null}>}>}>;
+  backends:Array<{path:string;sha256:string|null;hash_status:string;size_bytes:number;capabilities?:Record<string,{status:string}>}>;
+};
+const bytesLabel=(value:number|null|undefined)=>value==null?"Unknown":value>=1024**3?(value/1024**3).toFixed(2)+" GiB":(value/1024**2).toFixed(0)+" MiB";
+function ModelAcquisitionPanel() {
+  const [destination,setDestination]=useState("/mnt/evo-ssd/evo/models");
+  const [quantization,setQuantization]=useState("Q4_K_M");
+  const [report,setReport]=useState<ModelDiscoveryReport|null>(null);
+  const [job,setJob]=useState<ModelAcquisitionJob|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+
+  const refresh=useCallback(async()=>{
+    setBusy(true);setError("");setNotice("");
+    try { setReport(await api<ModelDiscoveryReport>("/hardware/model-discovery?destination="+encodeURIComponent(destination))); }
+    catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  },[destination]);
+  useEffect(()=>{void refresh();},[refresh]);
+  useEffect(()=>{
+    if(!job||job.status!=="acquiring")return;
+    const id=window.setInterval(()=>{
+      void api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id))
+        .then(setJob).catch(e=>setError(e instanceof Error?e.message:String(e)));
+    },1000);
+    return()=>window.clearInterval(id);
+  },[job?.id,job?.status]);
+  async function cancel() {
+    if(!job)return;
+    setBusy(true);setError("");
+    try {
+      const result=await api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id)+"/cancel",json({}));
+      setJob(result);setNotice("Cancellation requested. Evo will stop at a safe transfer boundary and retain resumable partial files.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  async function preview() {
+    setBusy(true);setError("");setNotice("");setJob(null);
+    try {
+      const result=await api<ModelAcquisitionJob>("/hardware/model-acquisitions/preview",json({destination,quantization}));
+      setJob(result);setNotice("Preview stored. No model files have been downloaded and the destination has not been created.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  async function approve() {
+    if(!job)return;
+    const message=[
+      "Approve downloading and verifying the model artifacts?",
+      "Repository: "+job.manifest.repository,"Revision: "+job.manifest.revision,
+      "Quantization: "+job.manifest.quantization,"Size: "+bytesLabel(job.manifest.total_size_bytes),
+      "Destination: "+job.destination,"Manifest SHA-256: "+job.manifest_sha256,
+      "This does not activate or launch the model."
+    ].join("\n");
+    if(!window.confirm(message))return;
+    setBusy(true);setError("");setNotice("Acquisition request submitted. The transfer is running; this request may take some time.");
+    try {
+      const result=await api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id)+"/approve",json({
+        approved:true,manifest_sha256:job.manifest_sha256,destination:job.destination
+      }));
+      setJob(result);setNotice("Acquisition workflow returned status: "+result.status+". Model activation was not performed.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  return <section className="workspace-panel">
+    <div className="panel-toolbar"><div><h2>Qwen4 model acquisition</h2><p>Discover pinned artifacts, review the exact manifest, then explicitly authorize download. Acquisition never activates a model.</p></div><span className="workspace-count">APPROVAL GATED</span></div>
+    <div className="runtime-details">
+      <label>Model destination<input aria-label="Model destination" value={destination} onChange={e=>setDestination(e.target.value)} disabled={busy}/></label>
+      <label>Quantization<select aria-label="Model quantization" value={quantization} onChange={e=>setQuantization(e.target.value)} disabled={busy}><option value="Q4_K_M">Q4_K_M</option><option value="Q3_K_M">Q3_K_M</option><option value="Q5_K_M">Q5_K_M</option><option value="Q4_0">Q4_0</option></select></label>
+    </div>
+    <div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Working…":"Refresh discovery"}</button><button className="quiet-button" disabled={busy||!destination.trim()} onClick={()=>void preview()}>Prepare acquisition preview</button></div>
+    {error&&<div className="workspace-error" role="alert">{error}</div>}
+    {notice&&<div className="policy-note" role="status">{notice}</div>}
+    {report&&<div className="runtime-details">
+      <div><small>MODEL REPOSITORIES</small><strong>{report.repositories.map(x=>x.repository+": "+x.status).join(" · ")||"No repository results"}</strong></div>
+      <div><small>LOCAL BACKEND CANDIDATES</small><strong>{report.backends.length?report.backends.map(x=>x.path.split("/").slice(-1)[0]+" ("+(x.sha256?"SHA-256 recorded":"hash unavailable")+")").join(" · "):"No candidate found"}</strong></div>
+    </div>}
+    {report&&<div className="process-table">
+      <div className="process-row process-header"><span>Backend release</span><span>Assets</span><span>Evidence</span></div>
+      {report.backend_catalog.flatMap(c=>c.releases.slice(0,5).map(r=><div className="process-row" key={c.repository+":"+r.tag}><strong>{r.name||r.tag}</strong><span>{r.assets.length} · {r.assets.filter(a=>a.digest).length} with SHA-256</span><span>Upstream metadata only</span></div>))}
+      {report.backend_catalog.every(c=>c.releases.length===0)&&<div className="empty-state">Backend release metadata is unavailable. Local compatibility remains unproven.</div>}
+    </div>}
+    {job&&<div className="policy-note">
+      <strong>Preview {job.status}</strong>
+      <p>{job.manifest.repository} · {job.manifest.revision} · {job.manifest.quantization}</p>
+      <p>{job.manifest.artifact_count} artifacts · {bytesLabel(job.manifest.total_size_bytes)} · destination {job.destination}</p>
+      <p>Manifest SHA-256: <code>{job.manifest_sha256}</code></p>
+      {job.error&&<div className="workspace-error" role="alert">{job.error}</div>}
+      <div className="process-table"><div className="process-row process-header"><span>Artifact</span><span>Size</span><span>SHA-256</span></div>
+        {job.manifest.artifacts.map(a=><div className="process-row" key={a.path}><strong>{a.path}</strong><span>{bytesLabel(a.size_bytes)}</span><code>{a.sha256.slice(0,16)}…</code></div>)}
+      </div>
+      {job.status==="acquiring"&&<><p>Progress: {job.total_bytes>0?Math.min(100,job.progress_bytes/job.total_bytes*100).toFixed(1):"0.0"}% · {bytesLabel(job.progress_bytes)} of {bytesLabel(job.total_bytes)}</p><p>Current artifact: {job.current_artifact||"Preparing transfer"}{job.cancel_requested?" · cancellation requested":""}</p><div className="inline-actions"><button className="quiet-button" disabled={busy||job.cancel_requested} onClick={()=>void cancel()}>Cancel download</button></div></>}
+      {["previewed","failed","interrupted","cancelled"].includes(job.status)&&<div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void approve()}>{job.status==="previewed"?"Approve download and verify":"Retry with approval"}</button></div>}
+      {job.status!=="previewed"&&job.status!=="acquiring"&&<p>Workflow status: {job.status}. No runtime activation was performed.</p>}
+    </div>}
+    <p className="policy-note">Backend releases shown here are discovery candidates, not installable compatibility decisions. Release assets without a verified digest are not treated as trusted binaries. Transfer progress is recorded per artifact and cooperative cancellation preserves resumable partial files.</p>
+  </section>;
+}
+
+
+type BackendReleaseCatalog = {catalog:Array<{repository:string;status:string;releases:Array<{tag:string;name:string;release_url:string;published_at:string|null;assets:Array<{name:string;size_bytes:number|null;digest:string|null;download_url:string|null}>}>}>};
+type InstalledBackend = {id:string;status:string;manifest:{repository:string;tag:string;asset_name:string;integrity_mode:string};manifest_sha256:string;result:{executable_path:string;archive_sha256:string;publisher_digest:string|null;runtime_activated:boolean}|null;updated_at:string};
+type BackendInstallJob = {id:string;status:string;manifest_sha256:string;manifest:{repository:string;tag:string;asset_name:string;size_bytes:number;publisher_digest:string|null;integrity_mode:string;destination:string;destination_root:string};result?:{executable_path?:string;archive_sha256?:string;integrity_mode?:string;runtime_activated?:boolean}|null;error?:string|null;progress_bytes:number;total_bytes:number;current_stage:string;cancel_requested:boolean};
+function BackendInstallPanel() {
+  const [catalog,setCatalog]=useState<BackendReleaseCatalog|null>(null);
+  const [installed,setInstalled]=useState<InstalledBackend[]>([]);
+  const [releaseKey,setReleaseKey]=useState("");
+  const [assetName,setAssetName]=useState("");
+  const [job,setJob]=useState<BackendInstallJob|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const [capabilityEvidence,setCapabilityEvidence]=useState<Record<string,{status:string;version_text:string;capabilities:Record<string,boolean>;dependency_status:string;limitations:string[]}>>({});
+  const releases=(catalog?.catalog||[]).flatMap(c=>c.releases.map(r=>({...r,repository:c.repository})));
+  const selected=releases.find(r=>r.repository+":"+r.tag===releaseKey);
+  const assets=selected?.assets.filter(a=>a.download_url&&a.size_bytes&&a.name.toLowerCase().match(/\.(tar\.gz|tar\.xz|tgz|zip)$/))||[];
+  const refresh=useCallback(async()=>{
+    setBusy(true);setError("");setNotice("");
+    try {
+      const [result,inventory]=await Promise.all([
+        api<BackendReleaseCatalog>("/hardware/backend-releases"),
+        api<{items:InstalledBackend[]}>("/hardware/backend-installations")
+      ]);
+      setCatalog(result);setInstalled(inventory.items);
+      const first=(result.catalog||[]).flatMap(c=>c.releases.map(r=>({...r,repository:c.repository})))[0];
+      if(first){setReleaseKey(first.repository+":"+first.tag);setAssetName("");}
+    } catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  },[]);
+  useEffect(()=>{void refresh();},[refresh]);
+  useEffect(()=>{
+    if(!job||job.status!=="installing")return;
+    const id=window.setInterval(()=>{
+      void api<BackendInstallJob>("/hardware/backend-installations/"+encodeURIComponent(job.id))
+        .then(value=>{setJob(value);if(value.status==="completed")void refresh();})
+        .catch(e=>setError(e instanceof Error?e.message:String(e)));
+    },1000);
+    return()=>window.clearInterval(id);
+  },[job?.id,job?.status,refresh]);
+  async function preview(){
+    if(!selected||!assetName)return;
+    setBusy(true);setError("");setNotice("");setJob(null);
+    try{
+      const result=await api<BackendInstallJob>("/hardware/backend-installations/preview",json({
+        repository:selected.repository,tag:selected.tag,asset_name:assetName
+      }));
+      setJob(result);setNotice("Backend preview stored. No release asset has been downloaded.");
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
+  async function cancel(){
+    if(!job||job.status!=="installing"||job.cancel_requested)return;
+    if(!window.confirm("Request cancellation of this backend download/install? The worker will stop at the next safe boundary."))return;
+    setBusy(true);setError("");
+    try{
+      const result=await api<BackendInstallJob>("/hardware/backend-installations/"+encodeURIComponent(job.id)+"/cancel",{method:"POST"});
+      setJob(result);setNotice("Backend installation cancellation requested.");
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
+  async function approve(){
+    if(!job)return;
+    const m=job.manifest;
+    const message=[
+      "Approve backend download and side-by-side installation?",
+      "Release: "+m.repository+" @ "+m.tag,
+      "Asset: "+m.asset_name,"Size: "+bytesLabel(m.size_bytes),
+      "Integrity: "+m.integrity_mode,"Install path: "+m.destination,
+      "No existing backend will be overwritten. The binary will not be executed and no runtime profile will be changed."
+    ].join("\n");
+    if(!window.confirm(message))return;
+    setBusy(true);setError("");setNotice("Backend installation request submitted.");
+    try{
+      const result=await api<BackendInstallJob>("/hardware/backend-installations/"+encodeURIComponent(job.id)+"/approve",json({
+        approved:true,manifest_sha256:job.manifest_sha256
+      }));
+      setJob(result);setNotice("Backend installation status: "+result.status+". It has not been activated.");
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
+  async function probeBackend(item:InstalledBackend){
+    if(!window.confirm("Approve executing this exact integrity-verified backend installation with --version and --help?\\n\\n"+item.manifest.repository+" @ "+item.manifest.tag+"\\n"+(item.result?.executable_path||"Executable path unavailable")+"\\n\\nEvo will record the observed flags and whether the dynamic loader resolves dependencies for these invocations. This is not a model compatibility test."))return;
+    setBusy(true);setError("");setNotice("");
+    try{
+      const result=await api<{status:string;version_text:string;capabilities:Record<string,boolean>;dependency_status:string;limitations:string[]}>(
+        "/hardware/backend-installations/"+encodeURIComponent(item.id)+"/capability-probe",
+        json({approved:true})
+      );
+      setCapabilityEvidence(current=>({...current,[item.id]:result}));
+      setNotice("Backend capability probe recorded. This does not prove Qwen4 compatibility or CUDA execution.");
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
+  return <section className="workspace-panel">
+    <div className="panel-toolbar"><div><h2>Backend discovery and installation</h2><p>Curated llama.cpp releases can be installed side-by-side. Evo never overwrites an existing backend or activates an installation automatically.</p></div><span className="workspace-count">VERSIONED INSTALLS</span></div>
+    <div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Working…":"Refresh release catalog"}</button></div>
+    {error&&<div className="workspace-error" role="alert">{error}</div>}
+    {notice&&<div className="policy-note" role="status">{notice}</div>}
+    <section className="workspace-panel">
+      <div className="panel-toolbar"><div><h3>Installed Evo-managed backends</h3><p>Verified side-by-side installations. Listing a backend does not execute or activate it.</p></div><span className="workspace-count">{installed.length} installed</span></div>
+      {installed.length?<div className="process-table">
+        <div className="process-row process-header"><span>Release</span><span>Integrity</span><span>Executable</span></div>
+        {installed.map(item=><div className="process-row" key={item.id}><strong>{item.manifest.repository} · {item.manifest.tag}<small>{item.result?.executable_path||"Path unavailable"}</small><button className="quiet-button" disabled={busy||!item.result?.executable_path} onClick={()=>void probeBackend(item)}>Approve capability probe</button></strong><span>{item.manifest.integrity_mode}</span><div>{capabilityEvidence[item.id]?<><strong>Probe: {capabilityEvidence[item.id].status} · dependencies: {capabilityEvidence[item.id].dependency_status}</strong><small>{Object.entries(capabilityEvidence[item.id].capabilities).filter(([,supported])=>supported).map(([flag])=>flag.replaceAll("_"," ")).join(" · ")||"No known flags observed"}</small></>:<span>Not probed</span>}</div></div>)}
+      </div>:<div className="empty-state">No completed Evo-managed backend installations are recorded.</div>}
+    </section>
+    {catalog&&<div className="runtime-details">
+      <label>Release<select aria-label="Backend release" value={releaseKey} disabled={busy} onChange={e=>{setReleaseKey(e.target.value);setAssetName("");setJob(null);}}>
+        {releases.map(r=><option key={r.repository+":"+r.tag} value={r.repository+":"+r.tag}>{r.repository} · {r.tag}</option>)}
+      </select></label>
+      <label>Linux archive<select aria-label="Backend archive" value={assetName} disabled={busy||!assets.length} onChange={e=>setAssetName(e.target.value)}>
+        <option value="">Select a release archive…</option>
+        {assets.map(a=><option key={a.name} value={a.name}>{a.name} · {bytesLabel(a.size_bytes)} · {a.digest?"publisher digest":"no publisher digest"}</option>)}
+      </select></label>
+    </div>}
+    {selected&&<div className="policy-note">
+      <p>{selected.name} · {selected.published_at||"Publication date unavailable"}</p>
+      <p>Upstream release page: <a href={selected.release_url} target="_blank" rel="noreferrer">{selected.release_url}</a></p>
+      {assets.length===0&&<p>No supported Linux archive with a known size is available for this release.</p>}
+    </div>}
+    <div className="inline-actions"><button className="quiet-button" disabled={busy||!selected||!assetName} onClick={()=>void preview()}>Prepare backend installation</button></div>
+    {job&&<div className="policy-note">
+      <strong>Backend preview · {job.status}</strong>
+      <p>{job.manifest.repository} · {job.manifest.tag} · {job.manifest.asset_name}</p>
+      <p>{bytesLabel(job.manifest.size_bytes)} · {job.manifest.integrity_mode}</p>
+      <p>Install destination: <code>{job.manifest.destination}</code></p>
+      <p>Manifest SHA-256: <code>{job.manifest_sha256}</code></p>
+      {job.manifest.publisher_digest===null&&<p className="workspace-error">The upstream release does not publish a SHA-256 digest. Evo will calculate a local archive hash over HTTPS, but this is not publisher-authenticated integrity evidence.</p>}
+      {job.status==="previewed"&&<div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void approve()}>Approve side-by-side installation</button></div>}
+      {job.status==="completed"&&<p>Installed executable: <code>{job.result?.executable_path||"Path not reported"}</code>. Runtime activation was not performed.</p>}
+      {job.status==="installing"&&<>
+        <p>Stage: {job.current_stage} · Downloaded: {bytesLabel(job.progress_bytes)} / {bytesLabel(job.total_bytes)}</p>
+        <progress max={Math.max(1,job.total_bytes)} value={Math.min(job.progress_bytes,job.total_bytes)} />
+        {job.cancel_requested?<p>Cancellation requested. Evo will stop at the next safe download or extraction boundary.</p>:<button className="quiet-button" disabled={busy} onClick={()=>void cancel()}>Request cancellation</button>}
+      </>}
+      {job.status!=="previewed"&&job.status!=="completed"&&<p>Installation status: {job.status}</p>}
+    </div>}
+    <p className="policy-note">Installation is limited to Linux x86-64 llama-server archives. Archives containing links, special files, unsafe paths, or an unexpected executable are rejected. Progress reports downloaded archive bytes; extraction is separately staged and cancellable at safe boundaries.</p>
+  </section>;
+}
+
+
+type DeploymentPlan = {
+  target:{model_repository:string;gguf_repository:string;model_revision:string|null;quantization:string;artifact_status:string};
+  backend_assessments:Array<{path:string|null;classification:string;runtime_compatibility:string;limitation:string}>;
+  resource_snapshot:{gpu_name:string|null;gpu_memory_free_mib:number|null;ram_available_bytes:number|null;destination_free_bytes:number|null;evidence:string};
+  fit_assessment:{resident_vram:string;resident_host_ram:string;ple_placement:string;expert_placement:string;kv_cache_capacity:string;usable_context:string;throughput:string;stability:string;reason:string};
+  proposal:{status:string;values_not_selected_reason:string};
+  required_evidence_before_execution:string[];unknowns:string[];
+};
+function DeploymentPlanPanel() {
+  const [quantization,setQuantization]=useState("Q4_K_M");
+  const [plan,setPlan]=useState<DeploymentPlan|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  async function refresh() {
+    setBusy(true);setError("");
+    try {setPlan(await api<DeploymentPlan>("/hardware/model-deployment-plan?quantization="+encodeURIComponent(quantization)));}
+    catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
+  return <section className="workspace-panel">
+    <div className="panel-toolbar"><div><h2>Qwen4 deployment assessment</h2><p>Evidence-graded planning only. Unknown memory placement, context, and performance remain unknown until measured.</p></div><span className="workspace-count">READ ONLY</span></div>
+    <div className="inline-actions"><label>Target quantization<select value={quantization} disabled={busy} onChange={e=>{setQuantization(e.target.value);setPlan(null);}}><option>Q4_K_M</option><option>Q3_K_M</option><option>Q5_K_M</option><option>Q4_0</option></select></label><button className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Assessing…":"Build deployment assessment"}</button></div>
+    {error&&<div className="workspace-error" role="alert">{error}</div>}
+    {plan&&<>
+      <div className="runtime-details">
+        <div><small>ARTIFACT STATUS</small><strong>{plan.target.artifact_status}</strong></div>
+        <div><small>PLANNING DECISION</small><strong>{plan.proposal.status}</strong></div>
+        <div><small>GPU FREE AT SNAPSHOT</small><strong>{bytesLabel(plan.resource_snapshot.gpu_memory_free_mib==null?null:plan.resource_snapshot.gpu_memory_free_mib*1024*1024)}</strong></div>
+        <div><small>RAM AVAILABLE</small><strong>{bytesLabel(plan.resource_snapshot.ram_available_bytes)}</strong></div>
+      </div>
+      <div className="process-table"><div className="process-row process-header"><span>Backend candidate</span><span>Classification</span><span>Runtime proof</span></div>
+        {plan.backend_assessments.map((b,i)=><div className="process-row" key={(b.path||"unknown")+i}><strong>{b.path||"Path unknown"}</strong><span>{b.classification}</span><span>{b.runtime_compatibility}</span></div>)}
+        {!plan.backend_assessments.length&&<div className="empty-state">No backend candidates were identified.</div>}
+      </div>
+      <div className="runtime-details">{Object.entries(plan.fit_assessment).filter(([key])=>key!=="reason").map(([key,value])=><div key={key}><small>{key.replaceAll("_"," ").toUpperCase()}</small><strong>{String(value)}</strong></div>)}</div>
+      <p className="policy-note">{plan.fit_assessment.reason}</p>
+      <p className="policy-note">{plan.proposal.values_not_selected_reason}</p>
+      <div><strong>Evidence required before execution</strong><ul>{plan.required_evidence_before_execution.map((item,i)=><li key={i}>{item}</li>)}</ul></div>
+      <div><strong>Unresolved unknowns</strong><ul>{plan.unknowns.map((item,i)=><li key={i}>{item}</li>)}</ul></div>
+    </>}
+  </section>;
+}
+
+type BenchmarkProfile = {id:string;name:string;model:string;profile_fingerprint:string;updated_at:string};
+type ManagedRuntimeOverview = {items:Array<{id:string;name:string;status:string;readiness_status:string}>;resource_reservations:Array<{runtime_id:string;source_profile_id:string|null;status:string}>};
+type RuntimeBenchmarkResult = {status:string;runtime_id:string;profile_id:string;deployment_profile_id:string;experiment_ids:number[];measurements:Array<{experiment_id:number;status:string;finish_reason?:string|null;elapsed_seconds?:number|null;time_to_first_token_seconds?:number|null;prompt_tokens?:number|null;completion_tokens?:number|null;tokens_per_second?:number|null;peak_system_vram_mib?:number|null;peak_system_ram_mib?:number|null;peak_owned_process_gpu_mib?:number|null;peak_owned_process_pss_mib?:number|null;error?:string}>;resource_sample_scope:string;note:string};
+type RuntimeContextSweepResult = {run_id:string;status:string;runtime_id:string;profile_id:string;deployment_profile_id:string;experiment_ids:number[];approved_prompt_char_targets:number[];maximum_requests:number;actual_prompt_token_counts:Array<number|null>;runtime_configuration_modified:boolean;runtime_process_control_used:boolean;profile_modified:boolean;measurements:Array<{experiment_id:number;prompt_char_target:number;repetition:number;status:string;prompt_tokens?:number|null;tokens_per_second?:number|null;time_to_first_token_seconds?:number|null;peak_system_vram_mib?:number|null;peak_owned_process_gpu_mib?:number|null;error?:string}>;note:string};
+type DeploymentProfileSummary = {id:string;source_profile_id:string;runtime_id:string;model_api_id:string;status:string;created_at:string};
+function RuntimeBenchmarkPanel() {
+  const [profiles,setProfiles]=useState<BenchmarkProfile[]>([]);
+  const [snapshots,setSnapshots]=useState<DeploymentProfileSummary[]>([]);
+  const [runtimes,setRuntimes]=useState<ManagedRuntimeOverview|null>(null);
+  const [profileId,setProfileId]=useState("");
+  const [runtimeId,setRuntimeId]=useState("");
+  const [prompt,setPrompt]=useState("Reply with exactly: EVO BENCHMARK OK");
+  const [repetitions,setRepetitions]=useState("1");
+  const [maxTokens,setMaxTokens]=useState("128");
+  const [result,setResult]=useState<RuntimeBenchmarkResult|null>(null);
+  const [sweepTargets,setSweepTargets]=useState("512,2048,8192");
+  const [sweepResult,setSweepResult]=useState<RuntimeContextSweepResult|null>(null);
+  const [snapshotDetail,setSnapshotDetail]=useState<Record<string,unknown>|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const refresh=useCallback(async()=>{
+    setBusy(true);setError("");
+    try{
+      const [p,r,d]=await Promise.all([
+        api<BenchmarkProfile[]>("/hardware/profiles"),
+        api<ManagedRuntimeOverview>("/hardware/managed-runtimes"),
+        api<{items:DeploymentProfileSummary[]}>("/hardware/deployment-profiles")
+      ]);
+      setProfiles(p);setRuntimes(r);setSnapshots(d.items);
+      const first=p[0];
+      const chosen=profileId&&p.some(x=>x.id===profileId)?profileId:(first?.id||"");
+      setProfileId(chosen);
+      const reservation=r.resource_reservations.find(x=>x.source_profile_id===chosen&&x.status==="active");
+      const active=r.items.find(x=>x.id===reservation?.runtime_id&&x.status==="running"&&x.readiness_status==="ready");
+      setRuntimeId(active?.id||"");
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  },[profileId]);
+  useEffect(()=>{void refresh();},[]);
+  const profile=profiles.find(x=>x.id===profileId);
+  const eligible=(runtimes?.items||[]).filter(r=>{
+    const reservation=runtimes?.resource_reservations.find(x=>x.runtime_id===r.id);
+    return r.status==="running"&&r.readiness_status==="ready"&&reservation?.status==="active"&&reservation.source_profile_id===profileId;
+  });
+  async function inspectSnapshot(id:string) {
+    setBusy(true);setError("");setSnapshotDetail(null);
+    try {setSnapshotDetail(await api<Record<string,unknown>>("/hardware/deployment-profiles/"+encodeURIComponent(id)));}
+    catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
+  async function run(){
+    if(!profile||!runtimeId||!prompt.trim())return;
+    const message=[
+      "Run an approved smoke benchmark against this Evo-managed runtime?",
+      "Profile: "+profile.name+" · "+profile.model,
+      "Runtime: "+runtimeId,
+      "Repetitions: "+repetitions+" · maximum output tokens: "+maxTokens,
+      "The prompt will be sent to the running model and host-wide plus verified owned-process resource telemetry will be saved in Evo Lab."
+    ].join("\n");
+    if(!window.confirm(message))return;
+    setBusy(true);setError("");setResult(null);
+    try{
+      const value=await api<RuntimeBenchmarkResult>("/hardware/managed-runtimes/"+encodeURIComponent(runtimeId)+"/benchmark",json({
+        profile_id:profile.id,profile_fingerprint:profile.profile_fingerprint,approved:true,
+        prompt,repetitions:Number(repetitions),max_tokens:Number(maxTokens),temperature:0,timeout_seconds:120
+      }));
+      setResult(value);
+      const saved=await api<{items:DeploymentProfileSummary[]}>("/hardware/deployment-profiles");
+      setSnapshots(saved.items);
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
+  async function runContextSweep(){
+    if(!profile||!runtimeId||!prompt.trim())return;
+    const targets=sweepTargets.split(",").map(value=>Number(value.trim()));
+    if(!targets.length||targets.length>4||targets.some(value=>!Number.isInteger(value)||value<256||value>20000)||targets.some((value,index)=>index>0&&value<=targets[index-1])){
+      setError("Enter one to four ascending prompt character targets between 256 and 20000, separated by commas.");return;
+    }
+    if(!window.confirm("Run an approved context-pressure sweep against the already-running runtime?\\n\\nProfile: "+profile.name+" · "+profile.model+"\\nRuntime: "+runtimeId+"\\nPrompt character targets: "+targets.join(", ")+"\\n\\nEvo sends repeated versions of the prompt seed to the verified loopback runtime. It will not change the profile, runtime configuration, or process."))return;
+    setBusy(true);setError("");setSweepResult(null);
+    try{
+      const value=await api<RuntimeContextSweepResult>("/hardware/managed-runtimes/"+encodeURIComponent(runtimeId)+"/context-sweep",json({
+        profile_id:profile.id,profile_fingerprint:profile.profile_fingerprint,approved:true,
+        prompt_seed:prompt,prompt_char_targets:targets,repetitions:1,max_tokens:64,timeout_seconds:90
+      }));
+      setSweepResult(value);
+      const saved=await api<{items:DeploymentProfileSummary[]}>("/hardware/deployment-profiles");
+      setSnapshots(saved.items);
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
+  return <section className="workspace-panel">
+    <div className="panel-toolbar"><div><h2>Managed runtime benchmark</h2><p>Run a small, explicitly approved inference check and record TTFT, generation throughput, and system resource samples in Evo Lab.</p></div><span className="workspace-count">EXPLICIT APPROVAL</span></div>
+    <div className="runtime-details">
+      <label>Runtime profile<select aria-label="Runtime profile" value={profileId} disabled={busy} onChange={e=>{setProfileId(e.target.value);setRuntimeId("");setResult(null);}}>{profiles.map(p=><option key={p.id} value={p.id}>{p.name} · {p.model}</option>)}</select></label>
+      <label>Ready managed runtime<select aria-label="Ready managed runtime" value={runtimeId} disabled={busy||!eligible.length} onChange={e=>setRuntimeId(e.target.value)}><option value="">Select a ready runtime…</option>{eligible.map(r=><option key={r.id} value={r.id}>{r.name} · {r.id.slice(0,8)}</option>)}</select></label>
+    </div>
+    <label>Benchmark prompt<textarea aria-label="Benchmark prompt" value={prompt} onChange={e=>setPrompt(e.target.value)} rows={3} disabled={busy}/></label>
+    <div className="runtime-details">
+      <label>Repetitions<select aria-label="Benchmark repetitions" value={repetitions} onChange={e=>setRepetitions(e.target.value)} disabled={busy}><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
+      <label>Maximum output tokens<select aria-label="Maximum output tokens" value={maxTokens} onChange={e=>setMaxTokens(e.target.value)} disabled={busy}><option value="128">128</option><option value="256">256</option><option value="512">512</option></select></label>
+    </div>
+    <div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Working…":"Refresh runtime status"}</button><button className="quiet-button" disabled={busy||!profile||!runtimeId||!prompt.trim()} onClick={()=>void run()}>Approve and run benchmark</button></div>
+    <div className="runtime-details">
+      <label>Context-pressure prompt character targets<input aria-label="Context pressure targets" value={sweepTargets} onChange={e=>setSweepTargets(e.target.value)} disabled={busy}/></label>
+      <div><small>1–4 ascending targets, 256–20,000 characters each. Actual prompt tokens are reported by the backend.</small></div>
+    </div>
+    <div className="inline-actions"><button className="quiet-button" disabled={busy||!profile||!runtimeId||!prompt.trim()} onClick={()=>void runContextSweep()}>Approve and run context sweep</button></div>
+    {error&&<div className="workspace-error" role="alert">{error}</div>}
+    {sweepResult&&<div className="policy-note">
+      <strong>Context-pressure sweep · {sweepResult.status}</strong>
+      <p>Evidence profile: <code>{sweepResult.deployment_profile_id}</code> · Experiments: {sweepResult.experiment_ids.join(", ")||"None"}</p>
+      <p>Targets: {sweepResult.approved_prompt_char_targets.join(", ")} characters · backend-reported tokens: {sweepResult.actual_prompt_token_counts.map(value=>value==null?"unknown":value).join(", ")}</p>
+      <div className="process-table"><div className="process-row process-header"><span>Load level</span><span>Prompt tokens</span><span>Generation</span></div>
+        {sweepResult.measurements.map(item=><div className="process-row" key={item.experiment_id}><strong>{item.prompt_char_target} chars · {item.status}</strong><span>{item.prompt_tokens??"Unknown"}</span><span>{item.tokens_per_second==null?"Unknown":item.tokens_per_second.toFixed(2)+" tok/s"}<small>TTFT {item.time_to_first_token_seconds==null?"Unknown":item.time_to_first_token_seconds.toFixed(3)+" s"}</small></span></div>)}
+      </div>
+      <p>{sweepResult.note}</p>
+    </div>}
+    {!eligible.length&&<div className="empty-state">No ready Evo-managed runtime is currently reserved by this profile. Launch it through the managed runtime controls first.</div>}
+    {result&&<div className="policy-note">
+      <strong>Benchmark result · {result.status}</strong>
+      <p>Experiment records: {result.experiment_ids.join(", ")||"None"} · Deployment evidence profile: <code>{result.deployment_profile_id}</code></p>
+      <div className="process-table"><div className="process-row process-header"><span>Run</span><span>TTFT</span><span>Generation</span></div>
+        {result.measurements.map(m=><div className="process-row" key={m.experiment_id}><strong>#{m.experiment_id} · {m.status}</strong><span>{m.time_to_first_token_seconds==null?"Unknown":m.time_to_first_token_seconds.toFixed(3)+" s"}</span><span>{m.tokens_per_second==null?"Unknown":m.tokens_per_second.toFixed(2)+" tok/s"}<small>Owned GPU {m.peak_owned_process_gpu_mib==null?"Unknown":mib(m.peak_owned_process_gpu_mib)} · Owned PSS {m.peak_owned_process_pss_mib==null?"Unknown":mib(m.peak_owned_process_pss_mib)}</small></span></div>)}
+      </div>
+      <p>Resource samples: {result.resource_sample_scope}. {result.note}</p>
+    </div>}
+    {snapshots.length>0&&<section className="workspace-panel"><div className="panel-toolbar"><div><h3>Saved deployment evidence</h3><p>Immutable profile snapshots linked to benchmark results.</p></div><span className="workspace-count">{snapshots.length} recent</span></div><div className="process-table"><div className="process-row process-header"><span>Model</span><span>Status</span><span>Created</span></div>{snapshots.slice(0,5).map(p=><div className="process-row" key={p.id}><strong>{p.model_api_id} · {p.id.slice(0,8)}</strong><span>{p.status}</span><span>{new Date(p.created_at).toLocaleString()} <button className="quiet-button" disabled={busy} onClick={()=>void inspectSnapshot(p.id)}>Inspect evidence</button></span></div>)}</div></section>}
+    {snapshotDetail&&<section className="workspace-panel"><div className="panel-toolbar"><div><h3>Deployment evidence detail</h3><p>Immutable configuration, artifact identity, launch arguments, and recorded measurements.</p></div><button className="quiet-button" onClick={()=>setSnapshotDetail(null)}>Close detail</button></div><pre className="policy-note">{JSON.stringify(snapshotDetail,null,2)}</pre></section>}
+    <p className="policy-note">This benchmark does not change runtime configuration or stop the runtime. Samples include host-wide telemetry and GPU/PSS readings attributed only to a verified Evo-owned process group. Unavailable or unverifiable attribution remains unknown.</p>
   </section>;
 }
 
@@ -2109,6 +2636,10 @@ export function HardwareWorkspace() {
       <Metric label="Probe duration" value={s?.collection_duration_seconds==null?"—":fmt(s.collection_duration_seconds*1000,0)+" ms"} detail="Complete hardware snapshot collection time"/>
     </div>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Active inference runtime</h2><p>Provider identity from Evo configuration; endpoint shown without credentials.</p></div><span className="workspace-count">{data?.runtime.provider||"—"}</span></div><div className="runtime-details"><div><small>MODEL</small><strong>{data?.runtime.model||"—"}</strong></div><div><small>ENDPOINT</small><strong>{data?.runtime.endpoint||"—"}</strong></div></div></section>
+    <ModelAcquisitionPanel/>
+    <BackendInstallPanel/>
+    <DeploymentPlanPanel/>
+    <RuntimeBenchmarkPanel/>
     <ManagedRuntimePanel/>
     <RuntimeProfilesPanel/>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Resource policy</h2><p>Observe-first guardrails. No process control is enabled in this milestone.</p></div><span className="run-status">ADVISORY ONLY</span></div><p className="policy-copy">{data?.policy.description||"Waiting for telemetry…"}</p><div className="budget-recommendation"><strong>{data?.budget.background_work==="defer"?"Defer background work":"Limited background work"}</strong><span>{data?.budget.reason||"Waiting for telemetry…"}</span><small>Free VRAM: {mib(data?.budget.vram_free_mib)} · Available RAM: {mib(data?.budget.ram_free_mib)}</small></div>{data?.warnings.length?<div className="warning-list">{data.warnings.map(w=><div className={"resource-warning "+w.level} key={w.code}><strong>{w.level.toUpperCase()}</strong><span>{w.message}</span></div>)}</div>:<div className="healthy-state">No resource pressure thresholds currently triggered.</div>}</section>

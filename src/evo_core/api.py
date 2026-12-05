@@ -57,10 +57,12 @@ from evo_experiments.intelligence import assess_workload, discover_runtimes, est
 from evo_experiments.gguf import inspect_gguf
 from evo_experiments.model_discovery import build_discovery_report
 from evo_experiments.deployment_planner import build_deployment_plan
+from evo_experiments.deployment_experiments import build_configuration_candidates
 from evo_experiments.artifact_acquisition import AcquisitionError, build_acquisition_manifest
 from evo_experiments.acquisition_workflow import (
     initialize_acquisition_store, create_acquisition_preview,
-    get_acquisition_job, approve_and_run_acquisition,
+    get_acquisition_job, begin_acquisition, run_acquisition,
+    request_acquisition_cancel,
 )
 from evo_experiments.scheduler import initialize_scheduler, create_job, list_jobs, list_decision_history, dispatch_jobs, start_job, finish_job, cancel_job
 from evo_experiments.execution import initialize_execution, register_execution, list_executions, run_execution, recover_interrupted_executions, list_interrupted_execution_reconciliation
@@ -309,6 +311,10 @@ def create_app(config_path="config.toml", provider_name=None):
     from .settings import initialize_settings
     initialize_settings(store, assistant)
     app = FastAPI(title="Evo 4 Local API", version="0.1.0")
+    acquisition_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="evo-model-acquisition")
+    app.state.acquisition_executor = acquisition_executor
+    backend_install_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="evo-backend-install")
+    app.state.backend_install_executor = backend_install_executor
     from .platform_registry_api import build_configuration_router
     app.include_router(build_configuration_router(store))
     from .settings_api import build_settings_router
@@ -354,7 +360,9 @@ def create_app(config_path="config.toml", provider_name=None):
     initialize_profiles(lab_db.connection)
     initialize_scheduler(lab_db.connection)
     from .managed_runtime_api import build_managed_runtime_router
+    from .backend_install_api import build_backend_install_router
     app.include_router(build_managed_runtime_router(lab_db.connection, lab_db.lock))
+    app.include_router(build_backend_install_router(lab_db.connection, lab_db.lock, backend_install_executor))
     initialize_execution(lab_db.connection)
     background_agent.initialize(lab_db.connection)
     orchestration.initialize(lab_db.connection)
@@ -993,6 +1001,35 @@ def create_app(config_path="config.toml", provider_name=None):
             logging.getLogger("evo.api").exception("model acquisition preview failed")
             raise HTTPException(status_code=500, detail="model acquisition preview failed") from exc
 
+    @app.post("/api/v1/hardware/model-acquisitions/{job_id}/cancel")
+    def hardware_model_acquisition_cancel(job_id: str):
+        try:
+            return request_acquisition_cancel(store.db, store.lock, job_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except AcquisitionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.get("/api/v1/hardware/model-acquisitions")
+    def hardware_model_acquisition_list(limit: int = 50):
+        bounded = min(max(limit, 1), 100)
+        with store.lock:
+            rows = store.db.execute(
+                """SELECT id,status,manifest_json,result_json,updated_at,error
+                   FROM model_acquisition_jobs
+                   WHERE status='completed' AND result_json IS NOT NULL
+                   ORDER BY updated_at DESC LIMIT ?""", (bounded,)
+            ).fetchall()
+        return {"items": [
+            {
+                "id": row["id"], "status": row["status"],
+                "manifest": json.loads(row["manifest_json"]),
+                "result": json.loads(row["result_json"]),
+                "updated_at": row["updated_at"], "error": row["error"],
+            }
+            for row in rows
+        ]}
+
     @app.get("/api/v1/hardware/model-acquisitions/{job_id}")
     def hardware_model_acquisition_status(job_id: str):
         try:
@@ -1010,22 +1047,25 @@ def create_app(config_path="config.toml", provider_name=None):
     ):
         """Download only after approval matches the stored manifest and destination."""
         try:
-            return approve_and_run_acquisition(
+            manifest, approved_destination = begin_acquisition(
                 store.db, store.lock, job_id,
                 approved=request.approved,
                 manifest_sha256=request.manifest_sha256,
                 destination=request.destination,
             )
+            app.state.acquisition_executor.submit(
+                run_acquisition, store.db, store.lock, job_id,
+                manifest, approved_destination,
+            )
+            return get_acquisition_job(store.db, store.lock, job_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except AcquisitionError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        except OSError as exc:
-            raise HTTPException(status_code=502, detail="model artifact acquisition failed") from exc
         except Exception as exc:
             import logging
-            logging.getLogger("evo.api").exception("model acquisition failed")
-            raise HTTPException(status_code=500, detail="model acquisition failed") from exc
+            logging.getLogger("evo.api").exception("model acquisition could not be queued")
+            raise HTTPException(status_code=500, detail="model acquisition could not be queued") from exc
 
     @app.get("/api/v1/hardware/current")
     def hardware_current():
@@ -1219,6 +1259,44 @@ def create_app(config_path="config.toml", provider_name=None):
                 "Runtime buffers, offload distribution, fragmentation, and other allocations are not fully modeled.",
             ],
         }
+
+    @app.get("/api/v1/hardware/profiles/{profile_id}/experiment-candidates")
+    def hardware_profile_experiment_candidates(profile_id: str, max_candidates: int = 12):
+        with lab_db.lock:
+            row = lab_db.connection.execute(
+                "SELECT * FROM runtime_profiles WHERE id=?", (profile_id,)
+            ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Runtime profile not found")
+        profile = dict(row)
+        if profile.get("model_file"):
+            try:
+                model_path = Path(profile["model_file"]).expanduser()
+                profile["model_file_bytes"] = model_path.stat().st_size if model_path.is_file() else None
+            except OSError:
+                profile["model_file_bytes"] = None
+        trained_context_length = None
+        model_metadata = None
+        if profile.get("model_file"):
+            try:
+                model_metadata = inspect_gguf(profile["model_file"])
+                trained_context_length = model_metadata.get("trained_context_length")
+            except (OSError, ValueError):
+                pass
+        try:
+            sample = sample_nvidia_smi()
+        except Exception:
+            sample = {}
+        try:
+            bounded = min(max(int(max_candidates), 1), 12)
+            return build_configuration_candidates(
+                profile, sample,
+                trained_context_length=trained_context_length,
+                model_metadata=model_metadata,
+                max_candidates=bounded,
+            )
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.post("/api/v1/hardware/estimate")
     def hardware_estimate(payload: RuntimeProfileInput):
@@ -2730,6 +2808,8 @@ def create_app(config_path="config.toml", provider_name=None):
                 item["approved"] = False
                 item["decision"].set()
             pending_approvals.clear()
+        backend_install_executor.shutdown(wait=True, cancel_futures=False)
+        acquisition_executor.shutdown(wait=True, cancel_futures=False)
         execution_executor.shutdown(wait=True, cancel_futures=False)
         executor.shutdown(wait=True, cancel_futures=False)
         assistant.close()

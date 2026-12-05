@@ -1,5 +1,6 @@
 """Safe, advisory-only resource intelligence for Evo."""
 from pathlib import Path
+import hashlib
 import json
 import math
 import time
@@ -385,10 +386,15 @@ def save_profile(connection,profile):
 def list_profiles(connection):
     result = []
     for row in connection.execute("SELECT * FROM runtime_profiles ORDER BY updated_at DESC,name").fetchall():
-        item = dict(row)
+        raw = dict(row)
+        fingerprint = hashlib.sha256(
+            json.dumps(raw, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        ).hexdigest()
+        item = dict(raw)
         try:
             item["allowed_arguments"] = json.loads(item.pop("allowed_arguments_json") or "[]")
         except (ValueError, TypeError):
             item["allowed_arguments"] = []
+        item["profile_fingerprint"] = fingerprint
         result.append(item)
     return result

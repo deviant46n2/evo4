@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from .artifact_acquisition import (
     AcquisitionError,
+    AcquisitionCancelled,
     acquire_artifact_manifest,
     validate_manifest,
     _hash_file,
@@ -117,6 +118,15 @@ def initialize_acquisition_store(connection, lock):
                 error TEXT
             )"""
         )
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(model_acquisition_jobs)")}
+        for name, definition in (
+            ("progress_bytes", "INTEGER NOT NULL DEFAULT 0"),
+            ("total_bytes", "INTEGER NOT NULL DEFAULT 0"),
+            ("current_artifact", "TEXT"),
+            ("cancel_requested", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if name not in columns:
+                connection.execute(f"ALTER TABLE model_acquisition_jobs ADD COLUMN {name} {definition}")
         rows = connection.execute(
             """SELECT id, manifest_json, destination
                FROM model_acquisition_jobs WHERE status='acquiring'"""
@@ -141,7 +151,7 @@ def initialize_acquisition_store(connection, lock):
                 connection.execute(
                     """UPDATE model_acquisition_jobs
                        SET status='interrupted', updated_at=?,
-                           error=COALESCE(error, 'Process stopped before a verifiable atomic promotion')
+                           error=COALESCE(error, 'Process stopped before a verifiable atomic promotion'), cancel_requested=0
                        WHERE id=? AND status='acquiring'""",
                     (_now(), row["id"]),
                 )
@@ -159,10 +169,10 @@ def create_acquisition_preview(connection, lock, manifest, destination):
         connection.execute(
             """INSERT INTO model_acquisition_jobs
                (id, manifest_json, manifest_sha256, destination, quantization,
-                status, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, 'previewed', ?, ?)""",
+                status, created_at, updated_at, total_bytes)
+               VALUES (?, ?, ?, ?, ?, 'previewed', ?, ?, ?)""",
             (job_id, encoded, manifest["manifest_sha256"], destination_path,
-             manifest["quantization"], now, now),
+             manifest["quantization"], now, now, manifest["total_size_bytes"]),
         )
         connection.commit()
     return get_acquisition_job(connection, lock, job_id)
@@ -183,11 +193,10 @@ def get_acquisition_job(connection, lock, job_id):
     return item
 
 
-def approve_and_run_acquisition(
+def begin_acquisition(
     connection, lock, job_id, *, approved, manifest_sha256, destination,
-    open_url=None,
 ):
-    """Run only after explicit approval of the stored digest and exact destination."""
+    """Validate and durably claim an approved acquisition before background execution."""
     if approved is not True:
         raise AcquisitionError("Explicit user approval is required")
     approved_destination = _destination(destination)
@@ -201,30 +210,63 @@ def approve_and_run_acquisition(
             raise AcquisitionError("Approval does not match the stored manifest digest")
         if row["destination"] != approved_destination:
             raise AcquisitionError("Approval does not match the exact stored destination")
-        if row["status"] not in {"previewed", "failed", "interrupted"}:
+        if row["status"] not in {"previewed", "failed", "interrupted", "cancelled"}:
             raise AcquisitionError("Acquisition is not in an approvable state")
         manifest = json.loads(row["manifest_json"])
         validate_manifest(manifest)
         if manifest["manifest_sha256"] != row["manifest_sha256"]:
             raise AcquisitionError("Stored manifest digest does not match its record")
-        now = _now()
         cursor = connection.execute(
             """UPDATE model_acquisition_jobs
-               SET status='acquiring', updated_at=?, error=NULL, result_json=NULL
-               WHERE id=? AND status IN ('previewed','failed','interrupted')""",
-            (now, str(job_id)),
+               SET status='acquiring', updated_at=?, error=NULL, result_json=NULL,
+                   progress_bytes=0, total_bytes=?, current_artifact=NULL, cancel_requested=0
+               WHERE id=? AND status IN ('previewed','failed','interrupted','cancelled')""",
+            (_now(), manifest["total_size_bytes"], str(job_id)),
         )
         if cursor.rowcount != 1:
             connection.rollback()
             raise AcquisitionError("Acquisition state changed; refresh before retrying")
         connection.commit()
+    return manifest, approved_destination
+
+
+def run_acquisition(connection, lock, job_id, manifest, destination, *, open_url=None):
+    """Execute a previously claimed acquisition, persisting byte progress and cancellation."""
+    def report_progress(completed, total, artifact):
+        with lock:
+            row = connection.execute(
+                "SELECT status,cancel_requested FROM model_acquisition_jobs WHERE id=?",
+                (str(job_id),),
+            ).fetchone()
+            if row is None or row["status"] != "acquiring":
+                raise AcquisitionCancelled("Acquisition is no longer active")
+            if row["cancel_requested"]:
+                raise AcquisitionCancelled("Acquisition cancelled by the user")
+            connection.execute(
+                """UPDATE model_acquisition_jobs
+                   SET progress_bytes=?,total_bytes=?,current_artifact=?,updated_at=?
+                   WHERE id=? AND status='acquiring'""",
+                (min(int(completed), int(total)), int(total), str(artifact)[:1000],
+                 _now(), str(job_id)),
+            )
+            connection.commit()
 
     try:
         result = acquire_artifact_manifest(
-            manifest, approved_destination, approved=True,
-            approved_manifest_sha256=manifest_sha256,
-            approved_destination=approved_destination, open_url=open_url,
+            manifest, destination, approved=True,
+            approved_manifest_sha256=manifest["manifest_sha256"],
+            approved_destination=destination, open_url=open_url,
+            progress_callback=report_progress,
         )
+    except AcquisitionCancelled as exc:
+        with lock:
+            connection.execute(
+                """UPDATE model_acquisition_jobs SET status='cancelled',updated_at=?,error=?
+                   WHERE id=? AND status='acquiring'""",
+                (_now(), str(exc)[:1000], str(job_id)),
+            )
+            connection.commit()
+        return get_acquisition_job(connection, lock, job_id)
     except Exception as exc:
         with lock:
             connection.execute(
@@ -238,9 +280,42 @@ def approve_and_run_acquisition(
     with lock:
         connection.execute(
             """UPDATE model_acquisition_jobs
-               SET status='completed', updated_at=?, result_json=?, error=NULL
+               SET status='completed', updated_at=?, result_json=?, error=NULL,
+                   progress_bytes=total_bytes,current_artifact=NULL,cancel_requested=0
                WHERE id=? AND status='acquiring'""",
             (_now(), json.dumps(result, sort_keys=True), str(job_id)),
         )
         connection.commit()
     return get_acquisition_job(connection, lock, job_id)
+
+
+def request_acquisition_cancel(connection, lock, job_id):
+    """Request cooperative cancellation; the downloader retains verified partials for retry."""
+    with lock:
+        row = connection.execute(
+            "SELECT status FROM model_acquisition_jobs WHERE id=?", (str(job_id),)
+        ).fetchone()
+        if row is None:
+            raise KeyError("Model acquisition job was not found")
+        if row["status"] != "acquiring":
+            raise AcquisitionError("Only an active acquisition can be cancelled")
+        connection.execute(
+            "UPDATE model_acquisition_jobs SET cancel_requested=1,updated_at=? WHERE id=? AND status='acquiring'",
+            (_now(), str(job_id)),
+        )
+        connection.commit()
+    return get_acquisition_job(connection, lock, job_id)
+
+
+def approve_and_run_acquisition(
+    connection, lock, job_id, *, approved, manifest_sha256, destination,
+    open_url=None,
+):
+    """Synchronous compatibility wrapper used by direct callers and unit tests."""
+    manifest, approved_destination = begin_acquisition(
+        connection, lock, job_id, approved=approved,
+        manifest_sha256=manifest_sha256, destination=destination,
+    )
+    return run_acquisition(
+        connection, lock, job_id, manifest, approved_destination, open_url=open_url,
+    )
