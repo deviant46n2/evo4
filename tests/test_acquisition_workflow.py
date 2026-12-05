@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from evo_experiments.acquisition_workflow import (
     approve_and_run_acquisition,
+    begin_acquisition, run_acquisition, request_acquisition_cancel,
     create_acquisition_preview,
     get_acquisition_job,
     initialize_acquisition_store,
@@ -120,6 +121,41 @@ class AcquisitionWorkflowTests(unittest.TestCase):
                 manifest_sha256=job["manifest_sha256"], destination="/tmp/models",
             )
         self.assertEqual(retried["status"], "completed")
+
+    def test_progress_is_persisted_and_completed_at_total(self):
+        job = create_acquisition_preview(self.db, self.lock, _manifest(), "/tmp/models")
+        manifest, destination = begin_acquisition(
+            self.db, self.lock, job["id"], approved=True,
+            manifest_sha256=job["manifest_sha256"], destination="/tmp/models",
+        )
+        def fake_acquire(*args, progress_callback=None, **kwargs):
+            progress_callback(4, 10, "shard-1.gguf")
+            progress_callback(10, 10, "shard-1.gguf")
+            return {"status": "acquired_and_verified"}
+        with patch("evo_experiments.acquisition_workflow.acquire_artifact_manifest", side_effect=fake_acquire):
+            result = run_acquisition(self.db, self.lock, job["id"], manifest, destination)
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["progress_bytes"], 10)
+        self.assertEqual(result["total_bytes"], 10)
+
+    def test_user_cancellation_is_durable_and_retryable(self):
+        job = create_acquisition_preview(self.db, self.lock, _manifest(), "/tmp/models")
+        manifest, destination = begin_acquisition(
+            self.db, self.lock, job["id"], approved=True,
+            manifest_sha256=job["manifest_sha256"], destination="/tmp/models",
+        )
+        request_acquisition_cancel(self.db, self.lock, job["id"])
+        def fake_acquire(*args, progress_callback=None, **kwargs):
+            progress_callback(1, 10, "shard-1.gguf")
+        with patch("evo_experiments.acquisition_workflow.acquire_artifact_manifest", side_effect=fake_acquire):
+            result = run_acquisition(self.db, self.lock, job["id"], manifest, destination)
+        self.assertEqual(result["status"], "cancelled")
+        self.assertIn("cancelled", result["error"].lower())
+        retried_manifest, retried_destination = begin_acquisition(
+            self.db, self.lock, job["id"], approved=True,
+            manifest_sha256=job["manifest_sha256"], destination="/tmp/models",
+        )
+        self.assertEqual(get_acquisition_job(self.db, self.lock, job["id"])["status"], "acquiring")
 
     def test_startup_marks_interrupted_downloads_without_replaying_them(self):
         import tempfile
