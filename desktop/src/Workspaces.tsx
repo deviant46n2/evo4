@@ -2338,7 +2338,7 @@ function ModelAcquisitionPanel() {
     const selected=fitPreview.selected!;
     const estimates=fitPreview.estimates!;
     const message=[
-      "Start this model and make it active for new Evo chats?",
+      "Start this model and make it the active model for Evo chat?",
       "Model: "+fitPreview.model,
       "Backend: "+fitPreview.backend,
       "Context: "+selected.context_size.toLocaleString(),
@@ -2364,7 +2364,7 @@ function ModelAcquisitionPanel() {
       setLaunchResult(result);
       if(result.active_in_chat&&result.runtime?.id){
         setActiveModel({active:true,runtime_id:result.runtime.id,profile_id:result.profile_id,model_id:result.model_id,base_url:result.base_url,runtime_status:result.runtime.status,readiness_status:result.runtime.readiness_status,smoke_test:result.smoke_test});
-        setNotice("Model is running, passed its health check, and is now active for new Evo chats.");
+        setNotice("Model is running, passed its inference check, and is now active for Evo chat.");
       } else {
         setNotice(result.reason||"The runtime started, but Evo could not activate it for chat.");
       }
@@ -2377,7 +2377,7 @@ function ModelAcquisitionPanel() {
     try {
       await api("/hardware/model-deployments/active",{method:"DELETE"});
       setActiveModel({active:false});
-      setNotice("New chats now use the configured provider again. The local model process remains running until you stop it in Advanced runtime tools.");
+      setNotice("Evo chat now uses the configured provider again. The local model process remains running until you stop it in Advanced runtime tools.");
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   }
@@ -2503,7 +2503,7 @@ function ModelAcquisitionPanel() {
       {fitPreview?.status==="blocked"&&<div className="workspace-error" role="status">{fitPreview.reason||"No safe automatic runtime configuration was found."}</div>}
       {fitPreview?.status==="candidate_ready"&&<><div className="model-fit-summary"><div><small>ESTIMATED VRAM</small><strong>{mib(fitPreview.estimates!.estimated_vram_mib)}</strong></div><div><small>ESTIMATED RAM</small><strong>{mib(fitPreview.estimates!.estimated_ram_mib)}</strong></div><div><small>CONTEXT</small><strong>{fitPreview.selected!.context_size.toLocaleString()}</strong></div><div><small>GPU LAYERS</small><strong>{fitPreview.selected!.gpu_layers}</strong></div></div><p className="policy-note">Evo found a candidate that fits the current resource budget with desktop reserves. The actual model load and health check still have to succeed.</p>{!launchResult&&<div className="inline-actions">{fitError&&<button type="button" className="primary-button" disabled={launchBusy} onClick={()=>void launchModel()}>{launchBusy?"Starting model…":"Retry model launch"}</button>}<button type="button" className="quiet-button" disabled={fitBusy||launchBusy} onClick={()=>{fitStarted.current="";setFitPreview(null);setFitRefreshCounter(value=>value+1);}}>Refresh fit</button></div>}<details className="workflow-details"><summary>Advanced deployment details</summary><p>Backend: {fitPreview.backend}</p><p>KV cache: {fitPreview.selected!.kv_cache_placement} · {mib(fitPreview.estimates!.kv_cache_mib)}</p><p>MoE cache: {mib(fitPreview.selected!.moe_cache_mib)}</p><p>Resource headroom: {mib(fitPreview.hardware_budget!.free_vram_mib)} free VRAM · {mib(fitPreview.hardware_budget!.available_ram_mib)} available RAM</p><pre>{fitPreview.advanced?.profile.allowed_arguments.join(" ")}</pre><p>{fitPreview.limitations.join(" ")}</p></details></>}
       {launchResult?.status==="running_not_activated"&&<div className="workspace-error" role="alert">{launchResult.reason}</div>}
-      {launchResult?.status==="running"&&launchResult.active_in_chat&&<div className="policy-note"><strong>Ready to chat.</strong> New Evo conversations now use {launchResult.model_id}. A real inference response was verified in {launchResult.smoke_test?.elapsed_seconds==null?"the smoke test":launchResult.smoke_test.elapsed_seconds.toFixed(1)+" seconds"}. Your configured provider remains unchanged.</div>}
+      {launchResult?.status==="running"&&launchResult.active_in_chat&&<div className="policy-note"><strong>Ready to chat.</strong> Evo chat now uses {launchResult.model_id}. A real inference response was verified in {launchResult.smoke_test?.elapsed_seconds==null?"the smoke test":launchResult.smoke_test.elapsed_seconds.toFixed(1)+" seconds"}. Your configured provider remains unchanged.</div>}
     </div>}
     <p className="policy-note">Catalog results are community-published models, not compatibility endorsements. Evo checks pinned metadata, shard completeness, disk reserves, and per-artifact SHA-256 before accepting a download.</p>
   </section>;
