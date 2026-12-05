@@ -245,5 +245,48 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         self.assertIn("interrupted", row["error"].lower())
 
 
+    def test_unverified_interrupted_runtime_blocks_new_deployment_previews(self):
+        proposal_id = "needs-runtime-recovery"
+        self.db.execute(
+            """INSERT INTO model_deployment_proposals
+               (id,fingerprint,payload_json,status,created_at,expires_at)
+               VALUES(?,?,?,?,?,?)""",
+            (proposal_id, "a" * 64, json.dumps({}), "recovery_required",
+             datetime.now(timezone.utc).isoformat(),
+             (datetime.now(timezone.utc) + timedelta(minutes=4)).isoformat()),
+        )
+        self.db.commit()
+        stop_attempts = []
+        def stop_unverified(self, runtime_id):
+            stop_attempts.append(runtime_id)
+            raise RuntimeError("process group could not be verified stopped")
+        runtime_service = type("RuntimeService", (), {
+            "list": lambda self: [{
+                "id": "runtime-uncertain",
+                "approval_proposal_id": proposal_id,
+                "status": "recovery_required",
+            }],
+            "stop": stop_unverified,
+        })()
+        router = build_model_deployment_router(
+            self.acquisition, self.lock, self.db, self.lock, runtime_service
+        )
+        fit = next(route.endpoint for route in router.routes
+                   if getattr(route, "path", None) == "/api/v1/hardware/model-deployments/fit-preview")
+        with self.assertRaises(HTTPException) as error:
+            fit(ModelDeploymentFitRequest(
+                model_acquisition_job_id="model-job",
+                backend_install_job_id="backend-job",
+            ))
+        self.assertEqual(error.exception.status_code, 409)
+        self.assertIn("requires recovery", error.exception.detail)
+        self.assertTrue(stop_attempts)
+        row = self.db.execute(
+            "SELECT status FROM model_deployment_proposals WHERE id=?",
+            (proposal_id,),
+        ).fetchone()
+        self.assertEqual(row["status"], "recovery_required")
+
+
 if __name__ == "__main__":
     unittest.main()
