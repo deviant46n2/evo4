@@ -1684,7 +1684,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('model acquisition itself never activates a runtime', AGENT_WORKSPACES)
 
     def test_profile_editor_exposes_read_only_configuration_candidates(self):
-        self.assertIn('/hardware/profiles/"+encodeURIComponent(selectedId)+"/experiment-candidates', API)
+        self.assertIn('/hardware/profiles/"+encodeURIComponent(selectedId)+"/experiment-candidates', AGENT_WORKSPACES)
         self.assertIn('function planCandidates()', AGENT_WORKSPACES)
         self.assertIn('Bounded configuration candidates · not executed', AGENT_WORKSPACES)
         self.assertIn('Load into new profile', AGENT_WORKSPACES)
