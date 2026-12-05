@@ -26,7 +26,7 @@ def _report():
         ("Qwen4-35B-A3B-Q4_K_M-00002-of-00002.gguf", b"second-shard"),
     ]
     artifacts = [
-        {"path": name, "size_bytes": len(data), "lfs_sha256": _sha(data)}
+        {"path": name, "size_bytes": len(data), "lfs_sha256": "sha256:" + _sha(data)}
         for name, data in files
     ]
     return {
@@ -71,6 +71,14 @@ class ArtifactAcquisitionTests(unittest.TestCase):
         self.assertEqual(manifest["completeness"], "numbered_shard_sequence_verified")
         self.assertEqual(manifest["total_size_bytes"], sum(len(data) for _, data in files))
         self.assertTrue(validate_manifest(manifest))
+
+    def test_accepts_prefixed_and_bare_sha256_lfs_identifiers(self):
+        report, _ = _report()
+        manifest = build_acquisition_manifest(report)
+        self.assertEqual(manifest["artifacts"][0]["sha256"], _sha(b"first-shard"))
+        report["repositories"][0]["artifacts"][0]["lfs_sha256"] = _sha(b"first-shard")
+        manifest = build_acquisition_manifest(report)
+        self.assertEqual(manifest["artifacts"][0]["sha256"], _sha(b"first-shard"))
 
     def test_manifest_rejects_missing_checksum(self):
         report, _ = _report()
