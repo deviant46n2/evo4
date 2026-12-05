@@ -1,5 +1,6 @@
 """Loopback-only HTTP API for the Evo desktop client."""
 import asyncio
+import copy
 from datetime import datetime, timezone
 import json
 import threading
@@ -18,6 +19,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .assistant import EvoAssistant
+from .provider import OpenAICompatibleProvider
 from .runtime_binding import (
     RegistryDispatchDisabledError,
     RuntimeBindingError,
@@ -1523,11 +1525,33 @@ def create_app(config_path="config.toml", provider_name=None):
             hostname += ":" + str(parsed_endpoint.port)
         safe_endpoint = urlunsplit((parsed_endpoint.scheme, hostname, parsed_endpoint.path, "", ""))
         identity = backend_identity
+        active_provider = None
+        active_runtime_status = None
+        active_readiness_status = None
+        try:
+            with lab_db.lock:
+                active = lab_db.connection.execute(
+                    "SELECT * FROM active_model_runtime WHERE singleton_id=1"
+                ).fetchone()
+                if active is not None:
+                    runtime_row = lab_db.connection.execute(
+                        "SELECT status,readiness_status FROM managed_runtimes WHERE id=?",
+                        (active["runtime_id"],),
+                    ).fetchone()
+                    active_runtime_status = runtime_row["status"] if runtime_row else "unknown"
+                    active_readiness_status = runtime_row["readiness_status"] if runtime_row else "unknown"
+                    active_provider = dict(active)
+        except sqlite3.OperationalError:
+            active_provider = None
+        using_managed_runtime = active_provider is not None
         return {
-            "status": "ok",
-            "provider": config.provider_name,
-            "model": config.model,
-            "endpoint": safe_endpoint,
+            "status": ("ok" if not using_managed_runtime or (active_runtime_status == "running" and active_readiness_status == "ready") else "degraded"),
+            "provider": "Evo managed local runtime" if using_managed_runtime else config.provider_name,
+            "model": active_provider["model_id"] if using_managed_runtime else config.model,
+            "endpoint": active_provider["base_url"] if using_managed_runtime else safe_endpoint,
+            "active_runtime_id": active_provider["runtime_id"] if using_managed_runtime else None,
+            "runtime_status": active_runtime_status,
+            "runtime_readiness_status": active_readiness_status,
             "backend_started_at": identity["backend_started_at"],
             "backend_revision": identity["backend_revision"],
             "backend_build_id": identity["backend_build_id"],
@@ -2688,6 +2712,30 @@ def create_app(config_path="config.toml", provider_name=None):
             invocation_id = invocation["invocation_id"]
             _require_workspace_dispatch(runtime)
         turn_assistant = runtime.assistant if runtime is not None else assistant
+        # An explicitly activated Evo-managed runtime is the active model for
+        # new chat turns. The configured provider remains untouched as fallback.
+        with lab_db.lock:
+            active_model = lab_db.connection.execute(
+                "SELECT * FROM active_model_runtime WHERE singleton_id=1"
+            ).fetchone()
+            active_runtime = (
+                lab_db.connection.execute(
+                    "SELECT status,readiness_status FROM managed_runtimes WHERE id=?",
+                    (active_model["runtime_id"],),
+                ).fetchone()
+                if active_model is not None else None
+            )
+        if active_model is not None:
+            if (active_runtime is None or active_runtime["status"] != "running"
+                    or active_runtime["readiness_status"] != "ready"):
+                raise HTTPException(
+                    status_code=503,
+                    detail="The active local model is not ready. Restart it or switch back to the configured provider.",
+                )
+            turn_assistant = copy.copy(turn_assistant)
+            turn_assistant.provider = OpenAICompatibleProvider(
+                active_model["base_url"], "no-key", active_model["model_id"], timeout=600,
+            )
 
         conversation_id = payload.conversation_id
         if conversation_id is None:
