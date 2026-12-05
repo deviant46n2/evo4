@@ -334,7 +334,7 @@ def sample_nvidia_smi():
 class ResourceMonitor:
     def __init__(self, interval, callback, sampler=None):
         self.interval, self.callback = interval, callback
-        self.sampler = sampler or sample_nvidia_smi
+        self.sampler = sampler
         self.stop_event = threading.Event()
         self.thread = None
 
@@ -348,7 +348,7 @@ class ResourceMonitor:
     def _run(self):
         while not self.stop_event.is_set():
             try:
-                self.callback(self.sampler())
+                self.callback((self.sampler or sample_nvidia_smi)())
             except Exception:
                 pass
             self.stop_event.wait(self.interval)
