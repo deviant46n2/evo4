@@ -226,7 +226,7 @@ Teach Evo to inspect model artifacts and the available machine/runtime environme
 - Verify the exact installed backend build, dependencies, feature flags, and Qwen4/PLE/MoE behavior through managed, explicitly approved tests.
 - Retain complete environment identity alongside model/backend provenance evidence, and add direct model/API identity discovery where supported without guessing provider-facing identifiers.
 - Expand the current read-only, one-factor candidate generator into justified bounded combinations and approval-bound experiment runs that compare context, KV placement/type, expert offload, batch, memory, speed, and stability. Candidate profiles are only loaded into an unsaved editor; the current benchmark remains a smoke test, not an optimizer or context/stability sweep.
-- Improve backend installation progress/cancellation and crash reconciliation; current installation runs asynchronously but does not yet expose transfer progress or cancellation.
+- Validate backend installer progress/cancellation and post-promotion crash reconciliation under forced interruption on Linux, including corrupted and unexpected files; recovery must remain fail-closed. Strict HTTPS host, redirect, credential, port, query, fragment, and path validation is covered by focused tests.
 - Perform the actual Qwen4 acquisition, deployment, measured optimization, and reproducibility run on the target machine without disturbing Qwen3.8.
 - Demonstrate the same workflow on a second supported model/backend combination before making general compatibility claims.
 
