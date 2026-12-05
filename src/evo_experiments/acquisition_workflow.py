@@ -8,7 +8,6 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 from pathlib import Path
-import sqlite3
 from uuid import uuid4
 
 from .artifact_acquisition import (
@@ -26,8 +25,11 @@ def _destination(value):
     if not isinstance(value, str) or not value.strip() or "\x00" in value:
         raise AcquisitionError("A non-empty destination path is required")
     path = Path(value).expanduser()
-    if path.is_symlink():
-        raise AcquisitionError("Destination must not be a symbolic link")
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    for candidate in reversed((path, *path.parents)):
+        if candidate.is_symlink():
+            raise AcquisitionError("Destination path must not traverse symbolic links")
     return str(path.resolve())
 
 
@@ -87,7 +89,8 @@ def get_acquisition_job(connection, lock, job_id):
         raise KeyError("Model acquisition job was not found")
     item = dict(row)
     item["manifest"] = json.loads(item.pop("manifest_json"))
-    item["result"] = json.loads(item.pop("result_json")) if item.get("result_json") else None
+    result_json = item.pop("result_json")
+    item["result"] = json.loads(result_json) if result_json else None
     return item
 
 
