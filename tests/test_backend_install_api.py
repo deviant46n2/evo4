@@ -396,6 +396,23 @@ api._install_backend_job(connection, lock, "crash-job", manifest, "a" * 64)
             self.assertFalse(result["runtime_activated"])
             self.assertFalse(result["binary_executed"])
 
+    def test_startup_cleans_recorded_staging_after_pre_promotion_interruption(self):
+        staging = self.root / ".backend-install-interrupted"
+        staging.mkdir(parents=True)
+        (staging / "backend-asset").write_bytes(b"partial archive")
+        self.connection.execute(
+            "UPDATE backend_install_jobs SET status='interrupted',staging_path=? WHERE id='job-1'",
+            (str(staging),),
+        )
+        self.connection.commit()
+        initialize_backend_install_store(self.connection, self.lock)
+        row = self.connection.execute(
+            "SELECT status,staging_path FROM backend_install_jobs WHERE id='job-1'"
+        ).fetchone()
+        self.assertEqual(row["status"], "interrupted")
+        self.assertIsNone(row["staging_path"])
+        self.assertFalse(staging.exists())
+
     def test_worker_cancellation_during_download_persists_progress_and_preserves_destination(self):
         event=threading.Event()
         def fake_download(url,target,size,*,progress=None,cancelled=None):
@@ -428,11 +445,14 @@ api._install_backend_job(connection, lock, "crash-job", manifest, "a" * 64)
             "bin/llama-server", len(ELF_X86_64), 1,
         )
         binary.write_bytes(b"corrupted after promotion")
+        staging = self.root / ".backend-install-preserve-for-inspection"
+        staging.mkdir(parents=True)
+        (staging / "backend-asset").write_bytes(b"archive evidence")
         self.connection.execute(
             """UPDATE backend_install_jobs SET status='interrupted',result_json=?,
-               promotion_marker_sha256=?,current_stage='interrupted'
+               promotion_marker_sha256=?,current_stage='interrupted',staging_path=?
                WHERE id='job-1'""",
-            (json.dumps({"status":"installed_and_integrity_checked"}),marker_sha),
+            (json.dumps({"status":"installed_and_integrity_checked"}),marker_sha,str(staging)),
         )
         self.connection.commit()
         initialize_backend_install_store(self.connection, self.lock)
@@ -442,6 +462,13 @@ api._install_backend_job(connection, lock, "crash-job", manifest, "a" * 64)
         self.assertEqual(row["status"], "interrupted")
         self.assertIn("failed crash-recovery integrity verification", row["error"])
         self.assertTrue(binary.is_file())
+        self.assertTrue(staging.is_dir())
+        self.assertEqual(
+            self.connection.execute(
+                "SELECT staging_path FROM backend_install_jobs WHERE id='job-1'"
+            ).fetchone()["staging_path"],
+            str(staging),
+        )
 
     def test_startup_does_not_reconcile_promoted_backend_with_unexpected_file(self):
         self.destination.mkdir(parents=True)
