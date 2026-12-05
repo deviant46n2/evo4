@@ -363,7 +363,7 @@ def build_backend_install_router(connection, lock):
                     (_now(),json.dumps(result,sort_keys=True),job_id),
                 )
                 connection.commit()
-            return {"id":job_id,"status":"completed","result":result,"manifest_sha256":request.manifest_sha256}
+            return {"id":job_id,"status":"completed","manifest":manifest,"result":result,"manifest_sha256":request.manifest_sha256}
         except Exception as exc:
             with lock:
                 connection.execute(
