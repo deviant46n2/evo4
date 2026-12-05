@@ -97,6 +97,33 @@ class DeploymentExperimentCandidateTests(unittest.TestCase):
         self.assertIn("--port", context_args)
         self.assertEqual(context_args[context_args.index("--port") + 1], "19001")
 
+    def test_moe_expert_offload_candidates_require_inspected_expert_metadata(self):
+        plan = build_configuration_candidates(
+            self.profile(), self.sample(),
+            model_metadata={"architecture": "qwen4", "layers": 40,
+                            "expert_count": 8, "expert_used_count": 2},
+        )
+        by_name = {item["name"]: item for item in plan["candidates"]}
+        self.assertIn("cpu-moe-first-20", by_name)
+        self.assertIn("cpu-moe-all", by_name)
+        partial = by_name["cpu-moe-first-20"]
+        self.assertEqual(partial["kind"], "expert_offload")
+        self.assertEqual(partial["overrides"]["cpu_moe_layers"], 20)
+        partial_argv = partial["profile"]["allowed_arguments"]
+        self.assertEqual(partial_argv[partial_argv.index("--n-cpu-moe") + 1], "20")
+        all_cpu = by_name["cpu-moe-all"]
+        self.assertIn("--cpu-moe", all_cpu["profile"]["allowed_arguments"])
+        self.assertNotIn("--n-cpu-moe", all_cpu["profile"]["allowed_arguments"])
+        self.assertTrue(partial["approval_required_before_save_or_execution"])
+        self.assertFalse(partial["execution_performed"])
+        self.assertFalse(plan["safety"]["profile_modified"])
+        self.assertFalse(plan["safety"]["runtime_launched"])
+
+    def test_moe_expert_offload_is_not_guessed_without_gguf_metadata(self):
+        plan = build_configuration_candidates(self.profile(), self.sample())
+        self.assertFalse(any(item["kind"] == "expert_offload" for item in plan["candidates"]))
+        self.assertTrue(any("expert_count metadata is absent" in item for item in plan["unknowns"]))
+
     def test_q8_and_q4_candidates_use_known_cache_layout_estimates(self):
         plan = build_configuration_candidates(
             self.profile(), self.sample(), trained_context_length=32768,
