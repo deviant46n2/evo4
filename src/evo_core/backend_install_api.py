@@ -261,6 +261,10 @@ def build_backend_install_router(connection, lock):
                 raise ValueError("Release asset URL is not an approved upstream URL")
             if not isinstance(size, int) or isinstance(size, bool) or not 0 < size <= MAX_ARCHIVE_BYTES:
                 raise ValueError("Release asset size is missing or outside the supported limit")
+            if (len(request.asset_name) > 300 or request.asset_name in (".", "..")
+                    or "/" in request.asset_name or "\\" in request.asset_name
+                    or "\x00" in request.asset_name):
+                raise ValueError("Release asset name is not a safe filename")
             if not request.asset_name.lower().endswith(SUPPORTED_SUFFIXES):
                 raise ValueError("Only TAR.GZ, TAR.XZ, TGZ, and ZIP release assets are supported")
             publisher_digest = asset.get("digest")
@@ -331,10 +335,16 @@ def build_backend_install_router(connection, lock):
         stage_root = None
         try:
             root.mkdir(parents=True, exist_ok=True)
+            root = _assert_no_symlink_ancestors(root)
+            usage = shutil.disk_usage(root)
+            expanded_budget = min(MAX_EXTRACTED_BYTES, max(manifest["size_bytes"] * 3, manifest["size_bytes"] + 2 * 1024 ** 3))
+            required_space = manifest["size_bytes"] + expanded_budget + 1024 ** 3
+            if usage.free < required_space:
+                raise ValueError("Insufficient free disk space for the archive, extraction, and safety reserve")
             if destination.exists():
                 raise ValueError("Versioned backend destination already exists; existing installations are never overwritten")
             stage_root = Path(tempfile.mkdtemp(prefix=".backend-install-", dir=root))
-            archive = stage_root / manifest["asset_name"]
+            archive = stage_root / "backend-asset"
             archive_digest = _download(manifest["download_url"], archive, manifest["size_bytes"])
             publisher_digest = manifest.get("publisher_digest")
             if publisher_digest:
