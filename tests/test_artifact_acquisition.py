@@ -104,6 +104,37 @@ class ArtifactAcquisitionTests(unittest.TestCase):
                 with self.assertRaises(AcquisitionError):
                     validate_manifest(candidate)
 
+    def test_manifest_rejects_unknown_or_insufficient_disk_assessment(self):
+        for status in ("unknown", "insufficient_headroom", None):
+            report, _ = _report()
+            if status is None:
+                report["quantization_sets"][0].pop("disk_assessment")
+            else:
+                report["quantization_sets"][0]["disk_assessment"] = status
+            with self.subTest(status=status):
+                with self.assertRaises(AcquisitionError):
+                    build_acquisition_manifest(report)
+
+    def test_download_rechecks_free_space_and_preserves_manifest_reserve(self):
+        from types import SimpleNamespace
+        report, _ = _report()
+        report["quantization_sets"][0]["disk_reserve_bytes"] = 100
+        manifest = build_acquisition_manifest(report)
+        calls = []
+        with tempfile.TemporaryDirectory() as root, unittest.mock.patch(
+            "evo_experiments.artifact_acquisition.shutil.disk_usage",
+            return_value=SimpleNamespace(free=100),
+        ):
+            with self.assertRaisesRegex(AcquisitionError, "Insufficient free disk space"):
+                acquire_artifact_manifest(
+                    manifest, root, approved=True,
+                    approved_manifest_sha256=manifest["manifest_sha256"],
+                    approved_destination=root,
+                    open_url=lambda request: calls.append(request),
+                )
+            self.assertEqual(calls, [])
+            self.assertFalse((Path(root) / "ggml-org--Qwen4-35B-A3B-GGUF" / REVISION).exists())
+
     def test_manifest_requires_quantization_revision_and_aggregate_to_match(self):
         report, _ = _report()
         report["quantization_sets"][0]["revision"] = "b" * 40
