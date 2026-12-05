@@ -1683,5 +1683,13 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('The profile changes only when you explicitly save it', AGENT_WORKSPACES)
         self.assertIn('model acquisition itself never activates a runtime', AGENT_WORKSPACES)
 
+    def test_profile_editor_exposes_read_only_configuration_candidates(self):
+        self.assertIn('/hardware/profiles/"+encodeURIComponent(selectedId)+"/experiment-candidates', API)
+        self.assertIn('function planCandidates()', AGENT_WORKSPACES)
+        self.assertIn('Bounded configuration candidates · not executed', AGENT_WORKSPACES)
+        self.assertIn('Load into new profile', AGENT_WORKSPACES)
+        self.assertIn('Loading a candidate only fills the unsaved profile editor', AGENT_WORKSPACES)
+        self.assertIn('candidatePlan.safety', API + AGENT_WORKSPACES)
+
 if __name__ == "__main__":
     unittest.main()
