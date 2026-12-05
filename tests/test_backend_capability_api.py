@@ -66,11 +66,11 @@ class BackendCapabilityProbeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             executable = Path(root) / "llama-server"
             executable.write_text(
-                "#!/usr/bin/env python3\\n"
-                "import sys\\n"
-                "if '--version' in sys.argv: print('llama.cpp candidate-build'); raise SystemExit(0)\\n"
-                "if '--help' in sys.argv: print('--n-gpu-layers --ctx-size --cache-type-k --cache-type-v'); raise SystemExit(0)\\n"
-                "raise SystemExit(2)\\n",
+                "#!/usr/bin/env python3\n"
+                "import sys\n"
+                "if '--version' in sys.argv: print('llama.cpp candidate-build'); raise SystemExit(0)\n"
+                "if '--help' in sys.argv: print('--n-gpu-layers --ctx-size --cache-type-k --cache-type-v'); raise SystemExit(0)\n"
+                "raise SystemExit(2)\n",
                 encoding="utf-8",
             )
             executable.chmod(0o755)
