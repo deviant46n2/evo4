@@ -2286,8 +2286,14 @@ function ModelAcquisitionPanel() {
             setNotice("Evo is already finishing the approved model launch. This page will reconnect when verification completes.");
             return;
           }
-          if(launchState.status==="running_not_activated"||launchState.status==="recovery_required"){
-            setError(launchState.error||"The previous launch needs attention before another attempt.");
+          if(launchState.status==="running_not_activated"){
+            window.localStorage.removeItem(pendingDeploymentStorageKey);
+            deploymentApproved.current=false;
+            setError(launchState.error||"The previous runtime did not pass verification and was not activated.");
+            return;
+          }
+          if(launchState.status==="recovery_required"){
+            setError(launchState.error||"The previous launch needs runtime recovery before another attempt.");
             return;
           }
           if(launchState.status==="failed"&&!/interrupted before its activation evidence/i.test(launchState.error||"")){
