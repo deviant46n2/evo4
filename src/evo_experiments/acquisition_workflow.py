@@ -39,10 +39,13 @@ def _reconcile_promoted_installation(manifest, destination):
     validate_manifest(manifest)
     base = Path(_destination(destination))
     repository_dir = manifest["repository"].replace("/", "--")
-    final_path = base / repository_dir / manifest["revision"]
+    final_parent = base / repository_dir
+    final_path = final_parent / manifest["revision"]
+    if final_parent.is_symlink() or final_path.is_symlink():
+        return None
     if not final_path.exists():
         return None
-    if final_path.is_symlink() or not final_path.is_dir():
+    if not final_path.is_dir() or base not in final_path.resolve().parents:
         return None
 
     verified = []
