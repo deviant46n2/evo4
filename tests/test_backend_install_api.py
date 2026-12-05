@@ -142,6 +142,15 @@ class BackendInstallWorkerTests(unittest.TestCase):
         self.assertIs(executor.function, _install_backend_job)
         self.assertEqual(executor.args[2], "job-2")
         self.assertEqual(executor.args[3], self.manifest)
+        self.assertEqual(executor.args[4], "c" * 64)
+        cancel_endpoint = next(
+            route.endpoint for route in router.routes
+            if getattr(route, "path", None) == "/api/v1/hardware/backend-installations/{job_id}/cancel"
+        )
+        cancelled = cancel_endpoint("job-2")
+        self.assertTrue(executor.args[5].is_set())
+        self.assertTrue(cancelled["cancel_requested"])
+        self.assertEqual(cancelled["current_stage"], "queued")
 
     def test_worker_records_completed_install_without_executing_backend(self):
         def fake_extract(_archive, destination, *, cancelled=None):
