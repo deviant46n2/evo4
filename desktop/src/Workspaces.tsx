@@ -2330,6 +2330,7 @@ function RuntimeBenchmarkPanel() {
   const [repetitions,setRepetitions]=useState("1");
   const [maxTokens,setMaxTokens]=useState("128");
   const [result,setResult]=useState<RuntimeBenchmarkResult|null>(null);
+  const [snapshotDetail,setSnapshotDetail]=useState<Record<string,unknown>|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const refresh=useCallback(async()=>{
@@ -2356,6 +2357,12 @@ function RuntimeBenchmarkPanel() {
     const reservation=runtimes?.resource_reservations.find(x=>x.runtime_id===r.id);
     return r.status==="running"&&r.readiness_status==="ready"&&reservation?.status==="active"&&reservation.source_profile_id===profileId;
   });
+  async function inspectSnapshot(id:string) {
+    setBusy(true);setError("");setSnapshotDetail(null);
+    try {setSnapshotDetail(await api<Record<string,unknown>>("/hardware/deployment-profiles/"+encodeURIComponent(id)));}
+    catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
   async function run(){
     if(!profile||!runtimeId||!prompt.trim())return;
     const message=[
@@ -2400,7 +2407,8 @@ function RuntimeBenchmarkPanel() {
       </div>
       <p>Resource samples: {result.resource_sample_scope}. {result.note}</p>
     </div>}
-    {snapshots.length>0&&<section className="workspace-panel"><div className="panel-toolbar"><div><h3>Saved deployment evidence</h3><p>Immutable profile snapshots linked to benchmark results.</p></div><span className="workspace-count">{snapshots.length} recent</span></div><div className="process-table"><div className="process-row process-header"><span>Model</span><span>Status</span><span>Created</span></div>{snapshots.slice(0,5).map(p=><div className="process-row" key={p.id}><strong>{p.model_api_id} · {p.id.slice(0,8)}</strong><span>{p.status}</span><span>{new Date(p.created_at).toLocaleString()}</span></div>)}</div></section>}
+    {snapshots.length>0&&<section className="workspace-panel"><div className="panel-toolbar"><div><h3>Saved deployment evidence</h3><p>Immutable profile snapshots linked to benchmark results.</p></div><span className="workspace-count">{snapshots.length} recent</span></div><div className="process-table"><div className="process-row process-header"><span>Model</span><span>Status</span><span>Created</span></div>{snapshots.slice(0,5).map(p=><div className="process-row" key={p.id}><strong>{p.model_api_id} · {p.id.slice(0,8)}</strong><span>{p.status}</span><span>{new Date(p.created_at).toLocaleString()} <button className="quiet-button" disabled={busy} onClick={()=>void inspectSnapshot(p.id)}>Inspect evidence</button></span></div>)}</div></section>}
+    {snapshotDetail&&<section className="workspace-panel"><div className="panel-toolbar"><div><h3>Deployment evidence detail</h3><p>Immutable configuration, artifact identity, launch arguments, and recorded measurements.</p></div><button className="quiet-button" onClick={()=>setSnapshotDetail(null)}>Close detail</button></div><pre className="policy-note">{JSON.stringify(snapshotDetail,null,2)}</pre></section>}
     <p className="policy-note">This benchmark does not change runtime settings or stop the runtime. Resource samples are system-wide, not process-attributed; use them as context, not as precise per-model GPU accounting.</p>
   </section>;
 }
