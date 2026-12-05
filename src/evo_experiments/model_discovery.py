@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 import shutil
 import stat
+import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -134,6 +135,137 @@ def fetch_repository_metadata(repository, *, request_json=None, timeout=8.0):
     }
 
 
+
+
+# Backend release discovery is deliberately limited to curated upstream projects.
+# A catalog record is a research candidate, never evidence of local compatibility.
+BACKEND_REPOSITORIES = ("ggml-org/llama.cpp",)
+MAX_RELEASES = 12
+MAX_RELEASE_ASSETS = 64
+
+
+def _request_github_json(url, timeout=8.0):
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname != "api.github.com":
+        raise DiscoveryError("Only HTTPS GitHub API metadata URLs are allowed")
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "Evo-Backend-Discovery/1.0",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        raw = response.read(MAX_METADATA_BYTES + 1)
+        if len(raw) > MAX_METADATA_BYTES:
+            raise DiscoveryError("GitHub release metadata exceeded the size limit")
+        payload = json.loads(raw.decode("utf-8"))
+    if not isinstance(payload, list):
+        raise DiscoveryError("GitHub releases response must be a JSON array")
+    return payload
+
+
+def fetch_backend_release_catalog(repository="ggml-org/llama.cpp", *, request_json=None,
+                                  timeout=8.0):
+    """Read published release metadata from a curated upstream; never download assets."""
+    if repository not in BACKEND_REPOSITORIES:
+        raise DiscoveryError("Backend repository is not in Evo's curated upstream allowlist")
+    url = (
+        "https://api.github.com/repos/" + repository
+        + "/releases?per_page=" + str(MAX_RELEASES)
+    )
+    fetch = request_json or (lambda target: _request_github_json(target, timeout=timeout))
+    payload = fetch(url)
+    if not isinstance(payload, list):
+        raise DiscoveryError("GitHub releases response must be a JSON array")
+    releases = []
+    for item in payload[:MAX_RELEASES]:
+        if not isinstance(item, dict):
+            continue
+        tag = item.get("tag_name")
+        html_url = item.get("html_url")
+        if not isinstance(tag, str) or not tag:
+            continue
+        if not isinstance(html_url, str) or not html_url.startswith(
+            "https://github.com/" + repository + "/releases/"
+        ):
+            continue
+        raw_assets = item.get("assets") if isinstance(item.get("assets"), list) else []
+        assets = []
+        for asset in raw_assets[:MAX_RELEASE_ASSETS]:
+            if not isinstance(asset, dict):
+                continue
+            name = asset.get("name")
+            size = asset.get("size")
+            download_url = asset.get("browser_download_url")
+            if not isinstance(name, str) or not name:
+                continue
+            if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+                size = None
+            if not isinstance(download_url, str) or not download_url.startswith(
+                "https://github.com/" + repository + "/releases/download/"
+            ):
+                download_url = None
+            digest = asset.get("digest")
+            if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
+                digest = None
+            assets.append({
+                "name": name,
+                "size_bytes": size,
+                "digest": digest,
+                "download_url": download_url,
+            })
+        releases.append({
+            "tag": tag,
+            "name": item.get("name") if isinstance(item.get("name"), str) else tag,
+            "release_url": html_url,
+            "published_at": item.get("published_at") if isinstance(item.get("published_at"), str) else None,
+            "prerelease": item.get("prerelease") if isinstance(item.get("prerelease"), bool) else None,
+            "draft": item.get("draft") if isinstance(item.get("draft"), bool) else None,
+            "target_commitish": item.get("target_commitish") if isinstance(item.get("target_commitish"), str) else None,
+            "assets": assets,
+            "evidence": "upstream_declared",
+            "local_compatibility": "unknown",
+        })
+    return {
+        "repository": repository,
+        "source_url": "https://github.com/" + repository,
+        "api_url": url,
+        "status": "available",
+        "retrieved_at": datetime.now(timezone.utc).isoformat(),
+        "releases": releases,
+        "evidence": "upstream_declared",
+        "limitations": [
+            "Release metadata is upstream-declared and is not a local compatibility result.",
+            "Assets are listed but no release files are downloaded or executed.",
+            "Missing asset digests remain unknown; a release tag is not a binary integrity check.",
+        ],
+    }
+
+
+def build_backend_release_catalog(*, repositories=BACKEND_REPOSITORIES,
+                                  request_json=None):
+    """Build a bounded catalog of curated upstream releases, preserving failures."""
+    catalog = []
+    for repository in repositories:
+        try:
+            catalog.append(fetch_backend_release_catalog(
+                repository, request_json=request_json
+            ))
+        except (OSError, urllib.error.URLError, TimeoutError, ValueError,
+                json.JSONDecodeError) as exc:
+            catalog.append({
+                "repository": repository,
+                "source_url": "https://github.com/" + str(repository),
+                "status": "unavailable",
+                "releases": [],
+                "evidence": "unknown",
+                "error": str(exc)[:500],
+            })
+    return catalog
+
+
 def inspect_destination(path=DEFAULT_DESTINATION):
     """Observe free space at path or its nearest existing parent without creating it."""
     requested = str(Path(path).expanduser())
@@ -160,6 +292,183 @@ def inspect_destination(path=DEFAULT_DESTINATION):
         "status": "observed", "evidence": "verified_fact",
         "note": "Free space is measured on the nearest existing parent filesystem; the destination was not created.",
     }
+
+
+
+
+MAX_BACKEND_LIBRARIES = 128
+MAX_STATIC_SCAN_BYTES = 256 * 1024 * 1024
+BACKEND_STATIC_TOKENS = {
+    "qwen4_architecture": ("qwen4exp",),
+    "ple_support": ("qwen4exp_ple", "is_ple"),
+    "moe_graph_support": ("build_moe_ffn", "expert_gating"),
+    "cpu_moe_flag": ("LLAMA_ARG_CPU_MOE",),
+    "n_cpu_moe_flag": ("LLAMA_ARG_N_CPU_MOE",),
+    "moe_cache_flag": ("LLAMA_ARG_MOE_CACHE_MIB",),
+    "lazy_mode_flag": ("LLAMA_ARG_LAZY_MODE",),
+    "tensor_override_flag": ("LLAMA_ARG_OVERRIDE_TENSOR",),
+    "gpu_layers_flag": ("LLAMA_ARG_N_GPU_LAYERS",),
+    "tensor_split_flag": ("LLAMA_ARG_TENSOR_SPLIT",),
+}
+
+
+def _parse_readelf_metadata(output):
+    """Parse selected identity and dynamic-linker fields from readelf text."""
+    metadata = {
+        "elf_class": None, "elf_type": None, "machine": None,
+        "build_id": None, "soname": None, "needed": [],
+        "rpath": None, "runpath": None,
+    }
+    for line in output.splitlines():
+        match = re.search(r"Class:\s*(.+?)\s*$", line)
+        if match:
+            metadata["elf_class"] = match.group(1)
+        match = re.search(r"Type:\s*(.+?)\s+\(", line)
+        if match:
+            metadata["elf_type"] = match.group(1)
+        match = re.search(r"Machine:\s*(.+?)\s*$", line)
+        if match:
+            metadata["machine"] = match.group(1)
+        match = re.search(r"Build ID:\s*([0-9a-fA-F]+)", line)
+        if match:
+            metadata["build_id"] = match.group(1).lower()
+        match = re.search(r"Shared library:\s*\[([^]]+)\]", line)
+        if match:
+            metadata["needed"].append(match.group(1))
+        match = re.search(r"Library soname:\s*\[([^]]+)\]", line)
+        if match:
+            metadata["soname"] = match.group(1)
+        match = re.search(r"Library rpath:\s*\[([^]]*)\]", line)
+        if match:
+            metadata["rpath"] = match.group(1)
+        match = re.search(r"Library runpath:\s*\[([^]]*)\]", line)
+        if match:
+            metadata["runpath"] = match.group(1)
+    return metadata
+
+
+def _read_elf_metadata(path, *, readelf_path=None, timeout=8.0):
+    """Inspect ELF headers without loading or invoking the inspected executable."""
+    tool = readelf_path or shutil.which("readelf")
+    if not tool:
+        return {"status": "unavailable", "reason": "readelf is not installed"}
+    try:
+        result = subprocess.run(
+            [tool, "-h", "-d", "-n", str(path)],
+            capture_output=True, text=True, timeout=timeout, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"status": "unavailable", "reason": str(exc)[:300]}
+    if result.returncode != 0:
+        return {
+            "status": "unavailable",
+            "reason": (result.stderr or "readelf failed")[:300],
+        }
+    return {"status": "inspected", **_parse_readelf_metadata(result.stdout)}
+
+
+def _scan_static_tokens(path, *, max_bytes=MAX_STATIC_SCAN_BYTES):
+    """Find known capability strings in a binary without executing or loading it."""
+    found = set()
+    try:
+        size = Path(path).stat().st_size
+        if size > max_bytes:
+            return {"status": "size_limited", "size_bytes": size, "matches": []}
+        tokens = {
+            token.encode("ascii"): key
+            for key, values in BACKEND_STATIC_TOKENS.items()
+            for token in values
+        }
+        overlap = max(map(len, tokens), default=1) - 1
+        tail = b""
+        with Path(path).open("rb") as stream:
+            while True:
+                chunk = stream.read(1024 * 1024)
+                if not chunk:
+                    break
+                data = tail + chunk
+                for token, key in tokens.items():
+                    if token in data:
+                        found.add((key, token.decode("ascii")))
+                tail = data[-overlap:] if overlap else b""
+    except OSError as exc:
+        return {"status": "unavailable", "reason": str(exc)[:300], "matches": []}
+    return {
+        "status": "scanned", "size_bytes": size,
+        "matches": [
+            {"capability": key, "token": token}
+            for key, token in sorted(found)
+        ],
+    }
+
+
+def _inspect_adjacent_backend_libraries(executable):
+    """Inventory bounded adjacent shared objects, including optional CUDA plugins."""
+    directory = Path(executable).parent
+    try:
+        candidates = sorted(
+            path for path in directory.iterdir()
+            if ".so" in path.name and path.is_file()
+        )[:MAX_BACKEND_LIBRARIES]
+    except OSError as exc:
+        return [], {"status": "unavailable", "reason": str(exc)[:300]}
+    records = []
+    seen = set()
+    for candidate in candidates:
+        try:
+            resolved = candidate.resolve(strict=True)
+            if str(resolved) in seen:
+                continue
+            seen.add(str(resolved))
+            info = resolved.stat()
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            metadata = _read_elf_metadata(resolved)
+            scan = _scan_static_tokens(resolved)
+            digest = None
+            if info.st_size <= MAX_STATIC_SCAN_BYTES:
+                hasher = hashlib.sha256()
+                with resolved.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        hasher.update(chunk)
+                digest = hasher.hexdigest()
+            records.append({
+                "path": str(resolved), "size_bytes": info.st_size,
+                "sha256": digest, "elf": metadata, "static_scan": scan,
+            })
+        except OSError:
+            continue
+    return records, {"status": "inspected", "library_count": len(records)}
+
+
+def _summarize_static_capabilities(executable_scan, libraries):
+    evidence = {}
+    all_scans = [executable_scan] + [item.get("static_scan", {}) for item in libraries]
+    for capability in BACKEND_STATIC_TOKENS:
+        matches = [
+            {"path": "executable" if index == 0 else libraries[index - 1]["path"],
+             "token": match["token"]}
+            for index, scan in enumerate(all_scans)
+            for match in scan.get("matches", [])
+            if match.get("capability") == capability
+        ]
+        evidence[capability] = {
+            "status": "static_evidence_found" if matches else "unknown",
+            "evidence_type": "binary_string_or_symbol_name",
+            "matches": matches,
+            "limitation": "Static strings/symbol names do not prove runtime behavior or successful model execution.",
+        }
+    cuda_libraries = [
+        item["path"] for item in libraries
+        if "ggml-cuda" in Path(item["path"]).name.lower()
+    ]
+    evidence["cuda_backend_library"] = {
+        "status": "static_evidence_found" if cuda_libraries else "unknown",
+        "evidence_type": "adjacent_shared_library_name",
+        "matches": cuda_libraries,
+        "limitation": "Library presence does not prove it loads or works with the installed driver.",
+    }
+    return evidence
 
 
 def inspect_backend_executables(candidates=None):
@@ -190,16 +499,37 @@ def inspect_backend_executables(candidates=None):
                         hasher.update(chunk)
                 digest = hasher.hexdigest()
                 hash_status = "sha256"
+            elf = _read_elf_metadata(path)
+            executable_scan = _scan_static_tokens(path)
+            libraries, library_inventory = _inspect_adjacent_backend_libraries(path)
+            local_libraries = {
+                item.get("elf", {}).get("soname"): item.get("path")
+                for item in libraries if item.get("elf", {}).get("soname")
+            }
+            direct_dependencies = [
+                {
+                    "name": needed,
+                    "local_path": local_libraries.get(needed),
+                    "status": "resolved_adjacent" if needed in local_libraries else "not_found_adjacent",
+                }
+                for needed in elf.get("needed", [])
+            ]
             records.append({
                 "configured_candidate": candidate, "path": key,
                 "size_bytes": info.st_size, "mtime_ns": info.st_mtime_ns,
                 "device": info.st_dev, "inode": info.st_ino,
                 "sha256": digest, "hash_status": hash_status,
+                "elf": elf, "direct_dependencies": direct_dependencies,
+                "adjacent_libraries": libraries, "library_inventory": library_inventory,
                 "version": None, "build_revision": None,
-                "capabilities": {"qwen4_35b_a3b": "unknown", "ple": "unknown",
-                                 "expert_offload": "unknown"},
+                "capabilities": _summarize_static_capabilities(executable_scan, libraries),
+                "static_scan": executable_scan,
                 "evidence": "verified_fact",
-                "limitations": ["Executable was not launched; version/build identity and model-specific capabilities remain unknown."],
+                "limitations": [
+                    "Executable was not launched; version/build identity and runtime behavior remain unverified.",
+                    "Adjacent libraries are inventoried; this is not a complete dynamic-loader resolution or dependency-closure proof.",
+                    "Static strings and symbol names are evidence of compiled references, not proof that a feature works for a particular model.",
+                ],
             })
         except OSError:
             continue
@@ -279,6 +609,7 @@ def assess_artifact_set(artifacts, disk, reserve_bytes=DEFAULT_DISK_RESERVE_BYTE
 def build_discovery_report(*, destination_path=DEFAULT_DESTINATION, hardware_sample=None,
                            repositories=DEFAULT_REPOSITORIES, request_json=None,
                            backend_candidates=None, disk_reserve_bytes=DEFAULT_DISK_RESERVE_BYTES,
+                           backend_request_json=None, backend_repositories=BACKEND_REPOSITORIES,
                            now=None):
     """Build a read-only evidence report; network failures are represented, not hidden."""
     timestamp = now or datetime.now(timezone.utc).isoformat()
@@ -357,7 +688,10 @@ def build_discovery_report(*, destination_path=DEFAULT_DESTINATION, hardware_sam
         "mutations_performed": False,
         "artifact_downloads_performed": False,
         "destination": disk, "hardware": hardware,
-        "repositories": catalog, "candidates": candidates,
+        "repositories": catalog, "backend_catalog": build_backend_release_catalog(
+            repositories=backend_repositories,
+            request_json=backend_request_json if backend_request_json is not None else request_json,
+        ), "candidates": candidates,
         "quantization_sets": quantization_sets,
         "auxiliary_gguf_artifacts": auxiliary_gguf_artifacts,
         "unsupported_model_artifacts": unsupported_model_artifacts,

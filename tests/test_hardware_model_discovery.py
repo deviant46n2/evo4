@@ -1,10 +1,13 @@
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from pathlib import Path
 
 from evo_experiments.model_discovery import (
-    assess_artifact, assess_artifact_set, build_discovery_report, fetch_repository_metadata,
-    inspect_backend_executables, inspect_destination,
+    assess_artifact, assess_artifact_set, build_backend_release_catalog, build_discovery_report,
+    fetch_backend_release_catalog, fetch_repository_metadata, inspect_backend_executables,
+    inspect_destination, _parse_readelf_metadata, _scan_static_tokens,
 )
 
 
@@ -111,15 +114,151 @@ class ModelDiscoveryTests(unittest.TestCase):
         self.assertFalse(result["mutations_performed"])
         self.assertEqual(result["candidates"], [])
 
+
+    def test_readelf_metadata_parser_extracts_identity_and_dynamic_dependencies(self):
+        output = """
+  Class:                             ELF64
+  Type:                              DYN (Position-Independent Executable file)
+  Machine:                           Advanced Micro Devices X86-64
+  Build ID:                          abcdef123456
+ 0x0000000000000001 (NEEDED)          Shared library: [libllama.so.0]
+ 0x000000000000000e (SONAME)          Library soname: [libllama.so.0]
+ 0x000000000000001d (RUNPATH)         Library runpath: [$ORIGIN]
+"""
+        parsed = _parse_readelf_metadata(output)
+        self.assertEqual(parsed["elf_class"], "ELF64")
+        self.assertEqual(parsed["elf_type"], "DYN")
+        self.assertEqual(parsed["machine"], "Advanced Micro Devices X86-64")
+        self.assertEqual(parsed["build_id"], "abcdef123456")
+        self.assertEqual(parsed["needed"], ["libllama.so.0"])
+        self.assertEqual(parsed["soname"], "libllama.so.0")
+        self.assertEqual(parsed["runpath"], "$ORIGIN")
+
+    def test_static_binary_scanner_finds_capability_tokens_without_execution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "libllama-common.so"
+            path.write_bytes(b"prefix\\x00LLAMA_ARG_CPU_MOE\\x00LLAMA_ARG_LAZY_MODE\\x00")
+            result = _scan_static_tokens(path)
+        self.assertEqual(result["status"], "scanned")
+        capabilities = {item["capability"] for item in result["matches"]}
+        self.assertIn("cpu_moe_flag", capabilities)
+        self.assertIn("lazy_mode_flag", capabilities)
+
+    def test_static_binary_scanner_preserves_unknown_when_size_limited(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "large.so"
+            path.write_bytes(b"qwen4exp")
+            result = _scan_static_tokens(path, max_bytes=2)
+        self.assertEqual(result["status"], "size_limited")
+        self.assertEqual(result["matches"], [])
+
+
+    def test_backend_inventory_maps_adjacent_dependencies_and_static_feature_evidence(self):
+        readelf_output = """
+  Class:                             ELF64
+  Type:                              DYN (Position-Independent Executable file)
+  Machine:                           Advanced Micro Devices X86-64
+  Build ID:                          abcdef123456
+ 0x0000000000000001 (NEEDED)          Shared library: [libllama.so.0]
+"""
+        library_output = """
+  Class:                             ELF64
+  Type:                              DYN (Shared object file)
+  Machine:                           Advanced Micro Devices X86-64
+  Build ID:                          fedcba654321
+ 0x000000000000000e (SONAME)          Library soname: [libllama.so.0]
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / "llama-server"
+            library = Path(directory) / "libllama.so.0.9.0"
+            executable.write_bytes(b"ELF executable")
+            executable.chmod(0o755)
+            library.write_bytes(b"qwen4exp qwen4exp_ple LLAMA_ARG_CPU_MOE")
+            calls = []
+
+            def fake_readelf(args, **kwargs):
+                calls.append(args)
+                output = library_output if args[-1] == str(library) else readelf_output
+                return SimpleNamespace(returncode=0, stdout=output, stderr="")
+
+            with patch("evo_experiments.model_discovery.shutil.which", return_value="/usr/bin/readelf"):
+                with patch("evo_experiments.model_discovery.subprocess.run", side_effect=fake_readelf):
+                    records = inspect_backend_executables([str(executable)])
+
+        self.assertEqual(len(records), 1)
+        record = records[0]
+        self.assertEqual(record["elf"]["build_id"], "abcdef123456")
+        self.assertEqual(record["direct_dependencies"][0]["status"], "resolved_adjacent")
+        self.assertEqual(record["direct_dependencies"][0]["local_path"], str(library))
+        self.assertEqual(record["capabilities"]["qwen4_architecture"]["status"], "static_evidence_found")
+        self.assertEqual(record["capabilities"]["ple_support"]["status"], "static_evidence_found")
+        self.assertEqual(record["capabilities"]["cpu_moe_flag"]["status"], "static_evidence_found")
+        self.assertTrue(calls)
+        self.assertTrue(all(call[0] == "/usr/bin/readelf" for call in calls))
+
     def test_unknown_backend_capabilities_are_not_inferred_from_file_presence(self):
         records = inspect_backend_executables(candidates=[])
         self.assertEqual(records, [])
         report = build_discovery_report(
-            repositories=(), backend_candidates=[], hardware_sample={},
+            repositories=(), backend_repositories=(), backend_candidates=[], hardware_sample={},
             destination_path="/tmp",
         )
         self.assertEqual(report["backends"], [])
         self.assertFalse(report["safety"]["model_launches"])
+
+
+    def test_backend_release_catalog_reports_pinned_upstream_metadata_without_downloads(self):
+        releases = [{
+            "tag_name": "b12144",
+            "name": "llama.cpp b12144",
+            "html_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b12144",
+            "published_at": "2026-11-01T00:00:00Z",
+            "prerelease": False,
+            "draft": False,
+            "target_commitish": "main",
+            "assets": [{
+                "name": "llama-b12144-bin-ubuntu-x64.zip",
+                "size": 12345,
+                "digest": "sha256:" + "a" * 64,
+                "browser_download_url": "https://github.com/ggml-org/llama.cpp/releases/download/b12144/llama.zip",
+            }],
+        }]
+        calls = []
+        result = fetch_backend_release_catalog(
+            request_json=lambda url: calls.append(url) or releases
+        )
+        self.assertEqual(len(calls), 1)
+        self.assertIn("/repos/ggml-org/llama.cpp/releases", calls[0])
+        release = result["releases"][0]
+        self.assertEqual(release["tag"], "b12144")
+        self.assertEqual(release["assets"][0]["size_bytes"], 12345)
+        self.assertEqual(release["assets"][0]["digest"], "sha256:" + "a" * 64)
+        self.assertEqual(release["local_compatibility"], "unknown")
+        self.assertEqual(result["evidence"], "upstream_declared")
+
+    def test_backend_catalog_rejects_untrusted_upstream_and_filters_asset_urls(self):
+        with self.assertRaisesRegex(ValueError, "allowlist"):
+            fetch_backend_release_catalog("attacker/llama.cpp", request_json=lambda url: [])
+        releases = [{
+            "tag_name": "b1",
+            "html_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b1",
+            "assets": [{
+                "name": "payload.zip", "size": 10,
+                "browser_download_url": "https://attacker.invalid/payload.zip",
+                "digest": "sha256:not-a-valid-digest",
+            }],
+        }]
+        result = fetch_backend_release_catalog(request_json=lambda url: releases)
+        self.assertIsNone(result["releases"][0]["assets"][0]["download_url"])
+        self.assertIsNone(result["releases"][0]["assets"][0]["digest"])
+
+    def test_backend_catalog_failures_are_reported_as_unknown(self):
+        def fail(url):
+            raise TimeoutError("upstream unavailable")
+        result = build_backend_release_catalog(request_json=fail)
+        self.assertEqual(result[0]["status"], "unavailable")
+        self.assertEqual(result[0]["evidence"], "unknown")
+        self.assertEqual(result[0]["releases"], [])
 
     def test_non_gguf_model_formats_are_reported_as_unsupported(self):
         payload = {"sha": "rev1", "siblings": [
