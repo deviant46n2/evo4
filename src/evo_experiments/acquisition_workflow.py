@@ -141,7 +141,7 @@ def initialize_acquisition_store(connection, lock):
                 connection.execute(
                     """UPDATE model_acquisition_jobs
                        SET status='interrupted', updated_at=?,
-                           error=COALESCE(error, 'Process stopped before a verifiable atomic promotion') 
+                           error=COALESCE(error, 'Process stopped before a verifiable atomic promotion')
                        WHERE id=? AND status='acquiring'""",
                     (_now(), row["id"]),
                 )
