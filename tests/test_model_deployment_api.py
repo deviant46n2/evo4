@@ -198,5 +198,33 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         self.assertEqual(json.loads(active["smoke_test_json"])["status"], "passed")
 
 
+    def test_launch_rejects_a_proposal_already_claimed_by_another_request(self):
+        launch = self._endpoint("/api/v1/hardware/model-deployments/{proposal_id}/launch")
+        now = datetime.now(timezone.utc)
+        proposal_id = "already-claimed"
+        fingerprint = "e" * 64
+        self.db.execute(
+            """INSERT INTO model_deployment_proposals
+               (id,fingerprint,payload_json,status,created_at,expires_at)
+               VALUES(?,?,?,?,?,?)""",
+            (proposal_id, fingerprint, json.dumps({}), "launching",
+             now.isoformat(), (now + timedelta(minutes=4)).isoformat()),
+        )
+        self.db.commit()
+
+        with self.assertRaises(HTTPException) as error:
+            launch(
+                proposal_id,
+                ModelDeploymentLaunchRequest(approved=True, fingerprint=fingerprint),
+            )
+
+        self.assertEqual(error.exception.status_code, 409)
+        row = self.db.execute(
+            "SELECT status FROM model_deployment_proposals WHERE id=?",
+            (proposal_id,),
+        ).fetchone()
+        self.assertEqual(row["status"], "launching")
+
+
 if __name__ == "__main__":
     unittest.main()
