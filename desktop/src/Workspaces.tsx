@@ -2385,10 +2385,13 @@ function BackendInstallPanel() {
     {notice&&<div className="policy-note" role="status">{notice}</div>}
     <section className="workspace-panel">
       <div className="panel-toolbar"><div><h3>Installed Evo-managed backends</h3><p>Verified side-by-side installations. Listing a backend does not execute or activate it.</p></div><span className="workspace-count">{installed.length} installed</span></div>
-      {installed.length?<div className="process-table">
-        <div className="process-row process-header"><span>Release</span><span>Integrity</span><span>Executable</span></div>
-        {installed.map(item=><div className="process-row" key={item.id}><strong>{item.manifest.repository} · {item.manifest.tag}<small>{item.result?.executable_path||"Path unavailable"}</small><button className="quiet-button" disabled={busy||!item.result?.executable_path} onClick={()=>void probeBackend(item)}>Approve capability probe</button></strong><span>{item.manifest.integrity_mode}</span><div>{capabilityEvidence[item.id]?<><strong>Probe: {capabilityEvidence[item.id].status} · dependencies: {capabilityEvidence[item.id].dependency_status}</strong><small>{Object.entries(capabilityEvidence[item.id].capabilities).filter(([,supported])=>supported).map(([flag])=>flag.replaceAll("_"," ")).join(" · ")||"No known flags observed"}</small></>:<span>Not probed</span>}</div></div>)}
-      </div>:<div className="empty-state">No completed Evo-managed backend installations are recorded.</div>}
+      {installed.length?<details className="workflow-details">
+        <summary>Installed backend details <span>{installed.length} side-by-side installations · none activated automatically</span></summary>
+        <div className="process-table">
+          <div className="process-row process-header"><span>Release</span><span>Integrity</span><span>Executable</span></div>
+          {installed.map(item=><div className="process-row" key={item.id}><strong>{item.manifest.repository} · {item.manifest.tag}<small>{item.result?.executable_path||"Path unavailable"}</small><button className="quiet-button" disabled={busy||!item.result?.executable_path} onClick={()=>void probeBackend(item)}>Approve capability probe</button></strong><span>{item.manifest.integrity_mode}</span><div>{capabilityEvidence[item.id]?<><strong>Probe: {capabilityEvidence[item.id].status} · dependencies: {capabilityEvidence[item.id].dependency_status}</strong><small>{Object.entries(capabilityEvidence[item.id].capabilities).filter(([,supported])=>supported).map(([flag])=>flag.replaceAll("_"," ")).join(" · ")||"No known flags observed"}</small></>:<span>Not probed</span>}</div></div>)}
+        </div>
+      </details>:<div className="empty-state">No completed Evo-managed backend installations are recorded.</div>}
     </section>
     {catalog&&<div className="runtime-details">
       <label>Release<select aria-label="Backend release" value={releaseKey} disabled={busy} onChange={e=>{setReleaseKey(e.target.value);setAssetName("");setJob(null);}}>
@@ -2399,11 +2402,13 @@ function BackendInstallPanel() {
         {assets.map(a=><option key={a.name} value={a.name}>{a.name} · {bytesLabel(a.size_bytes)} · {a.digest?"publisher digest":"no publisher digest"}</option>)}
       </select></label>
     </div>}
-    {selected&&<div className="policy-note">
-      <p>{selected.name} · {selected.published_at||"Publication date unavailable"}</p>
-      <p>Upstream release page: <a href={selected.release_url} target="_blank" rel="noreferrer">{selected.release_url}</a></p>
-      {assets.length===0&&<p>No supported Linux archive with a known size is available for this release.</p>}
-    </div>}
+    {selected&&<details className="workflow-details">
+      <summary>Release information <span>{selected.name} · {selected.published_at||"Publication date unavailable"}</span></summary>
+      <div className="policy-note">
+        <p>Upstream release page: <a href={selected.release_url} target="_blank" rel="noreferrer">{selected.release_url}</a></p>
+        {assets.length===0&&<p>No supported Linux archive with a known size is available for this release.</p>}
+      </div>
+    </details>}
     <div className="inline-actions"><button className="quiet-button" disabled={busy||!selected||!assetName} onClick={()=>void preview()}>Prepare backend installation</button></div>
     {job&&<div className="policy-note">
       <strong>Backend preview · {job.status}</strong>
