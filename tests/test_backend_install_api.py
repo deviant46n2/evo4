@@ -14,7 +14,8 @@ from unittest.mock import patch
 
 from evo_core.backend_install_api import (
     _extract_archive, _safe_component, _install_backend_job,
-    initialize_backend_install_store,
+    initialize_backend_install_store, build_backend_install_router,
+    BackendInstallApprovalInput,
 )
 
 
@@ -108,6 +109,38 @@ class BackendInstallWorkerTests(unittest.TestCase):
             ("job-1", encoded, "a" * 64),
         )
         self.connection.commit()
+
+    def test_approval_queues_worker_and_returns_durable_install_status(self):
+        class CaptureExecutor:
+            def __init__(self):
+                self.function = None
+                self.args = None
+            def submit(self, function, *args):
+                self.function = function
+                self.args = args
+
+        executor = CaptureExecutor()
+        encoded = json.dumps(self.manifest, sort_keys=True)
+        self.connection.execute(
+            """INSERT INTO backend_install_jobs
+               (id,manifest_json,manifest_sha256,status,created_at,updated_at)
+               VALUES(?,?,?,'previewed','now','now')""",
+            ("job-2", encoded, "c" * 64),
+        )
+        self.connection.commit()
+        router = build_backend_install_router(self.connection, self.lock, executor)
+        endpoint = next(
+            route.endpoint for route in router.routes
+            if getattr(route, "path", None) == "/api/v1/hardware/backend-installations/{job_id}/approve"
+        )
+        result = endpoint("job-2", BackendInstallApprovalInput(
+            approved=True, manifest_sha256="c" * 64,
+        ))
+        self.assertEqual(result["status"], "installing")
+        self.assertEqual(result["id"], "job-2")
+        self.assertIs(executor.function, _install_backend_job)
+        self.assertEqual(executor.args[2], "job-2")
+        self.assertEqual(executor.args[3], self.manifest)
 
     def test_worker_records_completed_install_without_executing_backend(self):
         def fake_extract(_archive, destination):
