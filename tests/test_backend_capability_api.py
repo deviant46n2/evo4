@@ -31,14 +31,14 @@ class BackendCapabilityProbeTests(unittest.TestCase):
             work = Path(root)
             executable = work / "forking-backend"
             executable.write_text(
-                "#!/usr/bin/env python3\\n"
-                "import os, time\\n"
-                "pid = os.fork()\\n"
-                "if pid == 0:\\n"
-                "    open(os.path.join(os.environ['HOME'], 'child.pid'), 'w').write(str(os.getpid()))\\n"
-                "    time.sleep(30)\\n"
-                "else:\\n"
-                "    time.sleep(30)\\n",
+                "#!/usr/bin/env python3\n"
+                "import os, time\n"
+                "pid = os.fork()\n"
+                "if pid == 0:\n"
+                "    time.sleep(30)\n"
+                "else:\n"
+                "    open(os.path.join(os.environ['HOME'], 'child.pid'), 'w').write(str(pid))\n"
+                "    time.sleep(30)\n",
                 encoding="utf-8",
             )
             executable.chmod(0o755)
