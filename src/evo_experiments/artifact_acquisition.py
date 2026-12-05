@@ -180,8 +180,12 @@ def validate_manifest(manifest):
         parsed = urllib.parse.urlparse(item.get("url", ""))
         if parsed.scheme != "https" or parsed.hostname != HF_HOST:
             raise AcquisitionError("Artifact URL must use the pinned HTTPS Hub origin")
-        if not parsed.path.startswith("/" + MODEL_REPOSITORY + "/resolve/" + revision + "/"):
-            raise AcquisitionError("Artifact URL does not match the pinned repository revision")
+        expected_url_path = (
+            "/" + MODEL_REPOSITORY + "/resolve/" + revision + "/"
+            + urllib.parse.quote(path, safe="/")
+        )
+        if parsed.path != expected_url_path:
+            raise AcquisitionError("Artifact URL does not match the pinned artifact path and revision")
         if not isinstance(digest, str) or not _SHA256.fullmatch(digest):
             raise AcquisitionError("Artifact SHA-256 is invalid")
         if isinstance(size, bool) or not isinstance(size, int) or size <= 0 or size > MAX_ARTIFACT_BYTES:
@@ -313,8 +317,10 @@ def acquire_artifact_manifest(manifest, destination, *, approved=False,
         raise AcquisitionError("Destination exists but is not a directory")
     repository_dir = manifest["repository"].replace("/", "--")
     final_parent = destination_path / repository_dir
+    if final_parent.is_symlink():
+        raise AcquisitionError("Model repository destination must not be a symbolic link")
     final_path = final_parent / manifest["revision"]
-    if final_path.exists():
+    if final_path.exists() or final_path.is_symlink():
         raise AcquisitionError("Pinned revision already exists; refusing to overwrite it")
     staging_parent = destination_path / ".evo-staging"
     staging = staging_parent / digest
@@ -336,7 +342,7 @@ def acquire_artifact_manifest(manifest, destination, *, approved=False,
         else:
             verified.append(_download_one(item, staging, open_url=downloader))
     final_parent.mkdir(exist_ok=True)
-    if final_path.exists():
+    if final_path.exists() or final_path.is_symlink():
         raise AcquisitionError("Final installation appeared during acquisition; refusing overwrite")
     os.replace(staging, final_path)
     return {
