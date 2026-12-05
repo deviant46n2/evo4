@@ -191,8 +191,23 @@ def validate_manifest(manifest):
         digest = item.get("sha256")
         size = item.get("size_bytes")
         parsed = urllib.parse.urlparse(item.get("url", ""))
-        if parsed.scheme != "https" or parsed.hostname != HF_HOST:
-            raise AcquisitionError("Artifact URL must use the pinned HTTPS Hub origin")
+        # Manifests may be supplied by callers, so validate the complete
+        # authority and URL envelope rather than trusting our own builder.
+        try:
+            parsed_port = parsed.port
+        except ValueError as exc:
+            raise AcquisitionError("Artifact URL has an invalid port") from exc
+        if (
+            parsed.scheme != "https"
+            or parsed.netloc != HF_HOST
+            or parsed.hostname != HF_HOST
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed_port is not None
+            or parsed.query != "download=true"
+            or parsed.fragment
+        ):
+            raise AcquisitionError("Artifact URL must use the exact pinned HTTPS Hub authority and query")
         expected_url_path = (
             "/" + MODEL_REPOSITORY + "/resolve/" + revision + "/"
             + urllib.parse.quote(path, safe="/")
