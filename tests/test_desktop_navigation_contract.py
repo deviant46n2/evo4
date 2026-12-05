@@ -23,7 +23,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('className="model-status-panel" role="group" aria-label="Active model connection details"', APP)
         self.assertIn('{health?.provider || "Unavailable"}', APP)
         self.assertIn('{health?.endpoint || "Unavailable"}', APP)
-        self.assertIn('Model and provider details reflect the active connection.', APP)
+        self.assertIn("This panel reports the active connection; it does not change model or provider settings.", APP)
         self.assertIn('.model-status-panel{position:absolute', CSS)
         self.assertIn('.model-status>summary::-webkit-details-marker', CSS)
 
