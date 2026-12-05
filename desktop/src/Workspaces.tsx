@@ -1687,6 +1687,11 @@ function WorkloadSchedulerPanel() {
   </section>;
 }
 
+type AcquiredModel = {
+  id:string;status:string;updated_at:string;
+  manifest:{repository:string;revision:string;quantization:string};
+  result:{destination:string;artifacts:Array<{path:string;size_bytes:number;sha256:string;status:string}>};
+};
 type RuntimeProfile = {
   id:string;name:string;model:string;model_file:string;runtime:string;
   executable_path:string;allowed_arguments:string[];
@@ -1728,6 +1733,8 @@ const optionalNumber = (value: string): number | null => value.trim() ? Number(v
 function RuntimeProfilesPanel() {
   const [profiles,setProfiles]=useState<RuntimeProfile[]>([]);
   const [installedBackends,setInstalledBackends]=useState<InstalledBackend[]>([]);
+  const [acquiredModels,setAcquiredModels]=useState<AcquiredModel[]>([]);
+  const [selectedAcquiredArtifact,setSelectedAcquiredArtifact]=useState("");
   const [selectedInstalledBackend,setSelectedInstalledBackend]=useState("");
   const [selectedId,setSelectedId]=useState("");
   const [form,setForm]=useState({
@@ -1742,11 +1749,12 @@ function RuntimeProfilesPanel() {
   const [busy,setBusy]=useState(false);
   const refresh=useCallback(async()=>{
     try {
-      const [items,backends]=await Promise.all([
+      const [items,backends,models]=await Promise.all([
         api<RuntimeProfile[]>("/hardware/profiles"),
-        api<{items:InstalledBackend[]}>("/hardware/backend-installations")
+        api<{items:InstalledBackend[]}>("/hardware/backend-installations"),
+        api<{items:AcquiredModel[]}>("/hardware/model-acquisitions")
       ]);
-      setProfiles(items);setInstalledBackends(backends.items);
+      setProfiles(items);setInstalledBackends(backends.items);setAcquiredModels(models.items);
       if(selectedId&&!items.some(item=>item.id===selectedId))setSelectedId("");
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
   },[selectedId]);
@@ -1866,6 +1874,11 @@ function RuntimeProfilesPanel() {
       <label className="scheduler-command">Exact allowed arguments (one argv item per line)<textarea value={form.allowed_arguments} disabled={busy} onChange={event=>update("allowed_arguments",event.target.value)} rows={4} maxLength={32768} placeholder={"--model\n/path/to/model.gguf\n--port\n19000"}/></label>
       <small>Managed launch proposals use only this saved executable and exact argument list. Each line is one argument; no shell expansion or interpolation occurs. Review the profile revision before approving a launch.</small>
       <label>Model file path<input value={form.model_file} disabled={busy} onChange={event=>update("model_file",event.target.value)} maxLength={1000} placeholder="Optional local model path"/></label>
+      <label>Acquired Evo model artifact<select value={selectedAcquiredArtifact} disabled={busy||!acquiredModels.length} onChange={event=>{const [jobId,artifactPath]=event.target.value.split("::");const model=acquiredModels.find(item=>item.id===jobId);if(model&&artifactPath){setSelectedAcquiredArtifact(event.target.value);update("model_file",model.result.destination+"/"+artifactPath);if(!form.model.trim())update("model",model.manifest.repository+" · "+model.manifest.quantization);}}}>
+        <option value="">Choose a verified acquired artifact to fill model path…</option>
+        {acquiredModels.flatMap(model=>model.result.artifacts.map(artifact=><option key={model.id+"::"+artifact.path} value={model.id+"::"+artifact.path}>{model.manifest.repository} · {model.manifest.quantization} · {artifact.path}</option>))}
+      </select></label>
+      <small>Selecting an artifact only fills the model path. The profile changes only when you explicitly save it; model acquisition itself never activates a runtime.</small>
       {numeric("context_size","Context tokens")}
       {numeric("layers","Model layers")}
       {numeric("kv_heads","KV heads")}
