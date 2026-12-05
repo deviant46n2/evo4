@@ -17,6 +17,9 @@ from pydantic import BaseModel, Field
 from evo_experiments.intelligence import kv_cache_estimate_for_profile, compute_placement_estimates
 from evo_experiments.monitor import sample_nvidia_smi, ResourceMonitor
 from evo_experiments.client import stream_chat_completion
+from evo_experiments.resource_measurements import (
+    attribute_gpu_processes_to_group, attribute_process_group_pss,
+)
 from evo_experiments.runtime_lifecycle import (
     ManagedRuntimeLifecycle, _safe_argv, _validate_readiness_probe, initialize_runtime_lifecycle,
 )
@@ -75,6 +78,36 @@ def _discover_model_api_ids(port):
     if not identifiers:
         raise ValueError("The local model identity endpoint returned no usable model IDs")
     return identifiers
+
+
+def _runtime_attributed_resource_sample(sample, process_group_id):
+    """Attribute per-experiment GPU memory and PSS only to the verified owned group."""
+    sample = sample if isinstance(sample, dict) else {}
+    if (isinstance(process_group_id, bool) or not isinstance(process_group_id, int)
+            or process_group_id <= 0):
+        return {
+            "runtime_gpu_attribution_status": "process_group_unavailable",
+            "runtime_gpu_memory_used_mib": None,
+            "runtime_process_pss_status": "process_group_unavailable",
+            "runtime_process_pss_mib": None,
+        }
+    try:
+        gpu = attribute_gpu_processes_to_group(
+            sample.get("gpu_processes"), process_group_id,
+            probe_available=sample.get("gpu_processes_available") is True,
+        )
+    except Exception:
+        gpu = {"status": "attribution_unavailable", "memory_used_mib": None}
+    try:
+        pss = attribute_process_group_pss(process_group_id)
+    except Exception:
+        pss = {"status": "attribution_unavailable", "memory_used_mib": None}
+    return {
+        "runtime_gpu_attribution_status": gpu.get("status"),
+        "runtime_gpu_memory_used_mib": gpu.get("memory_used_mib"),
+        "runtime_process_pss_status": pss.get("status"),
+        "runtime_process_pss_mib": pss.get("memory_used_mib"),
+    }
 
 
 def _deployment_environment_evidence():
@@ -602,7 +635,7 @@ def build_managed_runtime_router(connection, lock):
             "temperature": payload.temperature,
             "timeout_seconds": payload.timeout_seconds,
             "repetitions": payload.repetitions,
-            "resource_sample_scope": "system_wide_not_process_attributed",
+            "resource_sample_scope": "system_wide_and_verified_owned_process_group_attributed",
         }
         for repetition in range(1, payload.repetitions + 1):
             started_at = datetime.now(timezone.utc).isoformat()
@@ -620,8 +653,13 @@ def build_managed_runtime_router(connection, lock):
                 connection.commit()
             run_ids.append(experiment_id)
 
+            process_group_id = runtime.get("process_group_id")
+
             def record_sample(sample, eid=experiment_id):
-                row = {"experiment_id": eid, **sample}
+                row = {
+                    "experiment_id": eid, **sample,
+                    **_runtime_attributed_resource_sample(sample, process_group_id),
+                }
                 if "gpu_processes" in row:
                     row["gpu_processes_json"] = json.dumps(row.pop("gpu_processes"), ensure_ascii=False)
                 if "gpu_available" in row:
@@ -691,12 +729,16 @@ def build_managed_runtime_router(connection, lock):
             with lock:
                 peaks = connection.execute(
                     """SELECT MAX(gpu_memory_used_mib) AS peak_vram_mib,
-                              MAX(ram_used_mib) AS peak_ram_mib
+                              MAX(ram_used_mib) AS peak_ram_mib,
+                              MAX(runtime_gpu_memory_used_mib) AS peak_runtime_gpu_mib,
+                              MAX(runtime_process_pss_mib) AS peak_runtime_pss_mib
                        FROM resource_samples WHERE experiment_id=?""",
                     (experiment_id,),
                 ).fetchone()
             measurements[-1]["peak_system_vram_mib"] = peaks["peak_vram_mib"]
             measurements[-1]["peak_system_ram_mib"] = peaks["peak_ram_mib"]
+            measurements[-1]["peak_owned_process_gpu_mib"] = peaks["peak_runtime_gpu_mib"]
+            measurements[-1]["peak_owned_process_pss_mib"] = peaks["peak_runtime_pss_mib"]
             if error:
                 break
         benchmark_status = "completed" if measurements and all(item["status"] == "completed" for item in measurements) else "partial_or_failed"
@@ -719,7 +761,7 @@ def build_managed_runtime_router(connection, lock):
             "runtime_id": runtime_id, "profile_id": payload.profile_id,
             "deployment_profile_id": deployment_profile_id,
             "experiment_ids": run_ids, "measurements": measurements,
-            "resource_sample_scope": "system_wide_not_process_attributed",
+            "resource_sample_scope": "system_wide_and_verified_owned_process_group_attributed",
             "runtime_activated": False, "runtime_profile_modified": False,
             "note": "An immutable deployment evidence snapshot was saved. Benchmark prompts were sent only to the verified loopback endpoint of this Evo-owned managed runtime.",
         }
