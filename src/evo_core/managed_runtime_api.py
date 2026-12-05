@@ -18,7 +18,7 @@ from evo_experiments.intelligence import kv_cache_estimate_for_profile, compute_
 from evo_experiments.monitor import sample_nvidia_smi, ResourceMonitor
 from evo_experiments.client import stream_chat_completion
 from evo_experiments.runtime_lifecycle import (
-    ManagedRuntimeLifecycle, _sample_runtime_resources, _safe_argv,
+    ManagedRuntimeLifecycle, sample_runtime_resources, _safe_argv,
     _validate_readiness_probe, initialize_runtime_lifecycle,
 )
 from evo_experiments.scheduler import (
@@ -641,7 +641,7 @@ def build_managed_runtime_router(connection, lock):
 
             monitor = ResourceMonitor(
                 1.0, record_sample,
-                sampler=lambda: _sample_runtime_resources(connection, lock, runtime_id),
+                sampler=lambda: sample_runtime_resources(connection, lock, runtime_id),
             )
             result = None
             error = None
