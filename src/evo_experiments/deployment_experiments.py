@@ -46,6 +46,34 @@ def _set_flag(arguments, flag, enabled):
     return output
 
 
+def _set_moe_offload(arguments, layers):
+    """Replace mutually exclusive llama.cpp CPU-MoE placement options."""
+    output = []
+    index = 0
+    while index < len(arguments):
+        token = arguments[index]
+        if token in ("--cpu-moe", "-cmoe"):
+            index += 1
+            continue
+        if token in ("--n-cpu-moe", "-ncmoe"):
+            if index + 1 >= len(arguments):
+                raise ValueError("Profile contains an incomplete runtime option: " + token)
+            index += 2
+            continue
+        if token.startswith("--n-cpu-moe=") or token.startswith("-ncmoe="):
+            index += 1
+            continue
+        output.append(token)
+        index += 1
+    if layers == "all":
+        output.append("--cpu-moe")
+    elif _positive_int(layers):
+        output.extend(("--n-cpu-moe", str(layers)))
+    else:
+        raise ValueError("CPU-MoE layer count must be a positive integer or 'all'")
+    return output
+
+
 def _apply_candidate_overrides(arguments, overrides):
     """Apply a bounded set of independent candidate dimensions to an argv list."""
     output = list(arguments)
@@ -63,6 +91,8 @@ def _apply_candidate_overrides(arguments, overrides):
         output = _replace_option(output, ("--ubatch-size",), "--ubatch-size", overrides["ubatch_size"])
     if "gpu_layers" in overrides:
         output = _replace_option(output, ("--n-gpu-layers", "-ngl"), "--n-gpu-layers", overrides["gpu_layers"])
+    if "cpu_moe_layers" in overrides:
+        output = _set_moe_offload(output, overrides["cpu_moe_layers"])
     return output
 
 
@@ -111,7 +141,7 @@ def _candidate(profile, sample, name, kind, overrides, arguments, assumptions):
 
 
 def build_configuration_candidates(profile, hardware_sample=None, *, trained_context_length=None,
-                                   max_candidates=12):
+                                   model_metadata=None, max_candidates=12):
     """Return bounded one-factor and pairwise candidates for a saved llama.cpp profile."""
     if isinstance(max_candidates, bool) or not isinstance(max_candidates, int):
         raise ValueError("Candidate limit must be an integer")
@@ -230,15 +260,54 @@ def build_configuration_candidates(profile, hardware_sample=None, *, trained_con
             {"gpu_layers": str(lower_layers)}, argv,
             ["Reduces GPU layer offload; model-specific layer placement and throughput require measurement."])
 
-    # Preserve the full one-factor set first, then add a fixed, deterministic
+    # CPU-MoE placement is proposed only when the inspected GGUF explicitly
+    # declares expert_count. The flags are upstream llama.cpp controls; the
+    # installed binary must still be probed and tested before execution.
+    metadata = model_metadata if isinstance(model_metadata, dict) else {}
+    expert_count = metadata.get("expert_count")
+    model_layers = metadata.get("layers") or profile.get("layers")
+    if _positive_int(expert_count) and _positive_int(model_layers):
+        existing_all = any(token in ("--cpu-moe", "-cmoe") for token in arguments)
+        existing_partial = None
+        for index, token in enumerate(arguments[:-1]):
+            if token in ("--n-cpu-moe", "-ncmoe"):
+                try:
+                    existing_partial = int(arguments[index + 1])
+                except ValueError:
+                    existing_partial = None
+        partial_layers = max(1, (model_layers + 1) // 2)
+        if (not existing_all and existing_partial != partial_layers
+                and len(candidates) < max_candidates):
+            argv = _set_moe_offload(arguments, partial_layers)
+            add("cpu-moe-first-" + str(partial_layers), "expert_offload",
+                {"cpu_moe_layers": partial_layers}, argv,
+                ["Keeps MoE expert weights for the first " + str(partial_layers) + " model layers in host RAM using llama.cpp --n-cpu-moe.",
+                 "GGUF metadata confirms an MoE expert count; actual backend support and host-memory cost remain unverified."])
+        if not existing_all and len(candidates) < max_candidates:
+            argv = _set_moe_offload(arguments, "all")
+            add("cpu-moe-all", "expert_offload", {"cpu_moe_layers": "all"}, argv,
+                ["Keeps all MoE expert weights in host RAM using llama.cpp --cpu-moe.",
+                 "This can reduce VRAM demand while increasing host-RAM use and CPU transfer/compute cost; measure before retaining."])
+    elif expert_count is None:
+        unknowns.append("Expert-offload candidates unavailable: GGUF expert_count metadata is absent or unrecognized.")
+    else:
+        unknowns.append("Expert-offload candidates unavailable: MoE expert count or layer count is not a positive integer.")
+
+    # Preserve one-factor candidates first, then add a fixed, deterministic
     # pairwise set. No higher-order Cartesian sweep is attempted.
     by_name = {item["name"]: item for item in candidates}
-    combinations = (
+    combinations = [
         ("context-4096", "kv-q8_0"),
         ("context-4096", "kv-placement-host"),
         ("batch-256", "gpu-layers-15"),
         ("kv-q8_0", "gpu-layers-15"),
+    ]
+    moe_candidate = next(
+        (item["name"] for item in candidates if item["kind"] == "expert_offload"),
+        None,
     )
+    if moe_candidate:
+        combinations.append((moe_candidate, "kv-q8_0"))
     for left_name, right_name in combinations:
         if len(candidates) >= max_candidates:
             break
@@ -274,7 +343,8 @@ def build_configuration_candidates(profile, hardware_sample=None, *, trained_con
             "candidate_values_are_estimates_not_guarantees": True,
         },
         "limitations": [
-            "Candidates include a small fixed set of pairwise combinations; higher-order interactions and expert-offload controls are not generated.",
+            "Candidates include a small fixed set of pairwise combinations; higher-order interactions are not generated.",
+            "CPU-MoE candidates are emitted only when GGUF expert metadata is present. The installed backend's support for --cpu-moe/--n-cpu-moe must be verified before execution.",
             "The resource estimate covers configured resident estimates and KV projection, not every backend buffer or allocator overhead.",
             "Every saved candidate and runtime launch requires separate user action and managed-runtime approval.",
         ],
