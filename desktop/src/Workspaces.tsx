@@ -1563,15 +1563,6 @@ function ExecutionReconciliationPanel() {
     </div>
     <p className="policy-copy">This inspection reads process identity and scheduler records only. It never signals or adopts processes, changes execution state, or releases capacity. An idle observation is not permission to stop a process.</p>
     {error&&<div className="workspace-error" role="alert">{error}</div>}
-    {sweepResult&&<div className="policy-note">
-      <strong>Context-pressure sweep · {sweepResult.status}</strong>
-      <p>Evidence profile: <code>{sweepResult.deployment_profile_id}</code> · Experiments: {sweepResult.experiment_ids.join(", ")||"None"}</p>
-      <p>Targets: {sweepResult.approved_prompt_char_targets.join(", ")} characters · backend-reported tokens: {sweepResult.actual_prompt_token_counts.map(value=>value==null?"unknown":value).join(", ")}</p>
-      <div className="process-table"><div className="process-row process-header"><span>Load level</span><span>Prompt tokens</span><span>Generation</span></div>
-        {sweepResult.measurements.map(item=><div className="process-row" key={item.experiment_id}><strong>{item.prompt_char_target} chars · {item.status}</strong><span>{item.prompt_tokens??"Unknown"}</span><span>{item.tokens_per_second==null?"Unknown":item.tokens_per_second.toFixed(2)+" tok/s"}<small>TTFT {item.time_to_first_token_seconds==null?"Unknown":item.time_to_first_token_seconds.toFixed(3)+" s"}</small></span></div>)}
-      </div>
-      <p>{sweepResult.note}</p>
-    </div>
     {!data&&!error&&<div className="empty-state">Loading reconciliation evidence…</div>}
     {data&&<><div className="record-top"><span>{data.total} unresolved records</span><span>{data.items.length} shown · limit {data.limit}</span><span>{data.read_only&&!data.automatic_resolution?"No automatic resolution":"Unexpected action capability state"}</span></div>
       {data.items.length? <div className="reconciliation-list">{data.items.map(item=><article className="reconciliation-card" key={item.execution_id}>
@@ -2569,6 +2560,15 @@ function RuntimeBenchmarkPanel() {
     </div>
     <div className="inline-actions"><button className="quiet-button" disabled={busy||!profile||!runtimeId||!prompt.trim()} onClick={()=>void runContextSweep()}>Approve and run context sweep</button></div>
     {error&&<div className="workspace-error" role="alert">{error}</div>}
+    {sweepResult&&<div className="policy-note">
+      <strong>Context-pressure sweep · {sweepResult.status}</strong>
+      <p>Evidence profile: <code>{sweepResult.deployment_profile_id}</code> · Experiments: {sweepResult.experiment_ids.join(", ")||"None"}</p>
+      <p>Targets: {sweepResult.approved_prompt_char_targets.join(", ")} characters · backend-reported tokens: {sweepResult.actual_prompt_token_counts.map(value=>value==null?"unknown":value).join(", ")}</p>
+      <div className="process-table"><div className="process-row process-header"><span>Load level</span><span>Prompt tokens</span><span>Generation</span></div>
+        {sweepResult.measurements.map(item=><div className="process-row" key={item.experiment_id}><strong>{item.prompt_char_target} chars · {item.status}</strong><span>{item.prompt_tokens??"Unknown"}</span><span>{item.tokens_per_second==null?"Unknown":item.tokens_per_second.toFixed(2)+" tok/s"}<small>TTFT {item.time_to_first_token_seconds==null?"Unknown":item.time_to_first_token_seconds.toFixed(3)+" s"}</small></span></div>)}
+      </div>
+      <p>{sweepResult.note}</p>
+    </div>}
     {!eligible.length&&<div className="empty-state">No ready Evo-managed runtime is currently reserved by this profile. Launch it through the managed runtime controls first.</div>}
     {result&&<div className="policy-note">
       <strong>Benchmark result · {result.status}</strong>
