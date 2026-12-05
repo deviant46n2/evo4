@@ -182,7 +182,7 @@ def _extract_archive(archive, destination, *, cancelled=None):
     return valid[0].relative_to(root).as_posix(), total[0], count
 
 
-def _validate_trusted_url(url, hosts, *, path_prefix=None, allow_query=False):
+def _validate_trusted_url(url, hosts, *, path_prefix=None, exact_path=None, allow_query=False):
     try:
         parsed = urllib.parse.urlsplit(url)
         hostname = (parsed.hostname or "").lower()
@@ -197,11 +197,12 @@ def _validate_trusted_url(url, hosts, *, path_prefix=None, allow_query=False):
         raise ValueError("Backend download URL is outside the approved HTTPS origin and path policy")
     if path_prefix is not None and not decoded_path.startswith(path_prefix):
         raise ValueError("Backend release asset URL does not match its approved repository path")
+    if exact_path is not None and decoded_path != exact_path:
+        raise ValueError("Backend release asset URL does not match the exact approved asset")
     return parsed
 
 
 def _download(url, target, expected_size, *, progress=None, cancelled=None):
-    _validate_trusted_url(url, {"github.com"})
     request = urllib.request.Request(url, headers={"User-Agent": "Evo-Backend-Installer/1.0"})
     digest = hashlib.sha256()
     total = 0
@@ -474,6 +475,14 @@ def _install_backend_job(connection, lock, job_id, manifest, manifest_sha256, ca
                 last_reported[0] = value
                 update(current_stage="downloading", progress_bytes=value)
 
+        expected_release_path = (
+            "/" + manifest["repository"] + "/releases/download/"
+            + manifest["tag"] + "/" + manifest["asset_name"]
+        )
+        _validate_trusted_url(
+            manifest["download_url"], {"github.com"},
+            exact_path=expected_release_path,
+        )
         archive_digest = _download(
             manifest["download_url"], archive, manifest["size_bytes"],
             progress=report_progress, cancelled=cancelled,
@@ -580,7 +589,10 @@ def build_backend_install_router(connection, lock, executor=None):
             release_prefix = "/" + request.repository + "/releases/download/"
             if not isinstance(url, str):
                 raise ValueError("Release asset URL is not an approved upstream URL")
-            _validate_trusted_url(url, {"github.com"}, path_prefix=release_prefix)
+            expected_release_path = release_prefix + tag + "/" + request.asset_name
+            _validate_trusted_url(
+                url, {"github.com"}, exact_path=expected_release_path,
+            )
             if not isinstance(size, int) or isinstance(size, bool) or not 0 < size <= MAX_ARCHIVE_BYTES:
                 raise ValueError("Release asset size is missing or outside the supported limit")
             if (len(request.asset_name) > 300 or request.asset_name in (".", "..")
