@@ -664,6 +664,8 @@ def build_backend_install_router(connection, lock, executor=None):
     def backend_install_approve(job_id: str, request: BackendInstallApprovalInput):
         if request.approved is not True:
             raise HTTPException(status_code=409, detail="Explicit approval is required")
+        if executor is None:
+            raise HTTPException(status_code=503, detail="Backend installation worker is unavailable")
         with lock:
             row = connection.execute(
                 "SELECT * FROM backend_install_jobs WHERE id=?", (job_id,)
@@ -674,23 +676,31 @@ def build_backend_install_router(connection, lock, executor=None):
                 raise HTTPException(status_code=409, detail="Approval does not match the stored manifest")
             if row["status"] != "previewed":
                 raise HTTPException(status_code=409, detail="Backend installation job is not awaiting approval")
-            connection.execute(
-                "UPDATE backend_install_jobs SET status='installing',updated_at=? WHERE id=? AND status='previewed'",
-                (_now(),job_id),
-            )
+            manifest = json.loads(row["manifest_json"])
+            changed = connection.execute(
+                """UPDATE backend_install_jobs SET status='installing',updated_at=?,
+                   current_stage='queued',progress_bytes=0,total_bytes=?,cancel_requested=0
+                   WHERE id=? AND status='previewed'""",
+                (_now(),manifest["size_bytes"],job_id),
+            ).rowcount
+            if changed != 1:
+                raise HTTPException(status_code=409, detail="Backend installation job was already claimed")
             connection.commit()
-        manifest = json.loads(row["manifest_json"])
-        if executor is None:
-            raise HTTPException(status_code=503, detail="Backend installation worker is unavailable")
+        event = threading.Event()
+        with _BACKEND_CANCEL_LOCK:
+            _BACKEND_CANCEL_EVENTS[job_id] = event
         try:
             executor.submit(
                 _install_backend_job, connection, lock, job_id,
-                manifest, request.manifest_sha256,
+                manifest, request.manifest_sha256, event,
             )
         except Exception as exc:
+            with _BACKEND_CANCEL_LOCK:
+                _BACKEND_CANCEL_EVENTS.pop(job_id, None)
             with lock:
                 connection.execute(
-                    "UPDATE backend_install_jobs SET status='failed',updated_at=?,error=? WHERE id=?",
+                    """UPDATE backend_install_jobs SET status='failed',updated_at=?,
+                       current_stage='failed',error=? WHERE id=?""",
                     (_now(),"Unable to queue backend installation worker: "+str(exc)[:500],job_id),
                 )
                 connection.commit()
@@ -704,7 +714,9 @@ def build_backend_install_router(connection, lock, executor=None):
             "manifest":json.loads(updated["manifest_json"]),
             "manifest_sha256":updated["manifest_sha256"],
             "result":json.loads(updated["result_json"]) if updated["result_json"] else None,
-            "error":updated["error"],
+            "error":updated["error"],"progress_bytes":updated["progress_bytes"],
+            "total_bytes":updated["total_bytes"],"current_stage":updated["current_stage"],
+            "cancel_requested":bool(updated["cancel_requested"]),
         }
 
     return router
