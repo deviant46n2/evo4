@@ -2170,43 +2170,147 @@ function ManagedRuntimePanel() {
 }
 
 
+type BackendInstallJob = {id:string;status:string;manifest_sha256:string;manifest:{repository:string;tag:string;asset_name:string;size_bytes:number;publisher_digest:string|null;integrity_mode:string;destination:string;destination_root:string};result?:{executable_path?:string;archive_sha256?:string;integrity_mode?:string;runtime_activated?:boolean}|null;error?:string|null;progress_bytes:number;total_bytes:number;current_stage:string;cancel_requested:boolean;recommendation?:{reason:string;build_channel:string;size_bytes:number|null;asset_name:string;tag:string}};
+type BackendProbeEvidence = {status:string;executable_path:string;executable_sha256:string;version_text:string;capabilities:Record<string,boolean>;static_evidence?:Record<string,{status:string}>;dependency_status?:string;limitations:string[]};
+type ModelDeploymentFitPreview = {status:string;proposal_id?:string;fingerprint?:string;expires_at?:string;model?:string;backend?:string;reason?:string;selected?:{gpu_layers:number;context_size:number;kv_cache_placement:string;moe_cache_mib:number};estimates?:{estimated_vram_mib:number;estimated_ram_mib:number;kv_cache_mib:number};hardware_budget?:{free_vram_mib:number;available_ram_mib:number;vram_reserve_mib:number;ram_reserve_mib:number};limitations:string[];advanced?:{profile:Record<string,any>;model_artifacts:Array<{path:string;sha256:string;size_bytes:number}>;backend_executable_path:string;backend_executable_sha256:string}};
+type ActiveModelRuntime = {active:boolean;runtime_id?:string;profile_id?:string;model_id?:string;base_url?:string;runtime_status?:string;readiness_status?:string;smoke_test?:{status?:string;completed_at?:string;elapsed_seconds?:number|null;ttft_seconds?:number|null;prompt_tokens?:number|null;completion_tokens?:number|null;finish_reason?:string;gpu_execution?:{status?:string;memory_used_mib?:number;expected_weight_vram_mib?:number}};error?:string};
+type ModelDeploymentLaunchResult = {status:string;runtime?:{id:string;status:string;readiness_status:string};profile_id?:string;model_id?:string;base_url?:string;active_in_chat:boolean;smoke_test?:ActiveModelRuntime["smoke_test"];reason?:string};
+
 type ModelAcquisitionJob = {
   id:string; status:string; manifest_sha256:string; destination:string; progress_bytes:number; total_bytes:number; current_artifact:string|null; cancel_requested:boolean;
-  manifest:{repository:string;revision:string;quantization:string;total_size_bytes:number;artifact_count:number;artifacts:Array<{path:string;size_bytes:number;sha256:string}>};
+  manifest:{repository:string;revision:string;quantization:string;total_size_bytes:number;disk_reserve_bytes?:number;artifact_count:number;artifacts:Array<{path:string;size_bytes:number;sha256:string}>};
   result?:{destination?:string;artifact_count?:number;total_size_bytes?:number}|null;
   error?:string|null;
 };
+type ModelCatalogResponse = {query:string;count:number;models:Array<{repository:string;name:string;author:string;downloads:number|null;likes:number|null;last_modified:string|null;pipeline_tag:string|null;tags:string[];runtime_compatibility:string}>;limitations:string[]};
 type ModelDiscoveryReport = {
-  generated_at:string; repositories:Array<{repository:string;revision:string|null;status:string;error?:string}>;
-  quantization_sets:Array<{repository:string;quantization:string;total_size_bytes:number;disk_assessment:string;set_completeness:string;shard_count:number}>;
+  generated_at:string; repositories:Array<{repository:string;revision:string|null;license:string|null;status:string;error?:string}>;
+  quantization_sets:Array<{repository:string;quantization:string;total_size_bytes:number|null;disk_assessment:string;disk_reason:string;disk_reserve_bytes:number;set_completeness:string;shard_count:number}>;
   backend_catalog:Array<{repository:string;status:string;releases:Array<{tag:string;name:string;published_at:string|null;assets:Array<{name:string;size_bytes:number|null;digest:string|null}>}>}>;
   backends:Array<{path:string;sha256:string|null;hash_status:string;size_bytes:number;capabilities?:Record<string,{status:string}>}>;
 };
 const bytesLabel=(value:number|null|undefined)=>value==null?"Unknown":value>=1024**3?(value/1024**3).toFixed(2)+" GiB":(value/1024**2).toFixed(0)+" MiB";
 function ModelAcquisitionPanel() {
   const [destination,setDestination]=useState("/mnt/evo-ssd/evo/models");
-  const [quantization,setQuantization]=useState("Q4_K_M");
+  const [search,setSearch]=useState("");
+  const [catalog,setCatalog]=useState<ModelCatalogResponse|null>(null);
+  const [selectedRepository,setSelectedRepository]=useState("");
   const [report,setReport]=useState<ModelDiscoveryReport|null>(null);
+  const [quantization,setQuantization]=useState("");
   const [job,setJob]=useState<ModelAcquisitionJob|null>(null);
+  const [backendJob,setBackendJob]=useState<BackendInstallJob|null>(null);
+  const [backendProbe,setBackendProbe]=useState<BackendProbeEvidence|null>(null);
+  const [backendProbeError,setBackendProbeError]=useState("");
+  const backendProbeStarted=useRef("");
+  const [fitPreview,setFitPreview]=useState<ModelDeploymentFitPreview|null>(null);
+  const [fitBusy,setFitBusy]=useState(false);
+  const [fitRefreshCounter,setFitRefreshCounter]=useState(0);
+  const [fitError,setFitError]=useState("");
+  const fitStarted=useRef("");
+  const [launchBusy,setLaunchBusy]=useState(false);
+  const [launchResult,setLaunchResult]=useState<ModelDeploymentLaunchResult|null>(null);
+  const [activeModel,setActiveModel]=useState<ActiveModelRuntime|null>(null);
+  const deploymentApproved=useRef(false);
+  const autoLaunchStarted=useRef("");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
+  const variants=(report?.quantization_sets||[]).filter(item=>item.repository===selectedRepository);
+  const safeVariants=variants.filter(item=>item.disk_assessment==="disk_candidate");
+  const selectedVariant=safeVariants.find(item=>item.quantization===quantization);
+  const selectedModel=catalog?.models.find(item=>item.repository===selectedRepository);
+  const deploymentLocked=busy||fitBusy||launchBusy||
+    (deploymentApproved.current&&!launchResult&&!fitError&&fitPreview?.status!=="blocked")||
+    job?.status==="acquiring"||backendJob?.status==="installing"||
+    (!!job&&job.status==="completed"&&!!backendJob&&backendJob.status==="completed"&&backendProbe?.status!=="verified"&&!backendProbeError);
 
-  const refresh=useCallback(async()=>{
+  const searchModels=useCallback(async(query=search)=>{
     setBusy(true);setError("");setNotice("");
-    try { setReport(await api<ModelDiscoveryReport>("/hardware/model-discovery?destination="+encodeURIComponent(destination))); }
-    catch(e) {setError(e instanceof Error?e.message:String(e));}
+    try {
+      setCatalog(await api<ModelCatalogResponse>("/hardware/model-catalog?search="+encodeURIComponent(query)+"&limit=24"));
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
-  },[destination]);
-  useEffect(()=>{void refresh();},[refresh]);
+  },[search]);
+  useEffect(()=>{void searchModels("");},[]);
+  useEffect(()=>{void api<ActiveModelRuntime>("/hardware/model-deployments/active").then(setActiveModel).catch(()=>setActiveModel({active:false}));},[]);
+
+  async function selectModel(repository:string) {
+    setSelectedRepository(repository);setReport(null);setQuantization("");setJob(null);setBackendJob(null);setBackendProbe(null);setBackendProbeError("");backendProbeStarted.current="";setFitPreview(null);setFitError("");fitStarted.current="";setLaunchResult(null);deploymentApproved.current=false;autoLaunchStarted.current="";setError("");setNotice("");
+    setBusy(true);
+    try {
+      const result=await api<ModelDiscoveryReport>("/hardware/model-discovery?repository="+encodeURIComponent(repository)+"&destination="+encodeURIComponent(destination));
+      setReport(result);
+      const available=result.quantization_sets.filter(item=>item.repository===repository&&item.disk_assessment==="disk_candidate");
+      const preferred=available.find(item=>item.quantization==="Q4_K_M")||available[0];
+      if(preferred)setQuantization(preferred.quantization);
+      if(!available.length)setNotice("No complete GGUF version currently passes the disk-space and integrity checks.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+
+  useEffect(()=>{
+    if(!backendJob||backendJob.status!=="installing")return;
+    const id=window.setInterval(()=>void api<BackendInstallJob>("/hardware/backend-installations/"+encodeURIComponent(backendJob.id)).then(setBackendJob).catch(e=>setError(e instanceof Error?e.message:String(e))),1000);
+    return()=>window.clearInterval(id);
+  },[backendJob?.id,backendJob?.status]);
+
+  useEffect(()=>{
+    if(!backendJob||backendJob.status!=="completed"||!backendJob.result?.executable_path||backendProbeStarted.current===backendJob.id)return;
+    backendProbeStarted.current=backendJob.id;
+    setBackendProbeError("");
+    void api<BackendProbeEvidence>("/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/capability-probe",json({approved:true}))
+      .then(setBackendProbe).catch(e=>setBackendProbeError(e instanceof Error?e.message:String(e)));
+  },[backendJob?.id,backendJob?.status,backendJob?.result?.executable_path]);
+
+  useEffect(()=>{
+    if(!job||job.status!=="completed"||!backendJob||backendJob.status!=="completed"||backendProbe?.status!=="verified")return;
+    const key=job.id+":"+backendJob.id;
+    if(fitStarted.current===key)return;
+    fitStarted.current=key;
+    setFitBusy(true);setFitError("");setFitPreview(null);
+    void api<ModelDeploymentFitPreview>("/hardware/model-deployments/fit-preview",json({
+      model_acquisition_job_id:job.id,backend_install_job_id:backendJob.id
+    })).then(setFitPreview).catch(e=>setFitError(e instanceof Error?e.message:String(e))).finally(()=>setFitBusy(false));
+  },[job?.id,job?.status,backendJob?.id,backendJob?.status,backendProbe?.status,fitRefreshCounter]);
+
+  useEffect(()=>{
+    if(!deploymentApproved.current||fitPreview?.status!=="candidate_ready"||!fitPreview.proposal_id)return;
+    if(autoLaunchStarted.current===fitPreview.proposal_id)return;
+    autoLaunchStarted.current=fitPreview.proposal_id;
+    void launchModel();
+  },[fitPreview?.status,fitPreview?.proposal_id]);
+
+
   useEffect(()=>{
     if(!job||job.status!=="acquiring")return;
-    const id=window.setInterval(()=>{
-      void api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id))
-        .then(setJob).catch(e=>setError(e instanceof Error?e.message:String(e)));
-    },1000);
+    const id=window.setInterval(()=>void api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id)).then(setJob).catch(e=>setError(e instanceof Error?e.message:String(e))),1000);
     return()=>window.clearInterval(id);
   },[job?.id,job?.status]);
+
+  async function retryBackendProbe() {
+    if(!backendJob||backendJob.status!=="completed"||!backendJob.result?.executable_path)return;
+    setBackendProbeError("");setBackendProbe(null);
+    backendProbeStarted.current=backendJob.id;
+    try {
+      setBackendProbe(await api<BackendProbeEvidence>(
+        "/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/capability-probe",
+        json({approved:true})
+      ));
+    } catch(e) {
+      setBackendProbeError(e instanceof Error?e.message:String(e));
+    }
+  }
+
+  async function cancelBackend() {
+    if(!backendJob||backendJob.status!=="installing"||backendJob.cancel_requested)return;
+    setBusy(true);setError("");
+    try {
+      setBackendJob(await api<BackendInstallJob>("/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/cancel",{method:"POST"}));
+      setNotice("Backend cancellation requested. Evo will stop at a safe extraction boundary.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+
   async function cancel() {
     if(!job)return;
     setBusy(true);setError("");
@@ -2217,77 +2321,198 @@ function ModelAcquisitionPanel() {
     finally {setBusy(false);}
   }
   async function preview() {
-    setBusy(true);setError("");setNotice("");setJob(null);
+    if(!selectedRepository||!selectedVariant)return;
+    setBusy(true);setError("");setNotice("");setJob(null);setBackendJob(null);setBackendProbe(null);setBackendProbeError("");setFitPreview(null);setFitError("");fitStarted.current="";setLaunchResult(null);deploymentApproved.current=false;autoLaunchStarted.current="";
     try {
-      const result=await api<ModelAcquisitionJob>("/hardware/model-acquisitions/preview",json({destination,quantization}));
-      setJob(result);setNotice("Preview stored. No model files have been downloaded and the destination has not been created.");
+      const [modelPreview,backendPreview]=await Promise.all([
+        api<ModelAcquisitionJob>("/hardware/model-acquisitions/preview",json({repository:selectedRepository,destination,quantization})),
+        api<BackendInstallJob>("/hardware/backend-installations/recommended-preview",json({})),
+      ]);
+      setJob(modelPreview);setBackendJob(backendPreview);
+      setNotice("Evo has prepared the model download and selected a backend build for this machine. Review both before approving.");
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   }
+  async function launchModel() {
+    if(!fitPreview||fitPreview.status!=="candidate_ready"||!fitPreview.proposal_id||!fitPreview.fingerprint)return;
+    const selected=fitPreview.selected!;
+    const estimates=fitPreview.estimates!;
+    const message=[
+      "Start this model and make it the active model for Evo chat?",
+      "Model: "+fitPreview.model,
+      "Backend: "+fitPreview.backend,
+      "Context: "+selected.context_size.toLocaleString(),
+      "GPU layers: "+selected.gpu_layers,
+      "Estimated VRAM: "+mib(estimates.estimated_vram_mib),
+      "Estimated system RAM: "+mib(estimates.estimated_ram_mib),
+      "KV cache: "+mib(estimates.kv_cache_mib)+" · "+selected.kv_cache_placement,
+      selected.moe_cache_mib>0?"MoE expert cache limit: "+mib(selected.moe_cache_mib):"",
+      "",
+      "Evo will launch an isolated local runtime, wait for its HTTP health check, and switch new chats to it.",
+      "Your existing configured provider and other inference services will not be modified.",
+      "You can switch new chats back to the configured provider at any time."
+    ].filter(Boolean).join("\n");
+    // The initial deployment approval already covers this exact model/backend
+    // workflow. Runtime launch is the final bounded stage of that same approval.
+    if(!deploymentApproved.current)return;
+    setLaunchBusy(true);setFitError("");setNotice("Starting the model and checking that it responds…");
+    try {
+      const result=await api<ModelDeploymentLaunchResult>(
+        "/hardware/model-deployments/"+encodeURIComponent(fitPreview.proposal_id)+"/launch",
+        json({approved:true,fingerprint:fitPreview.fingerprint})
+      );
+      setLaunchResult(result);
+      if(result.active_in_chat&&result.runtime?.id){
+        setActiveModel({active:true,runtime_id:result.runtime.id,profile_id:result.profile_id,model_id:result.model_id,base_url:result.base_url,runtime_status:result.runtime.status,readiness_status:result.runtime.readiness_status,smoke_test:result.smoke_test});
+        setNotice("Model is running, passed its inference check, and is now active for Evo chat.");
+      } else {
+        setNotice(result.reason||"The runtime started, but Evo could not activate it for chat.");
+      }
+    } catch(e) {setFitError(e instanceof Error?e.message:String(e));}
+    finally {setLaunchBusy(false);}
+  }
+
+  async function switchBackToConfiguredProvider() {
+    setBusy(true);setError("");
+    try {
+      await api("/hardware/model-deployments/active",{method:"DELETE"});
+      setActiveModel({active:false});
+      setNotice("Evo chat now uses the configured provider again. The local model process remains running until you stop it in Advanced runtime tools.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+
   async function approve() {
     if(!job)return;
+    if(!backendJob)return;
     const message=[
-      "Approve downloading and verifying the model artifacts?",
-      "Repository: "+job.manifest.repository,"Revision: "+job.manifest.revision,
-      "Quantization: "+job.manifest.quantization,"Size: "+bytesLabel(job.manifest.total_size_bytes),
-      "Destination: "+job.destination,"Manifest SHA-256: "+job.manifest_sha256,
-      "This does not activate or launch the model."
+      "Approve the complete model deployment?",
+      "Evo will download and verify this exact model, install a separate backend build alongside existing backends, derive a safe runtime configuration, launch it in an isolated local process, and test a real inference response before making it the active model for Evo chat.",
+      "If hardware, compatibility, readiness, or inference checks fail, Evo will stop before activation and explain why.",
+      "Existing models, backends, configured providers, and inference services will not be replaced or stopped.",
+      "",
+      "MODEL",
+      "Model: "+job.manifest.repository,"Version: "+job.manifest.revision,
+      "Variant: "+job.manifest.quantization,"Download: "+bytesLabel(job.manifest.total_size_bytes),
+      "Disk reserve kept free: "+bytesLabel(job.manifest.disk_reserve_bytes),
+      "Model destination: "+job.destination,
+      "",
+      "BACKEND",
+      "Release: "+backendJob.manifest.repository+" @ "+backendJob.manifest.tag,
+      "Build: "+backendJob.manifest.asset_name,
+      "Download: "+bytesLabel(backendJob.manifest.size_bytes),
+      "Integrity: "+backendJob.manifest.integrity_mode,
+      "Install destination: "+backendJob.manifest.destination,
+      "Build channel: "+(backendJob.recommendation?.build_channel||"not reported"),
+      "",
+      "RUNTIME",
+      "Evo will measure the downloaded GGUF, calculate a configuration against live hardware headroom, and only launch if the safety checks pass.",
+      "No launch arguments or memory settings are required from you."
     ].join("\n");
     if(!window.confirm(message))return;
-    setBusy(true);setError("");setNotice("Acquisition request submitted. The transfer is running; this request may take some time.");
+    deploymentApproved.current=true;
+    autoLaunchStarted.current="";
+    setBusy(true);setError("");setNotice("Download started. Evo is verifying each artifact as it arrives.");
     try {
-      const result=await api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id)+"/approve",json({
+      const modelResult=await api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id)+"/approve",json({
         approved:true,manifest_sha256:job.manifest_sha256,destination:job.destination
       }));
-      setJob(result);setNotice("Acquisition workflow returned status: "+result.status+". Model activation was not performed.");
+      setJob(modelResult);
+      const backendResult=await api<BackendInstallJob>("/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/approve",json({
+        approved:true,manifest_sha256:backendJob.manifest_sha256
+      }));
+      setBackendJob(backendResult);
+      setNotice("Model download and backend installation are running. Evo will verify the backend before preparing a launch.");
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   }
-  return <section className="workspace-panel">
-    <div className="panel-toolbar"><div><h2>Qwen4 model acquisition</h2><p>Discover pinned artifacts, review the exact manifest, then explicitly authorize download. Acquisition never activates a model.</p></div><span className="workspace-count">APPROVAL GATED</span></div>
-    <div className="runtime-details">
-      <label>Model destination<input aria-label="Model destination" value={destination} onChange={e=>setDestination(e.target.value)} disabled={busy}/></label>
-      <label>Quantization<select aria-label="Model quantization" value={quantization} onChange={e=>setQuantization(e.target.value)} disabled={busy}><option value="Q4_K_M">Q4_K_M</option><option value="Q3_K_M">Q3_K_M</option><option value="Q5_K_M">Q5_K_M</option><option value="Q4_0">Q4_0</option></select></label>
-    </div>
-    <div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Working…":"Refresh discovery"}</button><button className="quiet-button" disabled={busy||!destination.trim()} onClick={()=>void preview()}>Prepare acquisition preview</button></div>
+
+  return <section className="workspace-panel model-library-panel">
+    <div className="panel-toolbar"><div><h2>Model library</h2><p>Find a model, choose a verified GGUF version, and let Evo handle the download.</p></div><span className="workspace-count">GGUF LIBRARY</span></div>
+    {activeModel?.active&&<div className="model-library-active"><div><span className="eyebrow">ACTIVE IN CHAT</span><strong>{activeModel.model_id}</strong><small>Local runtime · {activeModel.runtime_status} · {activeModel.readiness_status} · inference {activeModel.smoke_test?.status||"unverified"} · {activeModel.smoke_test?.gpu_execution?.status==="managed_process_vram_attributed"?"GPU memory verified":"CPU or GPU placement not confirmed"}</small></div><button type="button" className="quiet-button" disabled={busy} onClick={()=>void switchBackToConfiguredProvider()}>Use configured provider</button></div>}
+    <form className="model-library-search" onSubmit={event=>{event.preventDefault();if(!deploymentLocked)void searchModels();}}>
+      <label className="model-library-search-field"><span className="sr-only">Search models</span><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search models, families, or publishers" disabled={deploymentLocked}/></label>
+      <button type="submit" className="primary-button" disabled={deploymentLocked}>{busy?"Searching…":"Search models"}</button>
+    </form>
     {error&&<div className="workspace-error" role="alert">{error}</div>}
     {notice&&<div className="policy-note" role="status">{notice}</div>}
-    {report&&<details className="workflow-details">
-      <summary>Discovery evidence <span>Repositories, local backends, and upstream release metadata</span></summary>
-      <div className="runtime-details">
-        <div><small>MODEL REPOSITORIES</small><strong>{report.repositories.map(x=>x.repository+": "+x.status).join(" · ")||"No repository results"}</strong></div>
-        <div><small>LOCAL BACKEND CANDIDATES</small><strong>{report.backends.length?report.backends.map(x=>x.path.split("/").slice(-1)[0]+" ("+(x.sha256?"SHA-256 recorded":"hash unavailable")+")").join(" · "):"No candidate found"}</strong></div>
+    <div className="model-library-layout">
+      <div className="model-library-results">
+        <div className="model-library-section-heading"><strong>Discover models</strong><small>{catalog?.count??0} results · Hugging Face</small></div>
+        {(catalog?.models||[]).map(model=><button type="button" key={model.repository} className={"model-library-card "+(selectedRepository===model.repository?"selected":"")} disabled={deploymentLocked} onClick={()=>void selectModel(model.repository)}>
+          <span className="model-library-card-icon">AI</span>
+          <span className="model-library-card-copy"><strong>{model.name}</strong><small>{model.author} · {model.downloads==null?"Downloads unknown":model.downloads.toLocaleString()+" downloads"}</small></span>
+          <span className="model-library-card-arrow" aria-hidden="true">›</span>
+        </button>)}
+        {catalog&&catalog.models.length===0&&<div className="empty-state">No GGUF models matched that search. Try a model family or publisher name.</div>}
+        {!catalog&&!busy&&<div className="empty-state">Search the public GGUF model library to get started.</div>}
       </div>
-      <div className="process-table">
-        <div className="process-row process-header"><span>Backend release</span><span>Assets</span><span>Evidence</span></div>
-        {report.backend_catalog.flatMap(c=>c.releases.slice(0,5).map(r=><div className="process-row" key={c.repository+":"+r.tag}><strong>{r.name||r.tag}</strong><span>{r.assets.length} · {r.assets.filter(a=>a.digest).length} with SHA-256</span><span>Upstream metadata only</span></div>))}
-        {report.backend_catalog.every(c=>c.releases.length===0)&&<div className="empty-state">Backend release metadata is unavailable. Local compatibility remains unproven.</div>}
+      <div className="model-library-selection">
+        {!selectedRepository?<div className="model-library-empty"><strong>Choose a model</strong><span>Model details and downloadable versions will appear here.</span></div>:<>
+          <div className="model-library-selected-heading"><div><span className="eyebrow">SELECTED MODEL</span><h3>{selectedModel?.name||selectedRepository}</h3><p>{selectedModel?.author||selectedRepository.split("/")[0]}</p></div><button type="button" className="quiet-button" disabled={deploymentLocked} onClick={()=>void selectModel(selectedRepository)}>Refresh details</button></div>
+          {report&&<>
+            <div className="model-library-recommendation">
+              <span className="eyebrow">EVO-SELECTED VERSION</span>
+              {selectedVariant?<><strong>{selectedVariant.quantization} · {bytesLabel(selectedVariant.total_size_bytes)}</strong><small>Selected automatically as the default GGUF version. Evo still has to validate runtime fit before it can launch the model.</small></>:<strong>No downloadable version currently passes the storage checks.</strong>}
+            </div>
+            <div className="model-library-actions">
+              <button type="button" className="primary-button" disabled={busy||!selectedVariant} onClick={()=>void preview()}>{busy?"Preparing…":"Prepare deployment"}</button>
+              <span>{selectedVariant?"Evo will pin the model files and choose a backend for this machine.":"Evo cannot safely prepare this model with the available storage evidence."}</span>
+            </div>
+            <details className="workflow-details">
+              <summary>Advanced version, storage, and source details</summary>
+              <div className="model-library-variants-heading"><strong>Alternative versions</strong><small>Changing the quantization may change quality, storage, and runtime requirements.</small></div>
+              <div className="model-library-variants">
+                {variants.map(item=><button type="button" key={item.quantization} className={"model-library-variant "+(quantization===item.quantization?"selected":"")} disabled={busy||!!job||!!backendJob||item.disk_assessment!=="disk_candidate"} onClick={()=>setQuantization(item.quantization)}>
+                  <strong>{item.quantization}</strong><span>{bytesLabel(item.total_size_bytes)}</span><small>{item.disk_assessment==="disk_candidate"?"Disk check passed":item.disk_reason||item.disk_assessment.replaceAll("_"," ")}</small>
+                </button>)}
+                {!variants.length&&<div className="empty-state">No GGUF quantization variants were found in this repository.</div>}
+              </div>
+              <label>Model storage folder<input value={destination} disabled={busy||!!job} onChange={event=>setDestination(event.target.value)}/></label>
+              <div className="runtime-details"><div><small>LICENSE</small><strong>{report.repositories.find(item=>item.repository===selectedRepository)?.license||"Not declared"}</strong></div><div><small>PINNED REVISION</small><strong>{report.repositories.find(item=>item.repository===selectedRepository)?.revision||"Unavailable"}</strong></div></div>
+              <div className="policy-note">Repository discovery does not establish local backend compatibility. Evo must verify the backend and runtime before claiming the model is ready to use.</div>
+            </details>
+          </>}
+        </>}
       </div>
-    </details>}
-    {job&&<div className="policy-note">
-      <strong>Preview {job.status}</strong>
-      <p>{job.manifest.repository} · {job.manifest.revision} · {job.manifest.quantization}</p>
-      <p>{job.manifest.artifact_count} artifacts · {bytesLabel(job.manifest.total_size_bytes)} · destination {job.destination}</p>
-      <p>Manifest SHA-256: <code>{job.manifest_sha256}</code></p>
-      {job.error&&<div className="workspace-error" role="alert">{job.error}</div>}
-      <details className="workflow-details">
-        <summary>Review artifact manifest <span>{job.manifest.artifact_count} files · {bytesLabel(job.manifest.total_size_bytes)} · SHA-256 per artifact</span></summary>
-        <div className="process-table"><div className="process-row process-header"><span>Artifact</span><span>Size</span><span>SHA-256</span></div>
-          {job.manifest.artifacts.map(a=><div className="process-row" key={a.path}><strong>{a.path}</strong><span>{bytesLabel(a.size_bytes)}</span><code>{a.sha256.slice(0,16)}…</code></div>)}
-        </div>
-      </details>
-      {job.status==="acquiring"&&<><p>Progress: {job.total_bytes>0?Math.min(100,job.progress_bytes/job.total_bytes*100).toFixed(1):"0.0"}% · {bytesLabel(job.progress_bytes)} of {bytesLabel(job.total_bytes)}</p><p>Current artifact: {job.current_artifact||"Preparing transfer"}{job.cancel_requested?" · cancellation requested":""}</p><div className="inline-actions"><button className="quiet-button" disabled={busy||job.cancel_requested} onClick={()=>void cancel()}>Cancel download</button></div></>}
-      {["previewed","failed","interrupted","cancelled"].includes(job.status)&&<div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void approve()}>{job.status==="previewed"?"Approve download and verify":"Retry with approval"}</button></div>}
-      {job.status!=="previewed"&&job.status!=="acquiring"&&<p>Workflow status: {job.status}. No runtime activation was performed.</p>}
+    </div>
+    {backendJob&&<div className="model-deployment-progress">
+      <div className="panel-toolbar"><div><h3>{backendJob.status==="completed"?"Backend installed":backendJob.status==="installing"?"Setting up inference backend":"Backend setup review"}</h3><p>{backendJob.manifest.repository} · {backendJob.manifest.tag}</p></div><span className={"run-status "+backendJob.status}>{backendJob.status.replaceAll("_"," ")}</span></div>
+      <p>{backendJob.manifest.asset_name} · {bytesLabel(backendJob.manifest.size_bytes)} · {backendJob.manifest.integrity_mode}</p>
+      {backendJob.recommendation&&<small>{backendJob.recommendation.reason} · {backendJob.recommendation.build_channel} build</small>}
+      <div className="model-deployment-progress-track"><span style={{width:(backendJob.total_bytes>0?Math.min(100,backendJob.progress_bytes/backendJob.total_bytes*100):0)+"%"}}/></div>
+      <div className="model-deployment-progress-meta"><strong>{bytesLabel(backendJob.progress_bytes)} / {bytesLabel(backendJob.total_bytes)}</strong><small>{backendJob.current_stage} · {backendJob.manifest.integrity_mode}</small></div>
+      {backendJob.error&&<div className="workspace-error" role="alert">{backendJob.error}</div>}
+      {backendJob.status==="installing"&&<div className="inline-actions"><button type="button" className="quiet-button danger" disabled={busy||backendJob.cancel_requested} onClick={()=>void cancelBackend()}>Cancel backend setup</button></div>}
+      {backendProbe&&<div className="policy-note"><strong>Backend setup: {backendProbe.status==="verified"?"verified":"incomplete"}</strong><p>{backendProbe.executable_path}</p>{selectedRepository.toLowerCase().includes("qwen4")&&<p>Compiled Qwen4 evidence: {backendProbe.static_evidence?.qwen4_architecture?.status==="static_evidence_found"?"architecture reference found":"not confirmed"} · PLE: {backendProbe.static_evidence?.ple_support?.status==="static_evidence_found"?"reference found":"not confirmed"} · MoE: {backendProbe.static_evidence?.moe_graph_support?.status==="static_evidence_found"?"reference found":"not confirmed"}</p>}<small>These checks identify compiled references and available flags; they do not prove that this model loads, uses CUDA, or produces a valid response.</small>{backendProbe.status!=="verified"&&<div className="inline-actions"><button type="button" className="quiet-button" disabled={busy||fitBusy||launchBusy} onClick={()=>void retryBackendProbe()}>Retry backend verification</button></div>}</div>}
+      {backendProbeError&&<div className="workspace-error" role="alert">Backend verification could not complete: {backendProbeError}<div className="inline-actions"><button type="button" className="quiet-button" disabled={busy||fitBusy||launchBusy} onClick={()=>void retryBackendProbe()}>Retry backend verification</button></div></div>}
     </div>}
-    <p className="policy-note">Backend releases shown here are discovery candidates, not installable compatibility decisions. Release assets without a verified digest are not treated as trusted binaries. Transfer progress is recorded per artifact and cooperative cancellation preserves resumable partial files.</p>
+    {job&&<div className="model-deployment-progress">
+      <div className="panel-toolbar"><div><h3>{job.status==="completed"?"Model downloaded and verified":job.status==="acquiring"?"Downloading your model":"Download review"}</h3><p>{job.manifest.repository} · {job.manifest.quantization}</p></div><span className={"run-status "+job.status}>{job.status.replaceAll("_"," ")}</span></div>
+      <div className="model-deployment-progress-track"><span style={{width:(job.total_bytes>0?Math.min(100,job.progress_bytes/job.total_bytes*100):0)+"%"}}/></div>
+      <div className="model-deployment-progress-meta"><strong>{bytesLabel(job.progress_bytes)} / {bytesLabel(job.total_bytes)}</strong><small>{job.manifest.artifact_count} verified artifacts · {job.current_artifact||job.status}</small></div>
+      {job.error&&<div className="workspace-error" role="alert">{job.error}</div>}
+      {job.status==="previewed"&&<div className="inline-actions"><button type="button" className="primary-button" disabled={busy} onClick={()=>void approve()}>Approve deployment</button></div>}
+      {job.status==="acquiring"&&<div className="inline-actions"><button type="button" className="quiet-button danger" disabled={busy||job.cancel_requested} onClick={()=>void cancel()}>Cancel download</button></div>}
+      {job.status==="completed"&&backendJob?.status==="completed"&&backendProbe&&<div className="policy-note">Model files are verified and the recommended backend is installed and probed. Automatic memory fitting, runtime configuration, model launch, and a real inference check are the remaining deployment steps; Evo has not claimed the model is ready yet.</div>}
+      <details className="workflow-details"><summary>Technical details</summary><p>Destination: <code>{job.destination}</code></p><p>Manifest SHA-256: <code>{job.manifest_sha256}</code></p><div className="process-table"><div className="process-row process-header"><span>Artifact</span><span>Size</span><span>SHA-256</span></div>{job.manifest.artifacts.map(item=><div className="process-row" key={item.path}><strong>{item.path}</strong><span>{bytesLabel(item.size_bytes)}</span><code>{item.sha256.slice(0,16)}…</code></div>)}</div></details>
+    </div>}
+    {(fitBusy||fitError||fitPreview||launchResult)&&<div className="model-deployment-progress model-fit-panel">
+      <div className="panel-toolbar"><div><h3>{fitBusy?"Fitting model to this PC":fitPreview?.status==="candidate_ready"?"Ready to start":fitPreview?.status==="blocked"?"Evo cannot safely fit this model yet":launchResult?.status==="running"?"Model is running":"Runtime fit"}</h3><p>{fitPreview?.model||selectedModel?.name||selectedRepository}</p></div><span className={"run-status "+(fitPreview?.status||launchResult?.status||"running")}>{fitBusy?"checking":fitPreview?.status||launchResult?.status||"ready"}</span></div>
+      {fitError&&<div className="workspace-error" role="alert">{fitError}</div>}
+      {fitBusy&&<div className="empty-state">Analyzing GGUF tensor sizes, backend capabilities, and current VRAM/RAM headroom…</div>}
+      {fitPreview?.status==="blocked"&&<div className="workspace-error" role="status">{fitPreview.reason||"No safe automatic runtime configuration was found."}</div>}
+      {fitPreview?.status==="candidate_ready"&&<><div className="model-fit-summary"><div><small>ESTIMATED VRAM</small><strong>{mib(fitPreview.estimates!.estimated_vram_mib)}</strong></div><div><small>ESTIMATED RAM</small><strong>{mib(fitPreview.estimates!.estimated_ram_mib)}</strong></div><div><small>CONTEXT</small><strong>{fitPreview.selected!.context_size.toLocaleString()}</strong></div><div><small>GPU LAYERS</small><strong>{fitPreview.selected!.gpu_layers}</strong></div></div><p className="policy-note">Evo found a candidate that fits the current resource budget with desktop reserves. The actual model load and health check still have to succeed.</p>{!launchResult&&<div className="inline-actions">{fitError&&<button type="button" className="primary-button" disabled={launchBusy} onClick={()=>void launchModel()}>{launchBusy?"Starting model…":"Retry model launch"}</button>}<button type="button" className="quiet-button" disabled={fitBusy||launchBusy} onClick={()=>{fitStarted.current="";setFitPreview(null);setFitRefreshCounter(value=>value+1);}}>Refresh fit</button></div>}<details className="workflow-details"><summary>Advanced deployment details</summary><p>Backend: {fitPreview.backend}</p><p>KV cache: {fitPreview.selected!.kv_cache_placement} · {mib(fitPreview.estimates!.kv_cache_mib)}</p><p>MoE cache: {mib(fitPreview.selected!.moe_cache_mib)}</p><p>Resource headroom: {mib(fitPreview.hardware_budget!.free_vram_mib)} free VRAM · {mib(fitPreview.hardware_budget!.available_ram_mib)} available RAM</p><pre>{fitPreview.advanced?.profile.allowed_arguments.join(" ")}</pre><p>{fitPreview.limitations.join(" ")}</p></details></>}
+      {launchResult?.status==="running_not_activated"&&<div className="workspace-error" role="alert">{launchResult.reason}</div>}
+      {launchResult?.status==="running"&&launchResult.active_in_chat&&<div className="policy-note"><strong>Ready to chat.</strong> Evo chat now uses {launchResult.model_id}. A real inference response was verified in {launchResult.smoke_test?.elapsed_seconds==null?"the smoke test":launchResult.smoke_test.elapsed_seconds.toFixed(1)+" seconds"}. {launchResult.smoke_test?.gpu_execution?.status==="managed_process_vram_attributed"?"GPU memory use was attributed to this managed runtime.":"This profile did not request GPU offload."} Your configured provider remains unchanged.</div>}
+    </div>}
+    <p className="policy-note">Catalog results are community-published models, not compatibility endorsements. Evo checks pinned metadata, shard completeness, disk reserves, and per-artifact SHA-256 before accepting a download.</p>
   </section>;
 }
 
-
 type BackendReleaseCatalog = {catalog:Array<{repository:string;status:string;releases:Array<{tag:string;name:string;release_url:string;published_at:string|null;assets:Array<{name:string;size_bytes:number|null;digest:string|null;download_url:string|null}>}>}>};
 type InstalledBackend = {id:string;status:string;manifest:{repository:string;tag:string;asset_name:string;integrity_mode:string};manifest_sha256:string;result:{executable_path:string;archive_sha256:string;publisher_digest:string|null;runtime_activated:boolean}|null;updated_at:string};
-type BackendInstallJob = {id:string;status:string;manifest_sha256:string;manifest:{repository:string;tag:string;asset_name:string;size_bytes:number;publisher_digest:string|null;integrity_mode:string;destination:string;destination_root:string};result?:{executable_path?:string;archive_sha256?:string;integrity_mode?:string;runtime_activated?:boolean}|null;error?:string|null;progress_bytes:number;total_bytes:number;current_stage:string;cancel_requested:boolean};
+
 function BackendInstallPanel() {
   const [catalog,setCatalog]=useState<BackendReleaseCatalog|null>(null);
   const [installed,setInstalled]=useState<InstalledBackend[]>([]);
@@ -2610,13 +2835,8 @@ function RuntimeBenchmarkPanel() {
 type ModelManagementTab = "models" | "backends" | "runtime";
 
 export function ModelManagementWorkspace() {
-  const [tab,setTab]=useState<ModelManagementTab>("models");
+  const [advancedWorkspace,setAdvancedWorkspace]=useState<"backends"|"runtime">("backends");
   const [runtimeTab,setRuntimeTab]=useState<"plan"|"managed"|"profiles"|"benchmarks"|"scheduler"|"evidence">("plan");
-  const tabs: Array<{id:ModelManagementTab;label:string;description:string}> = [
-    {id:"models",label:"Models",description:"Discover compatible models, inspect files, and acquire approved downloads."},
-    {id:"backends",label:"Backends",description:"Find inference engines, review release assets, and install approved backends."},
-    {id:"runtime",label:"Runtime",description:"Fit a model to available resources, review launch plans, and manage Evo-owned runtimes."},
-  ];
   const runtimeTabs = [
     {id:"plan",label:"Fit & launch",description:"Review resource fit and deployment candidates"},
     {id:"managed",label:"Managed runtime",description:"Start, inspect, and stop Evo-owned runtimes"},
@@ -2625,24 +2845,27 @@ export function ModelManagementWorkspace() {
     {id:"scheduler",label:"Workload",description:"Review workload scheduling and resource admission"},
     {id:"evidence",label:"Evidence",description:"Reconcile execution records and runtime evidence"},
   ] as const;
-  const active=tabs.find(item=>item.id===tab)!;
   return <div className="workspace-page model-management-page">
     <DemoDataBanner/>
-    <div className="workspace-heading"><div><div className="eyebrow">LOCAL MODEL WORKFLOW</div><h1>Models</h1><p>One place to prepare, install, configure, and run local models. Each step keeps its existing review and approval gates.</p></div><span className="workspace-count">LOCAL-FIRST</span></div>
-    <nav className="model-workflow-nav" aria-label="Model workflow">
-      {tabs.map((item,index)=><button type="button" key={item.id} className={"model-workflow-step "+(tab===item.id?"active":"")} aria-current={tab===item.id?"step":undefined} onClick={()=>setTab(item.id)}><span className="model-workflow-number">{index+1}</span><span><strong>{item.label}</strong><small>{item.description}</small></span></button>)}
-    </nav>
-    <div className="model-workflow-intro"><div><span className="eyebrow">WORKSPACE</span><h2>{active.label}</h2><p>{active.description}</p></div><div className="model-workflow-actions">{tab!=="models"&&<button type="button" className="quiet-button" onClick={()=>setTab(tab==="runtime"?"backends":"models")}>Back to {tab==="runtime"?"Backends":"Models"}</button>}{tab!=="runtime"&&<button type="button" className="primary-button" onClick={()=>setTab(tab==="models"?"backends":"runtime")}>Open {tab==="models"?"Backends":"Runtime"} →</button>}</div></div>
-    {tab==="models"?<ModelAcquisitionPanel/>:tab==="backends"?<BackendInstallPanel/>:<div className="model-runtime-stack">
-      <nav className="runtime-workflow-nav" aria-label="Runtime tools">{runtimeTabs.slice(0,2).map(item=><button type="button" key={item.id} className={runtimeTab===item.id?"active":""} aria-pressed={runtimeTab===item.id} onClick={()=>setRuntimeTab(item.id)}>{item.label}</button>)}</nav>
-      <details className="runtime-advanced-tools" open={runtimeTabs.slice(2).some(item=>item.id===runtimeTab)}>
-        <summary>Advanced tools <span>Profiles · Benchmarks · Workload · Evidence</span></summary>
-        <nav className="runtime-workflow-nav advanced" aria-label="Advanced runtime tools">{runtimeTabs.slice(2).map(item=><button type="button" key={item.id} className={runtimeTab===item.id?"active":""} aria-pressed={runtimeTab===item.id} onClick={()=>setRuntimeTab(item.id)}>{item.label}</button>)}</nav>
-      </details>
-      <p className="runtime-workflow-description">{runtimeTabs.find(item=>item.id===runtimeTab)?.description}</p>
-      {runtimeTab==="plan"?<DeploymentPlanPanel/>:runtimeTab==="managed"?<ManagedRuntimePanel/>:runtimeTab==="profiles"?<RuntimeProfilesPanel/>:runtimeTab==="benchmarks"?<RuntimeBenchmarkPanel/>:runtimeTab==="scheduler"?<WorkloadSchedulerPanel/>:<ExecutionReconciliationPanel/>}
-    </div>}
-    <div className="policy-note">Evo does not silently replace models, activate newly installed backends, or change existing inference services. Review and approve each consequential action in its workflow.</div>
+    <div className="workspace-heading"><div><div className="eyebrow">LOCAL MODEL WORKFLOW</div><h1>Model library</h1><p>Browse available models and choose the one you want Evo to prepare. Technical controls stay out of the normal workflow.</p></div><span className="workspace-count">LOCAL-FIRST</span></div>
+    <ModelAcquisitionPanel/>
+    <details className="model-advanced-workspaces">
+      <summary>Advanced tools <span>Backend management · Runtime profiles · Diagnostics</span></summary>
+      <nav className="model-advanced-tabs" aria-label="Advanced model tools">
+        <button type="button" className={advancedWorkspace==="backends"?"active":""} aria-pressed={advancedWorkspace==="backends"} onClick={()=>setAdvancedWorkspace("backends")}>Backend management</button>
+        <button type="button" className={advancedWorkspace==="runtime"?"active":""} aria-pressed={advancedWorkspace==="runtime"} onClick={()=>setAdvancedWorkspace("runtime")}>Runtime diagnostics</button>
+      </nav>
+      {advancedWorkspace==="backends"?<BackendInstallPanel/>:<div className="model-runtime-stack">
+        <nav className="runtime-workflow-nav" aria-label="Runtime tools">{runtimeTabs.slice(0,2).map(item=><button type="button" key={item.id} className={runtimeTab===item.id?"active":""} aria-pressed={runtimeTab===item.id} onClick={()=>setRuntimeTab(item.id)}>{item.label}</button>)}</nav>
+        <details className="runtime-advanced-tools" open={runtimeTabs.slice(2).some(item=>item.id===runtimeTab)}>
+          <summary>More runtime tools <span>Profiles · Benchmarks · Workload · Evidence</span></summary>
+          <nav className="runtime-workflow-nav advanced" aria-label="More runtime tools">{runtimeTabs.slice(2).map(item=><button type="button" key={item.id} className={runtimeTab===item.id?"active":""} aria-pressed={runtimeTab===item.id} onClick={()=>setRuntimeTab(item.id)}>{item.label}</button>)}</nav>
+        </details>
+        <p className="runtime-workflow-description">{runtimeTabs.find(item=>item.id===runtimeTab)?.description}</p>
+        {runtimeTab==="plan"?<DeploymentPlanPanel/>:runtimeTab==="managed"?<ManagedRuntimePanel/>:runtimeTab==="profiles"?<RuntimeProfilesPanel/>:runtimeTab==="benchmarks"?<RuntimeBenchmarkPanel/>:runtimeTab==="scheduler"?<WorkloadSchedulerPanel/>:<ExecutionReconciliationPanel/>}
+      </div>}
+    </details>
+    <div className="policy-note">Evo keeps existing models, backends, runtime profiles, and inference services intact. Advanced controls remain available when you want to inspect or manage them directly.</div>
   </div>;
 }
 
