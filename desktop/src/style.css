@@ -951,3 +951,18 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .workflow-details>.runtime-details,.workflow-details>.process-table{margin:0;padding:10px;border-top:1px solid var(--evo-border,#34483b)}
 .workflow-details>.process-table{border-top:0}
 @media(max-width:620px){.workflow-details>summary{align-items:flex-start;flex-direction:column;gap:3px}}
+
+
+/* Settings history is available on demand without competing with everyday controls. */
+.settings-history{padding:0;overflow:hidden}
+.settings-history-toggle{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:58px;padding:12px 19px;cursor:pointer;list-style:none}
+.settings-history-toggle::-webkit-details-marker{display:none}
+.settings-history-toggle-copy{display:flex;flex-direction:column;gap:4px;min-width:0}
+.settings-history-toggle-copy strong{color:#e0ebe2;font-size:12px;font-weight:650}
+.settings-history-toggle-copy small{color:#93a499;font-size:10px;line-height:1.45}
+.settings-history-count{flex:0 0 auto;color:#9bc5a3;font-size:10px;font-weight:600}
+.settings-history-toggle::after{content:"＋";color:#9bc5a3;font-size:14px}
+.settings-history[open] .settings-history-toggle::after{content:"−"}
+.settings-history-content{border-top:1px solid var(--evo-border,#2b3c49)}
+.settings-history-content>.settings-group-heading{padding:15px 19px 4px}
+@media(max-width:520px){.settings-history-toggle{padding:12px 14px}.settings-history-toggle-copy small{max-width:230px}}
