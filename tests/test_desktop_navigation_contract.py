@@ -24,7 +24,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertNotIn('<details className="settings-group settings-history" open', SETTINGS)
         self.assertIn('history.map(change => {', SETTINGS)
         self.assertIn('onClick={() => void restore(change)}', SETTINGS)
-        self.assertIn('.settings-history-toggle:focus-visible', CSS)
+        self.assertIn(":where(button,a,input,select,textarea,summary,[tabindex]):focus-visible", CSS)
         self.assertIn('.settings-history[open] .settings-history-toggle::after', CSS)
 
     def test_workspace_registry_search_and_filters_are_accessible(self):
