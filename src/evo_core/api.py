@@ -1009,6 +1009,26 @@ def create_app(config_path="config.toml", provider_name=None):
         except AcquisitionError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    @app.get("/api/v1/hardware/model-acquisitions")
+    def hardware_model_acquisition_list(limit: int = 50):
+        bounded = min(max(limit, 1), 100)
+        with store.lock:
+            rows = store.db.execute(
+                """SELECT id,status,manifest_json,result_json,updated_at,error
+                   FROM model_acquisition_jobs
+                   WHERE status='completed' AND result_json IS NOT NULL
+                   ORDER BY updated_at DESC LIMIT ?""", (bounded,)
+            ).fetchall()
+        return {"items": [
+            {
+                "id": row["id"], "status": row["status"],
+                "manifest": json.loads(row["manifest_json"]),
+                "result": json.loads(row["result_json"]),
+                "updated_at": row["updated_at"], "error": row["error"],
+            }
+            for row in rows
+        ]}
+
     @app.get("/api/v1/hardware/model-acquisitions/{job_id}")
     def hardware_model_acquisition_status(job_id: str):
         try:
