@@ -1945,6 +1945,10 @@ function RuntimeProfilesPanel() {
         <strong>{candidate.name}</strong>
         <span>KV {candidate.estimate.kv_cache_mib_estimate==null?"unknown":mib(candidate.estimate.kv_cache_mib_estimate)} · VRAM {candidate.estimate.estimated_vram_mib==null?"unknown":mib(candidate.estimate.estimated_vram_mib)} · RAM {candidate.estimate.estimated_ram_mib==null?"unknown":mib(candidate.estimate.estimated_ram_mib)} · {candidate.estimate.fit_assessment}</span>
         <button type="button" className="quiet-button" disabled={busy} onClick={()=>loadCandidate(candidate)}>Load into new profile</button>
+        <details className="tensor-breakdown">
+          <summary>Review exact argv tokens (not shell syntax)</summary>
+          <code>{candidate.profile.allowed_arguments.map(value=>JSON.stringify(value)).join(" ")}</code>
+        </details>
         <small>{candidate.assumptions.join(" ")}</small>
         <small>{candidate.estimate.fit_assessment_reason}</small>
       </div>)}
