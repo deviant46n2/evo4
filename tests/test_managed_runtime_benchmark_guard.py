@@ -11,6 +11,31 @@ except ImportError:
 
 @unittest.skipUnless(AVAILABLE, "FastAPI desktop dependencies are not installed")
 class ManagedRuntimeBenchmarkSerializationTests(unittest.TestCase):
+    def test_stop_style_endpoint_shares_measurement_lock(self):
+        lock = threading.Lock()
+        calls = []
+
+        @_serialize_runtime_benchmark(lock=lock)
+        def stop_endpoint(runtime_id):
+            calls.append(runtime_id)
+            return {"runtime_id": runtime_id, "status": "stopped"}
+
+        self.assertTrue(lock.acquire(blocking=False))
+        try:
+            with self.assertRaises(HTTPException) as active_measurement:
+                stop_endpoint("runtime-1")
+            self.assertEqual(active_measurement.exception.status_code, 409)
+            self.assertEqual(calls, [])
+        finally:
+            lock.release()
+
+        self.assertEqual(
+            stop_endpoint("runtime-1"),
+            {"runtime_id": "runtime-1", "status": "stopped"},
+        )
+        self.assertEqual(calls, ["runtime-1"])
+        self.assertFalse(lock.locked())
+
     def test_overlapping_benchmarks_on_host_are_rejected_and_lock_releases(self):
         lock = threading.Lock()
         started = threading.Event()
