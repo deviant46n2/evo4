@@ -249,7 +249,18 @@ class _AllowlistedRedirectHandler(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         parsed = urllib.parse.urlparse(newurl)
-        if parsed.scheme != "https" or parsed.hostname not in self.ALLOWED_HOSTS:
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            raise AcquisitionError("Artifact redirect has an invalid port") from exc
+        if (
+            parsed.scheme != "https"
+            or parsed.hostname not in self.ALLOWED_HOSTS
+            or parsed.username is not None
+            or parsed.password is not None
+            or port not in (None, 443)
+            or parsed.fragment
+        ):
             raise AcquisitionError("Artifact redirect escaped the approved HTTPS host allowlist")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
