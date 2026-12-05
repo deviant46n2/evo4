@@ -2073,7 +2073,7 @@ type ModelDiscoveryReport = {
   generated_at:string; repositories:Array<{repository:string;revision:string|null;status:string;error?:string}>;
   quantization_sets:Array<{repository:string;quantization:string;total_size_bytes:number;disk_assessment:string;set_completeness:string;shard_count:number}>;
   backend_catalog:Array<{repository:string;status:string;releases:Array<{tag:string;name:string;published_at:string|null;assets:Array<{name:string;size_bytes:number|null;digest:string|null}>}>}>;
-  backends:Array<{path:string;sha256:string|null;size_bytes:number;classification:string;capabilities?:Record<string,{status:string}>}>;
+  backends:Array<{path:string;sha256:string|null;hash_status:string;size_bytes:number;capabilities?:Record<string,{status:string}>}>;
 };
 const bytesLabel=(value:number|null|undefined)=>value==null?"Unknown":value>=1024**3?(value/1024**3).toFixed(2)+" GiB":(value/1024**2).toFixed(0)+" MiB";
 function ModelAcquisitionPanel() {
@@ -2129,7 +2129,7 @@ function ModelAcquisitionPanel() {
     {notice&&<div className="policy-note" role="status">{notice}</div>}
     {report&&<div className="runtime-details">
       <div><small>MODEL REPOSITORIES</small><strong>{report.repositories.map(x=>x.repository+": "+x.status).join(" · ")||"No repository results"}</strong></div>
-      <div><small>LOCAL BACKEND CANDIDATES</small><strong>{report.backends.length?report.backends.map(x=>x.path.split("/").slice(-1)[0]+" ("+x.classification+")").join(" · "):"No candidate found"}</strong></div>
+      <div><small>LOCAL BACKEND CANDIDATES</small><strong>{report.backends.length?report.backends.map(x=>x.path.split("/").slice(-1)[0]+" ("+(x.sha256?"SHA-256 recorded":"hash unavailable")+")").join(" · "):"No candidate found"}</strong></div>
     </div>}
     {report&&<div className="process-table">
       <div className="process-row process-header"><span>Backend release</span><span>Assets</span><span>Evidence</span></div>
