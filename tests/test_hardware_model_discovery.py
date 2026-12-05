@@ -1,0 +1,118 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from evo_experiments.model_discovery import (
+    assess_artifact, build_discovery_report, fetch_repository_metadata,
+    inspect_backend_executables, inspect_destination,
+)
+
+
+class ModelDiscoveryTests(unittest.TestCase):
+    def test_repository_metadata_extracts_exact_revision_sizes_and_lfs_identity(self):
+        payload = {
+            "sha": "abc123", "cardData": {"license": "apache-2.0"},
+            "siblings": [
+                {"rfilename": "model-Q4_K_M.gguf", "size": 36000000000,
+                 "lfs": {"oid": "sha256:deadbeef", "size": 36000000000}},
+                {"rfilename": "README.md", "size": 100},
+            ],
+        }
+        result = fetch_repository_metadata(
+            "owner/model", request_json=lambda url: (payload, None)
+        )
+        self.assertEqual(result["revision"], "abc123")
+        self.assertEqual(result["license"], "apache-2.0")
+        self.assertEqual(result["artifacts"][0]["size_bytes"], 36000000000)
+        self.assertEqual(result["artifacts"][0]["lfs_sha256"], "sha256:deadbeef")
+
+    def test_rejects_malformed_repository_and_sibling_metadata(self):
+        with self.assertRaises(ValueError):
+            fetch_repository_metadata("../escape", request_json=lambda url: ({}, None))
+        with self.assertRaisesRegex(ValueError, "siblings"):
+            fetch_repository_metadata("owner/model", request_json=lambda url: ({"siblings": None}, None))
+
+    def test_pagination_is_bounded_and_requires_huggingface_host(self):
+        first = {"sha": "abc", "siblings": []}
+        second = {"siblings": [{"rfilename": "part.gguf", "size": 123}]}
+        calls = []
+        def fetch(url):
+            calls.append(url)
+            return (first, "https://huggingface.co/api/models/owner/model?page=2") if len(calls) == 1 else (second, None)
+        result = fetch_repository_metadata("owner/model", request_json=fetch)
+        self.assertEqual(result["metadata_pages"], 2)
+        self.assertEqual(len(result["artifacts"]), 1)
+
+        def escaped(url):
+            return first, "https://attacker.invalid/metadata"
+        with self.assertRaisesRegex(ValueError, "escaped"):
+            fetch_repository_metadata("owner/model", request_json=escaped)
+
+    def test_missing_size_stays_unknown(self):
+        candidate = assess_artifact({"path": "model.gguf", "size_bytes": None},
+                                    {"free_bytes": 100 * 1024**3})
+        self.assertEqual(candidate["disk_assessment"], "unknown")
+        self.assertEqual(candidate["memory_assessment"], "unknown")
+
+    def test_disk_reserve_is_enforced_and_destination_is_not_created(self):
+        with tempfile.TemporaryDirectory() as root:
+            destination = Path(root) / "new" / "models"
+            result = inspect_destination(destination)
+            self.assertFalse(destination.exists())
+            self.assertEqual(result["probe_path"], root)
+        candidate = assess_artifact(
+            {"path": "model.gguf", "size_bytes": 90},
+            {"free_bytes": 100}, reserve_bytes=20,
+        )
+        self.assertEqual(candidate["disk_assessment"], "insufficient_headroom")
+
+    def test_unknown_disk_telemetry_fails_closed(self):
+        result = assess_artifact({"path": "model.gguf", "size_bytes": 10},
+                                 {"free_bytes": None})
+        self.assertEqual(result["disk_assessment"], "unknown")
+
+    def test_missing_remote_repositories_are_reported_not_hidden(self):
+        def fail(url):
+            raise TimeoutError("network timeout")
+        result = build_discovery_report(
+            destination_path="/definitely/not/present/evo/models",
+            repositories=("owner/model",), request_json=fail,
+            hardware_sample={},
+        )
+        self.assertEqual(result["repositories"][0]["status"], "unavailable")
+        self.assertEqual(result["hardware"]["evidence"], "unknown")
+        self.assertFalse(result["mutations_performed"])
+        self.assertEqual(result["candidates"], [])
+
+    def test_unknown_backend_capabilities_are_not_inferred_from_file_presence(self):
+        records = inspect_backend_executables(candidates=[])
+        self.assertEqual(records, [])
+        report = build_discovery_report(
+            repositories=(), backend_candidates=[], hardware_sample={},
+            destination_path="/tmp",
+        )
+        self.assertEqual(report["backends"], [])
+        self.assertFalse(report["safety"]["model_launches"])
+
+    def test_repository_artifact_candidates_do_not_claim_runtime_or_memory_fit(self):
+        payload = {
+            "sha": "rev1", "siblings": [
+                {"rfilename": "q4.gguf", "size": 50, "lfs": {"oid": "sha256:abc"}},
+                {"rfilename": "readme.md", "size": 1},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as root:
+            report = build_discovery_report(
+                destination_path=root, repositories=("owner/model",),
+                request_json=lambda url: (payload, None), backend_candidates=[],
+                disk_reserve_bytes=0,
+                hardware_sample={"sampled_at": "now", "gpu_memory_total_mib": 16000},
+            )
+        self.assertEqual(len(report["candidates"]), 1)
+        self.assertEqual(report["candidates"][0]["disk_assessment"], "disk_candidate")
+        self.assertEqual(report["candidates"][0]["memory_assessment"], "unknown")
+        self.assertEqual(report["candidates"][0]["runtime_compatibility"], "unknown")
+
+
+if __name__ == "__main__":
+    unittest.main()

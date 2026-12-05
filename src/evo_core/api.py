@@ -55,6 +55,7 @@ from evo_experiments.monitor import sample_nvidia_smi
 from evo_experiments.db import ResultsDB
 from evo_experiments.intelligence import assess_workload, discover_runtimes, estimate_runtime, initialize_profiles, list_profiles, save_profile
 from evo_experiments.gguf import inspect_gguf
+from evo_experiments.model_discovery import build_discovery_report
 from evo_experiments.scheduler import initialize_scheduler, create_job, list_jobs, list_decision_history, dispatch_jobs, start_job, finish_job, cancel_job
 from evo_experiments.execution import initialize_execution, register_execution, list_executions, run_execution, recover_interrupted_executions, list_interrupted_execution_reconciliation
 from evo_experiments.execution import save_execution_measurements
@@ -920,6 +921,18 @@ def create_app(config_path="config.toml", provider_name=None):
     def demo_clear():
         with demo_data_guard:
             return clear_demo_data(store, lab_db)
+
+    @app.get("/api/v1/hardware/model-discovery")
+    def hardware_model_discovery(destination: str = "/mnt/evo-ssd/evo/models"):
+        """Read-only Qwen4 artifact, disk, hardware, and backend discovery."""
+        try:
+            sample = sample_nvidia_smi()
+        except Exception:
+            sample = {}
+        return build_discovery_report(
+            destination_path=destination,
+            hardware_sample=sample,
+        )
 
     @app.get("/api/v1/hardware/current")
     def hardware_current():
