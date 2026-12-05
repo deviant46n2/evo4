@@ -2203,10 +2203,11 @@ function BackendInstallPanel() {
     if(!job||job.status!=="installing")return;
     const id=window.setInterval(()=>{
       void api<BackendInstallJob>("/hardware/backend-installations/"+encodeURIComponent(job.id))
-        .then(setJob).catch(e=>setError(e instanceof Error?e.message:String(e)));
+        .then(value=>{setJob(value);if(value.status==="completed")void refresh();})
+        .catch(e=>setError(e instanceof Error?e.message:String(e)));
     },1000);
     return()=>window.clearInterval(id);
-  },[job?.id,job?.status]);
+  },[job?.id,job?.status,refresh]);
   async function preview(){
     if(!selected||!assetName)return;
     setBusy(true);setError("");setNotice("");setJob(null);
