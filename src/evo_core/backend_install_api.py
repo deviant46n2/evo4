@@ -770,4 +770,7 @@ def build_backend_install_router(connection, lock, executor=None):
             "cancel_requested":bool(updated["cancel_requested"]),
         }
 
+    from .backend_capability_api import build_backend_capability_router
+    router.include_router(build_backend_capability_router(connection, lock))
+
     return router
