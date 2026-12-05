@@ -1689,7 +1689,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Bounded configuration candidates · not executed', AGENT_WORKSPACES)
         self.assertIn('Load into new profile', AGENT_WORKSPACES)
         self.assertIn('Loading a candidate only fills the unsaved profile editor', AGENT_WORKSPACES)
-        self.assertIn('candidatePlan.safety', API + AGENT_WORKSPACES)
+        self.assertIn('candidatePlan.limitations', AGENT_WORKSPACES)
 
 if __name__ == "__main__":
     unittest.main()
