@@ -85,22 +85,25 @@ def _reserve_loopback_port():
 
 
 def _load_completed_jobs(acquisition_connection, acquisition_lock, connection, lock, model_job_id, backend_job_id):
-    with acquisition_lock:
-        model_row = acquisition_connection.execute(
-            "SELECT * FROM model_acquisition_jobs WHERE id=?", (model_job_id,)
-        ).fetchone()
-    with lock:
-        backend_row = connection.execute(
-            "SELECT * FROM backend_install_jobs WHERE id=?", (backend_job_id,)
-        ).fetchone()
-        try:
-            probe_row = connection.execute(
-                """SELECT evidence_json FROM backend_capability_probes
-                   WHERE installation_id=? ORDER BY id DESC LIMIT 1""",
-                (backend_job_id,),
+    try:
+        with acquisition_lock:
+            model_row = acquisition_connection.execute(
+                "SELECT * FROM model_acquisition_jobs WHERE id=?", (model_job_id,)
             ).fetchone()
-        except sqlite3.OperationalError:
-            probe_row = None
+        with lock:
+            backend_row = connection.execute(
+                "SELECT * FROM backend_install_jobs WHERE id=?", (backend_job_id,)
+            ).fetchone()
+            try:
+                probe_row = connection.execute(
+                    """SELECT evidence_json FROM backend_capability_probes
+                       WHERE installation_id=? ORDER BY id DESC LIMIT 1""",
+                    (backend_job_id,),
+                ).fetchone()
+            except sqlite3.OperationalError:
+                probe_row = None
+    except sqlite3.OperationalError as exc:
+        raise ValueError("The model acquisition or backend installation store is unavailable") from exc
     if model_row is None or model_row["status"] != "completed" or not model_row["result_json"]:
         raise ValueError("The selected model has not completed checksum-verified acquisition")
     if backend_row is None or backend_row["status"] != "completed" or not backend_row["result_json"]:
