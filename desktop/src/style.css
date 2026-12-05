@@ -915,7 +915,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 
 
 /* Sample/demo data is intentionally secondary to real workspace content. */
-.demo-data-banner{max-width:1180px;margin:0 auto 15px;border:1px solid #2d4034;border-radius:10px;background:#142019;overflow:hidden}
+.demo-data-banner{display:block;max-width:1180px;margin:0 auto 15px;border:1px solid #2d4034;border-radius:10px;background:#142019;overflow:hidden}
 .demo-data-toggle{width:100%;min-height:43px;display:flex;align-items:center;gap:10px;padding:8px 13px;border:0;background:transparent;color:#c7d7ca;text-align:left;cursor:pointer}
 .demo-data-toggle:hover{background:#1a2a20}
 .demo-data-toggle strong{font-size:10px;font-weight:650}
