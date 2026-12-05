@@ -181,7 +181,7 @@ def inspect_gguf(path):
                 })
                 item["tensor_count"] += 1
                 item["parameter_count"] += parameters
-                layer_match = re.search(r"(?:^|\\.)blk\\.(\\d+)\\.", tensor_name)
+                layer_match = re.search(r"(?:^|\.)blk\.(\d+)\.", tensor_name)
                 layer_index = int(layer_match.group(1)) if layer_match else None
                 is_expert_tensor = "exps" in tensor_name.casefold() or "expert" in tensor_name.casefold()
                 layer_item = None
