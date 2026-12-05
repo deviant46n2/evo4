@@ -17,6 +17,7 @@ from evo_core.backend_install_api import (
     initialize_backend_install_store, build_backend_install_router,
     BackendInstallApprovalInput, _write_promotion_marker,
     _BACKEND_CANCEL_EVENTS, _BACKEND_CANCEL_LOCK, _validate_trusted_url,
+    BackendInstallCancelled,
 
 )
 
@@ -285,6 +286,27 @@ class BackendInstallWorkerTests(unittest.TestCase):
         self.assertEqual(recovered["executable_path"], str(binary))
         self.assertFalse(recovered["runtime_activated"])
 
+    def test_worker_cancellation_during_download_persists_progress_and_preserves_destination(self):
+        event=threading.Event()
+        def fake_download(url,target,size,*,progress=None,cancelled=None):
+            progress(size)
+            event.set()
+            if cancelled():
+                raise BackendInstallCancelled("cancelled during test transfer")
+            return "b"*64
+        with patch("evo_core.backend_install_api._download",side_effect=fake_download):
+            _install_backend_job(
+                self.connection,self.lock,"job-1",self.manifest,"a"*64,event,
+            )
+        row=self.connection.execute(
+            "SELECT status,current_stage,progress_bytes,total_bytes FROM backend_install_jobs WHERE id='job-1'"
+        ).fetchone()
+        self.assertEqual(row["status"],"cancelled")
+        self.assertEqual(row["current_stage"],"cancelled")
+        self.assertEqual(row["progress_bytes"],self.manifest["size_bytes"])
+        self.assertEqual(row["total_bytes"],self.manifest["size_bytes"])
+        self.assertFalse(self.destination.exists())
+
     def test_startup_does_not_reconcile_corrupted_promoted_backend(self):
         self.destination.mkdir(parents=True)
         binary = self.destination / "bin" / "llama-server"
@@ -309,6 +331,38 @@ class BackendInstallWorkerTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(row["status"], "interrupted")
         self.assertIn("failed crash-recovery integrity verification", row["error"])
+        self.assertTrue(binary.is_file())
+
+    def test_startup_does_not_reconcile_promoted_backend_with_unexpected_file(self):
+        self.destination.mkdir(parents=True)
+        binary=self.destination/"bin"/"llama-server"
+        binary.parent.mkdir()
+        binary.write_bytes(ELF_X86_64)
+        binary.chmod(0o755)
+        marker_sha=_write_promotion_marker(
+            self.destination,"a"*64,"b"*64,"bin/llama-server",len(ELF_X86_64),1,
+        )
+        extra=self.destination/"unexpected.txt"
+        extra.write_text("unexpected",encoding="utf-8")
+        result={
+            "status":"installed_and_integrity_checked",
+            "executable_path":str(binary),
+            "runtime_activated":False,"binary_executed":False,
+        }
+        self.connection.execute(
+            """UPDATE backend_install_jobs SET status='interrupted',result_json=?,
+               promotion_marker_sha256=?,current_stage='interrupted'
+               WHERE id='job-1'""",
+            (json.dumps(result,sort_keys=True),marker_sha),
+        )
+        self.connection.commit()
+        initialize_backend_install_store(self.connection,self.lock)
+        row=self.connection.execute(
+            "SELECT status,error FROM backend_install_jobs WHERE id='job-1'"
+        ).fetchone()
+        self.assertEqual(row["status"],"interrupted")
+        self.assertIn("failed crash-recovery integrity verification",row["error"])
+        self.assertTrue(extra.is_file())
         self.assertTrue(binary.is_file())
 
     def test_worker_records_failure_and_preserves_no_partial_install(self):
