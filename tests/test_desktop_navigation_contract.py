@@ -1780,7 +1780,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('"/hardware/model-deployments/proposals/"+encodeURIComponent(pending.proposalId)', AGENT_WORKSPACES)
         self.assertIn('setPendingLaunchProposal(pending.proposalId)', AGENT_WORKSPACES)
         self.assertIn('if(launchState.status==="launching")', AGENT_WORKSPACES)
-        self.assertIn('if(launchState.status==="running_not_activated"||launchState.status==="recovery_required")', AGENT_WORKSPACES)
+        self.assertIn('if(launchState.status==="running_not_activated")', AGENT_WORKSPACES)
+        self.assertIn('if(launchState.status==="recovery_required")', AGENT_WORKSPACES)
         self.assertIn('if(state.status==="running")', AGENT_WORKSPACES)
 
 
