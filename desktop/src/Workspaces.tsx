@@ -2064,7 +2064,7 @@ function ManagedRuntimePanel() {
 
 
 type ModelAcquisitionJob = {
-  id:string; status:string; manifest_sha256:string; destination:string;
+  id:string; status:string; manifest_sha256:string; destination:string; progress_bytes:number; total_bytes:number; current_artifact:string|null; cancel_requested:boolean;
   manifest:{repository:string;revision:string;quantization:string;total_size_bytes:number;artifact_count:number;artifacts:Array<{path:string;size_bytes:number;sha256:string}>};
   result?:{destination?:string;artifact_count?:number;total_size_bytes?:number}|null;
   error?:string|null;
@@ -2091,6 +2091,23 @@ function ModelAcquisitionPanel() {
     finally {setBusy(false);}
   },[destination]);
   useEffect(()=>{void refresh();},[refresh]);
+  useEffect(()=>{
+    if(!job||job.status!=="acquiring")return;
+    const id=window.setInterval(()=>{
+      void api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id))
+        .then(setJob).catch(e=>setError(e instanceof Error?e.message:String(e)));
+    },1000);
+    return()=>window.clearInterval(id);
+  },[job?.id,job?.status]);
+  async function cancel() {
+    if(!job)return;
+    setBusy(true);setError("");
+    try {
+      const result=await api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id)+"/cancel",json({}));
+      setJob(result);setNotice("Cancellation requested. Evo will stop at a safe transfer boundary and retain resumable partial files.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
   async function preview() {
     setBusy(true);setError("");setNotice("");setJob(null);
     try {
@@ -2144,10 +2161,11 @@ function ModelAcquisitionPanel() {
       <div className="process-table"><div className="process-row process-header"><span>Artifact</span><span>Size</span><span>SHA-256</span></div>
         {job.manifest.artifacts.map(a=><div className="process-row" key={a.path}><strong>{a.path}</strong><span>{bytesLabel(a.size_bytes)}</span><code>{a.sha256.slice(0,16)}…</code></div>)}
       </div>
-      {job.status==="previewed"&&<div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void approve()}>Approve download and verify</button></div>}
-      {job.status!=="previewed"&&<p>Workflow status: {job.status}. No runtime activation was performed.</p>}
+      {job.status==="acquiring"&&<><p>Progress: {job.total_bytes>0?Math.min(100,job.progress_bytes/job.total_bytes*100).toFixed(1):"0.0"}% · {bytesLabel(job.progress_bytes)} of {bytesLabel(job.total_bytes)}</p><p>Current artifact: {job.current_artifact||"Preparing transfer"}{job.cancel_requested?" · cancellation requested":""}</p><div className="inline-actions"><button className="quiet-button" disabled={busy||job.cancel_requested} onClick={()=>void cancel()}>Cancel download</button></div></>}
+      {["previewed","failed","interrupted","cancelled"].includes(job.status)&&<div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void approve()}>{job.status==="previewed"?"Approve download and verify":"Retry with approval"}</button></div>}
+      {job.status!=="previewed"&&job.status!=="acquiring"&&<p>Workflow status: {job.status}. No runtime activation was performed.</p>}
     </div>}
-    <p className="policy-note">Backend releases shown here are discovery candidates, not installable compatibility decisions. Release assets without a verified digest are not treated as trusted binaries. The acquisition endpoint is synchronous; transfer progress and cancellation are still outstanding.</p>
+    <p className="policy-note">Backend releases shown here are discovery candidates, not installable compatibility decisions. Release assets without a verified digest are not treated as trusted binaries. Transfer progress is recorded per artifact and cooperative cancellation preserves resumable partial files.</p>
   </section>;
 }
 
