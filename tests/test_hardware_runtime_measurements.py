@@ -21,6 +21,7 @@ from evo_experiments.runtime_lifecycle import (
     _sample_runtime_resources, save_runtime_measurements,
 )
 from evo_experiments.resource_measurements import ResourceMeasurementCollector
+from evo_experiments.monitor import ResourceMonitor
 
 
 class FakePopen:
@@ -93,6 +94,18 @@ class RuntimeMeasurementTests(unittest.TestCase):
                 except Exception:
                     pass
         self.db.close()
+
+    def test_resource_monitor_uses_injected_verified_runtime_sampler(self):
+        sampled=threading.Event()
+        observed=[]
+        monitor=ResourceMonitor(
+            0.01,lambda value:(observed.append(value),sampled.set()),
+            sampler=lambda:{"execution_gpu_memory_used_mib":321.0},
+        )
+        monitor.start()
+        self.assertTrue(sampled.wait(1))
+        monitor.stop()
+        self.assertEqual(observed[0]["execution_gpu_memory_used_mib"],321.0)
 
     # ── Migration ──────────────────────────────────────────────────────
 
