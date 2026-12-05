@@ -161,6 +161,7 @@ class BackendInstallWorkerTests(unittest.TestCase):
             binary = destination / "bin" / "llama-server"
             binary.parent.mkdir()
             binary.write_bytes(ELF_X86_64)
+            binary.chmod(0o755)
             return "bin/llama-server", len(ELF_X86_64), 1
 
         with patch("evo_core.backend_install_api._download", return_value="b" * 64), patch(
@@ -209,6 +210,7 @@ class BackendInstallWorkerTests(unittest.TestCase):
             "asset_name": self.manifest["asset_name"],
             "archive_sha256": "b" * 64, "destination": str(self.destination),
             "executable_path": str(binary), "promotion_marker_sha256": marker_sha,
+            "runtime_activated": False, "binary_executed": False,
         }
         self.connection.execute(
             """UPDATE backend_install_jobs SET status='interrupted',result_json=?,
