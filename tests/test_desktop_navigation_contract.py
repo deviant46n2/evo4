@@ -1734,5 +1734,33 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('Loading a candidate only fills the unsaved profile editor', AGENT_WORKSPACES)
         self.assertIn('candidatePlan.limitations', AGENT_WORKSPACES)
 
+    def test_model_library_is_the_primary_model_workflow(self):
+        self.assertIn('function ModelAcquisitionPanel()', AGENT_WORKSPACES)
+        self.assertIn('"/hardware/model-catalog?search="', AGENT_WORKSPACES)
+        self.assertIn('"/hardware/model-discovery?repository="', AGENT_WORKSPACES)
+        self.assertIn('className="model-library-card', AGENT_WORKSPACES)
+        self.assertIn('className="model-library-variant', AGENT_WORKSPACES)
+        self.assertIn('Prepare deployment', AGENT_WORKSPACES)
+        self.assertIn('Advanced storage and source details', AGENT_WORKSPACES)
+        self.assertIn('Model library', AGENT_WORKSPACES)
+        self.assertIn('model-library-layout', CSS)
+
+    def test_model_deployment_approval_covers_model_backend_and_bounded_probe(self):
+        self.assertIn('"/hardware/model-acquisitions/preview"', AGENT_WORKSPACES)
+        self.assertIn('"/hardware/backend-installations/recommended-preview"', AGENT_WORKSPACES)
+        self.assertIn('Approve deployment', AGENT_WORKSPACES)
+        self.assertIn('run bounded --version/--help checks', AGENT_WORKSPACES)
+        self.assertIn('"/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/approve"', AGENT_WORKSPACES)
+        self.assertIn('"/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/capability-probe"', AGENT_WORKSPACES)
+        self.assertIn('This approval does not authorize launching the model yet.', AGENT_WORKSPACES)
+        self.assertIn('automatic memory fitting, runtime configuration, model launch', AGENT_WORKSPACES)
+
+    def test_backend_and_runtime_configuration_are_secondary_advanced_workspaces(self):
+        self.assertIn('<details className="model-advanced-workspaces">', AGENT_WORKSPACES)
+        self.assertIn('Backend management', AGENT_WORKSPACES)
+        self.assertIn('Runtime diagnostics', AGENT_WORKSPACES)
+        self.assertNotIn('<nav className="model-workflow-nav"', AGENT_WORKSPACES)
+        self.assertIn('.model-advanced-workspaces>summary', CSS)
+
 if __name__ == "__main__":
     unittest.main()
