@@ -2219,6 +2219,8 @@ function ModelAcquisitionPanel() {
   const safeVariants=variants.filter(item=>item.disk_assessment==="disk_candidate");
   const selectedVariant=safeVariants.find(item=>item.quantization===quantization);
   const selectedModel=catalog?.models.find(item=>item.repository===selectedRepository);
+  const deploymentLocked=busy||fitBusy||launchBusy||job?.status==="acquiring"||backendJob?.status==="installing"||
+    (!!job&&job.status==="completed"&&!!backendJob&&backendJob.status==="completed"&&backendProbe?.status!=="verified"&&!backendProbeError);
 
   const searchModels=useCallback(async(query=search)=>{
     setBusy(true);setError("");setNotice("");
@@ -2420,7 +2422,7 @@ function ModelAcquisitionPanel() {
     <div className="model-library-layout">
       <div className="model-library-results">
         <div className="model-library-section-heading"><strong>Discover models</strong><small>{catalog?.count??0} results · Hugging Face</small></div>
-        {(catalog?.models||[]).map(model=><button type="button" key={model.repository} className={"model-library-card "+(selectedRepository===model.repository?"selected":"")} disabled={busy} onClick={()=>void selectModel(model.repository)}>
+        {(catalog?.models||[]).map(model=><button type="button" key={model.repository} className={"model-library-card "+(selectedRepository===model.repository?"selected":"")} disabled={deploymentLocked} onClick={()=>void selectModel(model.repository)}>
           <span className="model-library-card-icon">AI</span>
           <span className="model-library-card-copy"><strong>{model.name}</strong><small>{model.author} · {model.downloads==null?"Downloads unknown":model.downloads.toLocaleString()+" downloads"}</small></span>
           <span className="model-library-card-arrow" aria-hidden="true">›</span>
@@ -2430,7 +2432,7 @@ function ModelAcquisitionPanel() {
       </div>
       <div className="model-library-selection">
         {!selectedRepository?<div className="model-library-empty"><strong>Choose a model</strong><span>Model details and downloadable versions will appear here.</span></div>:<>
-          <div className="model-library-selected-heading"><div><span className="eyebrow">SELECTED MODEL</span><h3>{selectedModel?.name||selectedRepository}</h3><p>{selectedModel?.author||selectedRepository.split("/")[0]}</p></div><button type="button" className="quiet-button" disabled={busy} onClick={()=>void selectModel(selectedRepository)}>Refresh details</button></div>
+          <div className="model-library-selected-heading"><div><span className="eyebrow">SELECTED MODEL</span><h3>{selectedModel?.name||selectedRepository}</h3><p>{selectedModel?.author||selectedRepository.split("/")[0]}</p></div><button type="button" className="quiet-button" disabled={deploymentLocked} onClick={()=>void selectModel(selectedRepository)}>Refresh details</button></div>
           {report&&<>
             <div className="model-library-recommendation">
               <span className="eyebrow">EVO-SELECTED VERSION</span>
