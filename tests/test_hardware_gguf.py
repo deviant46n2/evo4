@@ -93,7 +93,7 @@ class GgufInspectionTests(unittest.TestCase):
         ]))
         with self.assertRaisesRegex(ValueError, "complete selected shard count"):
             inspect_gguf_set([shard0])
-        with self.assertRaisesRegex(ValueError, "duplicated"):
+        with self.assertRaisesRegex(ValueError, "unique GGUF shard set"):
             inspect_gguf_set([shard0, shard0])
         with self.assertRaisesRegex(ValueError, "missing"):
             inspect_gguf_set([shard0, self.write(_gguf(common + [("split.no", 2, _u16(0))], [
