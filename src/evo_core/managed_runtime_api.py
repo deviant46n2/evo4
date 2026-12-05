@@ -332,7 +332,8 @@ def build_managed_runtime_router(connection, lock):
             "endpoint": "http://127.0.0.1:" + str(port) + "/v1/models",
             "discovery": "verified_loopback_openai_compatible_models_endpoint",
             "model_ids": identifiers, "provider_identity_guessed": False,
-            "profile_modified": False, "runtime_modified": False,
+            "profile_modified": False, "runtime_configuration_modified": False,
+            "runtime_process_control_used": False,
         }
 
     @router.post("/api/v1/hardware/managed-runtimes/proposals")
