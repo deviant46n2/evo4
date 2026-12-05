@@ -15,7 +15,8 @@ from unittest.mock import patch
 from evo_core.backend_install_api import (
     _extract_archive, _safe_component, _install_backend_job,
     initialize_backend_install_store, build_backend_install_router,
-    BackendInstallApprovalInput,
+    BackendInstallApprovalInput, _write_promotion_marker,
+
 )
 
 
@@ -143,7 +144,7 @@ class BackendInstallWorkerTests(unittest.TestCase):
         self.assertEqual(executor.args[3], self.manifest)
 
     def test_worker_records_completed_install_without_executing_backend(self):
-        def fake_extract(_archive, destination):
+        def fake_extract(_archive, destination, *, cancelled=None):
             destination.mkdir()
             binary = destination / "bin" / "llama-server"
             binary.parent.mkdir()
@@ -164,6 +165,81 @@ class BackendInstallWorkerTests(unittest.TestCase):
         self.assertFalse(result["binary_executed"])
         self.assertFalse(result["runtime_activated"])
         self.assertTrue(Path(result["executable_path"]).is_file())
+
+    def test_worker_honors_prestart_cancellation_without_downloading(self):
+        event = threading.Event()
+        event.set()
+        with patch("evo_core.backend_install_api._download") as download:
+            _install_backend_job(
+                self.connection, self.lock, "job-1", self.manifest, "a" * 64, event,
+            )
+        row = self.connection.execute(
+            "SELECT status,current_stage FROM backend_install_jobs WHERE id='job-1'"
+        ).fetchone()
+        self.assertEqual(row["status"], "cancelled")
+        self.assertEqual(row["current_stage"], "cancelled")
+        download.assert_not_called()
+        self.assertFalse(self.destination.exists())
+
+    def test_startup_reconciles_atomic_promotion_completed_before_sqlite_commit(self):
+        self.destination.mkdir(parents=True)
+        binary = self.destination / "bin" / "llama-server"
+        binary.parent.mkdir()
+        binary.write_bytes(ELF_X86_64)
+        binary.chmod(0o755)
+        marker_sha = _write_promotion_marker(
+            self.destination, "a" * 64, "b" * 64,
+            "bin/llama-server", len(ELF_X86_64), 1,
+        )
+        result = {
+            "status": "installed_and_integrity_checked",
+            "repository": self.manifest["repository"], "tag": self.manifest["tag"],
+            "asset_name": self.manifest["asset_name"],
+            "archive_sha256": "b" * 64, "destination": str(self.destination),
+            "executable_path": str(binary), "promotion_marker_sha256": marker_sha,
+        }
+        self.connection.execute(
+            """UPDATE backend_install_jobs SET status='interrupted',result_json=?,
+               promotion_marker_sha256=?,current_stage='interrupted'
+               WHERE id='job-1'""",
+            (json.dumps(result,sort_keys=True),marker_sha),
+        )
+        self.connection.commit()
+        initialize_backend_install_store(self.connection, self.lock)
+        row = self.connection.execute(
+            "SELECT status,result_json,error FROM backend_install_jobs WHERE id='job-1'"
+        ).fetchone()
+        self.assertEqual(row["status"], "completed")
+        self.assertIsNone(row["error"])
+        recovered = json.loads(row["result_json"])
+        self.assertEqual(recovered["executable_path"], str(binary))
+        self.assertFalse(recovered["runtime_activated"])
+
+    def test_startup_does_not_reconcile_corrupted_promoted_backend(self):
+        self.destination.mkdir(parents=True)
+        binary = self.destination / "bin" / "llama-server"
+        binary.parent.mkdir()
+        binary.write_bytes(ELF_X86_64)
+        binary.chmod(0o755)
+        marker_sha = _write_promotion_marker(
+            self.destination, "a" * 64, "b" * 64,
+            "bin/llama-server", len(ELF_X86_64), 1,
+        )
+        binary.write_bytes(b"corrupted after promotion")
+        self.connection.execute(
+            """UPDATE backend_install_jobs SET status='interrupted',result_json=?,
+               promotion_marker_sha256=?,current_stage='interrupted'
+               WHERE id='job-1'""",
+            (json.dumps({"status":"installed_and_integrity_checked"}),marker_sha),
+        )
+        self.connection.commit()
+        initialize_backend_install_store(self.connection, self.lock)
+        row = self.connection.execute(
+            "SELECT status,error FROM backend_install_jobs WHERE id='job-1'"
+        ).fetchone()
+        self.assertEqual(row["status"], "interrupted")
+        self.assertIn("failed crash-recovery integrity verification", row["error"])
+        self.assertTrue(binary.is_file())
 
     def test_worker_records_failure_and_preserves_no_partial_install(self):
         with patch("evo_core.backend_install_api._download", side_effect=OSError("network unavailable")):
