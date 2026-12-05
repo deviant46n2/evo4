@@ -32,6 +32,9 @@ Cartesian sweep without user review.
    samples in Evo Lab and writes a deployment evidence snapshot.
 7. Stop the candidate runtime through the managed-runtime controls and verify
    its terminal state and reservation release before moving to another profile.
+   Smoke benchmarks and context sweeps share a host-wide measurement lock with
+   this Stop action. A stop request during measurement is rejected with HTTP
+   409; stop/release happens after the evidence run finishes.
    Do not stop or reconfigure a runtime that Evo does not own.
 8. Repeat with the baseline profile and each selected candidate. Compare
    deployment snapshots, including the exact profile/argv and hardware
