@@ -2170,6 +2170,8 @@ function ManagedRuntimePanel() {
 }
 
 
+type BackendInstallJob = {id:string;status:string;manifest_sha256:string;manifest:{repository:string;tag:string;asset_name:string;size_bytes:number;publisher_digest:string|null;integrity_mode:string;destination:string;destination_root:string};result?:{executable_path?:string;archive_sha256?:string;integrity_mode?:string;runtime_activated?:boolean}|null;error?:string|null;progress_bytes:number;total_bytes:number;current_stage:string;cancel_requested:boolean;recommendation?:{reason:string;build_channel:string;size_bytes:number|null;asset_name:string;tag:string}};
+type BackendProbeEvidence = {status:string;executable_path:string;executable_sha256:string;version_text:string;capabilities:Record<string,boolean>;dependency_status?:string;limitations:string[]};
 type ModelAcquisitionJob = {
   id:string; status:string; manifest_sha256:string; destination:string; progress_bytes:number; total_bytes:number; current_artifact:string|null; cancel_requested:boolean;
   manifest:{repository:string;revision:string;quantization:string;total_size_bytes:number;artifact_count:number;artifacts:Array<{path:string;size_bytes:number;sha256:string}>};
@@ -2192,6 +2194,10 @@ function ModelAcquisitionPanel() {
   const [report,setReport]=useState<ModelDiscoveryReport|null>(null);
   const [quantization,setQuantization]=useState("");
   const [job,setJob]=useState<ModelAcquisitionJob|null>(null);
+  const [backendJob,setBackendJob]=useState<BackendInstallJob|null>(null);
+  const [backendProbe,setBackendProbe]=useState<BackendProbeEvidence|null>(null);
+  const [backendProbeError,setBackendProbeError]=useState("");
+  const backendProbeStarted=useRef("");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -2210,7 +2216,7 @@ function ModelAcquisitionPanel() {
   useEffect(()=>{void searchModels("Qwen");},[]);
 
   async function selectModel(repository:string) {
-    setSelectedRepository(repository);setReport(null);setQuantization("");setJob(null);setError("");setNotice("");
+    setSelectedRepository(repository);setReport(null);setQuantization("");setJob(null);setBackendJob(null);setBackendProbe(null);setBackendProbeError("");backendProbeStarted.current="";setError("");setNotice("");
     setBusy(true);
     try {
       const result=await api<ModelDiscoveryReport>("/hardware/model-discovery?repository="+encodeURIComponent(repository)+"&destination="+encodeURIComponent(destination));
@@ -2222,6 +2228,20 @@ function ModelAcquisitionPanel() {
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   }
+
+  useEffect(()=>{
+    if(!backendJob||backendJob.status!=="installing")return;
+    const id=window.setInterval(()=>void api<BackendInstallJob>("/hardware/backend-installations/"+encodeURIComponent(backendJob.id)).then(setBackendJob).catch(e=>setError(e instanceof Error?e.message:String(e))),1000);
+    return()=>window.clearInterval(id);
+  },[backendJob?.id,backendJob?.status]);
+
+  useEffect(()=>{
+    if(!backendJob||backendJob.status!=="completed"||!backendJob.result?.executable_path||backendProbeStarted.current===backendJob.id)return;
+    backendProbeStarted.current=backendJob.id;
+    setBackendProbeError("");
+    void api<BackendProbeEvidence>("/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/capability-probe",json({approved:true}))
+      .then(setBackendProbe).catch(e=>setBackendProbeError(e instanceof Error?e.message:String(e)));
+  },[backendJob?.id,backendJob?.status,backendJob?.result?.executable_path]);
 
   useEffect(()=>{
     if(!job||job.status!=="acquiring")return;
@@ -2242,26 +2262,50 @@ function ModelAcquisitionPanel() {
     if(!selectedRepository||!selectedVariant)return;
     setBusy(true);setError("");setNotice("");setJob(null);
     try {
-      const result=await api<ModelAcquisitionJob>("/hardware/model-acquisitions/preview",json({repository:selectedRepository,destination,quantization}));
-      setJob(result);setNotice("Evo prepared an exact, pinned download. Nothing has been downloaded yet.");
+      const [modelPreview,backendPreview]=await Promise.all([
+        api<ModelAcquisitionJob>("/hardware/model-acquisitions/preview",json({repository:selectedRepository,destination,quantization})),
+        api<BackendInstallJob>("/hardware/backend-installations/recommended-preview",json({})),
+      ]);
+      setJob(modelPreview);setBackendJob(backendPreview);
+      setNotice("Evo has prepared the model download and selected a backend build for this machine. Review both before approving.");
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   }
   async function approve() {
     if(!job)return;
+    if(!backendJob)return;
     const message=[
-      "Approve downloading and verifying this model?",
+      "Approve this model deployment preparation?",
+      "Evo will download and verify the selected model, install a separate backend build, and run bounded --version/--help checks on that backend.",
+      "Existing models, backends, and inference services will not be replaced or stopped.",
+      "",
+      "MODEL",
       "Model: "+job.manifest.repository,"Version: "+job.manifest.revision,
       "Variant: "+job.manifest.quantization,"Download: "+bytesLabel(job.manifest.total_size_bytes),
-      "Destination: "+job.destination,
-      "Evo will only download the exact files listed in the verified manifest."
-    ].join("\n");
+      "Model destination: "+job.destination,
+      "",
+      "BACKEND",
+      "Release: "+backendJob.manifest.repository+" @ "+backendJob.manifest.tag,
+      "Build: "+backendJob.manifest.asset_name,
+      "Download: "+bytesLabel(backendJob.manifest.size_bytes),
+      "Integrity: "+backendJob.manifest.integrity_mode,
+      "Install destination: "+backendJob.manifest.destination,
+      "Build channel: "+(backendJob.recommendation?.build_channel||"not reported"),
+      "",
+      "This approval does not authorize launching the model yet."    ].join("\n");
     if(!window.confirm(message))return;
     setBusy(true);setError("");setNotice("Download started. Evo is verifying each artifact as it arrives.");
     try {
-      setJob(await api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id)+"/approve",json({
-        approved:true,manifest_sha256:job.manifest_sha256,destination:job.destination
-      })));
+      const [modelResult,backendResult]=await Promise.all([
+        api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id)+"/approve",json({
+          approved:true,manifest_sha256:job.manifest_sha256,destination:job.destination
+        })),
+        api<BackendInstallJob>("/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/approve",json({
+          approved:true,manifest_sha256:backendJob.manifest_sha256
+        })),
+      ]);
+      setJob(modelResult);setBackendJob(backendResult);
+      setNotice("Model download and backend installation are running. Evo will verify the backend before preparing a launch.");
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   }
@@ -2310,6 +2354,14 @@ function ModelAcquisitionPanel() {
         </>}
       </div>
     </div>
+    {backendJob&&<div className="model-deployment-progress">
+      <div className="panel-toolbar"><div><h3>{backendJob.status==="completed"?"Backend installed":backendJob.status==="installing"?"Setting up inference backend":"Backend setup review"}</h3><p>{backendJob.manifest.repository} · {backendJob.manifest.tag}</p></div><span className={"run-status "+backendJob.status}>{backendJob.status.replaceAll("_"," ")}</span></div>
+      <div className="model-deployment-progress-track"><span style={{width:(backendJob.total_bytes>0?Math.min(100,backendJob.progress_bytes/backendJob.total_bytes*100):0)+"%"}}/></div>
+      <div className="model-deployment-progress-meta"><strong>{bytesLabel(backendJob.progress_bytes)} / {bytesLabel(backendJob.total_bytes)}</strong><small>{backendJob.current_stage} · {backendJob.manifest.integrity_mode}</small></div>
+      {backendJob.error&&<div className="workspace-error" role="alert">{backendJob.error}</div>}
+      {backendProbe&&<div className="policy-note"><strong>Backend probe: {backendProbe.status}</strong><p>{backendProbe.executable_path}</p><p>{Object.entries(backendProbe.capabilities).filter(([,ok])=>ok).map(([name])=>name.replaceAll("_"," ")).join(" · ")||"No recognized flags observed"}</p><small>Flag detection is evidence only; it does not prove Qwen4 load, CUDA execution, or inference.</small></div>}
+      {backendProbeError&&<div className="workspace-error" role="alert">Backend verification could not complete: {backendProbeError}</div>}
+    </div>}
     {job&&<div className="model-deployment-progress">
       <div className="panel-toolbar"><div><h3>{job.status==="completed"?"Model downloaded and verified":job.status==="acquiring"?"Downloading your model":"Download review"}</h3><p>{job.manifest.repository} · {job.manifest.quantization}</p></div><span className={"run-status "+job.status}>{job.status.replaceAll("_"," ")}</span></div>
       <div className="model-deployment-progress-track"><span style={{width:(job.total_bytes>0?Math.min(100,job.progress_bytes/job.total_bytes*100):0)+"%"}}/></div>
@@ -2317,7 +2369,7 @@ function ModelAcquisitionPanel() {
       {job.error&&<div className="workspace-error" role="alert">{job.error}</div>}
       {job.status==="previewed"&&<div className="inline-actions"><button type="button" className="primary-button" disabled={busy} onClick={()=>void approve()}>Approve download</button></div>}
       {job.status==="acquiring"&&<div className="inline-actions"><button type="button" className="quiet-button danger" disabled={busy||job.cancel_requested} onClick={()=>void cancel()}>Cancel download</button></div>}
-      {job.status==="completed"&&<div className="policy-note">The model files are now in your Evo library and their checksums have been verified. Backend selection, runtime configuration, and launch are still separate in this build; those are the next integration steps, not completed work.</div>}
+      {job.status==="completed"&&backendJob?.status==="completed"&&backendProbe&&<div className="policy-note">Model files are verified and the recommended backend is installed and probed. Automatic memory fitting, runtime configuration, model launch, and a real inference check are the remaining deployment steps; Evo has not claimed the model is ready yet.</div>}
       <details className="workflow-details"><summary>Technical details</summary><p>Destination: <code>{job.destination}</code></p><p>Manifest SHA-256: <code>{job.manifest_sha256}</code></p><div className="process-table"><div className="process-row process-header"><span>Artifact</span><span>Size</span><span>SHA-256</span></div>{job.manifest.artifacts.map(item=><div className="process-row" key={item.path}><strong>{item.path}</strong><span>{bytesLabel(item.size_bytes)}</span><code>{item.sha256.slice(0,16)}…</code></div>)}</div></details>
     </div>}
     <p className="policy-note">Catalog results are community-published models, not compatibility endorsements. Evo checks pinned metadata, shard completeness, disk reserves, and per-artifact SHA-256 before accepting a download.</p>
