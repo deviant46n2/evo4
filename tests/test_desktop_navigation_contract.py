@@ -1635,5 +1635,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("No runtime is started or changed.", AGENT_WORKSPACES)
 
 
+    def test_qwen4_deployment_planner_is_exposed_as_read_only_evidence(self):
+        self.assertIn('function DeploymentPlanPanel()', AGENT_WORKSPACES)
+        self.assertIn('/hardware/model-deployment-plan?quantization=', AGENT_WORKSPACES)
+        self.assertIn('plan.fit_assessment.reason', AGENT_WORKSPACES)
+        self.assertIn('plan.required_evidence_before_execution', AGENT_WORKSPACES)
+        self.assertIn('plan.unknowns', AGENT_WORKSPACES)
+        self.assertIn('<DeploymentPlanPanel/>', AGENT_WORKSPACES)
+        self.assertIn('READ ONLY', AGENT_WORKSPACES)
+
 if __name__ == "__main__":
     unittest.main()
