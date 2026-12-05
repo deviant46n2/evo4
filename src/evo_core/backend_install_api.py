@@ -182,17 +182,31 @@ def _extract_archive(archive, destination, *, cancelled=None):
     return valid[0].relative_to(root).as_posix(), total[0], count
 
 
+def _validate_trusted_url(url, hosts, *, path_prefix=None):
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        hostname = (parsed.hostname or "").lower()
+        decoded_path = urllib.parse.unquote(parsed.path)
+        port = parsed.port
+    except (TypeError, ValueError):
+        raise ValueError("Backend download URL is malformed")
+    if (parsed.scheme != "https" or hostname not in hosts or parsed.username is not None
+            or parsed.password is not None or port is not None or parsed.query or parsed.fragment
+            or not decoded_path.startswith("/") or "\\\\" in decoded_path
+            or any(part in (".", "..") for part in decoded_path.split("/"))):
+        raise ValueError("Backend download URL is outside the approved HTTPS origin and path policy")
+    if path_prefix is not None and not decoded_path.startswith(path_prefix):
+        raise ValueError("Backend release asset URL does not match its approved repository path")
+    return parsed
+
+
 def _download(url, target, expected_size, *, progress=None, cancelled=None):
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https" or parsed.hostname != "github.com":
-        raise ValueError("Backend download URL is outside the approved GitHub release origin")
+    _validate_trusted_url(url, {"github.com"})
     request = urllib.request.Request(url, headers={"User-Agent": "Evo-Backend-Installer/1.0"})
     digest = hashlib.sha256()
     total = 0
     with urllib.request.urlopen(request, timeout=60) as response:
-        final = urllib.parse.urlparse(response.geturl())
-        if final.scheme != "https" or final.hostname not in ALLOWED_DOWNLOAD_HOSTS:
-            raise ValueError("Backend download redirect escaped the approved GitHub asset hosts")
+        _validate_trusted_url(response.geturl(), ALLOWED_DOWNLOAD_HOSTS)
         declared = response.headers.get("Content-Length")
         if declared is not None and int(declared) != expected_size:
             raise ValueError("Backend release asset size changed since preview")
@@ -563,8 +577,10 @@ def build_backend_install_router(connection, lock, executor=None):
             asset = assets[0]
             url = asset.get("download_url")
             size = asset.get("size_bytes")
-            if not isinstance(url, str) or not url.startswith("https://github.com/" + request.repository + "/releases/download/"):
+            release_prefix = "/" + request.repository + "/releases/download/"
+            if not isinstance(url, str):
                 raise ValueError("Release asset URL is not an approved upstream URL")
+            _validate_trusted_url(url, {"github.com"}, path_prefix=release_prefix)
             if not isinstance(size, int) or isinstance(size, bool) or not 0 < size <= MAX_ARCHIVE_BYTES:
                 raise ValueError("Release asset size is missing or outside the supported limit")
             if (len(request.asset_name) > 300 or request.asset_name in (".", "..")
