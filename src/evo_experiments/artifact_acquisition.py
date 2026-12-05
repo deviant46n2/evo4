@@ -29,6 +29,10 @@ class AcquisitionError(ValueError):
     """An artifact manifest or acquisition operation is unsafe or incomplete."""
 
 
+class AcquisitionCancelled(AcquisitionError):
+    """An approved acquisition was cancelled by the user; verified partials may resume."""
+
+
 def _safe_relative_path(value):
     if not isinstance(value, str) or not value or "\\" in value:
         raise AcquisitionError("Artifact path must be a non-empty POSIX relative path")
@@ -293,7 +297,7 @@ def _contained_path(root, relative):
     return target
 
 
-def _download_one(item, staging, *, open_url):
+def _download_one(item, staging, *, open_url, progress_callback=None):
     target = _contained_path(staging, item["path"])
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(target.name + ".part")
@@ -328,6 +332,8 @@ def _download_one(item, staging, *, open_url):
                 stream.write(chunk)
                 if stream.tell() > item["size_bytes"]:
                     raise AcquisitionError("Downloaded artifact exceeded its pinned size")
+                if progress_callback is not None:
+                    progress_callback(item["path"], offset + stream.tell(), item["size_bytes"])
             stream.flush()
             os.fsync(stream.fileno())
     finally:
@@ -344,7 +350,7 @@ def _download_one(item, staging, *, open_url):
 
 def acquire_artifact_manifest(manifest, destination, *, approved=False,
                               approved_manifest_sha256=None, approved_destination=None,
-                              open_url=None):
+                              open_url=None, progress_callback=None):
     """Download, verify, and atomically promote one approved model artifact set.
 
     Approval must bind both the exact manifest digest and exact destination.
@@ -381,6 +387,8 @@ def acquire_artifact_manifest(manifest, destination, *, approved=False,
     staging.mkdir(exist_ok=True)
     downloader = open_url or _default_open
     verified = []
+    completed_bytes = 0
+    total_bytes = manifest["total_size_bytes"]
     for item in manifest["artifacts"]:
         target = _contained_path(staging, item["path"])
         if target.exists():
@@ -388,8 +396,18 @@ def acquire_artifact_manifest(manifest, destination, *, approved=False,
                 raise AcquisitionError("Existing staged artifact failed integrity verification")
             verified.append({"path": item["path"], "size_bytes": item["size_bytes"],
                              "sha256": item["sha256"], "status": "verified"})
+            completed_bytes += item["size_bytes"]
+            if progress_callback is not None:
+                progress_callback(completed_bytes, total_bytes, item["path"])
         else:
-            verified.append(_download_one(item, staging, open_url=downloader))
+            def report_item_progress(path, current_bytes, _item_total):
+                if progress_callback is not None:
+                    progress_callback(completed_bytes + current_bytes, total_bytes, path)
+            verified.append(_download_one(
+                item, staging, open_url=downloader,
+                progress_callback=report_item_progress,
+            ))
+            completed_bytes += item["size_bytes"]
     final_parent.mkdir(exist_ok=True)
     if final_path.exists() or final_path.is_symlink():
         raise AcquisitionError("Final installation appeared during acquisition; refusing overwrite")
