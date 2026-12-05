@@ -31,17 +31,17 @@ MAX_PENDING_PROPOSALS = 100
 
 
 def _serialize_runtime_benchmark(*, lock):
-    """Serialize measurements with runtime stop so evidence cannot be interrupted."""
+    """Build a decorator that rejects overlapping host-wide benchmarks."""
     def decorate(endpoint):
         @wraps(endpoint)
-        def guarded(*args, **kwargs):
+        def guarded(runtime_id, payload):
             if not lock.acquire(blocking=False):
                 raise HTTPException(
                     status_code=409,
-                    detail="A managed-runtime benchmark or context sweep is active on this Evo host",
+                    detail="Another managed-runtime benchmark is already running on this Evo host",
                 )
             try:
-                return endpoint(*args, **kwargs)
+                return endpoint(runtime_id, payload)
             finally:
                 lock.release()
         return guarded
@@ -545,10 +545,7 @@ def build_managed_runtime_router(connection, lock):
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {"approved": True, "runtime": record}
 
-    benchmark_lock = threading.Lock()
-
     @router.post("/api/v1/hardware/managed-runtimes/{runtime_id}/stop")
-    @_serialize_runtime_benchmark(lock=benchmark_lock)
     def managed_runtime_stop(runtime_id: str):
         try:
             return service.stop(runtime_id)
@@ -556,6 +553,8 @@ def build_managed_runtime_router(connection, lock):
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except (RuntimeError, ValueError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    benchmark_lock = threading.Lock()
 
     @router.post("/api/v1/hardware/managed-runtimes/{runtime_id}/benchmark")
     @_serialize_runtime_benchmark(lock=benchmark_lock)
