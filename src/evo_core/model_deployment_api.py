@@ -16,6 +16,7 @@ from evo_experiments.gguf import inspect_gguf_set
 from evo_experiments.intelligence import compute_placement_estimates, save_profile
 from evo_experiments.model_runtime_fitting import build_auto_runtime_profile
 from evo_experiments.monitor import sample_nvidia_smi
+from evo_experiments.runtime_lifecycle import sample_runtime_resources
 from .provider import OpenAICompatibleProvider
 
 
@@ -91,6 +92,31 @@ def _stop_unverified_runtime(runtime_service, runtime_id):
         return True
     except Exception:
         return False
+
+
+def _gpu_offload_requested(profile):
+    """Fail closed when a profile asks llama.cpp to place any layers on the GPU."""
+    arguments = profile.get("allowed_arguments")
+    if not isinstance(arguments, list):
+        return False
+    for index, argument in enumerate(arguments):
+        if not isinstance(argument, str):
+            continue
+        value = None
+        if argument in ("--n-gpu-layers", "-ngl"):
+            value = arguments[index + 1] if index + 1 < len(arguments) else None
+        elif argument.startswith("--n-gpu-layers="):
+            value = argument.split("=", 1)[1]
+        if value is None:
+            return True
+        if isinstance(value, str) and value.strip().casefold() == "all":
+            return True
+        try:
+            return int(value) > 0
+        except (TypeError, ValueError):
+            # An unrecognized value is not evidence of CPU-only placement.
+            return True
+    return False
 
 
 def _load_completed_jobs(acquisition_connection, acquisition_lock, connection, lock, model_job_id, backend_job_id):
@@ -476,6 +502,42 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 "profile_id": profile_id, "model_id": model_id,
                 "active_in_chat": False, "runtime_stopped": stopped, "reason": reason,
             }
+        gpu_attribution = {"status": "not_requested"}
+        if _gpu_offload_requested(profile):
+            try:
+                gpu_sample = sample_runtime_resources(connection, lock, runtime["id"])
+            except Exception:
+                gpu_sample = {}
+            attribution_status = gpu_sample.get("execution_gpu_attribution_status")
+            gpu_attribution = {
+                "status": attribution_status or "unknown",
+                "process_count": gpu_sample.get("execution_gpu_process_count"),
+                "memory_used_mib": gpu_sample.get("execution_gpu_memory_used_mib"),
+                "sampled_at": gpu_sample.get("sampled_at"),
+            }
+            if attribution_status != "attributed":
+                reason = (
+                    "The profile requested GPU offload, but Evo could not attribute "
+                    "GPU memory to this exact managed process group."
+                )
+                stopped = _stop_unverified_runtime(runtime_service, runtime["id"])
+                with lock:
+                    connection.execute(
+                        """UPDATE model_deployment_proposals SET status='running_not_activated',
+                           runtime_id=?,profile_id=?,model_id=?,error=? WHERE id=?""",
+                        (runtime["id"], profile_id, model_id,
+                         reason + (" The unverified runtime was stopped." if stopped else
+                                   " Evo could not confirm that the runtime stopped."),
+                         proposal_id),
+                    )
+                    connection.commit()
+                return {
+                    "status": "running_not_activated", "runtime": runtime,
+                    "profile_id": profile_id, "model_id": model_id,
+                    "active_in_chat": False, "runtime_stopped": stopped,
+                    "reason": reason, "gpu_attribution": gpu_attribution,
+                }
+        smoke_evidence["gpu_attribution"] = gpu_attribution
         activated_at = datetime.now(timezone.utc).isoformat()
         with lock:
             connection.execute(
