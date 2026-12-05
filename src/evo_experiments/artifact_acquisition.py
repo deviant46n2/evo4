@@ -18,6 +18,7 @@ MODEL_REPOSITORY = "ggml-org/Qwen4-35B-A3B-GGUF"
 HF_HOST = "huggingface.co"
 MAX_ARTIFACTS = 128
 MAX_ARTIFACT_BYTES = 200 * 1024 ** 3
+MAX_TOTAL_BYTES = 500 * 1024 ** 3
 CHUNK_BYTES = 1024 * 1024
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _REVISION = re.compile(r"^[0-9a-f]{40}$")
@@ -52,13 +53,17 @@ def manifest_digest(manifest):
 
 def _validate_shard_sequence(paths):
     groups = {}
+    numbered = 0
     for value in paths:
         match = _SHARD.search(value)
         if match:
+            numbered += 1
             index, total = int(match.group(1)), int(match.group(2))
             if total < 1 or index < 1 or index > total:
                 raise AcquisitionError("GGUF shard numbering is invalid")
             groups.setdefault(total, set()).add(index)
+    if len(paths) > 1 and numbered != len(paths):
+        raise AcquisitionError("Multi-file GGUF sets must use explicit shard numbering")
     if len(groups) > 1:
         raise AcquisitionError("Artifact set contains conflicting GGUF shard totals")
     if groups:
@@ -138,6 +143,8 @@ def build_acquisition_manifest(report, *, quantization="Q4_K_M",
     _validate_shard_sequence(seen)
     total_size = sum(item["size_bytes"] for item in artifacts)
     expected_total = quant_set.get("total_size_bytes")
+    if total_size > MAX_TOTAL_BYTES:
+        raise AcquisitionError("Combined artifact set exceeds the acquisition size limit")
     if isinstance(expected_total, int) and not isinstance(expected_total, bool) and expected_total != total_size:
         raise AcquisitionError("Pinned artifact sizes do not match the discovery quantization-set total")
     manifest = {
@@ -148,7 +155,11 @@ def build_acquisition_manifest(report, *, quantization="Q4_K_M",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "artifact_count": len(artifacts),
         "total_size_bytes": total_size,
-        "completeness": "numbered_shard_sequence_verified",
+        "completeness": (
+            "numbered_shard_sequence_verified" if len(artifacts) > 1
+            or _SHARD.search(artifacts[0]["path"])
+            else "single_artifact_verified"
+        ),
         "artifacts": sorted(artifacts, key=lambda item: item["path"]),
         "authorization_required": True,
         "activation_performed": False,
@@ -195,6 +206,8 @@ def validate_manifest(manifest):
     if len(paths) != len(set(paths)):
         raise AcquisitionError("Manifest contains duplicate paths")
     _validate_shard_sequence(paths)
+    if total > MAX_TOTAL_BYTES:
+        raise AcquisitionError("Combined artifact set exceeds the acquisition size limit")
     if manifest.get("artifact_count") != len(artifacts) or manifest.get("total_size_bytes") != total:
         raise AcquisitionError("Manifest totals do not match its artifact entries")
     if manifest.get("manifest_sha256") != manifest_digest(manifest):
@@ -304,7 +317,7 @@ def acquire_artifact_manifest(manifest, destination, *, approved=False,
     """
     validate_manifest(manifest)
     digest = manifest["manifest_sha256"]
-    if not approved or approved_manifest_sha256 != digest:
+    if approved is not True or approved_manifest_sha256 != digest:
         raise AcquisitionError("Explicit approval of this exact manifest is required")
     destination_input = Path(destination).expanduser()
     if destination_input.is_symlink():
