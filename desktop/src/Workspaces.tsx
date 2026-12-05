@@ -2180,7 +2180,7 @@ function ModelAcquisitionPanel() {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
-  const [capabilityEvidence,setCapabilityEvidence]=useState<Record<string,{status:string;version_text:string;capabilities:Record<string,boolean>;dependency_status:string;limitations:string[]}>>({});
+
   const refresh=useCallback(async()=>{
     setBusy(true);setError("");setNotice("");
     try { setReport(await api<ModelDiscoveryReport>("/hardware/model-discovery?destination="+encodeURIComponent(destination))); }
@@ -2280,6 +2280,7 @@ function BackendInstallPanel() {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
+  const [capabilityEvidence,setCapabilityEvidence]=useState<Record<string,{status:string;version_text:string;capabilities:Record<string,boolean>;dependency_status:string;limitations:string[]}>>({});
   const releases=(catalog?.catalog||[]).flatMap(c=>c.releases.map(r=>({...r,repository:c.repository})));
   const selected=releases.find(r=>r.repository+":"+r.tag===releaseKey);
   const assets=selected?.assets.filter(a=>a.download_url&&a.size_bytes&&a.name.toLowerCase().match(/\.(tar\.gz|tar\.xz|tgz|zip)$/))||[];
