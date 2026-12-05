@@ -16,6 +16,7 @@ from evo_experiments.gguf import inspect_gguf_set
 from evo_experiments.intelligence import compute_placement_estimates, save_profile
 from evo_experiments.model_runtime_fitting import build_auto_runtime_profile
 from evo_experiments.monitor import sample_nvidia_smi
+from evo_experiments.resource_measurements import attribute_gpu_processes_to_group
 from .provider import OpenAICompatibleProvider
 
 
@@ -442,6 +443,49 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 "profile_id": profile_id, "model_id": model_id,
                 "active_in_chat": False, "runtime_stopped": stopped, "reason": reason,
             }
+        gpu_layers = int(profile.get("gpu_layers") or 0)
+        if gpu_layers > 0:
+            try:
+                gpu_sample = sample_nvidia_smi()
+            except Exception:
+                gpu_sample = {}
+            gpu_attribution = attribute_gpu_processes_to_group(
+                gpu_sample.get("gpu_processes", []),
+                runtime.get("process_group_id"),
+                probe_available=gpu_sample.get("gpu_processes_available") is True,
+            )
+            if (gpu_attribution.get("status") != "attributed"
+                    or not isinstance(gpu_attribution.get("memory_used_mib"), (int, float))
+                    or gpu_attribution["memory_used_mib"] <= 0):
+                reason = (
+                    "The runtime produced text, but Evo could not verify GPU memory use "
+                    "belonging to this managed process group. It will not claim GPU offload."
+                )
+                stopped = _stop_unverified_runtime(runtime_service, runtime["id"])
+                with lock:
+                    connection.execute(
+                        """UPDATE model_deployment_proposals SET status='running_not_activated',
+                           runtime_id=?,profile_id=?,model_id=?,error=? WHERE id=?""",
+                        (runtime["id"], profile_id, model_id,
+                         reason + (" The unverified runtime was stopped." if stopped else " Evo could not confirm that the runtime stopped."),
+                         proposal_id),
+                    )
+                    connection.commit()
+                return {
+                    "status": "running_not_activated", "runtime": runtime,
+                    "profile_id": profile_id, "model_id": model_id,
+                    "active_in_chat": False, "runtime_stopped": stopped,
+                    "reason": reason, "gpu_execution": gpu_attribution,
+                }
+            smoke_evidence["gpu_execution"] = {
+                "status": "managed_process_vram_attributed",
+                "process_count": gpu_attribution["process_count"],
+                "memory_used_mib": gpu_attribution["memory_used_mib"],
+                "expected_weight_vram_mib": profile.get("resident_vram_mib"),
+                "note": "VRAM use is attributed to the managed process group; this is not a sustained GPU-utilization benchmark.",
+            }
+        else:
+            smoke_evidence["gpu_execution"] = {"status": "not_requested", "process_count": 0}
         activated_at = datetime.now(timezone.utc).isoformat()
         with lock:
             connection.execute(
