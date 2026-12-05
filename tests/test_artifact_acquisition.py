@@ -43,6 +43,8 @@ def _report():
             "shard_paths": [name for name, _ in files],
             "total_size_bytes": sum(len(data) for _, data in files),
             "set_completeness": "unknown",
+            "disk_assessment": "disk_candidate",
+            "disk_reserve_bytes": 0,
         }],
     }, files
 
