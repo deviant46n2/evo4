@@ -192,6 +192,42 @@ class BackendInstallRecommendationTests(unittest.TestCase):
         self.assertEqual(result["build_channel"], "pre-release")
         self.assertIn("CUDA 13.5", result["reason"])
 
+    def test_recommended_preview_creates_exact_side_by_side_install_manifest(self):
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        lock = threading.RLock()
+        router = build_backend_install_router(db, lock)
+        endpoint = next(
+            route.endpoint for route in router.routes
+            if getattr(route, "path", None) == "/api/v1/hardware/backend-installations/recommended-preview"
+        )
+        recommendation = {
+            "repository": "ggml-org/llama.cpp", "tag": "b13004",
+            "asset_name": "llama-b13004-bin-ubuntu-cuda-13.5-x64.tar.gz",
+            "reason": "NVIDIA driver reports CUDA 13.5 compatibility",
+            "build_channel": "pre-release", "size_bytes": 233713044,
+        }
+        release = {
+            "tag": "b13004", "name": "b13004",
+            "release_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b13004",
+            "assets": [{
+                "name": recommendation["asset_name"], "size_bytes": 233713044,
+                "digest": "sha256:" + "a" * 64,
+                "download_url": "https://github.com/ggml-org/llama.cpp/releases/download/b13004/" + recommendation["asset_name"],
+            }],
+        }
+        with patch("evo_core.backend_install_api._recommended_backend_asset", return_value=recommendation), patch(
+            "evo_core.backend_install_api.build_backend_release_catalog",
+            return_value=[{"repository": "ggml-org/llama.cpp", "status": "available", "releases": [release]}],
+        ):
+            result = endpoint()
+        self.assertEqual(result["status"], "previewed")
+        self.assertEqual(result["manifest"]["asset_name"], recommendation["asset_name"])
+        self.assertEqual(result["recommendation"]["build_channel"], "pre-release")
+        row = db.execute("SELECT status FROM backend_install_jobs WHERE id=?", (result["id"],)).fetchone()
+        self.assertEqual(row["status"], "previewed")
+        db.close()
+
     def test_refuses_to_guess_when_nvidia_driver_cuda_version_is_unknown(self):
         completed = type("Completed", (), {"stdout": "NVIDIA-SMI 620.70.06", "stderr": "", "returncode": 0})()
         with patch("evo_core.backend_install_api.platform.system", return_value="Linux"), patch(
