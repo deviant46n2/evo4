@@ -182,7 +182,7 @@ def _extract_archive(archive, destination, *, cancelled=None):
     return valid[0].relative_to(root).as_posix(), total[0], count
 
 
-def _validate_trusted_url(url, hosts, *, path_prefix=None):
+def _validate_trusted_url(url, hosts, *, path_prefix=None, allow_query=False):
     try:
         parsed = urllib.parse.urlsplit(url)
         hostname = (parsed.hostname or "").lower()
@@ -191,7 +191,7 @@ def _validate_trusted_url(url, hosts, *, path_prefix=None):
     except (TypeError, ValueError):
         raise ValueError("Backend download URL is malformed")
     if (parsed.scheme != "https" or hostname not in hosts or parsed.username is not None
-            or parsed.password is not None or port is not None or parsed.query or parsed.fragment
+            or parsed.password is not None or port is not None or (parsed.query and not allow_query) or parsed.fragment
             or not decoded_path.startswith("/") or "\\" in decoded_path
             or any(part in (".", "..") for part in decoded_path.split("/"))):
         raise ValueError("Backend download URL is outside the approved HTTPS origin and path policy")
@@ -206,7 +206,7 @@ def _download(url, target, expected_size, *, progress=None, cancelled=None):
     digest = hashlib.sha256()
     total = 0
     with urllib.request.urlopen(request, timeout=60) as response:
-        _validate_trusted_url(response.geturl(), ALLOWED_DOWNLOAD_HOSTS)
+        _validate_trusted_url(response.geturl(), ALLOWED_DOWNLOAD_HOSTS, allow_query=True)
         declared = response.headers.get("Content-Length")
         if declared is not None and int(declared) != expected_size:
             raise ValueError("Backend release asset size changed since preview")
