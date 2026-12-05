@@ -122,9 +122,28 @@ class RuntimeBenchmarkRequest(BaseModel):
 
 
 
+def initialize_deployment_profile_store(connection, lock):
+    with lock:
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS deployment_profile_snapshots (
+                id TEXT PRIMARY KEY,
+                source_profile_id TEXT NOT NULL,
+                source_profile_fingerprint TEXT NOT NULL,
+                runtime_id TEXT NOT NULL,
+                model_api_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                config_json TEXT NOT NULL,
+                measurements_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )"""
+        )
+        connection.commit()
+
+
 def build_managed_runtime_router(connection, lock):
     router = APIRouter()
     initialize_runtime_lifecycle(connection)
+    initialize_deployment_profile_store(connection, lock)
     def reserve(runtime_id, estimates, profile_id):
         try:
             sample = sample_nvidia_smi()
@@ -542,14 +561,55 @@ def build_managed_runtime_router(connection, lock):
             measurements[-1]["peak_system_ram_mib"] = peaks["peak_ram_mib"]
             if error:
                 break
+        benchmark_status = "completed" if measurements and all(item["status"] == "completed" for item in measurements) else "partial_or_failed"
+        deployment_profile_id = uuid4().hex
+        with lock:
+            connection.execute(
+                """INSERT INTO deployment_profile_snapshots
+                   (id,source_profile_id,source_profile_fingerprint,runtime_id,model_api_id,
+                    status,config_json,measurements_json,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                (deployment_profile_id, payload.profile_id, payload.profile_fingerprint,
+                 runtime_id, model, benchmark_status,
+                 json.dumps(config, sort_keys=True),
+                 json.dumps(measurements, sort_keys=True),
+                 datetime.now(timezone.utc).isoformat()),
+            )
+            connection.commit()
         return {
-            "status": "completed" if measurements and all(item["status"] == "completed" for item in measurements) else "partial_or_failed",
+            "status": benchmark_status,
             "runtime_id": runtime_id, "profile_id": payload.profile_id,
+            "deployment_profile_id": deployment_profile_id,
             "experiment_ids": run_ids, "measurements": measurements,
             "resource_sample_scope": "system_wide_not_process_attributed",
             "runtime_activated": False, "runtime_profile_modified": False,
-            "note": "Benchmark prompts were sent only to the verified loopback endpoint of this Evo-owned managed runtime.",
+            "note": "An immutable deployment evidence snapshot was saved. Benchmark prompts were sent only to the verified loopback endpoint of this Evo-owned managed runtime.",
         }
+
+    @router.get("/api/v1/hardware/deployment-profiles")
+    def deployment_profile_list(limit: int = 50):
+        bounded = min(max(limit, 1), 100)
+        with lock:
+            rows = connection.execute(
+                """SELECT id,source_profile_id,source_profile_fingerprint,runtime_id,
+                          model_api_id,status,created_at
+                   FROM deployment_profile_snapshots ORDER BY created_at DESC LIMIT ?""",
+                (bounded,),
+            ).fetchall()
+        return {"items":[dict(row) for row in rows]}
+
+    @router.get("/api/v1/hardware/deployment-profiles/{profile_id}")
+    def deployment_profile_detail(profile_id: str):
+        with lock:
+            row = connection.execute(
+                "SELECT * FROM deployment_profile_snapshots WHERE id=?", (profile_id,)
+            ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Deployment profile snapshot not found")
+        item = dict(row)
+        item["config"] = json.loads(item.pop("config_json"))
+        item["measurements"] = json.loads(item.pop("measurements_json"))
+        return item
 
     @router.post("/api/v1/hardware/managed-runtimes/recover")
     def managed_runtime_recover():
