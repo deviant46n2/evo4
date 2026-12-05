@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import sys
 import threading
@@ -97,7 +98,7 @@ class RuntimeContextSweepTests(unittest.TestCase):
             )"""
         )
         db.commit()
-        argv = [profile["executable_path"], "--host", "127.0.0.1", "--port", "19000"]
+        argv = [os.path.realpath(profile["executable_path"]), "--host", "127.0.0.1", "--port", "19000"]
         service = FakeService({
             "id": "runtime-1", "status": "running",
             "argv_json": json.dumps(argv),
