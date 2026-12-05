@@ -353,6 +353,18 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
         profile = dict(payload["profile"])
+        try:
+            gpu_layers_count = int(profile.get("gpu_layers") or 0)
+            if not 0 <= gpu_layers_count <= int(profile["layers"]):
+                raise ValueError("generated GPU layer count is outside the model layer range")
+        except (KeyError, TypeError, ValueError) as exc:
+            with lock:
+                connection.execute(
+                    "UPDATE model_deployment_proposals SET status='failed',error=? WHERE id=? AND status='launching'",
+                    (("invalid generated GPU placement: " + str(exc))[:500], proposal_id),
+                )
+                connection.commit()
+            raise HTTPException(status_code=422, detail="Evo generated an invalid GPU placement: " + str(exc)) from exc
         profile_id = uuid.uuid4().hex
         profile["id"] = profile_id
         profile["name"] = (str(profile.get("name") or "Evo automatic model")[:86] + " · " + profile_id[:6])
@@ -474,17 +486,21 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 "profile_id": profile_id, "model_id": model_id,
                 "active_in_chat": False, "runtime_stopped": stopped, "reason": reason,
             }
-        gpu_layers = int(profile.get("gpu_layers") or 0)
+        gpu_layers = gpu_layers_count
         if gpu_layers > 0:
             try:
                 gpu_sample = sample_nvidia_smi()
             except Exception:
                 gpu_sample = {}
-            gpu_attribution = attribute_gpu_processes_to_group(
-                gpu_sample.get("gpu_processes", []),
-                runtime.get("process_group_id"),
-                probe_available=gpu_sample.get("gpu_processes_available") is True,
-            )
+            try:
+                gpu_attribution = attribute_gpu_processes_to_group(
+                    gpu_sample.get("gpu_processes", []),
+                    runtime.get("process_group_id"),
+                    probe_available=gpu_sample.get("gpu_processes_available") is True,
+                )
+            except Exception as exc:
+                gpu_attribution = {"status": "gpu_process_attribution_failed", "error": str(exc)[:200],
+                                   "process_count": None, "memory_used_mib": None}
             if (gpu_attribution.get("status") != "attributed"
                     or not isinstance(gpu_attribution.get("memory_used_mib"), (int, float))
                     or gpu_attribution["memory_used_mib"] <= 0):
