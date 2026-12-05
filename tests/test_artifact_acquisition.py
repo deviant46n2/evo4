@@ -3,6 +3,7 @@ import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from evo_experiments.artifact_acquisition import (
     AcquisitionError,
@@ -121,7 +122,7 @@ class ArtifactAcquisitionTests(unittest.TestCase):
         report["quantization_sets"][0]["disk_reserve_bytes"] = 100
         manifest = build_acquisition_manifest(report)
         calls = []
-        with tempfile.TemporaryDirectory() as root, unittest.mock.patch(
+        with tempfile.TemporaryDirectory() as root, patch(
             "evo_experiments.artifact_acquisition.shutil.disk_usage",
             return_value=SimpleNamespace(free=100),
         ):
