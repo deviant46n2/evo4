@@ -303,6 +303,15 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             raise HTTPException(status_code=409, detail="The fit preview expired; prepare the deployment again")
         if request.fingerprint != row["fingerprint"]:
             raise HTTPException(status_code=409, detail="The deployment preview changed; review a fresh preview")
+        with lock:
+            claimed = connection.execute(
+                """UPDATE model_deployment_proposals SET status='launching',error=''
+                   WHERE id=? AND status='previewed' AND fingerprint=?""",
+                (proposal_id, request.fingerprint),
+            )
+            connection.commit()
+            if claimed.rowcount != 1:
+                raise HTTPException(status_code=409, detail="This deployment is already being launched or is no longer available")
         payload = json.loads(row["payload_json"])
         try:
             jobs = _load_completed_jobs(
@@ -333,6 +342,12 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 if fresh_fit.get("status") != "candidate_ready" or expected != payload["profile"]:
                     raise ValueError("Hardware or compatibility evidence changed; prepare a fresh fit preview")
         except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+            with lock:
+                connection.execute(
+                    "UPDATE model_deployment_proposals SET status='failed',error=? WHERE id=? AND status='launching'",
+                    (str(exc)[:500], proposal_id),
+                )
+                connection.commit()
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
         profile = dict(payload["profile"])
@@ -345,6 +360,11 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 connection.commit()
             except (ValueError, sqlite3.IntegrityError) as exc:
                 connection.rollback()
+                connection.execute(
+                    "UPDATE model_deployment_proposals SET status='failed',error=? WHERE id=? AND status='launching'",
+                    (("profile save failed: " + str(exc))[:500], proposal_id),
+                )
+                connection.commit()
                 raise HTTPException(status_code=422, detail="Evo could not save the generated runtime profile: " + str(exc)) from exc
         estimates = compute_placement_estimates(profile)
         resource_estimates = {
