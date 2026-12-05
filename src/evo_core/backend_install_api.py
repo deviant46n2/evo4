@@ -45,6 +45,17 @@ class BackendInstallCancelled(Exception):
     pass
 
 
+class _BackendRedirectPolicy(urllib.request.HTTPRedirectHandler):
+    """Validate every redirect hop, not only the final response URL."""
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        _validate_trusted_url(
+            new_url, ALLOWED_DOWNLOAD_HOSTS, allow_query=True,
+        )
+        return super().redirect_request(
+            request, response, code, message, headers, new_url,
+        )
+
+
 def _now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -206,7 +217,8 @@ def _download(url, target, expected_size, *, progress=None, cancelled=None):
     request = urllib.request.Request(url, headers={"User-Agent": "Evo-Backend-Installer/1.0"})
     digest = hashlib.sha256()
     total = 0
-    with urllib.request.urlopen(request, timeout=60) as response:
+    opener = urllib.request.build_opener(_BackendRedirectPolicy())
+    with opener.open(request, timeout=60) as response:
         _validate_trusted_url(response.geturl(), ALLOWED_DOWNLOAD_HOSTS, allow_query=True)
         declared = response.headers.get("Content-Length")
         if declared is not None and int(declared) != expected_size:
