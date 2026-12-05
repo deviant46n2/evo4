@@ -198,6 +198,12 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(active["model_id"], "verified-model-id")
         self.assertEqual(json.loads(active["smoke_test_json"])["status"], "passed")
+        with self.assertRaises(HTTPException) as duplicate:
+            endpoint(
+                proposal_id,
+                ModelDeploymentLaunchRequest(approved=True, fingerprint=fingerprint),
+            )
+        self.assertIn(duplicate.exception.status_code, (404, 409))
 
 
 if __name__ == "__main__":
