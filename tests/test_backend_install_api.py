@@ -8,12 +8,13 @@ import stat
 import tarfile
 import tempfile
 import unittest
+import urllib.request
 import zipfile
 
 from unittest.mock import patch
 
 from evo_core.backend_install_api import (
-    _extract_archive, _safe_component, _install_backend_job,
+    _extract_archive, _safe_component, _install_backend_job, _BackendRedirectPolicy,
     initialize_backend_install_store, build_backend_install_router,
     BackendInstallApprovalInput, _write_promotion_marker,
     _BACKEND_CANCEL_EVENTS, _BACKEND_CANCEL_LOCK, _validate_trusted_url,
@@ -71,6 +72,28 @@ class BackendInstallUrlPolicyTests(unittest.TestCase):
         for url in invalid:
             with self.subTest(url=url), self.assertRaises(ValueError):
                 _validate_trusted_url(url, {"github.com"})
+
+    def test_redirect_policy_rejects_untrusted_intermediate_hops(self):
+        handler = _BackendRedirectPolicy()
+        request = urllib.request.Request(
+            "https://github.com/ggml-org/llama.cpp/releases/download/v1/a.tar.gz"
+        )
+        with self.assertRaises(ValueError):
+            handler.redirect_request(
+                request, None, 302, "Found", {},
+                "http://127.0.0.1:8080/private",
+            )
+        with self.assertRaises(ValueError):
+            handler.redirect_request(
+                request, None, 302, "Found", {},
+                "https://attacker.invalid/payload",
+            )
+        redirected = handler.redirect_request(
+            request, None, 302, "Found", {},
+            "https://release-assets.githubusercontent.com/assets/123?sig=token",
+        )
+        self.assertEqual(redirected.full_url,
+                         "https://release-assets.githubusercontent.com/assets/123?sig=token")
 
     def test_release_path_prefix_is_enforced(self):
         with self.assertRaises(ValueError):
