@@ -2452,6 +2452,7 @@ function ModelAcquisitionPanel() {
       "Model destination: "+job.destination,
       "",
       "BACKEND",
+      "Evo will run bounded --version/--help checks on the selected backend before using it.",
       "Release: "+backendJob.manifest.repository+" @ "+backendJob.manifest.tag,
       "Build: "+backendJob.manifest.asset_name,
       "Download: "+bytesLabel(backendJob.manifest.size_bytes),
@@ -2514,7 +2515,7 @@ function ModelAcquisitionPanel() {
               {error&&selectedVariant&&!job&&<button type="button" className="quiet-button" disabled={busy} onClick={()=>void preview()}>Retry preparation</button>}
             </div>
             <details className="workflow-details">
-              <summary>Advanced version, storage, and source details</summary>
+              <summary>Advanced storage and source details · alternative versions</summary>
               <div className="model-library-variants-heading"><strong>Alternative versions</strong><small>Changing the quantization may change quality, storage, and runtime requirements.</small></div>
               <div className="model-library-variants">
                 {variants.map(item=><button type="button" key={item.quantization} className={"model-library-variant "+(quantization===item.quantization?"selected":"")} disabled={deploymentLocked||item.disk_assessment!=="disk_candidate"} onClick={()=>{setQuantization(item.quantization);void preview(selectedRepository,item.quantization);}}>
