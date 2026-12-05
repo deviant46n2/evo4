@@ -526,12 +526,13 @@ def _install_backend_job(connection, lock, job_id, manifest, manifest_sha256, ca
             raise ValueError("Insufficient free disk space for the archive, extraction, and safety reserve")
         if destination.exists():
             raise ValueError("Versioned backend destination already exists; existing installations are never overwritten")
-        stage_root = Path(tempfile.mkdtemp(prefix=".backend-install-", dir=root))
-        archive = stage_root / "backend-asset"
+        stage_root = root / (".backend-install-" + uuid4().hex)
         update(
             current_stage="downloading", progress_bytes=0,
             total_bytes=manifest["size_bytes"], staging_path=str(stage_root),
         )
+        stage_root.mkdir(mode=0o700)
+        archive = stage_root / "backend-asset"
         last_reported = [0]
 
         def report_progress(value):
