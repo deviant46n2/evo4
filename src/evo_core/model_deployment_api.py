@@ -355,6 +355,18 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             },
         }
 
+    @router.get("/api/v1/hardware/model-deployments/proposals/{proposal_id}")
+    def model_deployment_proposal_status(proposal_id: str):
+        with lock:
+            row = connection.execute(
+                """SELECT id,status,runtime_id,profile_id,model_id,error,created_at,expires_at
+                   FROM model_deployment_proposals WHERE id=?""",
+                (proposal_id,),
+            ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Model deployment proposal not found")
+        return dict(row)
+
     @router.post("/api/v1/hardware/model-deployments/{proposal_id}/launch")
     def model_deployment_launch(proposal_id: str, request: ModelDeploymentLaunchRequest):
         if request.approved is not True:
