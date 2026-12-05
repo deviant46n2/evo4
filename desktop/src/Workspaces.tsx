@@ -2178,7 +2178,7 @@ type ModelDeploymentLaunchResult = {status:string;runtime?:{id:string;status:str
 
 type ModelAcquisitionJob = {
   id:string; status:string; manifest_sha256:string; destination:string; progress_bytes:number; total_bytes:number; current_artifact:string|null; cancel_requested:boolean;
-  manifest:{repository:string;revision:string;quantization:string;total_size_bytes:number;artifact_count:number;artifacts:Array<{path:string;size_bytes:number;sha256:string}>};
+  manifest:{repository:string;revision:string;quantization:string;total_size_bytes:number;disk_reserve_bytes?:number;artifact_count:number;artifacts:Array<{path:string;size_bytes:number;sha256:string}>};
   result?:{destination?:string;artifact_count?:number;total_size_bytes?:number}|null;
   error?:string|null;
 };
@@ -2394,6 +2394,7 @@ function ModelAcquisitionPanel() {
       "MODEL",
       "Model: "+job.manifest.repository,"Version: "+job.manifest.revision,
       "Variant: "+job.manifest.quantization,"Download: "+bytesLabel(job.manifest.total_size_bytes),
+      "Disk reserve kept free: "+bytesLabel(job.manifest.disk_reserve_bytes),
       "Model destination: "+job.destination,
       "",
       "BACKEND",
