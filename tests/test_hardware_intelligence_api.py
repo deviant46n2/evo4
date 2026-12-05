@@ -6,9 +6,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 from evo_experiments.intelligence import discover_runtimes, initialize_profiles, save_profile
-from evo_core.managed_runtime_api import _discover_model_api_ids
-
 try:
+    from evo_core.managed_runtime_api import _discover_model_api_ids
     from fastapi import HTTPException
     from evo_core.api import create_app, RuntimeProfileInput, WorkloadAssessment, SchedulerJobInput, SchedulerFinishInput
     AVAILABLE = True
