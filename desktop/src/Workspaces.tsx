@@ -2204,6 +2204,7 @@ function ModelAcquisitionPanel() {
   const backendProbeStarted=useRef("");
   const [fitPreview,setFitPreview]=useState<ModelDeploymentFitPreview|null>(null);
   const [fitBusy,setFitBusy]=useState(false);
+  const [fitRefreshCounter,setFitRefreshCounter]=useState(0);
   const [fitError,setFitError]=useState("");
   const fitStarted=useRef("");
   const [launchBusy,setLaunchBusy]=useState(false);
@@ -2264,7 +2265,7 @@ function ModelAcquisitionPanel() {
     void api<ModelDeploymentFitPreview>("/hardware/model-deployments/fit-preview",json({
       model_acquisition_job_id:job.id,backend_install_job_id:backendJob.id
     })).then(setFitPreview).catch(e=>setFitError(e instanceof Error?e.message:String(e))).finally(()=>setFitBusy(false));
-  },[job?.id,job?.status,backendJob?.id,backendJob?.status,backendProbe?.status]);
+  },[job?.id,job?.status,backendJob?.id,backendJob?.status,backendProbe?.status,fitRefreshCounter]);
 
   useEffect(()=>{
     if(!job||job.status!=="acquiring")return;
@@ -2331,7 +2332,7 @@ function ModelAcquisitionPanel() {
         json({approved:true,fingerprint:fitPreview.fingerprint})
       );
       setLaunchResult(result);
-      if(result.active_in_chat&&result.runtime_id){
+      if(result.active_in_chat&&result.runtime?.id){
         setActiveModel({active:true,runtime_id:result.runtime.id,profile_id:result.profile_id,model_id:result.model_id,base_url:result.base_url,runtime_status:result.runtime.status,readiness_status:result.runtime.readiness_status});
         setNotice("Model is running, passed its health check, and is now active for new Evo chats.");
       } else {
@@ -2464,7 +2465,7 @@ function ModelAcquisitionPanel() {
       {fitError&&<div className="workspace-error" role="alert">{fitError}</div>}
       {fitBusy&&<div className="empty-state">Analyzing GGUF tensor sizes, backend capabilities, and current VRAM/RAM headroom…</div>}
       {fitPreview?.status==="blocked"&&<div className="workspace-error" role="status">{fitPreview.reason||"No safe automatic runtime configuration was found."}</div>}
-      {fitPreview?.status==="candidate_ready"&&<><div className="model-fit-summary"><div><small>ESTIMATED VRAM</small><strong>{mib(fitPreview.estimates!.estimated_vram_mib)}</strong></div><div><small>ESTIMATED RAM</small><strong>{mib(fitPreview.estimates!.estimated_ram_mib)}</strong></div><div><small>CONTEXT</small><strong>{fitPreview.selected!.context_size.toLocaleString()}</strong></div><div><small>GPU LAYERS</small><strong>{fitPreview.selected!.gpu_layers}</strong></div></div><p className="policy-note">Evo found a candidate that fits the current resource budget with desktop reserves. The actual model load and health check still have to succeed.</p><div className="inline-actions"><button type="button" className="primary-button" disabled={launchBusy} onClick={()=>void launchModel()}>{launchBusy?"Starting model…":"Start model and use in chat"}</button><button type="button" className="quiet-button" disabled={fitBusy||launchBusy} onClick={()=>{fitStarted.current="";setFitPreview(null);}}>Refresh fit</button></div><details className="workflow-details"><summary>Advanced deployment details</summary><p>Backend: {fitPreview.backend}</p><p>KV cache: {fitPreview.selected!.kv_cache_placement} · {mib(fitPreview.estimates!.kv_cache_mib)}</p><p>MoE cache: {mib(fitPreview.selected!.moe_cache_mib)}</p><p>Resource headroom: {mib(fitPreview.hardware_budget!.free_vram_mib)} free VRAM · {mib(fitPreview.hardware_budget!.available_ram_mib)} available RAM</p><pre>{fitPreview.advanced?.profile.allowed_arguments.join(" ")}</pre><p>{fitPreview.limitations.join(" ")}</p></details></>}
+      {fitPreview?.status==="candidate_ready"&&<><div className="model-fit-summary"><div><small>ESTIMATED VRAM</small><strong>{mib(fitPreview.estimates!.estimated_vram_mib)}</strong></div><div><small>ESTIMATED RAM</small><strong>{mib(fitPreview.estimates!.estimated_ram_mib)}</strong></div><div><small>CONTEXT</small><strong>{fitPreview.selected!.context_size.toLocaleString()}</strong></div><div><small>GPU LAYERS</small><strong>{fitPreview.selected!.gpu_layers}</strong></div></div><p className="policy-note">Evo found a candidate that fits the current resource budget with desktop reserves. The actual model load and health check still have to succeed.</p>{!launchResult&&<div className="inline-actions"><button type="button" className="primary-button" disabled={launchBusy} onClick={()=>void launchModel()}>{launchBusy?"Starting model…":"Start model and use in chat"}</button><button type="button" className="quiet-button" disabled={fitBusy||launchBusy} onClick={()=>{fitStarted.current="";setFitPreview(null);setFitRefreshCounter(value=>value+1);}}>Refresh fit</button></div>}<details className="workflow-details"><summary>Advanced deployment details</summary><p>Backend: {fitPreview.backend}</p><p>KV cache: {fitPreview.selected!.kv_cache_placement} · {mib(fitPreview.estimates!.kv_cache_mib)}</p><p>MoE cache: {mib(fitPreview.selected!.moe_cache_mib)}</p><p>Resource headroom: {mib(fitPreview.hardware_budget!.free_vram_mib)} free VRAM · {mib(fitPreview.hardware_budget!.available_ram_mib)} available RAM</p><pre>{fitPreview.advanced?.profile.allowed_arguments.join(" ")}</pre><p>{fitPreview.limitations.join(" ")}</p></details></>}
       {launchResult?.status==="running_not_activated"&&<div className="workspace-error" role="alert">{launchResult.reason}</div>}
       {launchResult?.status==="running"&&launchResult.active_in_chat&&<div className="policy-note"><strong>Ready to chat.</strong> New Evo conversations now use {launchResult.model_id}. Your configured provider remains unchanged.</div>}
     </div>}
