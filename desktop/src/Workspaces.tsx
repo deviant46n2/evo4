@@ -2171,7 +2171,7 @@ function ManagedRuntimePanel() {
 
 
 type BackendInstallJob = {id:string;status:string;manifest_sha256:string;manifest:{repository:string;tag:string;asset_name:string;size_bytes:number;publisher_digest:string|null;integrity_mode:string;destination:string;destination_root:string};result?:{executable_path?:string;archive_sha256?:string;integrity_mode?:string;runtime_activated?:boolean}|null;error?:string|null;progress_bytes:number;total_bytes:number;current_stage:string;cancel_requested:boolean;recommendation?:{reason:string;build_channel:string;size_bytes:number|null;asset_name:string;tag:string}};
-type BackendProbeEvidence = {status:string;executable_path:string;executable_sha256:string;version_text:string;capabilities:Record<string,boolean>;dependency_status?:string;limitations:string[]};
+type BackendProbeEvidence = {status:string;executable_path:string;executable_sha256:string;version_text:string;capabilities:Record<string,boolean>;static_evidence?:Record<string,{status:string}>;dependency_status?:string;limitations:string[]};
 type ModelAcquisitionJob = {
   id:string; status:string; manifest_sha256:string; destination:string; progress_bytes:number; total_bytes:number; current_artifact:string|null; cancel_requested:boolean;
   manifest:{repository:string;revision:string;quantization:string;total_size_bytes:number;artifact_count:number;artifacts:Array<{path:string;size_bytes:number;sha256:string}>};
@@ -2375,7 +2375,7 @@ function ModelAcquisitionPanel() {
       <div className="model-deployment-progress-meta"><strong>{bytesLabel(backendJob.progress_bytes)} / {bytesLabel(backendJob.total_bytes)}</strong><small>{backendJob.current_stage} · {backendJob.manifest.integrity_mode}</small></div>
       {backendJob.error&&<div className="workspace-error" role="alert">{backendJob.error}</div>}
       {backendJob.status==="installing"&&<div className="inline-actions"><button type="button" className="quiet-button danger" disabled={busy||backendJob.cancel_requested} onClick={()=>void cancelBackend()}>Cancel backend setup</button></div>}
-      {backendProbe&&<div className="policy-note"><strong>Backend probe: {backendProbe.status}</strong><p>{backendProbe.executable_path}</p><p>{Object.entries(backendProbe.capabilities).filter(([,ok])=>ok).map(([name])=>name.replaceAll("_"," ")).join(" · ")||"No recognized flags observed"}</p><small>Flag detection is evidence only; it does not prove Qwen4 load, CUDA execution, or inference.</small></div>}
+      {backendProbe&&<div className="policy-note"><strong>Backend setup: {backendProbe.status==="verified"?"verified":"incomplete"}</strong><p>{backendProbe.executable_path}</p>{selectedRepository.toLowerCase().includes("qwen4")&&<p>Compiled Qwen4 evidence: {backendProbe.static_evidence?.qwen4_architecture?.status==="static_evidence_found"?"architecture reference found":"not confirmed"} · PLE: {backendProbe.static_evidence?.ple_support?.status==="static_evidence_found"?"reference found":"not confirmed"} · MoE: {backendProbe.static_evidence?.moe_graph_support?.status==="static_evidence_found"?"reference found":"not confirmed"}</p>}<small>These checks identify compiled references and available flags; they do not prove that this model loads, uses CUDA, or produces a valid response.</small></div>}
       {backendProbeError&&<div className="workspace-error" role="alert">Backend verification could not complete: {backendProbeError}</div>}
     </div>}
     {job&&<div className="model-deployment-progress">
