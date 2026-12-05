@@ -16,7 +16,6 @@ import sqlite3
 import stat
 import tarfile
 import threading
-import tempfile
 import urllib.parse
 import urllib.request
 import zipfile
