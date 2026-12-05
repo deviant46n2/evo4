@@ -16,6 +16,7 @@ from evo_experiments.gguf import inspect_gguf_set
 from evo_experiments.intelligence import compute_placement_estimates, save_profile
 from evo_experiments.model_runtime_fitting import build_auto_runtime_profile
 from evo_experiments.monitor import sample_nvidia_smi
+from evo_experiments.resource_measurements import attribute_gpu_processes_to_group
 from .provider import OpenAICompatibleProvider
 
 
@@ -84,6 +85,15 @@ def _reserve_loopback_port():
         return int(listener.getsockname()[1])
 
 
+def _stop_unverified_runtime(runtime_service, runtime_id):
+    """Release resources when a launched server cannot pass model/inference checks."""
+    try:
+        runtime_service.stop(runtime_id)
+        return True
+    except Exception:
+        return False
+
+
 def _load_completed_jobs(acquisition_connection, acquisition_lock, connection, lock, model_job_id, backend_job_id):
     try:
         with acquisition_lock:
@@ -115,6 +125,9 @@ def _load_completed_jobs(acquisition_connection, acquisition_lock, connection, l
     backend_manifest = json.loads(backend_row["manifest_json"])
     backend_result = json.loads(backend_row["result_json"])
     backend_evidence = json.loads(probe_row["evidence_json"])
+    if (model_manifest.get("manifest_sha256") != model_row["manifest_sha256"]
+            or model_result.get("manifest_sha256") != model_row["manifest_sha256"]):
+        raise ValueError("The acquired model manifest identity does not match its durable job record")
     if model_result.get("status") != "acquired_and_verified":
         raise ValueError("The model acquisition record is not fully verified")
     if backend_evidence.get("status") != "verified" or backend_evidence.get("installation_id") != backend_job_id:
@@ -143,6 +156,63 @@ def _load_completed_jobs(acquisition_connection, acquisition_lock, connection, l
     }
 
 
+def _reconcile_interrupted_deployments(connection, lock, runtime_service):
+    """Stop incomplete deployment runtimes; never infer activation from process liveness."""
+    list_runtimes = getattr(runtime_service, "list", None)
+    stop_runtime = getattr(runtime_service, "stop", None)
+    recovery_scan_ok = callable(list_runtimes)
+    try:
+        recovered_runtimes = list_runtimes() if recovery_scan_ok else []
+    except Exception:
+        recovered_runtimes = []
+        recovery_scan_ok = False
+    with lock:
+        interrupted = connection.execute(
+            """SELECT id,status FROM model_deployment_proposals
+               WHERE status IN ('launching','recovery_required')"""
+        ).fetchall()
+    unresolved = []
+    for interrupted_row in interrupted:
+        interrupted_id = interrupted_row["id"]
+        matching = next(
+            (item for item in recovered_runtimes
+             if item.get("approval_proposal_id") == interrupted_id),
+            None,
+        )
+        runtime_id = matching.get("id") if matching else None
+        stopped = recovery_scan_ok and (
+            matching is None or matching.get("status") in ("stopped", "failed")
+        )
+        if matching is not None and not stopped:
+            try:
+                if not callable(stop_runtime):
+                    raise RuntimeError("managed runtime stop operation is unavailable")
+                stop_result = stop_runtime(runtime_id)
+                stopped = isinstance(stop_result, dict) and stop_result.get("status") in ("stopped", "failed")
+            except Exception:
+                stopped = False
+        stamp = datetime.now(timezone.utc).isoformat()
+        state = "failed" if stopped else "recovery_required"
+        reason = (
+            "Deployment was interrupted before its activation evidence was committed. "
+            + ("The incomplete runtime was stopped; prepare a fresh deployment."
+               if matching is not None else
+               "No matching managed runtime remains; prepare a fresh deployment.")
+        )
+        if not stopped:
+            reason = "Deployment was interrupted and Evo could not verify that its managed runtime stopped. Open Advanced runtime tools and resolve the runtime before retrying."
+            unresolved.append(interrupted_id)
+        with lock:
+            connection.execute(
+                """UPDATE model_deployment_proposals
+                   SET status=?,runtime_id=?,error=?
+                   WHERE id=? AND status IN ('launching','recovery_required')""",
+                (state, runtime_id, reason, interrupted_id),
+            )
+            connection.commit()
+    return unresolved
+
+
 def build_model_deployment_router(acquisition_connection, acquisition_lock, connection, lock, runtime_service):
     router = APIRouter()
     with lock:
@@ -157,6 +227,7 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 runtime_id TEXT,
                 profile_id TEXT,
                 model_id TEXT,
+                smoke_test_json TEXT,
                 error TEXT NOT NULL DEFAULT ''
             )"""
         )
@@ -167,13 +238,32 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 profile_id TEXT NOT NULL,
                 model_id TEXT NOT NULL,
                 base_url TEXT NOT NULL,
-                activated_at TEXT NOT NULL
+                activated_at TEXT NOT NULL,
+                smoke_test_json TEXT NOT NULL DEFAULT '{}',
+                approval_proposal_id TEXT NOT NULL DEFAULT ''
             )"""
         )
+        active_columns = {row[1] for row in connection.execute("PRAGMA table_info(active_model_runtime)")}
+        if "smoke_test_json" not in active_columns:
+            connection.execute("ALTER TABLE active_model_runtime ADD COLUMN smoke_test_json TEXT NOT NULL DEFAULT '{}'")
+        if "approval_proposal_id" not in active_columns:
+            connection.execute("ALTER TABLE active_model_runtime ADD COLUMN approval_proposal_id TEXT NOT NULL DEFAULT ''")
+        proposal_columns = {row[1] for row in connection.execute("PRAGMA table_info(model_deployment_proposals)")}
+        if "smoke_test_json" not in proposal_columns:
+            connection.execute("ALTER TABLE model_deployment_proposals ADD COLUMN smoke_test_json TEXT")
         connection.commit()
+
+    # Reconcile durable claims before accepting any new deployment request.
+    _reconcile_interrupted_deployments(connection, lock, runtime_service)
 
     @router.post("/api/v1/hardware/model-deployments/fit-preview")
     def model_deployment_fit_preview(request: ModelDeploymentFitRequest):
+        unresolved = _reconcile_interrupted_deployments(connection, lock, runtime_service)
+        if unresolved:
+            raise HTTPException(
+                status_code=409,
+                detail="A previous managed model runtime still requires recovery. Stop it in Advanced runtime tools before preparing another deployment.",
+            )
         try:
             jobs = _load_completed_jobs(
                 acquisition_connection, acquisition_lock, connection, lock,
@@ -285,8 +375,20 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             raise HTTPException(status_code=409, detail="The fit preview expired; prepare the deployment again")
         if request.fingerprint != row["fingerprint"]:
             raise HTTPException(status_code=409, detail="The deployment preview changed; review a fresh preview")
-        payload = json.loads(row["payload_json"])
+        claim_time = datetime.now(timezone.utc)
+        with lock:
+            claimed = connection.execute(
+                """UPDATE model_deployment_proposals SET status='launching',error=''
+                   WHERE id=? AND status='previewed' AND fingerprint=? AND expires_at>?""",
+                (proposal_id, request.fingerprint, claim_time.isoformat()),
+            )
+            connection.commit()
+            if claimed.rowcount != 1:
+                raise HTTPException(status_code=409, detail="This deployment is already being launched, expired, or is no longer available")
         try:
+            payload = json.loads(row["payload_json"])
+            if not isinstance(payload, dict) or not isinstance(payload.get("profile"), dict):
+                raise ValueError("The deployment proposal payload is malformed")
             jobs = _load_completed_jobs(
                 acquisition_connection, acquisition_lock, connection, lock,
                 payload["model_job_id"], payload["backend_job_id"],
@@ -315,9 +417,27 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 if fresh_fit.get("status") != "candidate_ready" or expected != payload["profile"]:
                     raise ValueError("Hardware or compatibility evidence changed; prepare a fresh fit preview")
         except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+            with lock:
+                connection.execute(
+                    "UPDATE model_deployment_proposals SET status='failed',error=? WHERE id=? AND status='launching'",
+                    (str(exc)[:500], proposal_id),
+                )
+                connection.commit()
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
         profile = dict(payload["profile"])
+        try:
+            gpu_layers_count = int(profile.get("gpu_layers") or 0)
+            if not 0 <= gpu_layers_count <= int(profile["layers"]):
+                raise ValueError("generated GPU layer count is outside the model layer range")
+        except (KeyError, TypeError, ValueError) as exc:
+            with lock:
+                connection.execute(
+                    "UPDATE model_deployment_proposals SET status='failed',error=? WHERE id=? AND status='launching'",
+                    (("invalid generated GPU placement: " + str(exc))[:500], proposal_id),
+                )
+                connection.commit()
+            raise HTTPException(status_code=422, detail="Evo generated an invalid GPU placement: " + str(exc)) from exc
         profile_id = uuid.uuid4().hex
         profile["id"] = profile_id
         profile["name"] = (str(profile.get("name") or "Evo automatic model")[:86] + " · " + profile_id[:6])
@@ -327,13 +447,27 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 connection.commit()
             except (ValueError, sqlite3.IntegrityError) as exc:
                 connection.rollback()
+                connection.execute(
+                    "UPDATE model_deployment_proposals SET status='failed',error=? WHERE id=? AND status='launching'",
+                    (("profile save failed: " + str(exc))[:500], proposal_id),
+                )
+                connection.commit()
                 raise HTTPException(status_code=422, detail="Evo could not save the generated runtime profile: " + str(exc)) from exc
-        estimates = compute_placement_estimates(profile)
-        resource_estimates = {
-            "estimated_vram_mib": estimates["estimated_vram_mib"],
-            "estimated_ram_mib": estimates["estimated_ram_mib"],
-            "estimated_cpu_cores": profile.get("estimated_cpu_cores"),
-        }
+        try:
+            estimates = compute_placement_estimates(profile)
+            resource_estimates = {
+                "estimated_vram_mib": estimates["estimated_vram_mib"],
+                "estimated_ram_mib": estimates["estimated_ram_mib"],
+                "estimated_cpu_cores": profile.get("estimated_cpu_cores"),
+            }
+        except (KeyError, TypeError, ValueError) as exc:
+            with lock:
+                connection.execute(
+                    "UPDATE model_deployment_proposals SET status='failed',error=? WHERE id=? AND status='launching'",
+                    (("resource estimate failed: " + str(exc))[:500], proposal_id),
+                )
+                connection.commit()
+            raise HTTPException(status_code=422, detail="Evo could not calculate launch resource estimates: " + str(exc)) from exc
         now = datetime.now(timezone.utc)
         try:
             runtime = runtime_service.create(
@@ -370,40 +504,148 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
         except Exception:
             model_ids = []
         if not model_ids:
+            stopped = _stop_unverified_runtime(runtime_service, runtime["id"])
+            reason = "The server passed /health, but Evo could not verify a model identity from /v1/models."
             with lock:
                 connection.execute(
                     """UPDATE model_deployment_proposals SET status='running_not_activated',
                        runtime_id=?,profile_id=?,error=? WHERE id=?""",
-                    (runtime["id"], profile_id, "Runtime passed /health but its OpenAI-compatible model list could not be verified", proposal_id),
+                    (runtime["id"], profile_id,
+                     reason + (" The unverified runtime was stopped." if stopped else " Evo could not confirm that the runtime stopped."),
+                     proposal_id),
                 )
                 connection.commit()
             return {
                 "status": "running_not_activated", "runtime": runtime,
                 "profile_id": profile_id, "active_in_chat": False,
-                "reason": "The server is healthy, but Evo could not verify a model identity from /v1/models.",
+                "runtime_stopped": stopped, "reason": reason,
             }
         model_id = model_ids[0]
+        smoke_provider = OpenAICompatibleProvider(base_url, "no-key", model_id, timeout=45)
+        try:
+            smoke_result = smoke_provider.chat(
+                [{"role": "user", "content": "Reply with exactly EVO_READY."}],
+                max_tokens=16, temperature=0.0, timeout_seconds=45,
+            )
+            smoke_content = str(smoke_result.get("content") or "").strip()
+            smoke_finish = smoke_result.get("finish_reason")
+            if not smoke_content or smoke_finish not in ("stop", "length"):
+                raise ValueError("The model returned no completed text response")
+            smoke_evidence = {
+                "status": "passed",
+                "completed_at": datetime.now(timezone.utc).isoformat(),
+                "response_sha256": hashlib.sha256(smoke_content.encode("utf-8")).hexdigest(),
+                "elapsed_seconds": smoke_result.get("elapsed_seconds"),
+                "ttft_seconds": smoke_result.get("ttft_seconds"),
+                "prompt_tokens": smoke_result.get("prompt_tokens"),
+                "completion_tokens": smoke_result.get("completion_tokens"),
+                "finish_reason": smoke_finish,
+                "response_content_recorded": False,
+            }
+        except Exception as exc:
+            reason = "The bounded inference smoke test failed: " + str(exc)[:300]
+            stopped = _stop_unverified_runtime(runtime_service, runtime["id"])
+            with lock:
+                connection.execute(
+                    """UPDATE model_deployment_proposals SET status='running_not_activated',
+                       runtime_id=?,profile_id=?,model_id=?,error=? WHERE id=?""",
+                    (runtime["id"], profile_id, model_id,
+                     reason + (" The unverified runtime was stopped." if stopped else " Evo could not confirm that the runtime stopped."),
+                     proposal_id),
+                )
+                connection.commit()
+            return {
+                "status": "running_not_activated", "runtime": runtime,
+                "profile_id": profile_id, "model_id": model_id,
+                "active_in_chat": False, "runtime_stopped": stopped, "reason": reason,
+            }
+        gpu_layers = gpu_layers_count
+        if gpu_layers > 0:
+            try:
+                gpu_sample = sample_nvidia_smi()
+            except Exception:
+                gpu_sample = {}
+            try:
+                gpu_attribution = attribute_gpu_processes_to_group(
+                    gpu_sample.get("gpu_processes", []),
+                    runtime.get("process_group_id"),
+                    probe_available=gpu_sample.get("gpu_processes_available") is True,
+                )
+            except Exception as exc:
+                gpu_attribution = {"status": "gpu_process_attribution_failed", "error": str(exc)[:200],
+                                   "process_count": None, "memory_used_mib": None}
+            if (gpu_attribution.get("status") != "attributed"
+                    or not isinstance(gpu_attribution.get("memory_used_mib"), (int, float))
+                    or gpu_attribution["memory_used_mib"] <= 0):
+                reason = (
+                    "The runtime produced text, but Evo could not verify GPU memory use "
+                    "belonging to this managed process group. It will not claim GPU offload."
+                )
+                stopped = _stop_unverified_runtime(runtime_service, runtime["id"])
+                with lock:
+                    connection.execute(
+                        """UPDATE model_deployment_proposals SET status='running_not_activated',
+                           runtime_id=?,profile_id=?,model_id=?,error=? WHERE id=?""",
+                        (runtime["id"], profile_id, model_id,
+                         reason + (" The unverified runtime was stopped." if stopped else " Evo could not confirm that the runtime stopped."),
+                         proposal_id),
+                    )
+                    connection.commit()
+                return {
+                    "status": "running_not_activated", "runtime": runtime,
+                    "profile_id": profile_id, "model_id": model_id,
+                    "active_in_chat": False, "runtime_stopped": stopped,
+                    "reason": reason, "gpu_execution": gpu_attribution,
+                }
+            smoke_evidence["gpu_execution"] = {
+                "status": "managed_process_vram_attributed",
+                "process_count": gpu_attribution["process_count"],
+                "memory_used_mib": gpu_attribution["memory_used_mib"],
+                "expected_weight_vram_mib": profile.get("resident_vram_mib"),
+                "note": "VRAM use is attributed to the managed process group; this is not a sustained GPU-utilization benchmark.",
+            }
+        else:
+            smoke_evidence["gpu_execution"] = {"status": "not_requested", "process_count": 0}
         activated_at = datetime.now(timezone.utc).isoformat()
-        with lock:
-            connection.execute(
-                """INSERT INTO active_model_runtime
-                   (singleton_id,runtime_id,profile_id,model_id,base_url,activated_at)
-                   VALUES(1,?,?,?,?,?)
-                   ON CONFLICT(singleton_id) DO UPDATE SET
-                     runtime_id=excluded.runtime_id,profile_id=excluded.profile_id,
-                     model_id=excluded.model_id,base_url=excluded.base_url,
-                     activated_at=excluded.activated_at""",
-                (runtime["id"], profile_id, model_id, base_url, activated_at),
-            )
-            connection.execute(
-                """UPDATE model_deployment_proposals SET status='running',
-                   runtime_id=?,profile_id=?,model_id=?,error='' WHERE id=?""",
-                (runtime["id"], profile_id, model_id, proposal_id),
-            )
-            connection.commit()
+        try:
+            with lock:
+                connection.execute(
+                    """INSERT INTO active_model_runtime
+                       (singleton_id,runtime_id,profile_id,model_id,base_url,activated_at,smoke_test_json,approval_proposal_id)
+                       VALUES(1,?,?,?,?,?,?,?)
+                       ON CONFLICT(singleton_id) DO UPDATE SET
+                         runtime_id=excluded.runtime_id,profile_id=excluded.profile_id,
+                         model_id=excluded.model_id,base_url=excluded.base_url,
+                         activated_at=excluded.activated_at,smoke_test_json=excluded.smoke_test_json,
+                         approval_proposal_id=excluded.approval_proposal_id""",
+                    (runtime["id"], profile_id, model_id, base_url, activated_at,
+                     json.dumps(smoke_evidence, sort_keys=True), proposal_id),
+                )
+                connection.execute(
+                    """UPDATE model_deployment_proposals SET status='running',
+                       runtime_id=?,profile_id=?,model_id=?,smoke_test_json=?,error='' WHERE id=?""",
+                    (runtime["id"], profile_id, model_id,
+                     json.dumps(smoke_evidence, sort_keys=True), proposal_id),
+                )
+                connection.commit()
+        except Exception as exc:
+            with lock:
+                connection.rollback()
+                connection.execute(
+                    "UPDATE model_deployment_proposals SET status='failed',error=? WHERE id=?",
+                    (("active model persistence failed: " + str(exc))[:500], proposal_id),
+                )
+                connection.commit()
+            stopped = _stop_unverified_runtime(runtime_service, runtime["id"])
+            raise HTTPException(
+                status_code=409,
+                detail="The model passed inference checks but Evo could not safely persist its active state. "
+                       + ("The new runtime was stopped." if stopped else "Evo could not confirm that the new runtime stopped."),
+            ) from exc
         return {
             "status": "running", "runtime": runtime, "profile_id": profile_id,
             "model_id": model_id, "base_url": base_url, "active_in_chat": True,
+            "proposal_id": proposal_id, "smoke_test": smoke_evidence,
         }
 
     @router.get("/api/v1/hardware/model-deployments/active")
@@ -421,9 +663,11 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
         return {
             "active": True, "runtime_id": active["runtime_id"],
             "profile_id": active["profile_id"], "model_id": active["model_id"],
+            "proposal_id": active["approval_proposal_id"],
             "base_url": active["base_url"], "activated_at": active["activated_at"],
             "runtime_status": runtime["status"] if runtime else "unknown",
             "readiness_status": runtime["readiness_status"] if runtime else "unknown",
+            "smoke_test": json.loads(active["smoke_test_json"] or "{}"),
             "error": runtime["error"] if runtime else "Runtime record is unavailable",
         }
 

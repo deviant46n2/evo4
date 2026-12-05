@@ -7,11 +7,35 @@ from pathlib import Path
 from evo_experiments.model_discovery import (
     assess_artifact, assess_artifact_set, build_backend_release_catalog, build_discovery_report,
     fetch_backend_release_catalog, fetch_repository_metadata, inspect_backend_executables,
-    inspect_destination, _parse_readelf_metadata, _scan_static_tokens,
+    inspect_destination, search_gguf_repositories, _parse_readelf_metadata, _scan_static_tokens,
 )
 
 
 class ModelDiscoveryTests(unittest.TestCase):
+    def test_search_returns_bounded_public_gguf_model_cards(self):
+        calls = []
+        payload = [
+            {"id": "community/model-gguf", "downloads": 1200, "likes": 8,
+             "lastModified": "2026-12-01T00:00:00Z", "tags": ["gguf", "text-generation"]},
+            {"id": "../escape", "downloads": 9},
+            {"id": "private/model", "private": True, "tags": ["gguf"]},
+        ]
+        result = search_gguf_repositories(
+            "qwen", limit=12, request_json=lambda url: calls.append(url) or payload,
+        )
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["models"][0]["repository"], "community/model-gguf")
+        self.assertEqual(result["models"][0]["downloads"], 1200)
+        self.assertIn("filter=gguf", calls[0])
+        self.assertIn("search=qwen", calls[0])
+        self.assertFalse(result["artifacts_downloaded"])
+
+    def test_search_rejects_unbounded_or_invalid_inputs(self):
+        with self.assertRaisesRegex(ValueError, "query"):
+            search_gguf_repositories("x" * 161, request_json=lambda url: [])
+        with self.assertRaisesRegex(ValueError, "limit"):
+            search_gguf_repositories("qwen", limit=51, request_json=lambda url: [])
+
     def test_repository_metadata_extracts_exact_revision_sizes_and_lfs_identity(self):
         payload = {
             "sha": "abc123", "cardData": {"license": "apache-2.0"},
