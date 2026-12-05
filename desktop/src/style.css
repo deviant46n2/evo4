@@ -736,3 +736,9 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .model-runtime-stack>.workspace-panel{max-width:none}
 .model-management-page>.workspace-panel{max-width:1240px}
 @media(max-width:760px){.model-workflow-nav{grid-template-columns:1fr}.model-workflow-step{padding:11px}.model-workflow-intro{align-items:flex-start;flex-direction:column}.model-workflow-actions{width:100%;justify-content:space-between}}
+
+.runtime-workflow-nav{display:flex;gap:6px;flex-wrap:wrap;margin:0 auto 9px;max-width:1240px}
+.runtime-workflow-nav button{border:1px solid #344252;background:#18222d;color:#9eafc2;border-radius:6px;padding:8px 11px;font-size:10px}
+.runtime-workflow-nav button:hover{border-color:#526b85;color:#dce8f5}
+.runtime-workflow-nav button.active{border-color:#587da6;background:#263b52;color:#f0f6fc}
+.runtime-workflow-description{max-width:1240px;margin:0 auto 12px;color:#8092a7;font-size:10px;line-height:1.5}
