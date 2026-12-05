@@ -76,6 +76,10 @@ class ModelAcquisitionApiTests(unittest.TestCase):
             "/api/v1/hardware/backend-installations/{job_id}/capability-probes",
             paths,
         )
+        self.assertIn(
+            "/api/v1/hardware/backend-candidate-probes",
+            paths,
+        )
 
     def test_model_catalog_endpoint_returns_hugging_face_search_results(self):
         route = self._route("/api/v1/hardware/model-catalog", "GET")
