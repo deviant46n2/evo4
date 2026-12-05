@@ -2173,8 +2173,8 @@ function ManagedRuntimePanel() {
 type BackendInstallJob = {id:string;status:string;manifest_sha256:string;manifest:{repository:string;tag:string;asset_name:string;size_bytes:number;publisher_digest:string|null;integrity_mode:string;destination:string;destination_root:string};result?:{executable_path?:string;archive_sha256?:string;integrity_mode?:string;runtime_activated?:boolean}|null;error?:string|null;progress_bytes:number;total_bytes:number;current_stage:string;cancel_requested:boolean;recommendation?:{reason:string;build_channel:string;size_bytes:number|null;asset_name:string;tag:string}};
 type BackendProbeEvidence = {status:string;executable_path:string;executable_sha256:string;version_text:string;capabilities:Record<string,boolean>;static_evidence?:Record<string,{status:string}>;dependency_status?:string;limitations:string[]};
 type ModelDeploymentFitPreview = {status:string;proposal_id?:string;fingerprint?:string;expires_at?:string;model?:string;backend?:string;reason?:string;selected?:{gpu_layers:number;context_size:number;kv_cache_placement:string;moe_cache_mib:number};estimates?:{estimated_vram_mib:number;estimated_ram_mib:number;kv_cache_mib:number};hardware_budget?:{free_vram_mib:number;available_ram_mib:number;vram_reserve_mib:number;ram_reserve_mib:number};limitations:string[];advanced?:{profile:Record<string,any>;model_artifacts:Array<{path:string;sha256:string;size_bytes:number}>;backend_executable_path:string;backend_executable_sha256:string}};
-type ActiveModelRuntime = {active:boolean;runtime_id?:string;profile_id?:string;model_id?:string;base_url?:string;runtime_status?:string;readiness_status?:string;smoke_test?:{status?:string;completed_at?:string;elapsed_seconds?:number|null;ttft_seconds?:number|null;prompt_tokens?:number|null;completion_tokens?:number|null;finish_reason?:string;gpu_execution?:{status?:string;memory_used_mib?:number;expected_weight_vram_mib?:number}};error?:string};
-type ModelDeploymentLaunchResult = {status:string;runtime?:{id:string;status:string;readiness_status:string};profile_id?:string;model_id?:string;base_url?:string;active_in_chat:boolean;smoke_test?:ActiveModelRuntime["smoke_test"];reason?:string};
+type ActiveModelRuntime = {active:boolean;runtime_id?:string;profile_id?:string;model_id?:string;proposal_id?:string;base_url?:string;runtime_status?:string;readiness_status?:string;smoke_test?:{status?:string;completed_at?:string;elapsed_seconds?:number|null;ttft_seconds?:number|null;prompt_tokens?:number|null;completion_tokens?:number|null;finish_reason?:string;gpu_execution?:{status?:string;memory_used_mib?:number;expected_weight_vram_mib?:number}};error?:string};
+type ModelDeploymentLaunchResult = {status:string;proposal_id?:string;runtime?:{id:string;status:string;readiness_status:string};profile_id?:string;model_id?:string;base_url?:string;active_in_chat:boolean;smoke_test?:ActiveModelRuntime["smoke_test"];reason?:string};
 
 type ModelAcquisitionJob = {
   id:string; status:string; manifest_sha256:string; destination:string; progress_bytes:number; total_bytes:number; current_artifact:string|null; cancel_requested:boolean;
@@ -2248,7 +2248,7 @@ function ModelAcquisitionPanel() {
   useEffect(()=>{
     const raw=window.localStorage.getItem(pendingDeploymentStorageKey);
     if(!raw)return;
-    let pending:{schema:number;modelJobId:string;backendJobId:string;destination?:string;repository?:string;quantization?:string};
+    let pending:{schema:number;modelJobId:string;backendJobId:string;destination?:string;repository?:string;quantization?:string;proposalId?:string};
     try {pending=JSON.parse(raw);} catch {window.localStorage.removeItem(pendingDeploymentStorageKey);return;}
     if(pending.schema!==1||typeof pending.modelJobId!=="string"||typeof pending.backendJobId!=="string"){
       window.localStorage.removeItem(pendingDeploymentStorageKey);return;
@@ -2358,6 +2358,7 @@ function ModelAcquisitionPanel() {
       }
       if(!["acquiring","completed"].includes(modelState.status)){
         deploymentApproved.current=false;
+        window.localStorage.removeItem(pendingDeploymentStorageKey);
         throw new Error("Model acquisition is "+modelState.status+". Review the reported error and prepare a new deployment if needed.");
       }
       let backendState=await api<BackendInstallJob>(
@@ -2373,6 +2374,7 @@ function ModelAcquisitionPanel() {
       }
       if(!["installing","completed"].includes(backendState.status)){
         deploymentApproved.current=false;
+        window.localStorage.removeItem(pendingDeploymentStorageKey);
         throw new Error("Backend setup is "+backendState.status+". Review the reported error and prepare a new deployment if needed.");
       }
       setError("");setNotice("Deployment resumed. Evo is completing the already-approved download and backend setup.");
@@ -2476,6 +2478,8 @@ function ModelAcquisitionPanel() {
         setActiveModel({active:true,runtime_id:result.runtime.id,profile_id:result.profile_id,model_id:result.model_id,base_url:result.base_url,runtime_status:result.runtime.status,readiness_status:result.runtime.readiness_status,smoke_test:result.smoke_test});
         setNotice("Model is running, passed its inference check, and is now active for Evo chat.");
       } else {
+        window.localStorage.removeItem(pendingDeploymentStorageKey);
+        deploymentApproved.current=false;
         setNotice(result.reason||"The runtime started, but Evo could not activate it for chat.");
       }
     } catch(e) {setFitError(e instanceof Error?e.message:String(e));}
