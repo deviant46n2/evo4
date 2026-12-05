@@ -30,20 +30,22 @@ from evo_experiments.scheduler import (
 MAX_PENDING_PROPOSALS = 100
 
 
-def _serialize_runtime_benchmark(endpoint, *, lock):
-    """Reject overlapping benchmarks on this Evo host to preserve measurements."""
-    @wraps(endpoint)
-    def guarded(runtime_id, payload):
-        if not lock.acquire(blocking=False):
-            raise HTTPException(
-                status_code=409,
-                detail="Another managed-runtime benchmark is already running on this Evo host",
-            )
-        try:
-            return endpoint(runtime_id, payload)
-        finally:
-            lock.release()
-    return guarded
+def _serialize_runtime_benchmark(*, lock):
+    """Build a decorator that rejects overlapping host-wide benchmarks."""
+    def decorate(endpoint):
+        @wraps(endpoint)
+        def guarded(runtime_id, payload):
+            if not lock.acquire(blocking=False):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Another managed-runtime benchmark is already running on this Evo host",
+                )
+            try:
+                return endpoint(runtime_id, payload)
+            finally:
+                lock.release()
+        return guarded
+    return decorate
 
 def _profile_fingerprint(profile):
     encoded = json.dumps(
