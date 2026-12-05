@@ -16,12 +16,52 @@ from evo_core.backend_install_api import (
     _extract_archive, _safe_component, _install_backend_job,
     initialize_backend_install_store, build_backend_install_router,
     BackendInstallApprovalInput, _write_promotion_marker,
-    _BACKEND_CANCEL_EVENTS, _BACKEND_CANCEL_LOCK,
+    _BACKEND_CANCEL_EVENTS, _BACKEND_CANCEL_LOCK, _validate_trusted_url,
 
 )
 
 
 ELF_X86_64 = b"\x7fELF" + bytes([2, 1]) + bytes(12) + (62).to_bytes(2, "little")
+
+
+class BackendInstallUrlPolicyTests(unittest.TestCase):
+    def test_accepts_only_exact_approved_https_release_origin_and_path(self):
+        parsed = _validate_trusted_url(
+            "https://github.com/ggml-org/llama.cpp/releases/download/v1/llama.tar.gz",
+            {"github.com"},
+            path_prefix="/ggml-org/llama.cpp/releases/download/",
+        )
+        self.assertEqual(parsed.hostname, "github.com")
+        self.assertEqual(
+            _validate_trusted_url(
+                "https://release-assets.githubusercontent.com/assets/123",
+                {"github.com", "release-assets.githubusercontent.com"},
+            ).hostname,
+            "release-assets.githubusercontent.com",
+        )
+
+    def test_rejects_credentials_ports_queries_fragments_and_path_traversal(self):
+        invalid = (
+            "https://user@github.com/repo/releases/download/v1/a.tar.gz",
+            "https://github.com:443/repo/releases/download/v1/a.tar.gz",
+            "https://github.com/repo/releases/download/v1/a.tar.gz?token=x",
+            "https://github.com/repo/releases/download/v1/a.tar.gz#fragment",
+            "https://github.com/repo/releases/download/v1/%2e%2e/evil.tar.gz",
+            "https://github.com/repo/releases/download/v1/a%5cb.tar.gz",
+            "http://github.com/repo/releases/download/v1/a.tar.gz",
+            "https://github.com.evil.invalid/repo/releases/download/v1/a.tar.gz",
+        )
+        for url in invalid:
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                _validate_trusted_url(url, {"github.com"})
+
+    def test_release_path_prefix_is_enforced(self):
+        with self.assertRaises(ValueError):
+            _validate_trusted_url(
+                "https://github.com/attacker/repo/releases/download/v1/a.tar.gz",
+                {"github.com"},
+                path_prefix="/ggml-org/llama.cpp/releases/download/",
+            )
 
 
 class BackendInstallArchiveTests(unittest.TestCase):
