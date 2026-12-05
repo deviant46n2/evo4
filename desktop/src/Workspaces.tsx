@@ -2144,7 +2144,7 @@ function ModelAcquisitionPanel() {
       <div className="process-table"><div className="process-row process-header"><span>Artifact</span><span>Size</span><span>SHA-256</span></div>
         {job.manifest.artifacts.map(a=><div className="process-row" key={a.path}><strong>{a.path}</strong><span>{bytesLabel(a.size_bytes)}</span><code>{a.sha256.slice(0,16)}…</code></div>)}
       </div>
-      {job.status==="previewed"&&<div className="inline-actions"><button className="primary-button" disabled={busy} onClick={()=>void approve()}>Approve download and verify</button></div>}
+      {job.status==="previewed"&&<div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void approve()}>Approve download and verify</button></div>}
       {job.status!=="previewed"&&<p>Workflow status: {job.status}. No runtime activation was performed.</p>}
     </div>}
     <p className="policy-note">Backend releases shown here are discovery candidates, not installable compatibility decisions. Release assets without a verified digest are not treated as trusted binaries. The acquisition endpoint is synchronous; transfer progress and cancellation are still outstanding.</p>
