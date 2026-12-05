@@ -1261,7 +1261,7 @@ def create_app(config_path="config.toml", provider_name=None):
         }
 
     @app.get("/api/v1/hardware/profiles/{profile_id}/experiment-candidates")
-    def hardware_profile_experiment_candidates(profile_id: str, max_candidates: int = 8):
+    def hardware_profile_experiment_candidates(profile_id: str, max_candidates: int = 12):
         with lab_db.lock:
             row = lab_db.connection.execute(
                 "SELECT * FROM runtime_profiles WHERE id=?", (profile_id,)
@@ -1287,7 +1287,7 @@ def create_app(config_path="config.toml", provider_name=None):
         except Exception:
             sample = {}
         try:
-            bounded = min(max(int(max_candidates), 1), 8)
+            bounded = min(max(int(max_candidates), 1), 12)
             return build_configuration_candidates(
                 profile, sample,
                 trained_context_length=trained_context_length,
