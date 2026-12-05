@@ -64,7 +64,7 @@ class ModelAcquisitionApiTests(unittest.TestCase):
 
     def test_deployment_environment_fingerprint_records_driver_and_host_evidence(self):
         sample = {"gpu_name": "RTX Test", "sampled_at": "2026-12-04T00:00:00Z"}
-        completed = type("Completed", (), {"returncode": 0, "stdout": "620.70.06\\n"})()
+        completed = type("Completed", (), {"returncode": 0, "stdout": "620.70.06\n"})()
         with patch("evo_core.managed_runtime_api.sample_nvidia_smi", return_value=sample), patch(
             "evo_core.managed_runtime_api.shutil.which", return_value="/usr/bin/nvidia-smi"
         ), patch("evo_core.managed_runtime_api.subprocess.run", return_value=completed) as run:
