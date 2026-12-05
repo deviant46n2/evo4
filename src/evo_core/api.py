@@ -1276,10 +1276,11 @@ def create_app(config_path="config.toml", provider_name=None):
             except OSError:
                 profile["model_file_bytes"] = None
         trained_context_length = None
+        model_metadata = None
         if profile.get("model_file"):
             try:
-                inspection = inspect_gguf(profile["model_file"])
-                trained_context_length = inspection.get("trained_context_length")
+                model_metadata = inspect_gguf(profile["model_file"])
+                trained_context_length = model_metadata.get("trained_context_length")
             except (OSError, ValueError):
                 pass
         try:
@@ -1291,6 +1292,7 @@ def create_app(config_path="config.toml", provider_name=None):
             return build_configuration_candidates(
                 profile, sample,
                 trained_context_length=trained_context_length,
+                model_metadata=model_metadata,
                 max_candidates=bounded,
             )
         except (TypeError, ValueError) as exc:
