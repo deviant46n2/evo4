@@ -11,36 +11,35 @@ except ImportError:
 
 @unittest.skipUnless(AVAILABLE, "FastAPI desktop dependencies are not installed")
 class ManagedRuntimeBenchmarkSerializationTests(unittest.TestCase):
-    def test_overlapping_benchmarks_for_one_runtime_are_rejected(self):
+    def test_overlapping_benchmarks_on_host_are_rejected_and_lock_releases(self):
         lock = threading.Lock()
         started = threading.Event()
         release = threading.Event()
         results = []
 
+        @_serialize_runtime_benchmark(lock=lock)
         def endpoint(runtime_id, payload):
             started.set()
             if not release.wait(3):
                 raise AssertionError("test did not release the first benchmark")
             return {"runtime_id": runtime_id, "payload": payload}
 
-        wrapped = _serialize_runtime_benchmark(
-            endpoint, lock=lock,
-        )
         worker = threading.Thread(
-            target=lambda: results.append(wrapped("runtime-1", {"run": 1})),
+            target=lambda: results.append(endpoint("runtime-1", {"run": 1})),
         )
         worker.start()
         self.assertTrue(started.wait(1))
 
-        with self.assertRaises(HTTPException) as raised:
-            wrapped("runtime-1", {"run": 2})
-        self.assertEqual(raised.exception.status_code, 409)
+        with self.assertRaises(HTTPException) as same_runtime:
+            endpoint("runtime-1", {"run": 2})
+        self.assertEqual(same_runtime.exception.status_code, 409)
 
-        # Another runtime is also serialized on this host so GPU/RAM contention
-        # cannot contaminate a benchmark's measurements.
+        # Host-wide serialization also blocks a different runtime so shared
+        # GPU/RAM contention cannot contaminate benchmark measurements.
         with self.assertRaises(HTTPException) as other_runtime:
-            wrapped("runtime-2", {"run": 3})
+            endpoint("runtime-2", {"run": 3})
         self.assertEqual(other_runtime.exception.status_code, 409)
+
         release.set()
         worker.join(2)
         self.assertFalse(worker.is_alive())
@@ -48,11 +47,12 @@ class ManagedRuntimeBenchmarkSerializationTests(unittest.TestCase):
         self.assertFalse(lock.locked())
 
         # The lock is reusable after the original benchmark has completed.
+        release.set()
         self.assertEqual(
-            wrapped("runtime-1", {"run": 4}),
+            endpoint("runtime-1", {"run": 4}),
             {"runtime_id": "runtime-1", "payload": {"run": 4}},
         )
-        self.assertEqual(locks, {})
+        self.assertFalse(lock.locked())
 
 
 if __name__ == "__main__":
