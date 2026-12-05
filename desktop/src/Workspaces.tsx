@@ -2249,6 +2249,16 @@ function ModelAcquisitionPanel() {
     return()=>window.clearInterval(id);
   },[job?.id,job?.status]);
 
+  async function cancelBackend() {
+    if(!backendJob||backendJob.status!=="installing"||backendJob.cancel_requested)return;
+    setBusy(true);setError("");
+    try {
+      setBackendJob(await api<BackendInstallJob>("/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/cancel",{method:"POST"}));
+      setNotice("Backend cancellation requested. Evo will stop at a safe extraction boundary.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+
   async function cancel() {
     if(!job)return;
     setBusy(true);setError("");
@@ -2296,15 +2306,14 @@ function ModelAcquisitionPanel() {
     if(!window.confirm(message))return;
     setBusy(true);setError("");setNotice("Download started. Evo is verifying each artifact as it arrives.");
     try {
-      const [modelResult,backendResult]=await Promise.all([
-        api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id)+"/approve",json({
-          approved:true,manifest_sha256:job.manifest_sha256,destination:job.destination
-        })),
-        api<BackendInstallJob>("/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/approve",json({
-          approved:true,manifest_sha256:backendJob.manifest_sha256
-        })),
-      ]);
-      setJob(modelResult);setBackendJob(backendResult);
+      const modelResult=await api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id)+"/approve",json({
+        approved:true,manifest_sha256:job.manifest_sha256,destination:job.destination
+      }));
+      setJob(modelResult);
+      const backendResult=await api<BackendInstallJob>("/hardware/backend-installations/"+encodeURIComponent(backendJob.id)+"/approve",json({
+        approved:true,manifest_sha256:backendJob.manifest_sha256
+      }));
+      setBackendJob(backendResult);
       setNotice("Model download and backend installation are running. Evo will verify the backend before preparing a launch.");
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
@@ -2341,7 +2350,7 @@ function ModelAcquisitionPanel() {
               {!variants.length&&<div className="empty-state">No GGUF quantization variants were found in this repository.</div>}
             </div>
             <div className="model-library-actions">
-              <button type="button" className="primary-button" disabled={busy||!selectedVariant} onClick={()=>void preview()}>{busy?"Preparing…":"Prepare download"}</button>
+              <button type="button" className="primary-button" disabled={busy||!selectedVariant} onClick={()=>void preview()}>{busy?"Preparing…":"Prepare deployment"}</button>
               <span>{selectedVariant?"Evo will pin and verify the exact files before downloading.":"Select a version with sufficient disk space to continue."}</span>
             </div>
             <details className="workflow-details">
@@ -2359,6 +2368,7 @@ function ModelAcquisitionPanel() {
       <div className="model-deployment-progress-track"><span style={{width:(backendJob.total_bytes>0?Math.min(100,backendJob.progress_bytes/backendJob.total_bytes*100):0)+"%"}}/></div>
       <div className="model-deployment-progress-meta"><strong>{bytesLabel(backendJob.progress_bytes)} / {bytesLabel(backendJob.total_bytes)}</strong><small>{backendJob.current_stage} · {backendJob.manifest.integrity_mode}</small></div>
       {backendJob.error&&<div className="workspace-error" role="alert">{backendJob.error}</div>}
+      {backendJob.status==="installing"&&<div className="inline-actions"><button type="button" className="quiet-button danger" disabled={busy||backendJob.cancel_requested} onClick={()=>void cancelBackend()}>Cancel backend setup</button></div>}
       {backendProbe&&<div className="policy-note"><strong>Backend probe: {backendProbe.status}</strong><p>{backendProbe.executable_path}</p><p>{Object.entries(backendProbe.capabilities).filter(([,ok])=>ok).map(([name])=>name.replaceAll("_"," ")).join(" · ")||"No recognized flags observed"}</p><small>Flag detection is evidence only; it does not prove Qwen4 load, CUDA execution, or inference.</small></div>}
       {backendProbeError&&<div className="workspace-error" role="alert">Backend verification could not complete: {backendProbeError}</div>}
     </div>}
@@ -2378,7 +2388,7 @@ function ModelAcquisitionPanel() {
 
 type BackendReleaseCatalog = {catalog:Array<{repository:string;status:string;releases:Array<{tag:string;name:string;release_url:string;published_at:string|null;assets:Array<{name:string;size_bytes:number|null;digest:string|null;download_url:string|null}>}>}>};
 type InstalledBackend = {id:string;status:string;manifest:{repository:string;tag:string;asset_name:string;integrity_mode:string};manifest_sha256:string;result:{executable_path:string;archive_sha256:string;publisher_digest:string|null;runtime_activated:boolean}|null;updated_at:string};
-type BackendInstallJob = {id:string;status:string;manifest_sha256:string;manifest:{repository:string;tag:string;asset_name:string;size_bytes:number;publisher_digest:string|null;integrity_mode:string;destination:string;destination_root:string};result?:{executable_path?:string;archive_sha256?:string;integrity_mode?:string;runtime_activated?:boolean}|null;error?:string|null;progress_bytes:number;total_bytes:number;current_stage:string;cancel_requested:boolean};
+
 function BackendInstallPanel() {
   const [catalog,setCatalog]=useState<BackendReleaseCatalog|null>(null);
   const [installed,setInstalled]=useState<InstalledBackend[]>([]);
