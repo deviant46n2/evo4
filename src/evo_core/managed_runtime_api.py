@@ -10,7 +10,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from evo_experiments.intelligence import kv_cache_estimate_for_profile, compute_placement_estimates
-from evo_experiments.monitor import sample_nvidia_smi
+from evo_experiments.monitor import sample_nvidia_smi, ResourceMonitor
+from evo_experiments.client import stream_chat_completion
 from evo_experiments.runtime_lifecycle import (
     ManagedRuntimeLifecycle, _safe_argv, _validate_readiness_probe, initialize_runtime_lifecycle,
 )
@@ -42,6 +43,22 @@ class RuntimeLaunchProposal(BaseModel):
 class RuntimeLaunchConfirmation(BaseModel):
     proposal_id: str = Field(min_length=1, max_length=64)
     approved: bool
+
+
+class RuntimeBenchmarkRequest(BaseModel):
+    profile_id: str = Field(min_length=1, max_length=128)
+    profile_fingerprint: str = Field(min_length=64, max_length=64, regex=r"^[0-9a-f]{64}$")
+    approved: bool
+    prompt: str = Field(min_length=1, max_length=20000)
+    repetitions: int = Field(default=1, ge=1, le=3)
+    max_tokens: int = Field(default=128, ge=1, le=512)
+    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    timeout_seconds: int = Field(default=120, ge=1, le=180)
+
+    class Config:
+        extra = "forbid"
+
+
 
 
 def build_managed_runtime_router(connection, lock):
@@ -298,6 +315,161 @@ def build_managed_runtime_router(connection, lock):
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except (RuntimeError, ValueError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @router.post("/api/v1/hardware/managed-runtimes/{runtime_id}/benchmark")
+    def managed_runtime_benchmark(runtime_id: str, payload: RuntimeBenchmarkRequest):
+        """Run an explicitly approved, measured smoke benchmark against an Evo-owned runtime."""
+        if payload.approved is not True:
+            raise HTTPException(status_code=409, detail="Explicit benchmark approval is required")
+        with lock:
+            profile_row = connection.execute(
+                "SELECT * FROM runtime_profiles WHERE id=?", (payload.profile_id,)
+            ).fetchone()
+        if profile_row is None:
+            raise HTTPException(status_code=404, detail="Runtime profile not found")
+        profile = dict(profile_row)
+        if _profile_fingerprint(profile) != payload.profile_fingerprint:
+            raise HTTPException(status_code=409, detail="Runtime profile changed; refresh and review the benchmark")
+        try:
+            allowed = json.loads(profile.get("allowed_arguments_json") or "[]")
+            expected_argv = _safe_argv([profile.get("executable_path", ""), *allowed])
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=422, detail="Runtime profile executable policy is invalid") from exc
+        service.check_runtime_health(runtime_id)
+        runtime = service.get(runtime_id)
+        if runtime is None:
+            raise HTTPException(status_code=404, detail="Managed runtime not found")
+        if runtime.get("status") != "running":
+            raise HTTPException(status_code=409, detail="Managed runtime is not running")
+        try:
+            runtime_argv = json.loads(runtime.get("argv_json") or "[]")
+            readiness = json.loads(runtime.get("readiness_probe_json") or "{}")
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=409, detail="Managed runtime launch evidence is malformed") from exc
+        port = profile.get("readiness_probe_port")
+        if (runtime_argv != expected_argv or readiness.get("type") != "llama_cpp_http"
+                or readiness.get("port") != port or runtime.get("readiness_status") != "ready"
+                or isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535):
+            raise HTTPException(
+                status_code=409,
+                detail="The running Evo-owned runtime does not match this profile or has no verified HTTP readiness probe",
+            )
+        model = str(profile.get("model") or "").strip()
+        if not model:
+            raise HTTPException(status_code=422, detail="The selected runtime profile has no model API identifier")
+        base_url = "http://127.0.0.1:" + str(port)
+        run_ids = []
+        measurements = []
+        config = {
+            "benchmark_kind": "managed_runtime_smoke_benchmark_v1",
+            "runtime_id": runtime_id,
+            "profile_id": payload.profile_id,
+            "profile_fingerprint": payload.profile_fingerprint,
+            "runtime_name": runtime.get("name"),
+            "runtime_argv": runtime_argv,
+            "readiness_probe": readiness,
+            "model_api_id": model,
+            "system_prompt": "You are a helpful assistant.",
+            "max_tokens": payload.max_tokens,
+            "temperature": payload.temperature,
+            "timeout_seconds": payload.timeout_seconds,
+            "repetitions": payload.repetitions,
+            "resource_sample_scope": "system_wide_not_process_attributed",
+        }
+        for repetition in range(1, payload.repetitions + 1):
+            started_at = datetime.now(timezone.utc).isoformat()
+            with lock:
+                cursor = connection.execute(
+                    """INSERT INTO experiments
+                       (started_at,task_id,category,repetition,model,run_label,base_url,
+                        config_json,prompt,status)
+                       VALUES(?,?,?,?,?,?,?,?,?,'running')""",
+                    (started_at, "phase6-runtime-smoke", "runtime_smoke", repetition,
+                     model, "Phase 6 · " + str(profile.get("name") or model),
+                     base_url, json.dumps(config, sort_keys=True), payload.prompt),
+                )
+                experiment_id = int(cursor.lastrowid)
+                connection.commit()
+            run_ids.append(experiment_id)
+
+            def record_sample(sample, eid=experiment_id):
+                row = {"experiment_id": eid, **sample}
+                if "gpu_processes" in row:
+                    row["gpu_processes_json"] = json.dumps(row.pop("gpu_processes"), ensure_ascii=False)
+                if "gpu_available" in row:
+                    row["gpu_available"] = int(bool(row["gpu_available"]))
+                with lock:
+                    columns = {item[1] for item in connection.execute("PRAGMA table_info(resource_samples)")}
+                    row = {key: value for key, value in row.items() if key in columns}
+                    keys = list(row)
+                    connection.execute(
+                        "INSERT INTO resource_samples (" + ",".join(keys) + ") VALUES (" +
+                        ",".join("?" for _ in keys) + ")",
+                        [row[key] for key in keys],
+                    )
+                    connection.commit()
+
+            monitor = ResourceMonitor(1.0, record_sample)
+            result = None
+            error = None
+            try:
+                monitor.start()
+                result = stream_chat_completion(
+                    base_url=base_url, api_key="no-key", model=model,
+                    system_prompt="You are a helpful assistant.", prompt=payload.prompt,
+                    max_tokens=payload.max_tokens, temperature=payload.temperature,
+                    timeout=payload.timeout_seconds,
+                )
+                finish_reason = result.get("finish_reason")
+                status = "completed" if finish_reason == "stop" else (
+                    "truncated" if finish_reason == "length" else "incomplete"
+                )
+                measurements.append({
+                    "experiment_id": experiment_id, "status": status,
+                    "finish_reason": finish_reason,
+                    "elapsed_seconds": result.get("elapsed_seconds"),
+                    "time_to_first_token_seconds": result.get("time_to_first_token_seconds"),
+                    "prompt_tokens": result.get("prompt_tokens"),
+                    "completion_tokens": result.get("completion_tokens"),
+                    "tokens_per_second": result.get("tokens_per_second"),
+                })
+                with lock:
+                    connection.execute(
+                        """UPDATE experiments SET finished_at=?,response=?,status=?,
+                           finish_reason=?,elapsed_seconds=?,time_to_first_token_seconds=?,
+                           prompt_tokens=?,completion_tokens=?,tokens_per_second=?,
+                           evaluation_status='not_run_benchmark' WHERE id=? AND status='running'""",
+                        (datetime.now(timezone.utc).isoformat(), result.get("response",""),
+                         status, finish_reason, result.get("elapsed_seconds"),
+                         result.get("time_to_first_token_seconds"), result.get("prompt_tokens"),
+                         result.get("completion_tokens"), result.get("tokens_per_second"), experiment_id),
+                    )
+                    connection.commit()
+            except Exception as exc:
+                error = type(exc).__name__ + ": " + str(exc)[:1000]
+                with lock:
+                    connection.execute(
+                        "UPDATE experiments SET finished_at=?,status='failed',error=? WHERE id=? AND status='running'",
+                        (datetime.now(timezone.utc).isoformat(), error, experiment_id),
+                    )
+                    connection.commit()
+                measurements.append({"experiment_id":experiment_id,"status":"failed","error":error})
+            finally:
+                try:
+                    monitor.stop()
+                except Exception:
+                    # Telemetry collection is supplementary; benchmark outcome remains authoritative.
+                    pass
+            if error:
+                break
+        return {
+            "status": "completed" if measurements and all(item["status"] == "completed" for item in measurements) else "partial_or_failed",
+            "runtime_id": runtime_id, "profile_id": payload.profile_id,
+            "experiment_ids": run_ids, "measurements": measurements,
+            "resource_sample_scope": "system_wide_not_process_attributed",
+            "runtime_activated": False, "runtime_profile_modified": False,
+            "note": "Benchmark prompts were sent only to the verified loopback endpoint of this Evo-owned managed runtime.",
+        }
 
     @router.post("/api/v1/hardware/managed-runtimes/recover")
     def managed_runtime_recover():
