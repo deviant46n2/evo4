@@ -99,11 +99,11 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         request = ModelDeploymentFitRequest(
             model_acquisition_job_id="model-job", backend_install_job_id="backend-job"
         )
-        with patch("evo_core.model_deployment_api._load_completed_jobs", return_value=fake_jobs), \\
+        with patch("evo_core.model_deployment_api._load_completed_jobs", return_value=fake_jobs), \
              patch("evo_core.model_deployment_api.inspect_gguf_set", return_value={
                  "architecture": "llama", "layers": 32, "shard_files": ["/tmp/models/model.gguf"]
-             }) as inspect, \\
-             patch("evo_core.model_deployment_api.sample_nvidia_smi", return_value={}), \\
+             }) as inspect, \
+             patch("evo_core.model_deployment_api.sample_nvidia_smi", return_value={}), \
              patch("evo_core.model_deployment_api.build_auto_runtime_profile", return_value=fit_result):
             result = fit(request)
         self.assertEqual(result["status"], "candidate_ready")
@@ -175,13 +175,13 @@ class ModelDeploymentRouterTests(unittest.TestCase):
         )
         endpoint = next(route.endpoint for route in router.routes
                         if getattr(route, "path", None) == "/api/v1/hardware/model-deployments/{proposal_id}/launch")
-        with patch("evo_core.model_deployment_api._load_completed_jobs", return_value=fake_jobs), \\
-             patch("evo_core.model_deployment_api.sample_nvidia_smi", return_value={}), \\
-             patch("evo_core.model_deployment_api.build_auto_runtime_profile", return_value=fresh_fit), \\
-             patch("evo_core.model_deployment_api.save_profile", return_value=None), \\
+        with patch("evo_core.model_deployment_api._load_completed_jobs", return_value=fake_jobs), \
+             patch("evo_core.model_deployment_api.sample_nvidia_smi", return_value={}), \
+             patch("evo_core.model_deployment_api.build_auto_runtime_profile", return_value=fresh_fit), \
+             patch("evo_core.model_deployment_api.save_profile", return_value=None), \
              patch("evo_core.model_deployment_api.compute_placement_estimates", return_value={
                  "estimated_vram_mib": 8000, "estimated_ram_mib": 5000,
-             }), \\
+             }), \
              patch("evo_core.model_deployment_api.OpenAICompatibleProvider", return_value=provider):
             result = endpoint(
                 proposal_id,
