@@ -2176,37 +2176,59 @@ type ModelAcquisitionJob = {
   result?:{destination?:string;artifact_count?:number;total_size_bytes?:number}|null;
   error?:string|null;
 };
+type ModelCatalogResponse = {query:string;count:number;models:Array<{repository:string;name:string;author:string;downloads:number|null;likes:number|null;last_modified:string|null;pipeline_tag:string|null;tags:string[];runtime_compatibility:string}>;limitations:string[]};
 type ModelDiscoveryReport = {
-  generated_at:string; repositories:Array<{repository:string;revision:string|null;status:string;error?:string}>;
-  quantization_sets:Array<{repository:string;quantization:string;total_size_bytes:number;disk_assessment:string;set_completeness:string;shard_count:number}>;
+  generated_at:string; repositories:Array<{repository:string;revision:string|null;license:string|null;status:string;error?:string}>;
+  quantization_sets:Array<{repository:string;quantization:string;total_size_bytes:number|null;disk_assessment:string;disk_reason:string;disk_reserve_bytes:number;set_completeness:string;shard_count:number}>;
   backend_catalog:Array<{repository:string;status:string;releases:Array<{tag:string;name:string;published_at:string|null;assets:Array<{name:string;size_bytes:number|null;digest:string|null}>}>}>;
   backends:Array<{path:string;sha256:string|null;hash_status:string;size_bytes:number;capabilities?:Record<string,{status:string}>}>;
 };
 const bytesLabel=(value:number|null|undefined)=>value==null?"Unknown":value>=1024**3?(value/1024**3).toFixed(2)+" GiB":(value/1024**2).toFixed(0)+" MiB";
 function ModelAcquisitionPanel() {
   const [destination,setDestination]=useState("/mnt/evo-ssd/evo/models");
-  const [quantization,setQuantization]=useState("Q4_K_M");
+  const [search,setSearch]=useState("Qwen");
+  const [catalog,setCatalog]=useState<ModelCatalogResponse|null>(null);
+  const [selectedRepository,setSelectedRepository]=useState("");
   const [report,setReport]=useState<ModelDiscoveryReport|null>(null);
+  const [quantization,setQuantization]=useState("");
   const [job,setJob]=useState<ModelAcquisitionJob|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
+  const variants=(report?.quantization_sets||[]).filter(item=>item.repository===selectedRepository);
+  const safeVariants=variants.filter(item=>item.disk_assessment==="disk_candidate");
+  const selectedVariant=safeVariants.find(item=>item.quantization===quantization);
+  const selectedModel=catalog?.models.find(item=>item.repository===selectedRepository);
 
-  const refresh=useCallback(async()=>{
+  const searchModels=useCallback(async(query=search)=>{
     setBusy(true);setError("");setNotice("");
-    try { setReport(await api<ModelDiscoveryReport>("/hardware/model-discovery?destination="+encodeURIComponent(destination))); }
-    catch(e) {setError(e instanceof Error?e.message:String(e));}
+    try {
+      setCatalog(await api<ModelCatalogResponse>("/hardware/model-catalog?search="+encodeURIComponent(query)+"&limit=24"));
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
-  },[destination]);
-  useEffect(()=>{void refresh();},[refresh]);
+  },[search]);
+  useEffect(()=>{void searchModels("Qwen");},[]);
+
+  async function selectModel(repository:string) {
+    setSelectedRepository(repository);setReport(null);setQuantization("");setJob(null);setError("");setNotice("");
+    setBusy(true);
+    try {
+      const result=await api<ModelDiscoveryReport>("/hardware/model-discovery?repository="+encodeURIComponent(repository)+"&destination="+encodeURIComponent(destination));
+      setReport(result);
+      const available=result.quantization_sets.filter(item=>item.repository===repository&&item.disk_assessment==="disk_candidate");
+      const preferred=available.find(item=>item.quantization==="Q4_K_M")||available[0];
+      if(preferred)setQuantization(preferred.quantization);
+      if(!available.length)setNotice("No complete GGUF version currently passes the disk-space and integrity checks.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+
   useEffect(()=>{
     if(!job||job.status!=="acquiring")return;
-    const id=window.setInterval(()=>{
-      void api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id))
-        .then(setJob).catch(e=>setError(e instanceof Error?e.message:String(e)));
-    },1000);
+    const id=window.setInterval(()=>void api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id)).then(setJob).catch(e=>setError(e instanceof Error?e.message:String(e))),1000);
     return()=>window.clearInterval(id);
   },[job?.id,job?.status]);
+
   async function cancel() {
     if(!job)return;
     setBusy(true);setError("");
@@ -2217,73 +2239,91 @@ function ModelAcquisitionPanel() {
     finally {setBusy(false);}
   }
   async function preview() {
+    if(!selectedRepository||!selectedVariant)return;
     setBusy(true);setError("");setNotice("");setJob(null);
     try {
-      const result=await api<ModelAcquisitionJob>("/hardware/model-acquisitions/preview",json({destination,quantization}));
-      setJob(result);setNotice("Preview stored. No model files have been downloaded and the destination has not been created.");
+      const result=await api<ModelAcquisitionJob>("/hardware/model-acquisitions/preview",json({repository:selectedRepository,destination,quantization}));
+      setJob(result);setNotice("Evo prepared an exact, pinned download. Nothing has been downloaded yet.");
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   }
   async function approve() {
     if(!job)return;
     const message=[
-      "Approve downloading and verifying the model artifacts?",
-      "Repository: "+job.manifest.repository,"Revision: "+job.manifest.revision,
-      "Quantization: "+job.manifest.quantization,"Size: "+bytesLabel(job.manifest.total_size_bytes),
-      "Destination: "+job.destination,"Manifest SHA-256: "+job.manifest_sha256,
-      "This does not activate or launch the model."
-    ].join("\n");
+      "Approve downloading and verifying this model?",
+      "Model: "+job.manifest.repository,"Version: "+job.manifest.revision,
+      "Variant: "+job.manifest.quantization,"Download: "+bytesLabel(job.manifest.total_size_bytes),
+      "Destination: "+job.destination,
+      "Evo will only download the exact files listed in the verified manifest."
+    ].join("
+");
     if(!window.confirm(message))return;
-    setBusy(true);setError("");setNotice("Acquisition request submitted. The transfer is running; this request may take some time.");
+    setBusy(true);setError("");setNotice("Download started. Evo is verifying each artifact as it arrives.");
     try {
-      const result=await api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id)+"/approve",json({
+      setJob(await api<ModelAcquisitionJob>("/hardware/model-acquisitions/"+encodeURIComponent(job.id)+"/approve",json({
         approved:true,manifest_sha256:job.manifest_sha256,destination:job.destination
-      }));
-      setJob(result);setNotice("Acquisition workflow returned status: "+result.status+". Model activation was not performed.");
+      })));
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   }
-  return <section className="workspace-panel">
-    <div className="panel-toolbar"><div><h2>Qwen4 model acquisition</h2><p>Discover pinned artifacts, review the exact manifest, then explicitly authorize download. Acquisition never activates a model.</p></div><span className="workspace-count">APPROVAL GATED</span></div>
-    <div className="runtime-details">
-      <label>Model destination<input aria-label="Model destination" value={destination} onChange={e=>setDestination(e.target.value)} disabled={busy}/></label>
-      <label>Quantization<select aria-label="Model quantization" value={quantization} onChange={e=>setQuantization(e.target.value)} disabled={busy}><option value="Q4_K_M">Q4_K_M</option><option value="Q3_K_M">Q3_K_M</option><option value="Q5_K_M">Q5_K_M</option><option value="Q4_0">Q4_0</option></select></label>
-    </div>
-    <div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Working…":"Refresh discovery"}</button><button className="quiet-button" disabled={busy||!destination.trim()} onClick={()=>void preview()}>Prepare acquisition preview</button></div>
+
+  return <section className="workspace-panel model-library-panel">
+    <div className="panel-toolbar"><div><h2>Model library</h2><p>Find a model, choose a verified GGUF version, and let Evo handle the download.</p></div><span className="workspace-count">GGUF LIBRARY</span></div>
+    <form className="model-library-search" onSubmit={event=>{event.preventDefault();void searchModels();}}>
+      <label className="model-library-search-field"><span className="sr-only">Search models</span><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search models, families, or publishers" disabled={busy}/></label>
+      <button type="submit" className="primary-button" disabled={busy}>{busy?"Searching…":"Search models"}</button>
+    </form>
     {error&&<div className="workspace-error" role="alert">{error}</div>}
     {notice&&<div className="policy-note" role="status">{notice}</div>}
-    {report&&<details className="workflow-details">
-      <summary>Discovery evidence <span>Repositories, local backends, and upstream release metadata</span></summary>
-      <div className="runtime-details">
-        <div><small>MODEL REPOSITORIES</small><strong>{report.repositories.map(x=>x.repository+": "+x.status).join(" · ")||"No repository results"}</strong></div>
-        <div><small>LOCAL BACKEND CANDIDATES</small><strong>{report.backends.length?report.backends.map(x=>x.path.split("/").slice(-1)[0]+" ("+(x.sha256?"SHA-256 recorded":"hash unavailable")+")").join(" · "):"No candidate found"}</strong></div>
+    <div className="model-library-layout">
+      <div className="model-library-results">
+        <div className="model-library-section-heading"><strong>Discover models</strong><small>{catalog?.count??0} results · Hugging Face</small></div>
+        {(catalog?.models||[]).map(model=><button type="button" key={model.repository} className={"model-library-card "+(selectedRepository===model.repository?"selected":"")} disabled={busy} onClick={()=>void selectModel(model.repository)}>
+          <span className="model-library-card-icon">AI</span>
+          <span className="model-library-card-copy"><strong>{model.name}</strong><small>{model.author} · {model.downloads==null?"Downloads unknown":model.downloads.toLocaleString()+" downloads"}</small></span>
+          <span className="model-library-card-arrow" aria-hidden="true">›</span>
+        </button>)}
+        {catalog&&catalog.models.length===0&&<div className="empty-state">No GGUF models matched that search. Try a model family or publisher name.</div>}
+        {!catalog&&!busy&&<div className="empty-state">Search the public GGUF model library to get started.</div>}
       </div>
-      <div className="process-table">
-        <div className="process-row process-header"><span>Backend release</span><span>Assets</span><span>Evidence</span></div>
-        {report.backend_catalog.flatMap(c=>c.releases.slice(0,5).map(r=><div className="process-row" key={c.repository+":"+r.tag}><strong>{r.name||r.tag}</strong><span>{r.assets.length} · {r.assets.filter(a=>a.digest).length} with SHA-256</span><span>Upstream metadata only</span></div>))}
-        {report.backend_catalog.every(c=>c.releases.length===0)&&<div className="empty-state">Backend release metadata is unavailable. Local compatibility remains unproven.</div>}
+      <div className="model-library-selection">
+        {!selectedRepository?<div className="model-library-empty"><strong>Choose a model</strong><span>Model details and downloadable versions will appear here.</span></div>:<>
+          <div className="model-library-selected-heading"><div><span className="eyebrow">SELECTED MODEL</span><h3>{selectedModel?.name||selectedRepository}</h3><p>{selectedModel?.author||selectedRepository.split("/")[0]}</p></div><button type="button" className="quiet-button" disabled={busy} onClick={()=>void selectModel(selectedRepository)}>Refresh details</button></div>
+          {report&&<>
+            <div className="model-library-variants-heading"><strong>Available versions</strong><small>Only complete variants with verified hashes and sufficient disk headroom can be selected.</small></div>
+            <div className="model-library-variants">
+              {variants.map(item=><button type="button" key={item.quantization} className={"model-library-variant "+(quantization===item.quantization?"selected":"")} disabled={busy||item.disk_assessment!=="disk_candidate"} onClick={()=>setQuantization(item.quantization)}>
+                <strong>{item.quantization}</strong><span>{bytesLabel(item.total_size_bytes)}</span><small>{item.disk_assessment==="disk_candidate"?"Ready to download":item.disk_reason||item.disk_assessment.replaceAll("_"," ")}</small>
+              </button>)}
+              {!variants.length&&<div className="empty-state">No GGUF quantization variants were found in this repository.</div>}
+            </div>
+            <div className="model-library-actions">
+              <button type="button" className="primary-button" disabled={busy||!selectedVariant} onClick={()=>void preview()}>{busy?"Preparing…":"Prepare download"}</button>
+              <span>{selectedVariant?"Evo will pin and verify the exact files before downloading.":"Select a version with sufficient disk space to continue."}</span>
+            </div>
+            <details className="workflow-details">
+              <summary>Advanced storage and source details</summary>
+              <label>Model storage folder<input value={destination} disabled={busy||!!job} onChange={event=>setDestination(event.target.value)}/></label>
+              <div className="runtime-details"><div><small>LICENSE</small><strong>{report.repositories.find(item=>item.repository===selectedRepository)?.license||"Not declared"}</strong></div><div><small>PINNED REVISION</small><strong>{report.repositories.find(item=>item.repository===selectedRepository)?.revision||"Unavailable"}</strong></div></div>
+              <div className="policy-note">Repository discovery does not establish local backend compatibility. Evo must verify the backend and runtime before claiming the model is ready to use.</div>
+            </details>
+          </>}
+        </>}
       </div>
-    </details>}
-    {job&&<div className="policy-note">
-      <strong>Preview {job.status}</strong>
-      <p>{job.manifest.repository} · {job.manifest.revision} · {job.manifest.quantization}</p>
-      <p>{job.manifest.artifact_count} artifacts · {bytesLabel(job.manifest.total_size_bytes)} · destination {job.destination}</p>
-      <p>Manifest SHA-256: <code>{job.manifest_sha256}</code></p>
+    </div>
+    {job&&<div className="model-deployment-progress">
+      <div className="panel-toolbar"><div><h3>{job.status==="completed"?"Model downloaded and verified":job.status==="acquiring"?"Downloading your model":"Download review"}</h3><p>{job.manifest.repository} · {job.manifest.quantization}</p></div><span className={"run-status "+job.status}>{job.status.replaceAll("_"," ")}</span></div>
+      <div className="model-deployment-progress-track"><span style={{width:(job.total_bytes>0?Math.min(100,job.progress_bytes/job.total_bytes*100):0)+"%"}}/></div>
+      <div className="model-deployment-progress-meta"><strong>{bytesLabel(job.progress_bytes)} / {bytesLabel(job.total_bytes)}</strong><small>{job.manifest.artifact_count} verified artifacts · {job.current_artifact||job.status}</small></div>
       {job.error&&<div className="workspace-error" role="alert">{job.error}</div>}
-      <details className="workflow-details">
-        <summary>Review artifact manifest <span>{job.manifest.artifact_count} files · {bytesLabel(job.manifest.total_size_bytes)} · SHA-256 per artifact</span></summary>
-        <div className="process-table"><div className="process-row process-header"><span>Artifact</span><span>Size</span><span>SHA-256</span></div>
-          {job.manifest.artifacts.map(a=><div className="process-row" key={a.path}><strong>{a.path}</strong><span>{bytesLabel(a.size_bytes)}</span><code>{a.sha256.slice(0,16)}…</code></div>)}
-        </div>
-      </details>
-      {job.status==="acquiring"&&<><p>Progress: {job.total_bytes>0?Math.min(100,job.progress_bytes/job.total_bytes*100).toFixed(1):"0.0"}% · {bytesLabel(job.progress_bytes)} of {bytesLabel(job.total_bytes)}</p><p>Current artifact: {job.current_artifact||"Preparing transfer"}{job.cancel_requested?" · cancellation requested":""}</p><div className="inline-actions"><button className="quiet-button" disabled={busy||job.cancel_requested} onClick={()=>void cancel()}>Cancel download</button></div></>}
-      {["previewed","failed","interrupted","cancelled"].includes(job.status)&&<div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void approve()}>{job.status==="previewed"?"Approve download and verify":"Retry with approval"}</button></div>}
-      {job.status!=="previewed"&&job.status!=="acquiring"&&<p>Workflow status: {job.status}. No runtime activation was performed.</p>}
+      {job.status==="previewed"&&<div className="inline-actions"><button type="button" className="primary-button" disabled={busy} onClick={()=>void approve()}>Approve download</button></div>}
+      {job.status==="acquiring"&&<div className="inline-actions"><button type="button" className="quiet-button danger" disabled={busy||job.cancel_requested} onClick={()=>void cancel()}>Cancel download</button></div>}
+      {job.status==="completed"&&<div className="policy-note">The model files are now in your Evo library and their checksums have been verified. Backend selection, runtime configuration, and launch are still separate in this build; those are the next integration steps, not completed work.</div>}
+      <details className="workflow-details"><summary>Technical details</summary><p>Destination: <code>{job.destination}</code></p><p>Manifest SHA-256: <code>{job.manifest_sha256}</code></p><div className="process-table"><div className="process-row process-header"><span>Artifact</span><span>Size</span><span>SHA-256</span></div>{job.manifest.artifacts.map(item=><div className="process-row" key={item.path}><strong>{item.path}</strong><span>{bytesLabel(item.size_bytes)}</span><code>{item.sha256.slice(0,16)}…</code></div>)}</div></details>
     </div>}
-    <p className="policy-note">Backend releases shown here are discovery candidates, not installable compatibility decisions. Release assets without a verified digest are not treated as trusted binaries. Transfer progress is recorded per artifact and cooperative cancellation preserves resumable partial files.</p>
+    <p className="policy-note">Catalog results are community-published models, not compatibility endorsements. Evo checks pinned metadata, shard completeness, disk reserves, and per-artifact SHA-256 before accepting a download.</p>
   </section>;
 }
-
 
 type BackendReleaseCatalog = {catalog:Array<{repository:string;status:string;releases:Array<{tag:string;name:string;release_url:string;published_at:string|null;assets:Array<{name:string;size_bytes:number|null;digest:string|null;download_url:string|null}>}>}>};
 type InstalledBackend = {id:string;status:string;manifest:{repository:string;tag:string;asset_name:string;integrity_mode:string};manifest_sha256:string;result:{executable_path:string;archive_sha256:string;publisher_digest:string|null;runtime_activated:boolean}|null;updated_at:string};
