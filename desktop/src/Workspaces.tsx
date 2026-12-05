@@ -2255,8 +2255,7 @@ function ModelAcquisitionPanel() {
       "Variant: "+job.manifest.quantization,"Download: "+bytesLabel(job.manifest.total_size_bytes),
       "Destination: "+job.destination,
       "Evo will only download the exact files listed in the verified manifest."
-    ].join("
-");
+    ].join("\n");
     if(!window.confirm(message))return;
     setBusy(true);setError("");setNotice("Download started. Evo is verifying each artifact as it arrives.");
     try {
