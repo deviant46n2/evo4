@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from evo_experiments.gguf import inspect_gguf
+from evo_experiments.gguf import inspect_gguf_set
 from evo_experiments.intelligence import compute_placement_estimates, save_profile
 from evo_experiments.model_runtime_fitting import build_auto_runtime_profile
 from evo_experiments.monitor import sample_nvidia_smi
@@ -179,7 +179,11 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 acquisition_connection, acquisition_lock, connection, lock,
                 request.model_acquisition_job_id, request.backend_install_job_id,
             )
-            gguf_info = inspect_gguf(jobs["model_file"])
+            gguf_info = inspect_gguf_set([
+                item["path"] for item in jobs["model_artifacts"]
+                if item["path"].lower().endswith(".gguf")
+            ])
+            jobs["model_file"] = gguf_info["shard_files"][0]
             try:
                 hardware = sample_nvidia_smi()
             except Exception:
