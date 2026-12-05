@@ -2314,7 +2314,7 @@ export default function App() {
                 <div><dt>Connection</dt><dd>{status === "connected" ? "Connected" : status === "offline" ? "API unavailable" : "Connecting"}</dd></div>
                 <div><dt>API endpoint</dt><dd>{health?.endpoint || "Unavailable"}</dd></div>
               </dl>
-              <p>Model and provider details reflect the active connection. Switching models is managed through provider configuration.</p>
+              <p>This panel reports the active connection; it does not change model or provider settings.</p>
             </div>
           </details></div>
       </header>
