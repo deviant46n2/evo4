@@ -57,6 +57,11 @@ from evo_experiments.intelligence import assess_workload, discover_runtimes, est
 from evo_experiments.gguf import inspect_gguf
 from evo_experiments.model_discovery import build_discovery_report
 from evo_experiments.deployment_planner import build_deployment_plan
+from evo_experiments.artifact_acquisition import AcquisitionError, build_acquisition_manifest
+from evo_experiments.acquisition_workflow import (
+    initialize_acquisition_store, create_acquisition_preview,
+    get_acquisition_job, approve_and_run_acquisition,
+)
 from evo_experiments.scheduler import initialize_scheduler, create_job, list_jobs, list_decision_history, dispatch_jobs, start_job, finish_job, cancel_job
 from evo_experiments.execution import initialize_execution, register_execution, list_executions, run_execution, recover_interrupted_executions, list_interrupted_execution_reconciliation
 from evo_experiments.execution import save_execution_measurements
@@ -222,6 +227,17 @@ class AgentPlanCreate(BaseModel):
     workspace_id: str = Field(min_length=1, max_length=128)
     conversation_id: str | None = Field(default=None, min_length=1, max_length=128)
 
+class ModelAcquisitionPreviewInput(BaseModel):
+    destination: str = Field(default="/mnt/evo-ssd/evo/models", min_length=1, max_length=4096)
+    quantization: str = Field(default="Q4_K_M", min_length=1, max_length=32)
+
+
+class ModelAcquisitionApprovalInput(BaseModel):
+    approved: bool = False
+    manifest_sha256: str = Field(min_length=64, max_length=64)
+    destination: str = Field(min_length=1, max_length=4096)
+
+
 class RuntimeProfileInput(BaseModel):
     id: str | None = Field(default=None, min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=100)
@@ -282,6 +298,7 @@ class WorkloadExecuteInput(BaseModel):
 def create_app(config_path="config.toml", provider_name=None):
     config = load_config(Path(config_path).resolve(), provider_name)
     store = EvoStore(config.database)
+    initialize_acquisition_store(store.db, store.lock)
     try:
         platform_registry.initialize_platform_registry(store)
     except Exception:
@@ -950,6 +967,65 @@ def create_app(config_path="config.toml", provider_name=None):
             hardware_sample=sample,
         )
         return build_deployment_plan(report, target_quantization=quantization)
+
+    @app.post("/api/v1/hardware/model-acquisitions/preview")
+    def hardware_model_acquisition_preview(request: ModelAcquisitionPreviewInput):
+        """Create a durable preview; this route never downloads or creates the destination."""
+        try:
+            sample = sample_nvidia_smi()
+        except Exception:
+            sample = {}
+        try:
+            report = build_discovery_report(
+                destination_path=request.destination,
+                hardware_sample=sample,
+            )
+            manifest = build_acquisition_manifest(
+                report, quantization=request.quantization,
+            )
+            return create_acquisition_preview(
+                store.db, store.lock, manifest, request.destination,
+            )
+        except AcquisitionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except Exception as exc:
+            import logging
+            logging.getLogger("evo.api").exception("model acquisition preview failed")
+            raise HTTPException(status_code=500, detail="model acquisition preview failed") from exc
+
+    @app.get("/api/v1/hardware/model-acquisitions/{job_id}")
+    def hardware_model_acquisition_status(job_id: str):
+        try:
+            return get_acquisition_job(store.db, store.lock, job_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except Exception as exc:
+            import logging
+            logging.getLogger("evo.api").exception("model acquisition status failed")
+            raise HTTPException(status_code=500, detail="model acquisition status failed") from exc
+
+    @app.post("/api/v1/hardware/model-acquisitions/{job_id}/approve")
+    def hardware_model_acquisition_approve(
+        job_id: str, request: ModelAcquisitionApprovalInput,
+    ):
+        """Download only after approval matches the stored manifest and destination."""
+        try:
+            return approve_and_run_acquisition(
+                store.db, store.lock, job_id,
+                approved=request.approved,
+                manifest_sha256=request.manifest_sha256,
+                destination=request.destination,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except AcquisitionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(status_code=502, detail="model artifact acquisition failed") from exc
+        except Exception as exc:
+            import logging
+            logging.getLogger("evo.api").exception("model acquisition failed")
+            raise HTTPException(status_code=500, detail="model acquisition failed") from exc
 
     @app.get("/api/v1/hardware/current")
     def hardware_current():
