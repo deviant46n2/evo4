@@ -307,6 +307,16 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             + "Backend: " + jobs["backend_manifest"]["repository"]
             + "@" + jobs["backend_manifest"]["tag"] + "."
         )[:4000]
+        model_file_path = Path(jobs["model_file"])
+        expected_model_identity = {
+            "model_file": str(model_file_path),
+            "model_file_name": model_file_path.name,
+            "model_file_stem": model_file_path.stem,
+            "repository": jobs["model_manifest"].get("repository"),
+            "revision": jobs["model_manifest"].get("revision"),
+            "quantization": jobs["model_manifest"].get("quantization"),
+            "artifact_sha256": jobs["model_artifacts"][0]["sha256"] if jobs["model_artifacts"] else None,
+        }
         payload = {
             "model_job_id": request.model_acquisition_job_id,
             "model_manifest_sha256": jobs["model_row"]["manifest_sha256"],
@@ -314,6 +324,7 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
             "model_result": jobs["model_result"],
             "model_artifacts": jobs["model_artifacts"],
             "model_file": jobs["model_file"],
+            "expected_model_identity": expected_model_identity,
             "backend_job_id": request.backend_install_job_id,
             "backend_manifest_sha256": jobs["backend_row"]["manifest_sha256"],
             "backend_manifest": jobs["backend_manifest"],
@@ -352,6 +363,7 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 "model_artifacts": jobs["model_artifacts"],
                 "backend_executable_path": jobs["executable_path"],
                 "backend_executable_sha256": jobs["executable_sha256"],
+                "expected_model_identity": expected_model_identity,
             },
         }
 
@@ -532,7 +544,51 @@ def build_model_deployment_router(acquisition_connection, acquisition_lock, conn
                 "profile_id": profile_id, "active_in_chat": False,
                 "runtime_stopped": stopped, "reason": reason,
             }
-        model_id = model_ids[0]
+        expected_identity = payload.get("expected_model_identity") or {}
+        expected_candidates = set()
+        for key in ("model_file", "model_file_name", "model_file_stem", "repository", "revision", "quantization"):
+            value = expected_identity.get(key)
+            if isinstance(value, str) and value:
+                expected_candidates.add(value)
+        repository = expected_identity.get("repository")
+        if isinstance(repository, str) and repository:
+            short_name = repository.rsplit("/", 1)[-1]
+            if short_name:
+                expected_candidates.add(short_name)
+        matched_model_id = None
+        for reported_id in model_ids:
+            if not isinstance(reported_id, str) or not reported_id:
+                continue
+            if reported_id in expected_candidates:
+                matched_model_id = reported_id
+                break
+        if matched_model_id is None:
+            stopped = _stop_unverified_runtime(runtime_service, runtime["id"])
+            base_reason = (
+                "The running server reported model identity(s) "
+                + ", ".join(repr(item) for item in model_ids)
+                + " that do not match the expected identity from the approved deployment."
+            )
+            reason = base_reason + (
+                " The unverified runtime was stopped." if stopped
+                else " Evo could not confirm that the runtime stopped."
+            )
+            with lock:
+                connection.execute(
+                    """UPDATE model_deployment_proposals SET status='running_not_activated',
+                       runtime_id=?,profile_id=?,error=? WHERE id=?""",
+                    (runtime["id"], profile_id,
+                     reason, proposal_id),
+                )
+                connection.commit()
+            return {
+                "status": "running_not_activated", "runtime": runtime,
+                "profile_id": profile_id, "active_in_chat": False,
+                "runtime_stopped": stopped, "reason": reason,
+                "reported_model_ids": model_ids,
+                "expected_model_identity": expected_identity,
+            }
+        model_id = matched_model_id
         smoke_provider = OpenAICompatibleProvider(base_url, "no-key", model_id, timeout=45)
         try:
             smoke_result = smoke_provider.chat(
