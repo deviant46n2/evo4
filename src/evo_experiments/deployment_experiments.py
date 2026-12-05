@@ -113,6 +113,9 @@ def _candidate(profile, sample, name, kind, overrides, arguments, assumptions):
 def build_configuration_candidates(profile, hardware_sample=None, *, trained_context_length=None,
                                    max_candidates=12):
     """Return bounded one-factor and pairwise candidates for a saved llama.cpp profile."""
+    if isinstance(max_candidates, bool) or not isinstance(max_candidates, int):
+        raise ValueError("Candidate limit must be an integer")
+    max_candidates = min(max(max_candidates, 1), 12)
     profile = dict(profile or {})
     if profile.get("runtime") != "llama.cpp":
         return {
