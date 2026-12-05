@@ -984,3 +984,44 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .model-status-panel dd{margin:0;color:#d5e0ec;font-size:10px;overflow-wrap:anywhere}
 .model-status-panel p{margin:12px 0 0;padding-top:10px;border-top:1px solid #303d4b;color:#8494a7;font-size:9px;line-height:1.5}
 @media(max-width:620px){.model-status-panel{right:-5px}.model-status-panel dl>div{grid-template-columns:72px minmax(0,1fr)}}
+
+
+/* Model library: discovery first, technical evidence only when requested. */
+.model-library-search{display:flex;gap:10px;align-items:center;margin:14px 0 18px}
+.model-library-search-field{display:block;flex:1;min-width:0}
+.model-library-search-field input{width:100%;min-height:42px;padding:10px 13px;border:1px solid #354457;border-radius:9px;background:#121b25;color:#e6edf5;font:inherit}
+.model-library-layout{display:grid;grid-template-columns:minmax(260px,.9fr) minmax(0,1.1fr);gap:14px;align-items:start}
+.model-library-results,.model-library-selection{min-width:0;border:1px solid #2d3a49;border-radius:11px;background:#151e28;padding:13px}
+.model-library-section-heading,.model-library-variants-heading{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:0 0 10px}
+.model-library-section-heading strong,.model-library-variants-heading strong{font-size:12px;color:#e4ebf4}
+.model-library-section-heading small,.model-library-variants-heading small{font-size:10px;color:#8293a7}
+.model-library-card{width:100%;display:flex;align-items:center;gap:10px;text-align:left;padding:11px 9px;margin:3px 0;border:1px solid transparent;border-radius:8px;background:transparent;color:#dce6f1;cursor:pointer}
+.model-library-card:hover,.model-library-card.selected{background:#1d2b39;border-color:#49647f}
+.model-library-card:disabled{opacity:.55;cursor:wait}
+.model-library-card-icon{width:34px;height:34px;display:grid;place-items:center;flex:none;border-radius:9px;background:#25384a;color:#9fc4e6;font-size:10px;font-weight:800}
+.model-library-card-copy{display:grid;gap:3px;min-width:0;flex:1}
+.model-library-card-copy strong{font-size:12px;overflow-wrap:anywhere}
+.model-library-card-copy small{font-size:10px;color:#8597aa}
+.model-library-card-arrow{font-size:22px;color:#7890a9}
+.model-library-empty{min-height:190px;display:grid;align-content:center;justify-items:center;gap:8px;text-align:center;color:#8c9caf}
+.model-library-empty strong{font-size:14px;color:#dce6f1}
+.model-library-empty span{max-width:250px;font-size:11px;line-height:1.5}
+.model-library-selected-heading{display:flex;align-items:start;justify-content:space-between;gap:10px;margin-bottom:18px}
+.model-library-selected-heading h3{margin:5px 0 3px;color:#eaf0f7;font-size:18px;overflow-wrap:anywhere}
+.model-library-selected-heading p{margin:0;color:#91a1b4;font-size:11px}
+.model-library-variants{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0 16px}
+.model-library-variant{display:grid;gap:5px;text-align:left;padding:11px;border:1px solid #344457;border-radius:8px;background:#111a24;color:#dce6f1;cursor:pointer}
+.model-library-variant:hover,.model-library-variant.selected{border-color:#7da98e;background:#1c3029}
+.model-library-variant:disabled{opacity:.48;cursor:not-allowed}
+.model-library-variant strong{font-size:12px}
+.model-library-variant span{font-size:13px;font-weight:700}
+.model-library-variant small{font-size:9px;line-height:1.4;color:#8fa2b7}
+.model-library-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.model-library-actions>span{font-size:10px;color:#8999ab;flex:1;min-width:160px}
+.model-deployment-progress{margin-top:18px;padding:14px;border:1px solid #344558;border-radius:10px;background:#121c27}
+.model-deployment-progress-track{height:7px;overflow:hidden;border-radius:99px;background:#283646}
+.model-deployment-progress-track span{display:block;height:100%;border-radius:inherit;background:#6ea184;transition:width .25s ease}
+.model-deployment-progress-meta{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:10px;color:#a7b6c6}
+.model-deployment-progress-meta small{color:#8193a7;text-align:right}
+@media(max-width:850px){.model-library-layout{grid-template-columns:1fr}.model-library-results{max-height:340px;overflow:auto}}
+@media(max-width:520px){.model-library-search{align-items:stretch;flex-direction:column}.model-library-search>.primary-button{width:100%}.model-library-selected-heading{flex-direction:column}.model-deployment-progress-meta{flex-direction:column}.model-deployment-progress-meta small{text-align:left}}
