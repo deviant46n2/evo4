@@ -2019,7 +2019,8 @@ type ManagedRuntimeMeasurementSummary = {
   limitations?: string[];
 };
 type ManagedRuntimeRecord = {id:string;name:string;command:string;status:string;pid:number|null;updated_at:string;error:string;readiness_status:string;readiness_checked_at:string|null;readiness_probe:{type:string;port:number}|Record<string,never>;resource_measurements?:ManagedRuntimeMeasurementSummary};
-type ManagedRuntimeList = {items:ManagedRuntimeRecord[];resource_reservations:Array<{runtime_id:string;estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null}>};
+type ManagedRuntimeList = {items:ManagedRuntimeRecord[];resource_reservations:Array<{runtime_id:string;source_profile_id:string|null;status:string;estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null}>};
+type ManagedRuntimeModelIds = {runtime_id:string;profile_id:string;endpoint:string;discovery:string;model_ids:string[];provider_identity_guessed:boolean;profile_modified:boolean;runtime_modified:boolean};
 type ManagedRuntimeProposal = {proposal_id:string;expires_at:string;name:string;command:string;executable_path:string;arguments:string[];working_directory:string;profile:{name:string;model:string;runtime:string;kv_cache_placement:"gpu"|"host"};resource_estimates:{estimated_vram_mib:number;estimated_ram_mib:number;estimated_cpu_cores:number|null};kv_cache_estimate_mib:number;readiness_probe:{type:string;port:number}|null;limitations:string[]};
 function ManagedRuntimePanel() {
   const [profiles,setProfiles]=useState<RuntimeProfile[]>([]);
@@ -2028,6 +2029,7 @@ function ManagedRuntimePanel() {
   const [profileId,setProfileId]=useState("");
   const [workingDirectory,setWorkingDirectory]=useState("");
    const [proposal,setProposal]=useState<ManagedRuntimeProposal|null>(null);
+  const [modelIds,setModelIds]=useState<Record<string,ManagedRuntimeModelIds>>({});
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const refresh=useCallback(async()=>{
@@ -2072,6 +2074,19 @@ function ManagedRuntimePanel() {
       setProposal(null);await refresh();
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
+  }
+  async function discoverModelIds(runtime:ManagedRuntimeRecord) {
+    const reservation=data?.resource_reservations.find(item=>item.runtime_id===runtime.id);
+    const sourceProfileId=reservation?.source_profile_id;
+    if(!sourceProfileId||runtime.status!=="running"||runtime.readiness_status!=="ready")return;
+    setBusy(true);setError("");
+    try{
+      const result=await api<ManagedRuntimeModelIds>(
+        "/hardware/managed-runtimes/"+encodeURIComponent(runtime.id)+"/models?profile_id="+encodeURIComponent(sourceProfileId)
+      );
+      setModelIds(current=>({...current,[runtime.id]:result}));
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
   }
   async function stopRuntime(runtime:ManagedRuntimeRecord) {
     if(!window.confirm("Stop Evo-managed runtime '"+runtime.name+"' and its verified process group?"))return;
@@ -2129,6 +2144,13 @@ function ManagedRuntimePanel() {
           {(runtime.resource_measurements.limitations||[]).map((item,index)=><small key={index}>{item}</small>)}
         </div>}
         {runtime.error&&<p className="failed-note">{runtime.error}</p>}
+        {runtime.status==="running"&&runtime.readiness_status==="ready"&&reservation?.source_profile_id&&<div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void discoverModelIds(runtime)}>Discover model API IDs</button></div>}
+        {modelIds[runtime.id]&&<div className="budget-recommendation">
+          <strong>Model IDs reported by this local runtime</strong>
+          <small>Read-only result from {modelIds[runtime.id].endpoint}. These identifiers were returned by the endpoint, not inferred. Profile and runtime were not modified.</small>
+          {modelIds[runtime.id].model_ids.map(id=><code key={id}>{id}</code>)}
+          <small>Use the exact identifier in the matching runtime profile's Model/API ID field before saving. Discovery does not change the profile.</small>
+        </div>}
         {["running","recovery_required","stopping","starting"].includes(runtime.status)&&<div className="inline-actions"><button className="quiet-button danger" disabled={busy} onClick={()=>void stopRuntime(runtime)}>Stop owned runtime</button></div>}
       </article>;
     })}{!data?.items.length&&<div className="empty-state">No Evo-managed inference runtimes. External processes are not listed as managed or controllable here.</div>}</div>
