@@ -127,6 +127,8 @@ def inspect_gguf(path):
                 "context_length", "block_count", "embedding_length",
                 "attention.head_count", "attention.head_count_kv",
                 "attention.key_length", "attention.value_length",
+                "expert_count", "expert_used_count", "expert_shared_count",
+                "expert_feed_forward_length",
             }
             for _ in range(metadata_count):
                 key = reader.string()
@@ -240,6 +242,10 @@ def inspect_gguf(path):
         "tensor_types": type_inventory,
         "architecture": architecture, "layers": layers, "kv_heads": kv_heads,
         "head_dim": head_dim, "trained_context_length": positive_int("context_length"),
+        "expert_count": positive_int("expert_count"),
+        "expert_used_count": positive_int("expert_used_count"),
+        "expert_shared_count": positive_int("expert_shared_count"),
+        "expert_feed_forward_length": positive_int("expert_feed_forward_length"),
         "metadata_bytes_read": header_bytes_read,
         "alignment_bytes": alignment,
         "tensor_data_offset_bytes": tensor_data_offset,
