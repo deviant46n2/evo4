@@ -215,6 +215,106 @@ def _download(url, target, expected_size, *, progress=None, cancelled=None):
     return digest.hexdigest()
 
 
+def _file_sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        while True:
+            chunk = stream.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _write_promotion_marker(payload, manifest_sha256, archive_sha256, binary_relative,
+                            extracted_bytes, archive_members):
+    root = Path(payload)
+    entries = []
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            raise ValueError("Backend payload unexpectedly contains a symbolic link")
+        relative = path.relative_to(root).as_posix()
+        if path.is_dir():
+            entries.append({"path": relative, "kind": "directory"})
+        elif path.is_file():
+            entries.append({
+                "path": relative, "kind": "file", "size_bytes": path.stat().st_size,
+                "sha256": _file_sha256(path), "executable": bool(os.access(path, os.X_OK)),
+            })
+        else:
+            raise ValueError("Backend payload contains an unsupported filesystem object")
+    marker = {
+        "schema_version": 1, "manifest_sha256": manifest_sha256,
+        "archive_sha256": archive_sha256, "binary_relative": binary_relative,
+        "extracted_bytes": extracted_bytes, "archive_members": archive_members,
+        "entries": entries,
+    }
+    encoded = json.dumps(marker, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    marker_path = root / ".evo-backend-install.json"
+    with marker_path.open("xb") as stream:
+        stream.write(encoded)
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _verify_promoted_installation(destination, manifest_sha256, marker_sha256):
+    root = _assert_no_symlink_ancestors(destination)
+    marker_path = root / ".evo-backend-install.json"
+    if not marker_path.is_file() or marker_path.is_symlink():
+        return None
+    if _file_sha256(marker_path) != marker_sha256:
+        return None
+    try:
+        marker = json.loads(marker_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return None
+    if marker.get("schema_version") != 1 or marker.get("manifest_sha256") != manifest_sha256:
+        return None
+    expected = marker.get("entries")
+    if not isinstance(expected, list):
+        return None
+    actual = []
+    for path in sorted(root.rglob("*")):
+        if path == marker_path:
+            continue
+        if path.is_symlink():
+            return None
+        relative = path.relative_to(root).as_posix()
+        if path.is_dir():
+            actual.append({"path": relative, "kind": "directory"})
+        elif path.is_file():
+            try:
+                actual.append({
+                    "path": relative, "kind": "file", "size_bytes": path.stat().st_size,
+                    "sha256": _file_sha256(path), "executable": bool(os.access(path, os.X_OK)),
+                })
+            except OSError:
+                return None
+        else:
+            return None
+    if actual != expected:
+        return None
+    binary_relative = marker.get("binary_relative")
+    if not isinstance(binary_relative, str):
+        return None
+    binary = root / binary_relative
+    try:
+        with binary.open("rb") as stream:
+            header = stream.read(20)
+        if not (len(header) >= 20 and header[:4] == b"\\x7fELF"
+                and header[4] == 2 and header[5] == 1
+                and int.from_bytes(header[18:20], "little") == 62
+                and os.access(binary, os.X_OK)):
+            return None
+    except OSError:
+        return None
+    return {
+        "archive_sha256": marker.get("archive_sha256"),
+        "executable_path": str(binary),
+        "extracted_bytes": marker.get("extracted_bytes"),
+        "archive_members": marker.get("archive_members"),
+    }
+
+
 def initialize_backend_install_store(connection, lock):
     with lock:
         connection.execute(
