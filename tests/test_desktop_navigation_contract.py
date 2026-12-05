@@ -1667,5 +1667,12 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('job.status!=="installing"', AGENT_WORKSPACES)
         self.assertIn('/hardware/backend-installations/"+encodeURIComponent(job.id)', AGENT_WORKSPACES)
 
+    def test_installed_backend_can_be_selected_for_a_profile_without_auto_activation(self):
+        self.assertIn('api<{items:InstalledBackend[]}>("/hardware/backend-installations")', AGENT_WORKSPACES)
+        self.assertIn('Installed Evo-managed backend', AGENT_WORKSPACES)
+        self.assertIn('update("executable_path",selected.result.executable_path)', AGENT_WORKSPACES)
+        self.assertIn('The runtime profile changes only when you explicitly save it', AGENT_WORKSPACES)
+        self.assertIn('activation still requires a separate managed-runtime approval', AGENT_WORKSPACES)
+
 if __name__ == "__main__":
     unittest.main()
