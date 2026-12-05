@@ -57,6 +57,7 @@ from evo_experiments.intelligence import assess_workload, discover_runtimes, est
 from evo_experiments.gguf import inspect_gguf
 from evo_experiments.model_discovery import build_discovery_report
 from evo_experiments.deployment_planner import build_deployment_plan
+from evo_experiments.deployment_experiments import build_configuration_candidates
 from evo_experiments.artifact_acquisition import AcquisitionError, build_acquisition_manifest
 from evo_experiments.acquisition_workflow import (
     initialize_acquisition_store, create_acquisition_preview,
@@ -1258,6 +1259,42 @@ def create_app(config_path="config.toml", provider_name=None):
                 "Runtime buffers, offload distribution, fragmentation, and other allocations are not fully modeled.",
             ],
         }
+
+    @app.get("/api/v1/hardware/profiles/{profile_id}/experiment-candidates")
+    def hardware_profile_experiment_candidates(profile_id: str, max_candidates: int = 8):
+        with lab_db.lock:
+            row = lab_db.connection.execute(
+                "SELECT * FROM runtime_profiles WHERE id=?", (profile_id,)
+            ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Runtime profile not found")
+        profile = dict(row)
+        if profile.get("model_file"):
+            try:
+                model_path = Path(profile["model_file"]).expanduser()
+                profile["model_file_bytes"] = model_path.stat().st_size if model_path.is_file() else None
+            except OSError:
+                profile["model_file_bytes"] = None
+        trained_context_length = None
+        if profile.get("model_file"):
+            try:
+                inspection = inspect_gguf(profile["model_file"])
+                trained_context_length = inspection.get("trained_context_length")
+            except (OSError, ValueError):
+                pass
+        try:
+            sample = sample_nvidia_smi()
+        except Exception:
+            sample = {}
+        try:
+            bounded = min(max(int(max_candidates), 1), 8)
+            return build_configuration_candidates(
+                profile, sample,
+                trained_context_length=trained_context_length,
+                max_candidates=bounded,
+            )
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.post("/api/v1/hardware/estimate")
     def hardware_estimate(payload: RuntimeProfileInput):
