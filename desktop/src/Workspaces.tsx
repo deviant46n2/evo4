@@ -1752,7 +1752,7 @@ function RuntimeProfilesPanel() {
   },[selectedId]);
   useEffect(()=>{void refresh();},[refresh]);
   function selectProfile(id:string) {
-    setSelectedId(id);setEstimate(null);setInspection(null);setError("");
+    setSelectedId(id);setSelectedInstalledBackend("");setEstimate(null);setInspection(null);setError("");
     const profile=profiles.find(item=>item.id===id);
     if(!profile){setForm({name:"",model:"",model_file:"",runtime:"llama.cpp",executable_path:"",allowed_arguments:"",context_size:"",layers:"",
       kv_heads:"",head_dim:"",key_bytes:"2",value_bytes:"2",resident_vram_mib:"",estimated_ram_mib:"",estimated_cpu_cores:"",gpu_layers:"",
