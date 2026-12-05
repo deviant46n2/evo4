@@ -2242,6 +2242,90 @@ function BackendInstallPanel() {
   </section>;
 }
 
+
+type BenchmarkProfile = {id:string;name:string;model:string;profile_fingerprint:string;updated_at:string};
+type ManagedRuntimeOverview = {items:Array<{id:string;name:string;status:string;readiness_status:string}>;resource_reservations:Array<{runtime_id:string;source_profile_id:string|null;status:string}>};
+type RuntimeBenchmarkResult = {status:string;runtime_id:string;profile_id:string;experiment_ids:number[];measurements:Array<{experiment_id:number;status:string;finish_reason?:string|null;elapsed_seconds?:number|null;time_to_first_token_seconds?:number|null;prompt_tokens?:number|null;completion_tokens?:number|null;tokens_per_second?:number|null;error?:string}>;resource_sample_scope:string;note:string};
+function RuntimeBenchmarkPanel() {
+  const [profiles,setProfiles]=useState<BenchmarkProfile[]>([]);
+  const [runtimes,setRuntimes]=useState<ManagedRuntimeOverview|null>(null);
+  const [profileId,setProfileId]=useState("");
+  const [runtimeId,setRuntimeId]=useState("");
+  const [prompt,setPrompt]=useState("Reply with exactly: EVO BENCHMARK OK");
+  const [repetitions,setRepetitions]=useState("1");
+  const [maxTokens,setMaxTokens]=useState("128");
+  const [result,setResult]=useState<RuntimeBenchmarkResult|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const refresh=useCallback(async()=>{
+    setBusy(true);setError("");
+    try{
+      const [p,r]=await Promise.all([
+        api<BenchmarkProfile[]>("/hardware/profiles"),
+        api<ManagedRuntimeOverview>("/hardware/managed-runtimes")
+      ]);
+      setProfiles(p);setRuntimes(r);
+      const first=p[0];
+      const chosen=profileId&&p.some(x=>x.id===profileId)?profileId:(first?.id||"");
+      setProfileId(chosen);
+      const reservation=r.resource_reservations.find(x=>x.source_profile_id===chosen&&x.status==="active");
+      const active=r.items.find(x=>x.id===reservation?.runtime_id&&x.status==="running"&&x.readiness_status==="ready");
+      setRuntimeId(active?.id||"");
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  },[profileId]);
+  useEffect(()=>{void refresh();},[]);
+  const profile=profiles.find(x=>x.id===profileId);
+  const eligible=(runtimes?.items||[]).filter(r=>{
+    const reservation=runtimes?.resource_reservations.find(x=>x.runtime_id===r.id);
+    return r.status==="running"&&r.readiness_status==="ready"&&reservation?.status==="active"&&reservation.source_profile_id===profileId;
+  });
+  async function run(){
+    if(!profile||!runtimeId||!prompt.trim())return;
+    const message=[
+      "Run an approved smoke benchmark against this Evo-managed runtime?",
+      "Profile: "+profile.name+" · "+profile.model,
+      "Runtime: "+runtimeId,
+      "Repetitions: "+repetitions+" · maximum output tokens: "+maxTokens,
+      "The prompt will be sent to the running model and results/system-wide telemetry will be saved in Evo Lab."
+    ].join("\n");
+    if(!window.confirm(message))return;
+    setBusy(true);setError("");setResult(null);
+    try{
+      const value=await api<RuntimeBenchmarkResult>("/hardware/managed-runtimes/"+encodeURIComponent(runtimeId)+"/benchmark",json({
+        profile_id:profile.id,profile_fingerprint:profile.profile_fingerprint,approved:true,
+        prompt,repetitions:Number(repetitions),max_tokens:Number(maxTokens),temperature:0,timeout_seconds:120
+      }));
+      setResult(value);
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
+  return <section className="workspace-panel">
+    <div className="panel-toolbar"><div><h2>Managed runtime benchmark</h2><p>Run a small, explicitly approved inference check and record TTFT, generation throughput, and system resource samples in Evo Lab.</p></div><span className="workspace-count">EXPLICIT APPROVAL</span></div>
+    <div className="runtime-details">
+      <label>Runtime profile<select aria-label="Runtime profile" value={profileId} disabled={busy} onChange={e=>{setProfileId(e.target.value);setRuntimeId("");setResult(null);}}>{profiles.map(p=><option key={p.id} value={p.id}>{p.name} · {p.model}</option>)}</select></label>
+      <label>Ready managed runtime<select aria-label="Ready managed runtime" value={runtimeId} disabled={busy||!eligible.length} onChange={e=>setRuntimeId(e.target.value)}><option value="">Select a ready runtime…</option>{eligible.map(r=><option key={r.id} value={r.id}>{r.name} · {r.id.slice(0,8)}</option>)}</select></label>
+    </div>
+    <label>Benchmark prompt<textarea aria-label="Benchmark prompt" value={prompt} onChange={e=>setPrompt(e.target.value)} rows={3} disabled={busy}/></label>
+    <div className="runtime-details">
+      <label>Repetitions<select aria-label="Benchmark repetitions" value={repetitions} onChange={e=>setRepetitions(e.target.value)} disabled={busy}><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
+      <label>Maximum output tokens<select aria-label="Maximum output tokens" value={maxTokens} onChange={e=>setMaxTokens(e.target.value)} disabled={busy}><option value="128">128</option><option value="256">256</option><option value="512">512</option></select></label>
+    </div>
+    <div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Working…":"Refresh runtime status"}</button><button className="quiet-button" disabled={busy||!profile||!runtimeId||!prompt.trim()} onClick={()=>void run()}>Approve and run benchmark</button></div>
+    {error&&<div className="workspace-error" role="alert">{error}</div>}
+    {!eligible.length&&<div className="empty-state">No ready Evo-managed runtime is currently reserved by this profile. Launch it through the managed runtime controls first.</div>}
+    {result&&<div className="policy-note">
+      <strong>Benchmark result · {result.status}</strong>
+      <p>Experiment records: {result.experiment_ids.join(", ")||"None"}</p>
+      <div className="process-table"><div className="process-row process-header"><span>Run</span><span>TTFT</span><span>Generation</span></div>
+        {result.measurements.map(m=><div className="process-row" key={m.experiment_id}><strong>#{m.experiment_id} · {m.status}</strong><span>{m.time_to_first_token_seconds==null?"Unknown":m.time_to_first_token_seconds.toFixed(3)+" s"}</span><span>{m.tokens_per_second==null?"Unknown":m.tokens_per_second.toFixed(2)+" tok/s"}</span></div>)}
+      </div>
+      <p>Resource samples: {result.resource_sample_scope}. {result.note}</p>
+    </div>}
+    <p className="policy-note">This benchmark does not change runtime settings or stop the runtime. Resource samples are system-wide, not process-attributed; use them as context, not as precise per-model GPU accounting.</p>
+  </section>;
+}
+
 export function HardwareWorkspace() {
   const [data,setData]=useState<HardwareResponse|null>(null);
   const [history,setHistory]=useState<HardwareHistory[]>([]);
@@ -2291,6 +2375,7 @@ export function HardwareWorkspace() {
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Active inference runtime</h2><p>Provider identity from Evo configuration; endpoint shown without credentials.</p></div><span className="workspace-count">{data?.runtime.provider||"—"}</span></div><div className="runtime-details"><div><small>MODEL</small><strong>{data?.runtime.model||"—"}</strong></div><div><small>ENDPOINT</small><strong>{data?.runtime.endpoint||"—"}</strong></div></div></section>
     <ModelAcquisitionPanel/>
     <BackendInstallPanel/>
+    <RuntimeBenchmarkPanel/>
     <ManagedRuntimePanel/>
     <RuntimeProfilesPanel/>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Resource policy</h2><p>Observe-first guardrails. No process control is enabled in this milestone.</p></div><span className="run-status">ADVISORY ONLY</span></div><p className="policy-copy">{data?.policy.description||"Waiting for telemetry…"}</p><div className="budget-recommendation"><strong>{data?.budget.background_work==="defer"?"Defer background work":"Limited background work"}</strong><span>{data?.budget.reason||"Waiting for telemetry…"}</span><small>Free VRAM: {mib(data?.budget.vram_free_mib)} · Available RAM: {mib(data?.budget.ram_free_mib)}</small></div>{data?.warnings.length?<div className="warning-list">{data.warnings.map(w=><div className={"resource-warning "+w.level} key={w.code}><strong>{w.level.toUpperCase()}</strong><span>{w.message}</span></div>)}</div>:<div className="healthy-state">No resource pressure thresholds currently triggered.</div>}</section>
