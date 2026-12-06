@@ -142,6 +142,17 @@ class StrataApprovalGatedApiTests(unittest.TestCase):
         self.assertIn("older", raised.exception.detail)
         self.assertEqual(self.executor.calls, [])
 
+    def test_rejects_reused_feed_sequence_with_different_signed_content(self):
+        self.db.execute(
+            "INSERT INTO strata_feed_state(singleton_id,highest_sequence,payload_sha256,updated_at) VALUES(1,9,?,?)",
+            ("f" * 64, "now"),
+        )
+        self.db.commit()
+        with self.assertRaises(HTTPException) as raised:
+            self.preview_route.endpoint()
+        self.assertIn("reused", raised.exception.detail)
+        self.assertEqual(self.executor.calls, [])
+
     def test_restart_marks_inflight_install_interrupted_without_replaying(self):
         result = self.preview_route.endpoint()
         self.db.execute(
