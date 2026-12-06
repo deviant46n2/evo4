@@ -55,11 +55,25 @@ class BackendCompatibilityContractTests(unittest.TestCase):
                     }],
                 }],
             },
+            {
+                "repository": "jesdga95/basalt",
+                "status": "available",
+                "releases": [{
+                    "tag": "v0.7.0",
+                    "published_at": "2026-12-05T00:00:00Z",
+                    "assets": [{
+                        "name": "basalt-v0.7.0-linux-x64.tar.gz",
+                        "size_bytes": 123456789,
+                        "digest": "sha256:" + "2" * 64,
+                        "download_url": "https://github.com/jesdga95/basalt/releases/download/v0.7.0/basalt-v0.7.0-linux-x64.tar.gz",
+                    }],
+                }],
+            },
         ]
 
-    def test_registry_exposes_two_backend_neutral_adapters_without_claiming_support(self):
+    def test_registry_exposes_three_backend_neutral_adapters_without_claiming_support(self):
         registry = backend_adapter_registry()
-        self.assertEqual({item["backend_id"] for item in registry}, {"llama.cpp", "strata"})
+        self.assertEqual({item["backend_id"] for item in registry}, {"llama.cpp", "strata", "basalt"})
         self.assertTrue(all(item["local_compatibility"] == "unknown" for item in registry))
         self.assertIn("gguf", next(item for item in registry if item["backend_id"] == "strata")["model_formats"])
 
@@ -69,7 +83,7 @@ class BackendCompatibilityContractTests(unittest.TestCase):
         self.assertEqual(result["recommendation"]["status"], "preferred_validation_candidate")
         self.assertEqual(result["recommendation"]["backend_id"], "strata")
         self.assertFalse(result["deployment_eligible"])
-        self.assertEqual({item["status"] for item in result["candidates"]}, {"unknown"})
+        self.assertEqual({item["backend_id"]: item["status"] for item in result["candidates"]}, {"llama.cpp": "unknown", "strata": "unknown", "basalt": "unsupported"})
         self.assertTrue(all(item["evidence_level"] == "upstream_declared" for item in result["candidates"]))
         strata = next(item for item in result["candidates"] if item["backend_id"] == "strata")
         self.assertEqual(strata["release_assets"][0]["engine_asset"]["engine_version"], "0.1.74")
@@ -122,6 +136,43 @@ class BackendCompatibilityContractTests(unittest.TestCase):
         result = assess_backend_compatibility(artifact, self.hardware, self.catalog)
         self.assertEqual({item["status"] for item in result["candidates"]}, {"unsupported"})
 
+    def test_official_native_qwen4_basalt_pack_selects_basalt_for_validation_only(self):
+        artifact = {
+            "format": "basalt",
+            "architecture": "qwen4exp",
+            "quantization": "nvfp4",
+            "repository": "jesdga/Qwen4-35B-A3B-Basalt",
+            "sha256": "c" * 64,
+        }
+        result = assess_backend_compatibility(artifact, self.hardware, self.catalog)
+        self.assertEqual(result["recommendation"]["backend_id"], "basalt")
+        self.assertEqual(result["recommendation"]["status"], "preferred_validation_candidate")
+        self.assertFalse(result["deployment_eligible"])
+        basalt = next(item for item in result["candidates"] if item["backend_id"] == "basalt")
+        self.assertEqual(basalt["status"], "unknown")
+        self.assertEqual(basalt["release_assets"][0]["release_tag"], "v0.7.0")
+        self.assertEqual(basalt["release_assets"][0]["backend_asset"]["backend_version"], "0.7.0")
+        self.assertTrue(any("glibc" in item for item in basalt["unknowns"]))
+        self.assertTrue(any("Physical RAM/VRAM" in item for item in basalt["unknowns"]))
+        self.assertFalse(result["safety"]["downloads_performed"])
+        self.assertFalse(result["safety"]["launches_performed"])
+
+    def test_basalt_is_not_recommended_for_gguf_or_unrelated_native_repositories(self):
+        gguf_result = assess_backend_compatibility(self.artifact, self.hardware, self.catalog)
+        self.assertNotEqual(gguf_result["recommendation"]["backend_id"], "basalt")
+        artifact = {
+            "format": "basalt",
+            "architecture": "qwen4exp",
+            "quantization": "nvfp4",
+            "repository": "community/other-model",
+            "sha256": "d" * 64,
+        }
+        result = assess_backend_compatibility(artifact, self.hardware, self.catalog)
+        self.assertEqual(result["recommendation"]["status"], "no_verified_recommendation")
+        basalt = next(item for item in result["candidates"] if item["backend_id"] == "basalt")
+        self.assertEqual(basalt["status"], "unknown")
+        self.assertTrue(any("official Qwen4-35B-A3B Basalt repository" in item for item in basalt["unknowns"]))
+
     def test_exact_model_and_executable_bound_runtime_validation_can_support_candidate(self):
         executable_sha = "b" * 64
         installed = [{
@@ -141,7 +192,7 @@ class BackendCompatibilityContractTests(unittest.TestCase):
             self.artifact, self.hardware, self.catalog, installed_backends=installed
         )
         statuses = {item["backend_id"]: item["status"] for item in result["candidates"]}
-        self.assertEqual(statuses, {"llama.cpp": "unknown", "strata": "supported"})
+        self.assertEqual(statuses, {"llama.cpp": "unknown", "strata": "supported", "basalt": "unsupported"})
         self.assertEqual(result["recommendation"]["backend_id"], "strata")
         self.assertEqual(result["recommendation"]["status"], "recommended")
 
@@ -163,7 +214,7 @@ class BackendCompatibilityContractTests(unittest.TestCase):
         result = assess_backend_compatibility(
             self.artifact, self.hardware, self.catalog, installed_backends=installed
         )
-        self.assertTrue(all(item["status"] == "unknown" for item in result["candidates"]))
+        self.assertEqual({item["backend_id"]: item["status"] for item in result["candidates"]}, {"llama.cpp": "unknown", "strata": "unknown", "basalt": "unsupported"})
 
 
 if __name__ == "__main__":

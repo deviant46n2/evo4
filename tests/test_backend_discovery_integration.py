@@ -85,7 +85,7 @@ class BackendDiscoveryIntegrationTests(unittest.TestCase):
 
         self.assertEqual(
             {item["repository"] for item in report["backend_catalog"]},
-            {"ggml-org/llama.cpp", "Niko1221/Strata"},
+            {"ggml-org/llama.cpp", "Niko1221/Strata", "jesdga95/basalt"},
         )
         self.assertEqual(len(report["backend_assessments"]), 1)
         assessment = report["backend_assessments"][0]["assessment"]
@@ -94,9 +94,10 @@ class BackendDiscoveryIntegrationTests(unittest.TestCase):
         self.assertEqual(assessment["model_identity"]["quantization"], "q4-k-m")
         self.assertEqual(
             {item["backend_id"] for item in assessment["candidates"]},
-            {"llama.cpp", "strata"},
+            {"llama.cpp", "strata", "basalt"},
         )
-        self.assertTrue(all(item["status"] == "unknown" for item in assessment["candidates"]))
+        statuses = {item["backend_id"]: item["status"] for item in assessment["candidates"]}
+        self.assertEqual(statuses, {"llama.cpp": "unknown", "strata": "unknown", "basalt": "unsupported"})
         self.assertEqual(assessment["recommendation"]["status"], "preferred_validation_candidate")
         self.assertEqual(assessment["recommendation"]["backend_id"], "strata")
         strata = next(item for item in assessment["candidates"] if item["backend_id"] == "strata")
