@@ -3168,6 +3168,137 @@ function RuntimeBenchmarkPanel() {
   </section>;
 }
 
+
+type BasaltHostPreflight = {eligible:boolean;evidence:Record<string,any>;reasons:string[]};
+type BasaltInstallState = {id:string;status:string;stage:string;manifest_sha256:string;manifest?:{version:string;size_bytes:number;sha256:string;destination_root:string};result?:{destination:string;binary:string;expert_profile:string;venv_python:string}|null;error?:string|null;progress_bytes?:number};
+type BasaltModelState = {id:string;status:string;manifest_sha256:string;destination:string;manifest:{repository:string;revision:string;quantization:string;total_size_bytes:number;artifacts:Array<{path:string;sha256:string;size_bytes:number}>};result?:{destination:string}|null;error?:string|null;progress_bytes:number;total_bytes:number};
+type BasaltDeploymentPreview = {status:string;proposal_id:string;fingerprint:string;expires_at:string;model:string;model_sha256:string;backend:string;configuration:Record<string,any>;host:Record<string,any>;resource_gate:Record<string,any>};
+type BasaltLaunchResult = {status:string;model_id?:string;base_url?:string;active_in_chat?:boolean;evidence?:Record<string,any>;runtime?:{id:string};};
+
+function BasaltQwen4Panel() {
+  const [host,setHost]=useState<BasaltHostPreflight|null>(null);
+  const [backendPreview,setBackendPreview]=useState<BasaltInstallState|null>(null);
+  const [backendJob,setBackendJob]=useState<BasaltInstallState|null>(null);
+  const [modelJob,setModelJob]=useState<BasaltModelState|null>(null);
+  const [deployment,setDeployment]=useState<BasaltDeploymentPreview|null>(null);
+  const [launch,setLaunch]=useState<BasaltLaunchResult|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+
+  async function refreshHost() {
+    const value=await api<{host:BasaltHostPreflight}>("/hardware/basalt/preflight");
+    setHost(value.host);
+  }
+  useEffect(()=>{void refreshHost().catch(e=>setError(e instanceof Error?e.message:String(e)));},[]);
+  useEffect(()=>{
+    if(!backendJob||!["installing"].includes(backendJob.status))return;
+    const timer=window.setInterval(()=>void api<BasaltInstallState>("/hardware/backend-installations/basalt/"+encodeURIComponent(backendJob.id)).then(setBackendJob).catch(e=>setError(e instanceof Error?e.message:String(e))),1500);
+    return()=>window.clearInterval(timer);
+  },[backendJob?.id,backendJob?.status]);
+  useEffect(()=>{
+    if(!modelJob||modelJob.status!=="acquiring")return;
+    const timer=window.setInterval(()=>void api<BasaltModelState>("/hardware/model-acquisitions/basalt/"+encodeURIComponent(modelJob.id)).then(setModelJob).catch(e=>setError(e instanceof Error?e.message:String(e))),1500);
+    return()=>window.clearInterval(timer);
+  },[modelJob?.id,modelJob?.status]);
+
+  async function prepareBackend() {
+    setBusy(true);setError("");setNotice("");
+    try {
+      const value=await api<BasaltInstallState>("/hardware/backend-installations/basalt/preview",json({}));
+      setBackendPreview(value);setNotice("Basalt 0.7.0 is ready for review. Nothing has been downloaded.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  async function installBackend() {
+    if(!backendPreview)return;
+    const m=backendPreview.manifest;
+    if(!m||!window.confirm("Install the pinned Basalt 0.7.0 Linux x64 backend?\n\nArchive: "+bytesLabel(m.size_bytes)+"\nSHA-256: "+m.sha256+"\nDestination: "+m.destination_root+"\n\nThis creates an isolated Python environment and does not launch a model."))return;
+    setBusy(true);setError("");
+    try {
+      const result=await api<BasaltInstallState>("/hardware/backend-installations/basalt/"+encodeURIComponent(backendPreview.id)+"/approve",json({approved:true,manifest_sha256:backendPreview.manifest_sha256}));
+      setBackendJob({...backendPreview,...result,status:"installing"});
+      setNotice("Basalt installation started. Evo is verifying the archive and building its isolated Python environment.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  async function prepareModel() {
+    setBusy(true);setError("");setNotice("");
+    try {
+      const result=await api<BasaltModelState>("/hardware/model-acquisitions/basalt/preview",json({}));
+      setModelJob(result);
+      setNotice("The exact Qwen4 NVFP4 pack is pinned and verified. No model bytes have been downloaded.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  async function downloadModel() {
+    if(!modelJob)return;
+    const file=modelJob.manifest.artifacts[0];
+    if(!window.confirm("Download the official Qwen4-35B-A3B Basalt pack?\n\nSize: "+bytesLabel(file.size_bytes)+"\nSHA-256: "+file.sha256+"\nRevision: "+modelJob.manifest.revision+"\nDestination: "+modelJob.destination+"\n\nThis is a native .basalt pack, not GGUF."))return;
+    setBusy(true);setError("");
+    try {
+      const result=await api<BasaltModelState>("/hardware/model-acquisitions/basalt/"+encodeURIComponent(modelJob.id)+"/approve",json({approved:true,manifest_sha256:modelJob.manifest_sha256}));
+      setModelJob({...modelJob,...result,status:"acquiring"});
+      setNotice("Qwen4 download started. Evo will verify the complete file against its pinned SHA-256.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  async function prepareDeployment() {
+    if(!modelJob||!backendJob)return;
+    setBusy(true);setError("");setNotice("");
+    try {
+      const result=await api<BasaltDeploymentPreview>(
+        "/hardware/basalt/deployment/preview?model_acquisition_job_id="+encodeURIComponent(modelJob.id)+"&backend_install_job_id="+encodeURIComponent(backendJob.id),
+        {method:"POST"}
+      );
+      setDeployment(result);
+      setNotice("Evo verified the model, backend, expert profile, and current resource gate. Review the launch configuration.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+  async function launchModel() {
+    if(!deployment)return;
+    if(!window.confirm("Launch Qwen4 under Evo's managed runtime and activate it for Evo chat?\n\nBackend: "+deployment.backend+"\nModel SHA-256: "+deployment.model_sha256+"\nContext: 8192 · one request · int8 KV · SSD-backed PLE\n\nEvo will require a real response, a long-prompt tail test, and attributable GPU memory before activation. Existing inference services will not be stopped."))return;
+    setBusy(true);setError("");setNotice("Evo is starting Qwen4 and will not activate it unless every verification passes.");
+    try {
+      const result=await api<BasaltLaunchResult>("/hardware/basalt/deployment/"+encodeURIComponent(deployment.proposal_id)+"/launch",json({approved:true,fingerprint:deployment.fingerprint}));
+      setLaunch(result);
+      if(result.active_in_chat)setNotice("Qwen4 passed inference, long-prompt, process-identity, and GPU checks. It is now active in Evo chat.");
+      else setError("Qwen4 did not reach verified activation.");
+    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);}
+  }
+
+  const hostEvidence=host?.evidence||{};
+  const fmt=(v:any)=>v==null?"Unknown":String(v);
+  return <section className="workspace-panel basalt-qwen4-panel">
+    <div className="panel-toolbar"><div><div className="eyebrow">NATIVE BLACKWELL DEPLOYMENT</div><h2>Qwen4 35B A3B · Basalt</h2><p>Dedicated native model package and backend path. Separate from the GGUF library.</p></div><span className="workspace-count">QWEN4</span></div>
+    {error&&<div className="workspace-error" role="alert">{error}</div>}
+    {notice&&<div className="policy-note" role="status">{notice}</div>}
+    <div className="model-library-selection">
+      <div className="model-library-section-heading"><strong>1 · Hardware compatibility</strong><button type="button" className="quiet-button" disabled={busy} onClick={()=>void refreshHost()}>Refresh check</button></div>
+      {host?<><div className="model-library-meta"><span>GPU: {fmt(hostEvidence.gpu)}</span><span>Compute: {fmt(hostEvidence.compute_capability)}</span><span>VRAM: {fmt(hostEvidence.vram_total_mib)} MiB</span><span>Available RAM: {fmt(hostEvidence.ram_available_mib)} MiB</span><span>Driver: {fmt(hostEvidence.driver)}</span></div>
+        {host.eligible?<p className="policy-note">Host compatibility gate passed. Runtime resource fit is checked again immediately before launch.</p>:<div className="workspace-error">{host.reasons.join(" · ")}</div>}</>:<p>Checking the host…</p>}
+    </div>
+    <div className="model-library-selection">
+      <div className="model-library-section-heading"><strong>2 · Install the backend</strong><span>{backendJob?.status||"Not installed"}</span></div>
+      {!backendPreview?<button type="button" className="primary-button" disabled={busy||!host?.eligible} onClick={()=>void prepareBackend()}>Prepare Basalt 0.7.0 install</button>:<><p>Basalt 0.7.0 · Linux x86-64 · pinned release archive · SHA-256 verified</p><p className="policy-note">{backendPreview.manifest?.destination_root}</p><button type="button" className="primary-button" disabled={busy||backendJob?.status==="installing"||backendJob?.status==="completed"} onClick={()=>void installBackend()}>{busy?"Working…":"Approve and install Basalt"}</button></>}
+      {backendJob&&<p className="policy-note">Backend status: {backendJob.status} · {backendJob.stage}{backendJob.error?" · "+backendJob.error:""}</p>}
+    </div>
+    <div className="model-library-selection">
+      <div className="model-library-section-heading"><strong>3 · Acquire the model</strong><span>{modelJob?.status||"Not downloaded"}</span></div>
+      {!modelJob?<button type="button" className="primary-button" disabled={busy||!host?.eligible} onClick={()=>void prepareModel()}>Prepare Qwen4 model download</button>:<><p>{modelJob.manifest?.repository} · {modelJob.manifest?.revision} · {bytesLabel(modelJob.manifest?.total_size_bytes)}</p><p className="policy-note">Destination: {modelJob.destination}<br/>SHA-256: {modelJob.manifest?.artifacts?.[0]?.sha256}</p><button type="button" className="primary-button" disabled={busy||!["previewed","failed","interrupted","cancelled"].includes(modelJob.status)} onClick={()=>void downloadModel()}>{modelJob.status==="acquiring"?"Downloading…":"Approve and download Qwen4"}</button></>}
+      {modelJob&&<p className="policy-note">Model status: {modelJob.status} · {bytesLabel(modelJob.progress_bytes)} / {bytesLabel(modelJob.total_bytes)}{modelJob.error?" · "+modelJob.error:""}</p>}
+    </div>
+    <div className="model-library-selection">
+      <div className="model-library-section-heading"><strong>4 · Review and launch</strong><span>{deployment?"Ready for approval":"Waiting for verified artifacts"}</span></div>
+      <button type="button" className="primary-button" disabled={busy||backendJob?.status!=="completed"||modelJob?.status!=="completed"} onClick={()=>void prepareDeployment()}>Prepare deployment preview</button>
+      {deployment&&<><p className="policy-note">Configuration: 8K context · one request · int8 KV · PLE direct from SSD · dynamic vision · 2 GiB RAM reserve</p><p className="policy-note">Resource gate: {JSON.stringify(deployment.resource_gate)}</p><button type="button" className="primary-button" disabled={busy} onClick={()=>void launchModel()}>Approve launch and test Qwen4</button></>}
+      {launch&&<p className="policy-note">Launch result: {launch.status} · {launch.model_id||""} · {launch.base_url||""}</p>}
+    </div>
+  </section>;
+}
+
 type ModelManagementTab = "models" | "backends" | "runtime";
 
 export function ModelManagementWorkspace() {
@@ -3184,6 +3315,7 @@ export function ModelManagementWorkspace() {
   return <div className="workspace-page model-management-page">
     <DemoDataBanner/>
     <div className="workspace-heading"><div><div className="eyebrow">LOCAL MODEL WORKFLOW</div><h1>Model library</h1><p>Browse available models and choose the one you want Evo to prepare. Technical controls stay out of the normal workflow.</p></div><span className="workspace-count">LOCAL-FIRST</span></div>
+    <BasaltQwen4Panel/>
     <ModelAcquisitionPanel/>
     <details className="model-advanced-workspaces">
       <summary>Advanced tools <span>Backend management · Runtime profiles · Diagnostics</span></summary>
