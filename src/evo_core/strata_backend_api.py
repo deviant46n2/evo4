@@ -7,7 +7,6 @@ execution, or runtime activation.
 from __future__ import annotations
 
 import urllib.request
-from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -28,6 +27,12 @@ _RELEASE_HOSTS = {"github.com", "release-assets.githubusercontent.com", "objects
 
 class _StrataAssetRedirectPolicy(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, request, response, code, message, headers, new_url):
+        from urllib.parse import urlsplit
+
+        original = urlsplit(request.full_url)
+        target = urlsplit(new_url)
+        if ((target.hostname or "").lower() == "github.com" and target.path != original.path):
+            raise StrataVerificationError("Strata asset redirect changed the authenticated GitHub release path")
         _validate_asset_url(new_url, allow_redirect=True)
         return super().redirect_request(request, response, code, message, headers, new_url)
 
@@ -45,7 +50,8 @@ def _validate_asset_url(url: str, *, expected_path: str | None = None, allow_red
     hosts = _RELEASE_HOSTS if allow_redirect else {"github.com"}
     if (parsed.scheme != "https" or hostname not in hosts or parsed.username or parsed.password
             or port is not None or parsed.fragment or not path.startswith("/")
-            or "\\\\" in path or any(part in (".", "..") for part in path.split("/"))):
+            or "\\\\" in path or "\\x00" in path
+            or any(part in ("", ".", "..") for part in path.split("/")[1:])):
         raise StrataVerificationError("Strata release asset URL is outside the approved HTTPS origin")
     if not allow_redirect and parsed.query:
         raise StrataVerificationError("Strata release asset URL must not contain a query")
@@ -71,7 +77,13 @@ def _read_release_asset(asset: dict[str, Any], *, repository: str, tag: str, max
     opener = (opener_factory or (lambda: urllib.request.build_opener(_StrataAssetRedirectPolicy())))()
     try:
         with opener.open(request, timeout=15) as response:
-            _validate_asset_url(response.geturl(), allow_redirect=True)
+            from urllib.parse import urlsplit
+            final_url = response.geturl()
+            final_host = (urlsplit(final_url).hostname or "").lower()
+            _validate_asset_url(
+                final_url, allow_redirect=True,
+                expected_path=expected_path if final_host == "github.com" else None,
+            )
             declared = response.headers.get("Content-Length")
             if declared is not None and int(declared) != size:
                 raise StrataVerificationError("Strata signed-feed asset size changed since release metadata")
