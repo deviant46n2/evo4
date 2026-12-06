@@ -2190,7 +2190,7 @@ type ModelDiscoveryReport = {
   backend_catalog:Array<{repository:string;status:string;releases:Array<{tag:string;name:string;published_at:string|null;assets:Array<{name:string;size_bytes:number|null;digest:string|null}>}>}>;
   backend_assessments:Array<{repository:string|null;revision:string|null;quantization:string|null;assessment:{
     recommendation:{backend_id:string|null;status:string;reason:string};
-    candidates:Array<{backend_id:string;display_name:string;status:string;evidence_level:string;reasons:string[];unknowns:string[];installability:string;resource_estimate:{status:string;vram_mib:number|null;ram_mib:number|null}}>;
+    candidates:Array<{backend_id:string;display_name:string;status:string;evidence_level:string;reasons:string[];unknowns:string[];release_assets:Array<{release_tag:string|null;engine_version:string;gguf_entrypoint:string;cuda_variant:string;asset_name:string;size_bytes:number|null;publisher_digest:string|null;installability:string}>;installability:string;resource_estimate:{status:string;vram_mib:number|null;ram_mib:number|null}}>;
   }}>;
   backends:Array<{path:string;sha256:string|null;hash_status:string;size_bytes:number;capabilities?:Record<string,{status:string}>}>;
 };
@@ -2687,6 +2687,7 @@ function ModelAcquisitionPanel() {
                   <span>{candidate.status.replaceAll("_"," ")}</span>
                   <span>{candidate.evidence_level.replaceAll("_"," ")}</span>
                   <small>{candidate.reasons.join(" · ")}</small>
+                  {candidate.release_assets.map(asset=><small key={asset.asset_name}>Engine {asset.engine_version} · {asset.cuda_variant} · {asset.asset_name} · {bytesLabel(asset.size_bytes)} · {asset.publisher_digest?"publisher digest present":"publisher digest unavailable"} · GGUF entrypoint: {asset.gguf_entrypoint}</small>)}
                   {candidate.unknowns.length>0&&<small>Still unknown: {candidate.unknowns.join(" · ")}</small>}
                 </div>)}
               </div>
