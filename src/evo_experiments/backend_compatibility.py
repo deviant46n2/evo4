@@ -75,70 +75,83 @@ def _release_asset_candidates(adapter: dict[str, Any], releases: list[dict[str, 
                               platform_name: str, machine_name: str) -> list[dict[str, Any]]:
     if adapter["backend_id"] != "strata" or platform_name != "linux" or machine_name not in ("x86-64", "x86_64", "amd64"):
         return []
-    bundles: dict[str, dict[str, Any]] = {}
+    engines: list[dict[str, Any]] = []
+    controls: list[dict[str, Any]] = []
+    feeds: list[dict[str, Any]] = []
     for release in releases:
         tag = release.get("tag")
+        published_at = release.get("published_at")
         if not isinstance(tag, str):
             continue
-        bundle = bundles.setdefault(tag, {
-            "release_tag": tag,
-            "engine_asset": None,
-            "control_asset": None,
-            "feed_asset": None,
-            "feed_signature_asset": None,
-        })
         for asset in release.get("assets", []):
             if not isinstance(asset, dict) or not isinstance(asset.get("name"), str):
                 continue
             name = asset["name"]
-            engine_match = re.fullmatch(
-                r"strata-q4-lite-(?P<version>\d+\.\d+\.\d+)-linux-x86_64-cuda-cuda(?P<cuda>12|13)\.tar\.gz",
-                name,
-            )
-            control_match = re.fullmatch(
-                r"strata-control-(?P<version>\d+\.\d+\.\d+)-linux-x86_64\.tar\.gz",
-                name,
-            )
             metadata = {
                 "asset_name": name,
                 "size_bytes": asset.get("size_bytes"),
                 "publisher_digest": asset.get("digest"),
                 "download_url": asset.get("download_url"),
+                "release_tag": tag,
+                "published_at": published_at,
             }
+            engine_match = re.fullmatch(
+                r"strata-q4-lite-(?P<version>\d+\.\d+\.\d+)-linux-x86_64-cuda-cuda(?P<cuda>12|13)\.tar\.gz",
+                name,
+            )
+            control_match = re.fullmatch(
+                r"strata-control-(?P<version>\d+\.\d+\.\d+(?:\.\d+)?)-linux-x86_64\.tar\.gz",
+                name,
+            )
             if engine_match:
-                bundle["engine_asset"] = {
+                engines.append({
                     **metadata,
                     "engine_version": engine_match.group("version"),
                     "engine_package": "strata-q4-lite",
                     "gguf_entrypoint": "strata",
                     "cuda_variant": "cuda" + engine_match.group("cuda"),
-                }
+                })
             elif control_match:
-                bundle["control_asset"] = {
-                    **metadata,
-                    "control_version": control_match.group("version"),
-                }
+                controls.append({**metadata, "control_version": control_match.group("version")})
             elif name == "strata-feed.json":
-                bundle["feed_asset"] = metadata
+                feeds.append(metadata)
             elif name == "strata-feed.json.sig":
-                bundle["feed_signature_asset"] = metadata
-    candidates = []
-    for bundle in bundles.values():
-        if not bundle["engine_asset"]:
-            continue
-        complete = all(bundle[key] for key in ("control_asset", "feed_asset", "feed_signature_asset"))
-        candidates.append({
-            **bundle,
-            "installability": (
-                "requires_signed_feed_and_component_manifest_verification"
-                if complete else "incomplete_release_bundle"
-            ),
-        })
-    candidates.sort(
-        key=lambda item: (item["engine_asset"]["cuda_variant"] != "cuda13", item["release_tag"]),
+                feeds.append({**metadata, "is_signature": True})
+
+    if not engines or not controls:
+        return []
+    controls.sort(key=lambda item: (item.get("published_at") or "", item["release_tag"]), reverse=True)
+    feed_files = [item for item in feeds if not item.get("is_signature")]
+    feed_signatures = [item for item in feeds if item.get("is_signature")]
+    feed_files.sort(key=lambda item: (item.get("published_at") or "", item["release_tag"]), reverse=True)
+    feed_signatures.sort(key=lambda item: (item.get("published_at") or "", item["release_tag"]), reverse=True)
+    engines.sort(
+        key=lambda item: (
+            item["cuda_variant"] != "cuda13",
+            item.get("published_at") or "",
+            item["engine_version"],
+        ),
         reverse=False,
     )
-    return candidates
+    engine = engines[0]
+    control = controls[0]
+    feed = feed_files[0] if feed_files else None
+    signature = next(
+        (item for item in feed_signatures if feed and item["release_tag"] == feed["release_tag"]),
+        None,
+    )
+    complete = bool(feed and signature)
+    return [{
+        "release_tag": engine["release_tag"],
+        "engine_asset": engine,
+        "control_asset": control,
+        "feed_asset": feed,
+        "feed_signature_asset": signature,
+        "installability": (
+            "requires_signed_feed_content_and_component_manifest_verification"
+            if complete else "signed_feed_bundle_missing"
+        ),
+    }]
 
 
 def assess_backend_compatibility(
@@ -289,7 +302,7 @@ def assess_backend_compatibility(
             item["backend_id"] == "strata"
             and item["status"] == "unknown"
             and any(
-                bundle["installability"] == "requires_signed_feed_and_component_manifest_verification"
+                bundle["installability"] == "requires_signed_feed_content_and_component_manifest_verification"
                 for bundle in item.get("release_assets", [])
             )
             for item in candidates
