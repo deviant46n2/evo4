@@ -229,6 +229,9 @@ def build_strata_install_router(connection: sqlite3.Connection, lock: threading.
                 "id": job_id, "status": "previewed", "manifest": manifest,
                 "manifest_sha256": digest, "installation_authorized": False,
                 "binary_execution_authorized": False, "runtime_activation_authorized": False,
+                "current_stage": "previewed", "progress_bytes": 0,
+                "total_bytes": manifest["engine"]["size_bytes"] + manifest["control"]["size_bytes"],
+                "cancel_requested": False, "error": None, "result": None,
             }
         except (StrataVerificationError, StrataInstallError, OSError, TimeoutError, ValueError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)[:500]) from exc
