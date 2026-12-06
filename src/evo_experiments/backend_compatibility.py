@@ -42,6 +42,25 @@ BACKEND_ADAPTERS = (
         "chat_endpoint": "/v1/chat/completions",
         "capability_evidence_policy": "exact_engine_build_and_artifact_required",
     },
+    {
+        "backend_id": "basalt",
+        "display_name": "Basalt",
+        "upstream_repository": "jesdga95/basalt",
+        "adapter_version": 1,
+        "model_formats": ("basalt",),
+        "architectures": ("qwen4exp",),
+        "platforms": ("linux", "windows"),
+        "machines": ("x86-64",),
+        "gpu_architectures": ("sm_120",),
+        "accelerator_runtime": "cuda13",
+        "runtime_contract": "openai_compatible_http",
+        "launch_contract": "basalt_serve_config_unverified",
+        "health_endpoint": "/health",
+        "chat_endpoint": "/v1/chat/completions",
+        "model_repository": "jesdga/Qwen4-35B-A3B-Basalt",
+        "model_package_extension": ".basalt",
+        "capability_evidence_policy": "exact_engine_build_and_native_pack_required",
+    },
 )
 
 
@@ -77,6 +96,37 @@ def _release_for_adapter(catalog: list[dict[str, Any]], repository: str) -> list
 
 def _release_asset_candidates(adapter: dict[str, Any], releases: list[dict[str, Any]],
                               platform_name: str, machine_name: str) -> list[dict[str, Any]]:
+    if adapter["backend_id"] == "basalt":
+        if platform_name != "linux" or machine_name not in ("x86-64", "x86_64", "amd64"):
+            return []
+        candidates = []
+        for release in releases:
+            tag = release.get("tag")
+            if tag != "v0.7.0":
+                continue
+            for asset in release.get("assets", []):
+                if not isinstance(asset, dict) or asset.get("name") != "basalt-v0.7.0-linux-x64.tar.gz":
+                    continue
+                candidates.append({
+                    "release_tag": tag,
+                    "backend_asset": {
+                        "asset_name": asset.get("name"),
+                        "size_bytes": asset.get("size_bytes"),
+                        "publisher_digest": asset.get("digest"),
+                        "download_url": asset.get("download_url"),
+                        "release_tag": tag,
+                        "published_at": release.get("published_at"),
+                        "backend_version": "0.7.0",
+                        "platform": "linux-x86_64",
+                        "cuda_variant": "cuda13",
+                    },
+                    "installability": (
+                        "publisher_digest_available"
+                        if isinstance(asset.get("digest"), str) and asset["digest"].startswith("sha256:")
+                        else "publisher_digest_unavailable"
+                    ),
+                })
+        return candidates
     if adapter["backend_id"] != "strata" or platform_name != "linux" or machine_name not in ("x86-64", "x86_64", "amd64"):
         return []
     engines: list[dict[str, Any]] = []
@@ -182,6 +232,7 @@ def assess_backend_compatibility(
     fingerprint = artifact.get("sha256") or artifact.get("artifact_fingerprint")
     model_repository = _normalized(artifact.get("repository"))
     strata_source_supported = "unsloth" in model_repository or quantization.startswith("ud-")
+    basalt_source_supported = model_repository == "jesdga/qwen4-35b-a3b-basalt"
     platform_name = _normalized(host.get("platform") or "linux")
     machine_name = _normalized(host.get("machine") or "x86_64")
     candidates: list[dict[str, Any]] = []
@@ -232,6 +283,21 @@ def assess_backend_compatibility(
                 reasons.append("A Linux x86_64 CUDA engine package is present, but its Control runtime or signed feed bundle is incomplete")
             unknowns.append("The Linux NVIDIA engine package was not run on a card in the upstream 0.2.26 release; local package and GPU inference validation are required")
             unknowns.append("The signed engine-component manifest and per-file hashes must be verified before installation")
+        if adapter["backend_id"] == "basalt" and architecture == "qwen4exp" and model_format == "basalt":
+            if basalt_source_supported:
+                reasons.append("The selected native .basalt repository matches Basalt's documented Qwen4-35B-A3B package")
+            else:
+                unknowns.append("The native .basalt package is not identified as the official Qwen4-35B-A3B Basalt repository")
+            if release_assets:
+                reasons.append("The pinned Basalt v0.7.0 Linux x86-64 CUDA 13 release archive is listed upstream")
+            else:
+                unknowns.append("The pinned Basalt v0.7.0 Linux x86-64 release archive was not found in the retrieved catalog")
+            unknowns.extend([
+                "Basalt requires Blackwell sm_120, CUDA 13 runtime libraries, Linux x86-64 AVX2, glibc >=2.38, GLIBCXX_3.4.32, and Python >=3.12; exact host checks are pending",
+                "Physical RAM/VRAM headroom, shipped expert-profile presence, and actual model fit have not been established",
+                "No exact Basalt build has yet passed model-identity, GPU-attribution, and real-inference validation on this host",
+            ])
+
         if adapter["backend_id"] == "llama.cpp" and architecture in ("qwen4", "qwen4-35b-a3b"):
             reasons.append("Qwen4 support is documented upstream for llama.cpp; this does not validate the selected build")
             unknowns.append("Exact llama.cpp build capabilities and this artifact runtime behavior are not yet verified")
@@ -306,6 +372,23 @@ def assess_backend_compatibility(
             "reason": "Multiple candidates passed exact-artifact runtime validation; measured workload evidence is required to rank them.",
         }
         conclusion = "multiple_supported_candidates"
+    elif (
+        model_format == "basalt"
+        and architecture == "qwen4exp"
+        and basalt_source_supported
+        and any(
+            item["backend_id"] == "basalt"
+            and item["status"] == "unknown"
+            and any(bundle.get("release_tag") == "v0.7.0" for bundle in item.get("release_assets", []))
+            for item in candidates
+        )
+    ):
+        recommendation = {
+            "backend_id": "basalt",
+            "status": "preferred_validation_candidate",
+            "reason": "The exact native Qwen4 .basalt artifact matches Basalt's documented v0.7.0 model path. Host ABI, resource fit, package integrity, and real inference still require validation; this does not authorize installation or activation.",
+        }
+        conclusion = "validation_candidate_identified"
     elif (
         artifact.get("format", "gguf") == "gguf"
         and architecture == "qwen4-35b-a3b"
