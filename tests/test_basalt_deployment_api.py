@@ -8,6 +8,9 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
+from fastapi import FastAPI
+
+from evo_core.backend_install_api import build_backend_install_router
 from evo_core.basalt_deployment_api import (
     _MODEL_FILE, _MODEL_REVISION, _MODEL_SHA256, _MODEL_SIZE,
     _BACKEND_SHA256, _BACKEND_SIZE, _safe_url, _safe_extract,
@@ -333,6 +336,94 @@ class BasaltDeploymentTests(unittest.TestCase):
         self.assertIn("/api/v1/hardware/basalt/deployment/{proposal_id}/launch", paths)
         acquisition.close()
         db.close()
+
+    def test_basalt_list_routes_not_shadowed_by_job_id_route(self):
+        """Basalt list endpoints (/basalt/installations, /basalt/model-acquisitions)
+        must not be captured by backend_install_router's /{job_id} route when
+        basalt_deployment_router is mounted first."""
+        acquisition = sqlite3.connect(":memory:")
+        acquisition.row_factory = sqlite3.Row
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        lock = threading.RLock()
+
+        class Executor:
+            def submit(self, *args, **kwargs):
+                raise AssertionError("listing must not queue work")
+
+        basalt_router = build_basalt_deployment_router(
+            acquisition, lock, db, lock, Executor(), object()
+        )
+        backend_router = build_backend_install_router(db, lock, Executor())
+
+        app = FastAPI()
+        app.include_router(basalt_router)
+        app.include_router(backend_router)
+
+        # Collect all route paths, recursing into included routers
+        all_paths = set()
+
+        def collect_paths(router):
+            for route in getattr(router, "routes", []):
+                path = getattr(route, "path", None)
+                if path:
+                    all_paths.add(path)
+                sub = getattr(route, "original_router", None)
+                if sub is not None:
+                    collect_paths(sub)
+
+        collect_paths(app)
+        self.assertIn("/api/v1/hardware/basalt/installations", all_paths)
+        self.assertIn("/api/v1/hardware/basalt/model-acquisitions", all_paths)
+
+        # Verify basalt list route comes before /{job_id} in route order.
+        # app.routes contains _IncludedRouter wrappers; inspect original_router
+        # to determine which router each entry wraps.
+        basalt_idx = None
+        job_id_idx = None
+
+        for i, route in enumerate(app.routes):
+            sub = getattr(route, "original_router", None)
+            if sub is None:
+                continue
+            sub_paths = {getattr(r, "path", None) for r in sub.routes}
+            if "/api/v1/hardware/basalt/installations" in sub_paths:
+                basalt_idx = i
+            if "/api/v1/hardware/backend-installations/{job_id}" in sub_paths:
+                job_id_idx = i
+        self.assertIsNotNone(basalt_idx, "basalt/installations route not found")
+        self.assertIsNotNone(job_id_idx, "/backend-installations/{job_id} route not found")
+        self.assertLess(basalt_idx, job_id_idx)
+
+        # Seed a completed basalt install job so the list is non-empty
+        db.execute(
+            """INSERT INTO basalt_install_jobs
+               (id,manifest_json,manifest_sha256,status,stage,progress_bytes,
+                result_json,error,created_at,updated_at)
+               VALUES(?,?,?,'completed','completed',1,?,NULL,'now','now')""",
+            ("basalt-job", json.dumps({"backend": "basalt", "version": "0.7.0"}),
+             "a" * 64, json.dumps({"binary": "/opt/basalt", "status": "installed_unactivated"})),
+        )
+        db.commit()
+
+        # Directly invoke the basalt installations endpoint handler
+        endpoint = None
+
+        def find_endpoint(router):
+            nonlocal endpoint
+            for route in getattr(router, "routes", []):
+                if getattr(route, "path", None) == "/api/v1/hardware/basalt/installations":
+                    endpoint = route.endpoint
+                    return
+                sub = getattr(route, "original_router", None)
+                if sub is not None:
+                    find_endpoint(sub)
+
+        find_endpoint(app)
+        self.assertIsNotNone(endpoint, "basalt/installations endpoint not found")
+        result = endpoint()
+        self.assertEqual(len(result["items"]), 1)
+        self.assertEqual(result["items"][0]["id"], "basalt-job")
 
 
 if __name__ == "__main__":

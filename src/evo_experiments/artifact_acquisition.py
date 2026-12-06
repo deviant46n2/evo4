@@ -262,6 +262,7 @@ class _AllowlistedRedirectHandler(urllib.request.HTTPRedirectHandler):
     ALLOWED_HOSTS = {
         "huggingface.co", "cdn-lfs.huggingface.co", "cdn-lfs-us-1.huggingface.co",
         "cdn-lfs-eu-1.huggingface.co", "cdn-lfs-ap-1.huggingface.co",
+        "us.aws.cdn.hf.co", "eu.aws.cdn.hf.co", "ap.aws.cdn.hf.co",
         "cas-bridge.xethub.hf.co", "cas-server.xethub.hf.co",
     }
 
