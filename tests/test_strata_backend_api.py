@@ -123,14 +123,24 @@ class StrataBackendPreviewTests(unittest.TestCase):
             )
 
 
+    def _find_route(self, router, path):
+        for route in router.routes:
+            if getattr(route, "path", None) == path:
+                return route
+            original = getattr(route, "original_router", None)
+            if original is not None:
+                found = self._find_route(original, path)
+                if found is not None:
+                    return found
+        return None
+
     def test_backend_install_router_exposes_preview_without_creating_install_job(self):
         db = sqlite3.connect(":memory:")
         db.row_factory = sqlite3.Row
         router = build_backend_install_router(db, threading.RLock())
-        route = next(
-            item for item in router.routes
-            if getattr(item, "path", None) == "/api/v1/hardware/backend-installations/strata-preview"
-        )
+        route = self._find_route(router, "/api/v1/hardware/backend-installations/strata-preview")
+        self.assertIsNotNone(route)
+        self.assertTrue(callable(route.endpoint))
         with patch("evo_core.strata_backend_api.verify_strata_bundle_preview", return_value={
             "status": "signed_bundle_verified", "installation_authorized": False,
         }):
