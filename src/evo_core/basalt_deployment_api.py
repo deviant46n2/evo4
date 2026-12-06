@@ -516,7 +516,7 @@ def build_basalt_deployment_router(acquisition_connection, acquisition_lock, con
             raise HTTPException(status_code=503, detail="Unable to queue Basalt installer") from exc
         return {"id": job_id, "status": "installing", "stage": "queued"}
 
-    @router.get("/api/v1/hardware/backend-installations/basalt")
+    @router.get("/api/v1/hardware/basalt/installations")
     def basalt_installations():
         """List completed Basalt installs so the dedicated UI can recover durable state."""
         with lock:
@@ -536,7 +536,7 @@ def build_basalt_deployment_router(acquisition_connection, acquisition_lock, con
             for row in rows
         ]}
 
-    @router.get("/api/v1/hardware/model-acquisitions/basalt")
+    @router.get("/api/v1/hardware/basalt/model-acquisitions")
     def basalt_model_installations():
         """List durable acquisition jobs for the exact pinned Qwen4 Basalt pack."""
         with acquisition_lock:
