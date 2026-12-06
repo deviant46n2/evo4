@@ -1,5 +1,22 @@
 # Evo4 Roadmap
 
+
+## Phase 6 target correction — Basalt first for Qwen4-35B-A3B (2026-12-06)
+
+**Decision:** Basalt v0.7.0 is the primary backend candidate to evaluate and integrate for the immediate Qwen4-35B-A3B deployment on the RTX 5070 Ti. Strata remains a preserved alternative/comparator; llama.cpp remains a general-purpose comparator. This is a priority change based on exact-model upstream evidence, not a claim that Basalt has already run successfully on the user's machine.
+
+Basalt is a Blackwell-specialized runtime and uses its own native `.basalt` package. The official v0.7.0 release explicitly supports Qwen4-35B-A3B and describes operation on a 16 GB card with experts placed in system RAM using the shipped `qwen4exp-40x256.prof`. The published pack is approximately 34.4 GB; that file size must not be treated as resident RAM, because the large n-gram table can be read from SSD. The 16 GB-card example is upstream evidence, not a performance or stability guarantee for this host.
+
+Implementation requirements:
+- Add Basalt as a first-class backend adapter with exact release/build identity, Blackwell `sm_120`, CUDA 13, Linux x86-64, AVX2, glibc >=2.38, `GLIBCXX_3.4.32`, Python >=3.12, and required CUDA runtime-library checks. Do not infer compatibility from the GPU marketing name alone.
+- Treat `.basalt` as a distinct native model format and Qwen4's `qwen4exp` architecture. Do not route this package through GGUF inspection, GGUF acquisition, or Strata's GGUF preparation path.
+- Pin and verify the official Basalt release archive and the official `jesdga/Qwen4-35B-A3B-Basalt` model package independently. Record publisher-provided digests/signatures where available; never relabel a locally computed checksum as publisher verification.
+- Inspect the actual v0.7.0 CLI/configuration and server lifecycle. Install side-by-side, create an isolated Python 3.12+ environment for the bundled serving requirements, and manage only the Basalt process Evo starts. No vendor install scripts, system-wide runtime replacement, or provider activation before exact-model inference verification.
+- Preflight physical RAM, VRAM, disk, current desktop headroom, and expert-profile availability. Do not count swap as usable inference RAM. Start with conservative context and `--kv int8`; do not assume the published 16 GB example proves this host's memory fit.
+- Keep Strata's validated signed-bundle/acquisition work intact. Revisit its relative ranking only after exact artifact/build evidence and comparable measurements.
+
+**Acceptance remains unchanged:** Basalt is not accepted merely because its adapter is registered, its package downloads, or its process starts. Phase 6 still requires verified model identity, bounded real inference, GPU/process attribution, measured RAM/VRAM/context/throughput/stability, and a reproducible deployment record on the RTX 5070 Ti, without disturbing existing Qwen3.8 services.
+
 ## Mission and priorities
 
 Evo4 is a local-first, model-agnostic AI workbench and development system. Its immediate job is to make the user's existing computer more useful: run and manage local AI workloads efficiently, provide dependable local tools and execution, and let the user work with capable models without requiring paid cloud services.
