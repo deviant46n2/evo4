@@ -2754,6 +2754,100 @@ function ModelAcquisitionPanel() {
 type BackendReleaseCatalog = {catalog:Array<{repository:string;status:string;releases:Array<{tag:string;name:string;release_url:string;published_at:string|null;assets:Array<{name:string;size_bytes:number|null;digest:string|null;download_url:string|null}>}>}>};
 type InstalledBackend = {id:string;status:string;manifest:{repository:string;tag:string;asset_name:string;integrity_mode:string};manifest_sha256:string;result:{executable_path:string;archive_sha256:string;publisher_digest:string|null;runtime_activated:boolean}|null;updated_at:string};
 
+type StrataInstallManifest = {
+  feed:{release_tag:string;sequence:number;key_id:string;payload_sha256:string;expires_at:string|null};
+  engine:{version:string;size_bytes:number;sha256:string;installed_bytes:number;archs:string[];min_driver:Record<string,string>};
+  control:{version:string;size_bytes:number;sha256:string;installed_bytes:number};
+  destination_root:string;
+};
+type StrataInstallJob = {
+  id:string;status:string;current_stage:string;manifest:StrataInstallManifest;
+  manifest_sha256:string;progress_bytes:number;total_bytes:number;
+  result?:{status?:string;destination?:string;engine_version?:string;control_version?:string;binary_executed?:boolean;runtime_activated?:boolean;inference_verified?:boolean}|null;
+  error?:string|null;cancel_requested:boolean;
+};
+function StrataInstallPanel() {
+  const [job,setJob]=useState<StrataInstallJob|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const refresh=useCallback(async()=>{
+    try {
+      const result=await api<{items:StrataInstallJob[]}>("/hardware/backend-installations/strata");
+      const active=result.items.find(item=>item.status==="installing");
+      setJob(current=>active||current);
+    } catch(e){setError(e instanceof Error?e.message:String(e));}
+  },[]);
+  useEffect(()=>{void refresh();},[refresh]);
+  useEffect(()=>{
+    if(!job||job.status!=="installing")return;
+    const id=window.setInterval(()=>{void api<StrataInstallJob>("/hardware/backend-installations/strata/"+encodeURIComponent(job.id)).then(setJob).catch(e=>setError(e instanceof Error?e.message:String(e)));},1000);
+    return()=>window.clearInterval(id);
+  },[job?.id,job?.status]);
+  async function preview(){
+    setBusy(true);setError("");setNotice("");setJob(null);
+    try {
+      const result=await api<StrataInstallJob>("/hardware/backend-installations/strata/preview",{method:"POST"});
+      setJob(result);setNotice("Signed Strata feed authenticated. No package archives have been downloaded.");
+    } catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
+  async function approve(){
+    if(!job)return;
+    const m=job.manifest;
+    const message=[
+      "Approve download and side-by-side installation of Strata?",
+      "Engine: "+m.engine.version+" · "+bytesLabel(m.engine.size_bytes)+" · SHA-256 "+m.engine.sha256,
+      "Control: "+m.control.version+" · "+bytesLabel(m.control.size_bytes)+" · SHA-256 "+m.control.sha256,
+      "Authenticated feed sequence: "+m.feed.sequence+" · key "+m.feed.key_id,
+      "Destination: "+m.destination_root,
+      "This installs verified files only. It will not execute Strata, activate a runtime, change your provider, or launch Qwen4."
+    ].join("\n");
+    if(!window.confirm(message))return;
+    setBusy(true);setError("");setNotice("");
+    try {
+      const result=await api<StrataInstallJob>("/hardware/backend-installations/strata/"+encodeURIComponent(job.id)+"/approve",json({approved:true,manifest_sha256:job.manifest_sha256}));
+      setJob(result);setNotice("Strata installation queued. It remains unactivated after installation.");
+    } catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
+  async function cancel(){
+    if(!job)return;
+    setBusy(true);setError("");
+    try {
+      await api("/hardware/backend-installations/strata/"+encodeURIComponent(job.id)+"/cancel",{method:"POST"});
+      setJob(current=>current?{...current,cancel_requested:true}:current);
+    } catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  }
+  return <section className="workspace-panel">
+    <div className="panel-toolbar"><div><h3>Strata · Q4 Lite backend</h3><p>Publisher-signed engine and Control packages. Evo re-authenticates the feed at approval and installs into an isolated versioned directory.</p></div><span className="workspace-count">NOT ACTIVATED</span></div>
+    <div className="inline-actions"><button className="quiet-button" disabled={busy||job?.status==="installing"} onClick={()=>void preview()}>{busy?"Working…":"Check signed Strata release"}</button></div>
+    {error&&<div className="workspace-error" role="alert">{error}</div>}
+    {notice&&<p className="policy-note" role="status">{notice}</p>}
+    {job&&<>
+      <div className="runtime-details">
+        <div><small>ENGINE</small><strong>{job.manifest.engine.version}</strong><span>{bytesLabel(job.manifest.engine.size_bytes)}</span></div>
+        <div><small>CONTROL</small><strong>{job.manifest.control.version}</strong><span>{bytesLabel(job.manifest.control.size_bytes)}</span></div>
+        <div><small>FEED SEQUENCE</small><strong>{job.manifest.feed.sequence}</strong><span>Key {job.manifest.feed.key_id}</span></div>
+        <div><small>INSTALL STATE</small><strong>{job.status}</strong><span>{job.current_stage}</span></div>
+      </div>
+      <p className="policy-note">Engine SHA-256: <code>{job.manifest.engine.sha256}</code></p>
+      <p className="policy-note">Control SHA-256: <code>{job.manifest.control.sha256}</code></p>
+      <p className="policy-note">Install directory: <code>{job.manifest.destination_root}</code></p>
+      {job.status==="previewed"&&<div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void approve()}>Approve Strata installation</button></div>}
+      {job.status==="installing"&&<>
+        <p>Downloaded: {bytesLabel(job.progress_bytes)} / {bytesLabel(job.total_bytes)} · {job.current_stage}</p>
+        <progress max={Math.max(1,job.total_bytes)} value={Math.min(job.progress_bytes,job.total_bytes)}/>
+        {job.cancel_requested?<p>Cancellation requested; waiting for the next safe boundary.</p>:<button className="quiet-button" disabled={busy} onClick={()=>void cancel()}>Request cancellation</button>}
+      </>}
+      {job.status==="completed"&&<p>Installed at <code>{job.result?.destination||"destination not reported"}</code>. Binary executed: no. Runtime activated: no. Inference verified: no.</p>}
+      {job.status==="failed"||job.status==="cancelled"||job.status==="interrupted"?<p className="workspace-error">{job.status}: {job.error||"No additional error detail was recorded."}</p>:null}
+    </>}
+    <p className="policy-note">Installation alone does not prove GPU compatibility or Qwen4 inference. Evo will not launch Strata or change your active provider as part of this step.</p>
+  </section>;
+}
+
 function BackendInstallPanel() {
   const [catalog,setCatalog]=useState<BackendReleaseCatalog|null>(null);
   const [installed,setInstalled]=useState<InstalledBackend[]>([]);
@@ -2846,6 +2940,7 @@ function BackendInstallPanel() {
   }
   return <section className="workspace-panel">
     <div className="panel-toolbar"><div><h2>Backend discovery and installation</h2><p>Curated llama.cpp releases can be installed side-by-side. Evo never overwrites an existing backend or activates an installation automatically.</p></div><span className="workspace-count">VERSIONED INSTALLS</span></div>
+    <StrataInstallPanel/>
     <div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Working…":"Refresh release catalog"}</button></div>
     {error&&<div className="workspace-error" role="alert">{error}</div>}
     {notice&&<div className="policy-note" role="status">{notice}</div>}
