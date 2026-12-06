@@ -1,0 +1,88 @@
+import unittest
+
+from evo_experiments.backend_compatibility import (
+    assess_backend_compatibility,
+    backend_adapter_registry,
+)
+
+
+class BackendCompatibilityContractTests(unittest.TestCase):
+    def setUp(self):
+        self.artifact = {
+            "format": "gguf",
+            "architecture": "qwen4-35b-a3b",
+            "quantization": "Q4_K_M",
+            "sha256": "a" * 64,
+        }
+        self.hardware = {"platform": "linux", "machine": "x86_64"}
+        self.catalog = [
+            {
+                "repository": "ggml-org/llama.cpp",
+                "status": "available",
+                "releases": [{"tag": "b13000", "assets": []}],
+            },
+            {
+                "repository": "Niko1221/Strata",
+                "status": "available",
+                "releases": [{"tag": "v0.2.28", "assets": []}],
+            },
+        ]
+
+    def test_registry_exposes_two_backend_neutral_adapters_without_claiming_support(self):
+        registry = backend_adapter_registry()
+        self.assertEqual({item["backend_id"] for item in registry}, {"llama.cpp", "strata"})
+        self.assertTrue(all(item["local_compatibility"] == "unknown" for item in registry))
+        self.assertIn("gguf", next(item for item in registry if item["backend_id"] == "strata")["model_formats"])
+
+    def test_upstream_release_metadata_does_not_become_local_compatibility(self):
+        result = assess_backend_compatibility(self.artifact, self.hardware, self.catalog)
+        self.assertEqual(result["conclusion"], "not_yet_assessed")
+        self.assertEqual(result["recommendation"]["status"], "no_verified_recommendation")
+        self.assertEqual({item["status"] for item in result["candidates"]}, {"unknown"})
+        self.assertTrue(all(item["evidence_level"] == "upstream_declared" for item in result["candidates"]))
+        self.assertFalse(result["safety"]["downloads_performed"])
+        self.assertFalse(result["safety"]["provider_activation_performed"])
+
+    def test_non_gguf_artifact_is_explicitly_unsupported_by_both_initial_adapters(self):
+        artifact = {**self.artifact, "format": "safetensors"}
+        result = assess_backend_compatibility(artifact, self.hardware, self.catalog)
+        self.assertEqual({item["status"] for item in result["candidates"]}, {"unsupported"})
+
+    def test_exact_model_and_executable_bound_runtime_validation_can_support_candidate(self):
+        executable_sha = "b" * 64
+        installed = [{
+            "backend_id": "strata",
+            "executable_sha256": executable_sha,
+            "runtime_validation": {
+                "status": "passed",
+                "model_fingerprint": self.artifact["sha256"],
+                "executable_sha256": executable_sha,
+            },
+        }]
+        result = assess_backend_compatibility(
+            self.artifact, self.hardware, self.catalog, installed_backends=installed
+        )
+        statuses = {item["backend_id"]: item["status"] for item in result["candidates"]}
+        self.assertEqual(statuses, {"llama.cpp": "unknown", "strata": "supported"})
+        self.assertEqual(result["recommendation"]["backend_id"], "strata")
+        self.assertEqual(result["recommendation"]["status"], "recommended")
+
+    def test_runtime_validation_for_different_artifact_does_not_transfer(self):
+        executable_sha = "b" * 64
+        installed = [{
+            "backend_id": "strata",
+            "executable_sha256": executable_sha,
+            "runtime_validation": {
+                "status": "passed",
+                "model_fingerprint": "c" * 64,
+                "executable_sha256": executable_sha,
+            },
+        }]
+        result = assess_backend_compatibility(
+            self.artifact, self.hardware, self.catalog, installed_backends=installed
+        )
+        self.assertTrue(all(item["status"] == "unknown" for item in result["candidates"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
