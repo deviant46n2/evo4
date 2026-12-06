@@ -81,7 +81,7 @@ def _release_asset_candidates(adapter: dict[str, Any], releases: list[dict[str, 
                 continue
             if adapter["backend_id"] == "strata":
                 match = re.fullmatch(
-                    r"strata-q4-lite-(?P<version>\\d+\\.\\d+\\.\\d+)-linux-x86_64-cuda-cuda(?P<cuda>12|13)\\.tar\\.gz",
+                    r"strata-q4-lite-(?P<version>\d+\.\d+\.\d+)-linux-x86_64-cuda-cuda(?P<cuda>12|13)\.tar\.gz",
                     name,
                 )
                 if not match or platform_name != "linux" or machine_name not in ("x86-64", "x86_64", "amd64"):
