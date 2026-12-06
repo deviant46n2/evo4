@@ -226,7 +226,7 @@ def assess_backend_compatibility(
             reasons.append("Strata publishes a dedicated Qwen4 GGUF engine for Unsloth GGUF artifacts; this is upstream-declared support, not local proof")
             if not strata_source_supported:
                 unknowns.append("The selected repository or quantization is not identified as an Unsloth GGUF artifact; exact Strata artifact compatibility is unverified")
-            if any(item["installability"] == "requires_signed_feed_and_component_manifest_verification" for item in release_assets):
+            if any(item["installability"] == "requires_signed_feed_content_and_component_manifest_verification" for item in release_assets):
                 reasons.append("A matching Linux x86_64 CUDA engine, Control runtime, and signed feed bundle is present; the GGUF engine entrypoint is strata")
             elif release_assets:
                 reasons.append("A Linux x86_64 CUDA engine package is present, but its Control runtime or signed feed bundle is incomplete")
