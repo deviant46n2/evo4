@@ -232,7 +232,7 @@ def fetch_backend_release_catalog(repository="ggml-org/llama.cpp", *, request_js
                                   timeout=8.0):
     """Read published release metadata from a curated upstream; never download assets."""
     if repository not in BACKEND_CATALOG_REPOSITORIES:
-        raise DiscoveryError("Backend repository is not in Evo's curated upstream catalog")
+        raise DiscoveryError("Backend repository is not in Evo's curated upstream allowlist (curated upstream catalog)")
     url = (
         "https://api.github.com/repos/" + repository
         + "/releases?per_page=" + str(MAX_RELEASES)
