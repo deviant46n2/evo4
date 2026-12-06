@@ -188,6 +188,16 @@ def _verify_guardian(record, proc_root="/proc"):
     ))
 
 
+def verify_runtime_process_identity(record, proc_root="/proc"):
+    """Public read-only check of a managed runtime's persisted process identity."""
+    return _verify_runtime_process(record, proc_root)
+
+
+def verify_guardian_identity(record, proc_root="/proc"):
+    """Public read-only check of the guardian executable and process-group identity."""
+    return _verify_guardian(record, proc_root)
+
+
 def _live_group_members(group_id, proc_root="/proc"):
     """Return non-zombie PIDs still present in a dedicated managed process group."""
     members = []
