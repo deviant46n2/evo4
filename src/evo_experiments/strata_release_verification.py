@@ -149,8 +149,9 @@ def _release_asset_url(value, expected_name, release_source_url=None):
     path = unquote(parsed.path)
     prefix = f"/{STRATA_REPOSITORY}/releases/download/"
     if (parsed.scheme != "https" or parsed.netloc.lower() != "github.com" or parsed.username
-            or parsed.password or parsed.port is not None or parsed.query or parsed.fragment
-            or not path.startswith(prefix) or "\\\\" in path
+            or parsed.password or parsed.port is not None):
+        raise StrataVerificationError("Engine package URL must use the approved HTTPS Strata release host")
+    if (parsed.query or parsed.fragment or not path.startswith(prefix) or "\\\\" in path
             or any(part in ("", ".", "..") for part in path.split("/")[1:])):
         raise StrataVerificationError("Engine package URL escapes the Strata GitHub release path")
     if path.rsplit("/", 1)[-1] != expected_name or not expected_name or "/" in expected_name or "\\\\" in expected_name:
@@ -296,7 +297,7 @@ def verify_q4_lite_engine_archive(archive_source, package: dict[str, Any], *, tr
             members.append(member)
             if len(members) > MAX_ARCHIVE_MEMBERS:
                 raise StrataVerificationError("Engine archive contains too many members")
-        entries, total = {}, 0
+        entries, archive_total = {}, 0
         for member in members:
             name = _safe_archive_path(member.name.rstrip("/")) if member.name.rstrip("/") else ""
             if not name:
@@ -308,9 +309,9 @@ def verify_q4_lite_engine_archive(archive_source, package: dict[str, Any], *, tr
             if member.isfile():
                 if member.size < 0:
                     raise StrataVerificationError("Engine archive contains an invalid file size")
-                total += member.size
-                if total > MAX_ARCHIVE_CONTENT_BYTES or total > installed_limit:
-                    raise StrataVerificationError("Engine archive exceeds the signed or global expanded-size limit")
+                archive_total += member.size
+                if archive_total > MAX_ARCHIVE_CONTENT_BYTES:
+                    raise StrataVerificationError("Engine archive exceeds the global expanded-size limit")
             entries[name] = member
         manifest_names = [n for n in entries if PurePosixPath(n).name == "engine-component.json"]
         if len(manifest_names) != 1:
@@ -365,6 +366,12 @@ def verify_q4_lite_engine_archive(archive_source, package: dict[str, Any], *, tr
                               for n, item in entries.items() if item.isfile() and n != manifest_names[0]}
         if set(normalized_entries) != set(expected):
             raise StrataVerificationError("Engine archive files do not exactly match the signed component inventory")
+        payload_total = sum(
+            member.size for name, member in entries.items()
+            if member.isfile() and name != manifest_names[0]
+        )
+        if payload_total > installed_limit:
+            raise StrataVerificationError("Engine payload exceeds the signed installed-size limit")
         if sum(size for _, size in expected.values()) > installed_limit:
             raise StrataVerificationError("Signed component inventory exceeds the feed installed-size limit")
         for path, (digest, size) in expected.items():
