@@ -174,6 +174,8 @@ def assess_backend_compatibility(
     architecture = _normalized(artifact.get("architecture"))
     quantization = _normalized(artifact.get("quantization"))
     fingerprint = artifact.get("sha256") or artifact.get("artifact_fingerprint")
+    model_repository = _normalized(artifact.get("repository"))
+    strata_source_supported = "unsloth" in model_repository or quantization.startswith("ud-")
     platform_name = _normalized(host.get("platform") or "linux")
     machine_name = _normalized(host.get("machine") or "x86_64")
     candidates: list[dict[str, Any]] = []
@@ -215,7 +217,9 @@ def assess_backend_compatibility(
         else:
             reasons.append(f"Found {len(releases)} upstream release record(s) for {adapter['display_name']}")
         if adapter["backend_id"] == "strata" and architecture in ("qwen4", "qwen4-35b-a3b"):
-            reasons.append("Strata publishes a dedicated Qwen4 GGUF engine; this is upstream-declared support, not local proof")
+            reasons.append("Strata publishes a dedicated Qwen4 GGUF engine for Unsloth GGUF artifacts; this is upstream-declared support, not local proof")
+            if not strata_source_supported:
+                unknowns.append("The selected repository or quantization is not identified as an Unsloth GGUF artifact; exact Strata artifact compatibility is unverified")
             if any(item["installability"] == "requires_signed_feed_and_component_manifest_verification" for item in release_assets):
                 reasons.append("A matching Linux x86_64 CUDA engine, Control runtime, and signed feed bundle is present; the GGUF engine entrypoint is strata")
             elif release_assets:
@@ -271,6 +275,7 @@ def assess_backend_compatibility(
             "release_assets": release_assets,
             "model_format": model_format or None,
             "architecture": architecture or None,
+            "repository": model_repository or None,
             "quantization": quantization or None,
             "artifact_fingerprint": fingerprint,
             "reasons": reasons,
@@ -298,6 +303,7 @@ def assess_backend_compatibility(
     elif (
         artifact.get("format", "gguf") == "gguf"
         and architecture == "qwen4-35b-a3b"
+        and strata_source_supported
         and any(
             item["backend_id"] == "strata"
             and item["status"] == "unknown"
@@ -311,7 +317,7 @@ def assess_backend_compatibility(
         recommendation = {
             "backend_id": "strata",
             "status": "preferred_validation_candidate",
-            "reason": "Strata publishes a dedicated Qwen4 GGUF engine. It is the strongest upstream-specific candidate to validate first, but this is not proof of compatibility on this machine and does not authorize installation or activation.",
+            "reason": "The selected artifact is identified as Unsloth GGUF, and Strata publishes a dedicated Qwen4 GGUF engine. It is the strongest upstream-specific candidate to validate first, but this is not proof of compatibility on this machine and does not authorize installation or activation.",
         }
         conclusion = "validation_candidate_identified"
     else:
