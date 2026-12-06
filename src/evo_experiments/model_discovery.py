@@ -4,9 +4,11 @@ This module deliberately stops before acquisition or runtime execution. Remote
 metadata is evidence about published artifacts, not proof of local compatibility.
 """
 from datetime import datetime, timezone
+from evo_experiments.backend_compatibility import assess_backend_compatibility, backend_adapter_registry
 import hashlib
 import json
 import os
+import platform
 import re
 from pathlib import Path
 import shutil
@@ -199,6 +201,7 @@ def fetch_repository_metadata(repository, *, request_json=None, timeout=8.0):
 # Backend release discovery is deliberately limited to curated upstream projects.
 # A catalog record is a research candidate, never evidence of local compatibility.
 BACKEND_REPOSITORIES = ("ggml-org/llama.cpp",)
+BACKEND_CATALOG_REPOSITORIES = ("ggml-org/llama.cpp", "Niko1221/Strata")
 MAX_RELEASES = 12
 MAX_RELEASE_ASSETS = 64
 
@@ -228,8 +231,8 @@ def _request_github_json(url, timeout=8.0):
 def fetch_backend_release_catalog(repository="ggml-org/llama.cpp", *, request_json=None,
                                   timeout=8.0):
     """Read published release metadata from a curated upstream; never download assets."""
-    if repository not in BACKEND_REPOSITORIES:
-        raise DiscoveryError("Backend repository is not in Evo's curated upstream allowlist")
+    if repository not in BACKEND_CATALOG_REPOSITORIES:
+        raise DiscoveryError("Backend repository is not in Evo's curated upstream catalog")
     url = (
         "https://api.github.com/repos/" + repository
         + "/releases?per_page=" + str(MAX_RELEASES)
@@ -303,7 +306,7 @@ def fetch_backend_release_catalog(repository="ggml-org/llama.cpp", *, request_js
     }
 
 
-def build_backend_release_catalog(*, repositories=BACKEND_REPOSITORIES,
+def build_backend_release_catalog(*, repositories=BACKEND_CATALOG_REPOSITORIES,
                                   request_json=None):
     """Build a bounded catalog of curated upstream releases, preserving failures."""
     catalog = []
@@ -668,7 +671,7 @@ def assess_artifact_set(artifacts, disk, reserve_bytes=DEFAULT_DISK_RESERVE_BYTE
 def build_discovery_report(*, destination_path=DEFAULT_DESTINATION, hardware_sample=None,
                            repositories=DEFAULT_REPOSITORIES, request_json=None,
                            backend_candidates=None, disk_reserve_bytes=DEFAULT_DISK_RESERVE_BYTES,
-                           backend_request_json=None, backend_repositories=BACKEND_REPOSITORIES,
+                           backend_request_json=None, backend_repositories=BACKEND_CATALOG_REPOSITORIES,
                            now=None):
     """Build a read-only evidence report; network failures are represented, not hidden."""
     timestamp = now or datetime.now(timezone.utc).isoformat()
@@ -741,16 +744,49 @@ def build_discovery_report(*, destination_path=DEFAULT_DESTINATION, hardware_sam
         item["repository"] = repository
         item["revision"] = revision
         quantization_sets.append(item)
+    backend_catalog = build_backend_release_catalog(
+        repositories=backend_repositories,
+        request_json=backend_request_json if backend_request_json is not None else request_json,
+    )
+    backend_assessments = []
+    for quantization_set in quantization_sets:
+        repository_name = str(quantization_set.get("repository") or "").lower()
+        artifact_paths = quantization_set.get("shard_paths") or []
+        path_text = " ".join(str(path).lower() for path in artifact_paths)
+        architecture = (
+            "qwen4-35b-a3b"
+            if "qwen4-35b-a3b" in repository_name or "qwen4-35b-a3b" in path_text
+            else ("qwen4" if "qwen4" in repository_name or "qwen4" in path_text else None)
+        )
+        assessment = assess_backend_compatibility(
+            {
+                "format": "gguf",
+                "architecture": architecture,
+                "quantization": quantization_set.get("quantization"),
+                "repository": quantization_set.get("repository"),
+                "revision": quantization_set.get("revision"),
+            },
+            {
+                **hardware,
+                "platform": platform.system().lower(),
+                "machine": platform.machine().lower(),
+            },
+            backend_catalog,
+        )
+        backend_assessments.append({
+            "repository": quantization_set.get("repository"),
+            "revision": quantization_set.get("revision"),
+            "quantization": quantization_set.get("quantization"),
+            "assessment": assessment,
+        })
     return {
         "schema_version": 1, "generated_at": timestamp,
         "mode": "read_only_discovery",
         "mutations_performed": False,
         "artifact_downloads_performed": False,
         "destination": disk, "hardware": hardware,
-        "repositories": catalog, "backend_catalog": build_backend_release_catalog(
-            repositories=backend_repositories,
-            request_json=backend_request_json if backend_request_json is not None else request_json,
-        ), "candidates": candidates,
+        "repositories": catalog, "backend_catalog": backend_catalog, "backend_adapter_registry": backend_adapter_registry(),
+        "backend_assessments": backend_assessments, "candidates": candidates,
         "quantization_sets": quantization_sets,
         "auxiliary_gguf_artifacts": auxiliary_gguf_artifacts,
         "unsupported_model_artifacts": unsupported_model_artifacts,
