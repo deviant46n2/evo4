@@ -27,6 +27,24 @@ class BackendDiscoveryIntegrationTests(unittest.TestCase):
                 "digest": "sha256:" + "d" * 64,
                 "browser_download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-q4-lite-0.1.74-linux-x86_64-cuda-cuda13.tar.gz",
             }
+            strata_control = {
+                "name": "strata-control-0.1.74-linux-x86_64.tar.gz",
+                "size": 96457654,
+                "digest": "sha256:" + "e" * 64,
+                "browser_download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-control-0.1.74-linux-x86_64.tar.gz",
+            }
+            strata_feed = {
+                "name": "strata-feed.json",
+                "size": 57141,
+                "digest": "sha256:" + "f" * 64,
+                "browser_download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-feed.json",
+            }
+            strata_feed_sig = {
+                "name": "strata-feed.json.sig",
+                "size": 151,
+                "digest": "sha256:" + "1" * 64,
+                "browser_download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-feed.json.sig",
+            }
             tag = "v0.2.26" if repository == "Niko1221/Strata" else "v-test"
             return [{
                 "tag_name": tag,
@@ -35,7 +53,7 @@ class BackendDiscoveryIntegrationTests(unittest.TestCase):
                 "published_at": "2026-12-05T00:00:00Z",
                 "prerelease": False,
                 "draft": False,
-                "assets": [strata_asset] if repository == "Niko1221/Strata" else [],
+                "assets": [strata_asset, strata_control, strata_feed, strata_feed_sig] if repository == "Niko1221/Strata" else [],
             }]
 
         with tempfile.TemporaryDirectory() as destination:
@@ -64,8 +82,8 @@ class BackendDiscoveryIntegrationTests(unittest.TestCase):
         self.assertEqual(assessment["recommendation"]["status"], "preferred_validation_candidate")
         self.assertEqual(assessment["recommendation"]["backend_id"], "strata")
         strata = next(item for item in assessment["candidates"] if item["backend_id"] == "strata")
-        self.assertEqual(strata["release_assets"][0]["engine_version"], "0.1.74")
-        self.assertEqual(strata["release_assets"][0]["gguf_entrypoint"], "strata")
+        self.assertEqual(strata["release_assets"][0]["engine_asset"]["engine_version"], "0.1.74")
+        self.assertEqual(strata["release_assets"][0]["engine_asset"]["gguf_entrypoint"], "strata")
         self.assertFalse(assessment["deployment_eligible"])
         self.assertFalse(assessment["safety"]["downloads_performed"])
 
