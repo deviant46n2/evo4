@@ -20,6 +20,12 @@ class _Response:
         self.payload = payload
         self.url = url
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
     def geturl(self):
         return self.url
 
