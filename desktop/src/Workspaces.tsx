@@ -2775,7 +2775,7 @@ function StrataInstallPanel() {
     try {
       const result=await api<{items:StrataInstallJob[]}>("/hardware/backend-installations/strata");
       const active=result.items.find(item=>item.status==="installing");
-      setJob(current=>active||current);
+      setJob(current=>active||result.items[0]||current);
     } catch(e){setError(e instanceof Error?e.message:String(e));}
   },[]);
   useEffect(()=>{void refresh();},[refresh]);
