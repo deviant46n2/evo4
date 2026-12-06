@@ -14,7 +14,9 @@ from evo_core.basalt_deployment_api import (
     _hf_model_manifest, build_basalt_deployment_router, _REPO,
 )
 from evo_experiments.acquisition_workflow import initialize_acquisition_store
-from evo_experiments.model_discovery import _installed_backend_candidates
+from evo_experiments.model_discovery import (
+    _installed_backend_candidates, inspect_backend_executables,
+)
 
 
 class _Response:
@@ -287,6 +289,10 @@ class BasaltDeploymentTests(unittest.TestCase):
             self.assertEqual(found[0]["installation"]["backend_id"], "basalt")
             self.assertEqual(found[0]["installation"]["version"], "0.7.0")
             self.assertEqual(found[0]["installation"]["archive_sha256"], "a" * 64)
+            inspected = inspect_backend_executables(installed_backend_root=root)
+            basalt = next(item for item in inspected if item.get("backend_id") == "basalt")
+            self.assertEqual(basalt["path"], str(binary.resolve()))
+            self.assertEqual(basalt["installation"]["version"], "0.7.0")
 
     def test_installed_basalt_discovery_rejects_binary_outside_install_root(self):
         with tempfile.TemporaryDirectory() as directory:
