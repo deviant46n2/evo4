@@ -55,9 +55,13 @@ class BackendCompatibilityContractTests(unittest.TestCase):
         installed = [{
             "backend_id": "strata",
             "executable_sha256": executable_sha,
+            "host_fingerprint": "host-v1",
             "runtime_validation": {
                 "status": "passed",
                 "model_fingerprint": self.artifact["sha256"],
+                "model_identity_verified": True,
+                "inference_status": "passed",
+                "host_fingerprint": "host-v1",
                 "executable_sha256": executable_sha,
             },
         }]
@@ -74,9 +78,13 @@ class BackendCompatibilityContractTests(unittest.TestCase):
         installed = [{
             "backend_id": "strata",
             "executable_sha256": executable_sha,
+            "host_fingerprint": "host-v1",
             "runtime_validation": {
                 "status": "passed",
                 "model_fingerprint": "c" * 64,
+                "model_identity_verified": True,
+                "inference_status": "passed",
+                "host_fingerprint": "host-v1",
                 "executable_sha256": executable_sha,
             },
         }]
