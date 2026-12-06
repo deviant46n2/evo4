@@ -127,7 +127,7 @@ def verify_strata_feed(payload: bytes, signature_bytes: bytes, *, now=None,
                 or parsed_source.query or parsed_source.fragment
                 or not source_path.startswith(f"/{STRATA_REPOSITORY}/releases/download/")
                 or PurePosixPath(source_path).name not in ("strata-feed.json", "strata-feed-linux-aarch64.json")
-                or any(part in (".", "..") for part in source_path.split("/"))):
+                or any(part in (".", "..") for part in source_path.split("/")[1:])):
             raise StrataVerificationError("Feed source URL is not an approved Strata release feed")
     return {"verified": True, "key_id": key_id, "sequence": sequence, "channel": "stable",
             "generated_at": generated.isoformat(), "expires_at": expires.isoformat() if expires else None,
@@ -144,7 +144,7 @@ def _release_asset_url(value, expected_name):
     if (parsed.scheme != "https" or parsed.netloc.lower() != "github.com" or parsed.username
             or parsed.password or parsed.port is not None or parsed.query or parsed.fragment
             or not path.startswith(prefix) or "\\" in path
-            or any(part in (".", "..") for part in path.split("/"))):
+            or any(part in (".", "..") for part in path.split("/")[1:])):
         raise StrataVerificationError("Engine package URL escapes the Strata GitHub release path")
     if path.rsplit("/", 1)[-1] != expected_name or not expected_name or "/" in expected_name or "\\" in expected_name:
         raise StrataVerificationError("Engine package URL does not match its signed asset name")
@@ -302,7 +302,11 @@ def verify_q4_lite_engine_archive(archive_bytes: bytes, package: dict[str, Any],
             raise StrataVerificationError("Engine component manifest schema is unsupported")
         if (manifest.get("id") != STRATA_COMPONENT_ID or manifest.get("name", STRATA_COMPONENT_ID) != STRATA_COMPONENT_ID
                 or manifest.get("shape") != STRATA_SHAPE or manifest.get("platform") != STRATA_PLATFORM
-                or manifest.get("backend") != STRATA_BACKEND or manifest.get("version") != package.get("version")):
+                or manifest.get("backend") != STRATA_BACKEND or manifest.get("version") != package.get("version")
+                or manifest.get("archs") != package.get("archs")
+                or manifest.get("min_driver") != package.get("min_driver")
+                or manifest.get("min_runtime") != package.get("min_runtime")
+                or manifest.get("build_id") != package.get("build_id")):
             raise StrataVerificationError("Engine component manifest identity does not match signed Q4 Lite package")
         key_id = _verify_manifest_signature(manifest, trusted_keys)
         raw_files = manifest.get("files")
@@ -345,6 +349,8 @@ def verify_q4_lite_engine_archive(archive_bytes: bytes, package: dict[str, Any],
         entrypoint = manifest.get("entrypoint")
         if not isinstance(entrypoint, str) or _safe_archive_path(entrypoint) not in expected:
             raise StrataVerificationError("Engine component entrypoint is not in the signed file inventory")
+        if not (normalized_entries[entrypoint].mode & 0o111):
+            raise StrataVerificationError("Engine component entrypoint is not marked executable in the archive")
         return {"verified": True, "feed_archive_sha256": archive_hash,
                 "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(), "manifest_key_id": key_id,
                 "component_id": STRATA_COMPONENT_ID, "shape": STRATA_SHAPE, "version": manifest["version"],
