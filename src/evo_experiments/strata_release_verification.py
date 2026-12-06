@@ -115,11 +115,9 @@ def verify_strata_feed(payload: bytes, signature_bytes: bytes, *, now=None,
     current = current.astimezone(timezone.utc)
     if generated > current.replace(microsecond=0):
         raise StrataVerificationError("Feed generation time is in the future")
-    if expires is None:
-        raise StrataVerificationError("Stable signed feed must declare an expiry time")
-    if expires <= current:
+    if expires is not None and expires <= current:
         raise StrataVerificationError("Signed feed has expired")
-    if expires <= generated:
+    if expires is not None and expires <= generated:
         raise StrataVerificationError("Feed expiry must be later than its generation time")
     if source_url is not None:
         parsed_source = urlsplit(source_url)
