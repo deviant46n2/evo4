@@ -558,7 +558,13 @@ def _installed_backend_candidates(backend_root=None):
             metadata = json.loads(marker.read_text(encoding="utf-8"))
             if not isinstance(metadata, dict) or metadata.get("backend") != "basalt":
                 continue
+            if marker.parent.is_symlink():
+                continue
             install_root = marker.parent.resolve(strict=True)
+            resolved_basalt_root = basalt_root.resolve(strict=True)
+            install_root.relative_to(resolved_basalt_root)
+            if install_root.parent != resolved_basalt_root:
+                continue
             binary_value = metadata.get("binary")
             if not isinstance(binary_value, str) or not binary_value:
                 continue
