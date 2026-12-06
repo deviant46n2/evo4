@@ -33,7 +33,7 @@ from evo_experiments.acquisition_workflow import (
 )
 from evo_experiments.monitor import sample_nvidia_smi
 from evo_experiments.resource_measurements import attribute_gpu_processes_to_group
-from evo_experiments.runtime_lifecycle import _verify_runtime_process, _verify_guardian
+from evo_experiments.runtime_lifecycle import verify_runtime_process_identity, verify_guardian_identity
 from .provider import OpenAICompatibleProvider
 
 _REPO = "jesdga/Qwen4-35B-A3B-Basalt"
@@ -666,7 +666,7 @@ def build_basalt_deployment_router(acquisition_connection, acquisition_lock, con
                     "guardian_start_ticks": runtime.get("guardian_start_ticks"),
                     "guardian_exe_device": runtime.get("guardian_exe_device"),
                     "guardian_exe_inode": runtime.get("guardian_exe_inode")}
-            if not _verify_runtime_process(live) or not _verify_guardian(live):
+            if not verify_runtime_process_identity(live) or not verify_guardian_identity(live):
                 raise ValueError("Basalt managed process identity could not be verified")
             raw = Path("/proc") / str(pid) / "cmdline"
             live_argv = raw.read_bytes().split(b"\x00")
@@ -676,7 +676,7 @@ def build_basalt_deployment_router(acquisition_connection, acquisition_lock, con
             deadline = time.monotonic() + 240
             models = None
             while time.monotonic() < deadline:
-                if not _verify_runtime_process(live) or not _verify_guardian(live):
+                if not verify_runtime_process_identity(live) or not verify_guardian_identity(live):
                     raise ValueError("Basalt process exited during startup")
                 try:
                     req = urllib.request.Request(base_url + "/v1/models", headers={"Accept": "application/json"})
@@ -702,7 +702,7 @@ def build_basalt_deployment_router(acquisition_connection, acquisition_lock, con
             tail_text = str(tail.get("content") or "").strip()
             if "TAIL-MARK-777" not in tail_text:
                 raise ValueError("Basalt Qwen4 failed the long-prompt tail-integrity test")
-            if not _verify_runtime_process(live) or not _verify_guardian(live):
+            if not verify_runtime_process_identity(live) or not verify_guardian_identity(live):
                 raise ValueError("Basalt process identity changed after inference verification")
             try:
                 gpu_sample = sample_nvidia_smi()
@@ -711,7 +711,7 @@ def build_basalt_deployment_router(acquisition_connection, acquisition_lock, con
                     probe_available=gpu_sample.get("gpu_processes_available") is True)
             except Exception as exc:
                 gpu_evidence = {"status": "unavailable", "error": str(exc)[:200]}
-            if not _verify_runtime_process(live) or not _verify_guardian(live):
+            if not verify_runtime_process_identity(live) or not verify_guardian_identity(live):
                 raise ValueError("Basalt process identity changed before final activation")
             if (gpu_evidence.get("status") != "attributed"
                     or not isinstance(gpu_evidence.get("memory_used_mib"), (int, float))
