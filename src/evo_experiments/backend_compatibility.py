@@ -73,32 +73,71 @@ def _release_for_adapter(catalog: list[dict[str, Any]], repository: str) -> list
 
 def _release_asset_candidates(adapter: dict[str, Any], releases: list[dict[str, Any]],
                               platform_name: str, machine_name: str) -> list[dict[str, Any]]:
-    candidates: list[dict[str, Any]] = []
+    if adapter["backend_id"] != "strata" or platform_name != "linux" or machine_name not in ("x86-64", "x86_64", "amd64"):
+        return []
+    bundles: dict[str, dict[str, Any]] = {}
     for release in releases:
+        tag = release.get("tag")
+        if not isinstance(tag, str):
+            continue
+        bundle = bundles.setdefault(tag, {
+            "release_tag": tag,
+            "engine_asset": None,
+            "control_asset": None,
+            "feed_asset": None,
+            "feed_signature_asset": None,
+        })
         for asset in release.get("assets", []):
-            name = asset.get("name") if isinstance(asset, dict) else None
-            if not isinstance(name, str):
+            if not isinstance(asset, dict) or not isinstance(asset.get("name"), str):
                 continue
-            if adapter["backend_id"] == "strata":
-                match = re.fullmatch(
-                    r"strata-q4-lite-(?P<version>\d+\.\d+\.\d+)-linux-x86_64-cuda-cuda(?P<cuda>12|13)\.tar\.gz",
-                    name,
-                )
-                if not match or platform_name != "linux" or machine_name not in ("x86-64", "x86_64", "amd64"):
-                    continue
-                candidates.append({
-                    "release_tag": release.get("tag"),
-                    "engine_version": match.group("version"),
+            name = asset["name"]
+            engine_match = re.fullmatch(
+                r"strata-q4-lite-(?P<version>\d+\.\d+\.\d+)-linux-x86_64-cuda-cuda(?P<cuda>12|13)\.tar\.gz",
+                name,
+            )
+            control_match = re.fullmatch(
+                r"strata-control-(?P<version>\d+\.\d+\.\d+)-linux-x86_64\.tar\.gz",
+                name,
+            )
+            metadata = {
+                "asset_name": name,
+                "size_bytes": asset.get("size_bytes"),
+                "publisher_digest": asset.get("digest"),
+                "download_url": asset.get("download_url"),
+            }
+            if engine_match:
+                bundle["engine_asset"] = {
+                    **metadata,
+                    "engine_version": engine_match.group("version"),
                     "engine_package": "strata-q4-lite",
                     "gguf_entrypoint": "strata",
-                    "cuda_variant": "cuda" + match.group("cuda"),
-                    "asset_name": name,
-                    "size_bytes": asset.get("size_bytes"),
-                    "publisher_digest": asset.get("digest"),
-                    "download_url": asset.get("download_url"),
-                    "provenance": "github_release_metadata_only",
-                    "installability": "requires_signed_engine_component_manifest_verification",
-                })
+                    "cuda_variant": "cuda" + engine_match.group("cuda"),
+                }
+            elif control_match:
+                bundle["control_asset"] = {
+                    **metadata,
+                    "control_version": control_match.group("version"),
+                }
+            elif name == "strata-feed.json":
+                bundle["feed_asset"] = metadata
+            elif name == "strata-feed.json.sig":
+                bundle["feed_signature_asset"] = metadata
+    candidates = []
+    for bundle in bundles.values():
+        if not bundle["engine_asset"]:
+            continue
+        complete = all(bundle[key] for key in ("control_asset", "feed_asset", "feed_signature_asset"))
+        candidates.append({
+            **bundle,
+            "installability": (
+                "requires_signed_feed_and_component_manifest_verification"
+                if complete else "incomplete_release_bundle"
+            ),
+        })
+    candidates.sort(
+        key=lambda item: (item["engine_asset"]["cuda_variant"] != "cuda13", item["release_tag"]),
+        reverse=False,
+    )
     return candidates
 
 
