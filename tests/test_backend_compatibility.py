@@ -75,6 +75,8 @@ class BackendCompatibilityContractTests(unittest.TestCase):
         self.assertEqual(strata["release_assets"][0]["engine_asset"]["engine_version"], "0.1.74")
         self.assertEqual(result["model_identity"]["repository"], "unsloth/qwen4-35b-a3b-gguf")
         self.assertEqual(strata["release_assets"][0]["engine_asset"]["gguf_entrypoint"], "strata")
+        self.assertEqual(strata["release_assets"][0]["engine_asset"]["engine_component_id"], "strata-q4-lite")
+        self.assertEqual(strata["release_assets"][0]["engine_asset"]["shape"], "q4_lite")
         self.assertEqual(strata["release_assets"][0]["release_tag"], "v0.2.26")
         self.assertEqual(strata["release_assets"][0]["control_asset"]["control_version"], "0.1.75.0")
         self.assertEqual(strata["release_assets"][0]["control_asset"]["release_tag"], "v0.2.28")
