@@ -11,8 +11,9 @@ from unittest.mock import patch
 from evo_core.basalt_deployment_api import (
     _MODEL_FILE, _MODEL_REVISION, _MODEL_SHA256, _MODEL_SIZE,
     _BACKEND_SHA256, _BACKEND_SIZE, _safe_url, _safe_extract,
-    _hf_model_manifest, build_basalt_deployment_router,
+    _hf_model_manifest, build_basalt_deployment_router, _REPO,
 )
+from evo_experiments.acquisition_workflow import initialize_acquisition_store
 
 
 class _Response:
@@ -206,6 +207,65 @@ class BasaltDeploymentTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "traversing"):
                 _safe_extract(archive, Path(directory) / "out")
 
+    def test_existing_basalt_install_and_qwen4_acquisition_are_listed_for_ui_recovery(self):
+        acquisition = sqlite3.connect(":memory:")
+        acquisition.row_factory = sqlite3.Row
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        lock = threading.RLock()
+        initialize_acquisition_store(acquisition, lock)
+
+        class Executor:
+            def submit(self, *args, **kwargs):
+                raise AssertionError("listing existing records must not queue work")
+
+        router = build_basalt_deployment_router(
+            acquisition, lock, db, lock, Executor(), object()
+        )
+        db.execute(
+            """INSERT INTO basalt_install_jobs
+               (id,manifest_json,manifest_sha256,status,stage,progress_bytes,
+                result_json,error,created_at,updated_at)
+               VALUES(?,?,?,'completed','completed',1,?,NULL,'now','now')""",
+            ("basalt-job", json.dumps({"backend": "basalt", "version": "0.7.0"}),
+             "a" * 64, json.dumps({"binary": "/opt/basalt", "status": "installed_unactivated"})),
+        )
+        db.commit()
+        model_manifest = {
+            "repository": _REPO, "revision": "b" * 40, "quantization": "NVFP4",
+            "total_size_bytes": _MODEL_SIZE,
+            "artifacts": [{"path": _MODEL_FILE, "sha256": _MODEL_SHA256,
+                           "size_bytes": _MODEL_SIZE}],
+        }
+        acquisition.execute(
+            """INSERT INTO model_acquisition_jobs
+               (id,manifest_json,manifest_sha256,destination,quantization,status,
+                created_at,updated_at,result_json,error,progress_bytes,total_bytes,
+                current_artifact,cancel_requested)
+               VALUES(?,?,?,?,?,'completed','now','now',?,NULL,?,?,NULL,0)""",
+            ("qwen-job", json.dumps(model_manifest), "c" * 64, "/models/qwen4",
+             "NVFP4", json.dumps({"destination": "/models/qwen4"}),
+             _MODEL_SIZE, _MODEL_SIZE),
+        )
+        acquisition.commit()
+
+        backend_list = next(
+            route.endpoint for route in router.routes
+            if route.path == "/api/v1/hardware/backend-installations/basalt"
+            and "GET" in route.methods
+        )()
+        model_list = next(
+            route.endpoint for route in router.routes
+            if route.path == "/api/v1/hardware/model-acquisitions/basalt"
+            and "GET" in route.methods
+        )()
+        self.assertEqual(backend_list["items"][0]["id"], "basalt-job")
+        self.assertEqual(backend_list["items"][0]["result"]["binary"], "/opt/basalt")
+        self.assertEqual(model_list["items"][0]["id"], "qwen-job")
+        self.assertEqual(model_list["items"][0]["result"]["destination"], "/models/qwen4")
+        acquisition.close()
+        db.close()
+
     def test_router_registers_basalt_acquisition_install_and_deployment_routes(self):
         acquisition = sqlite3.connect(":memory:")
         acquisition.row_factory = sqlite3.Row
@@ -223,6 +283,8 @@ class BasaltDeploymentTests(unittest.TestCase):
         paths = {route.path for route in router.routes}
         self.assertIn("/api/v1/hardware/basalt/preflight", paths)
         self.assertIn("/api/v1/hardware/backend-installations/basalt/preview", paths)
+        self.assertIn("/api/v1/hardware/backend-installations/basalt", paths)
+        self.assertIn("/api/v1/hardware/model-acquisitions/basalt", paths)
         self.assertIn("/api/v1/hardware/model-acquisitions/basalt/preview", paths)
         self.assertIn("/api/v1/hardware/basalt/deployment/preview", paths)
         self.assertIn("/api/v1/hardware/basalt/deployment/{proposal_id}/launch", paths)

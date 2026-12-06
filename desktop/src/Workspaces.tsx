@@ -3190,7 +3190,27 @@ function BasaltQwen4Panel() {
     const value=await api<{host:BasaltHostPreflight}>("/hardware/basalt/preflight");
     setHost(value.host);
   }
-  useEffect(()=>{void refreshHost().catch(e=>setError(e instanceof Error?e.message:String(e)));},[]);
+  async function refreshInstalledArtifacts() {
+    const [backends,models]=await Promise.all([
+      api<{items:BasaltInstallState[]}>("/hardware/backend-installations/basalt"),
+      api<{items:BasaltModelState[]}>("/hardware/model-acquisitions/basalt"),
+    ]);
+    const installedBackend=backends.items.find(item=>item.status==="completed")
+      ||backends.items.find(item=>item.status==="installing")||null;
+    const acquiredModel=models.items.find(item=>item.status==="completed")
+      ||models.items.find(item=>item.status==="acquiring")||null;
+    setBackendJob(installedBackend);
+    setModelJob(acquiredModel);
+    if(installedBackend?.status==="completed"&&acquiredModel?.status==="completed") {
+      setNotice("Evo found your existing Basalt installation and SHA-verified Qwen4 model. You can prepare a fresh deployment preview.");
+    } else if(installedBackend?.status==="completed") {
+      setNotice("Evo found your existing Basalt 0.7.0 installation.");
+    }
+  }
+  useEffect(()=>{
+    void refreshHost().catch(e=>setError(e instanceof Error?e.message:String(e)));
+    void refreshInstalledArtifacts().catch(e=>setError(e instanceof Error?e.message:String(e)));
+  },[]);
   useEffect(()=>{
     if(!backendJob||!["installing"].includes(backendJob.status))return;
     const timer=window.setInterval(()=>void api<BasaltInstallState>("/hardware/backend-installations/basalt/"+encodeURIComponent(backendJob.id)).then(setBackendJob).catch(e=>setError(e instanceof Error?e.message:String(e))),1500);
@@ -3272,7 +3292,7 @@ function BasaltQwen4Panel() {
   const hostEvidence=host?.evidence||{};
   const fmt=(v:any)=>v==null?"Unknown":String(v);
   return <section className="workspace-panel basalt-qwen4-panel">
-    <div className="panel-toolbar"><div><div className="eyebrow">NATIVE BLACKWELL DEPLOYMENT</div><h2>Qwen4 35B A3B · Basalt</h2><p>Dedicated native model package and backend path. Separate from the GGUF library.</p></div><span className="workspace-count">QWEN4</span></div>
+    <div className="panel-toolbar"><div><div className="eyebrow">NATIVE BLACKWELL DEPLOYMENT</div><h2>Qwen4 35B A3B · Basalt</h2><p>Dedicated native model package and backend path. Separate from the GGUF library.</p></div><div className="inline-actions"><span className="workspace-count">QWEN4</span><button type="button" className="quiet-button" disabled={busy} onClick={()=>void refreshInstalledArtifacts().catch(e=>setError(e instanceof Error?e.message:String(e)))}>Refresh installed files</button></div></div>
     {error&&<div className="workspace-error" role="alert">{error}</div>}
     {notice&&<div className="policy-note" role="status">{notice}</div>}
     <div className="model-library-selection">
@@ -3282,12 +3302,12 @@ function BasaltQwen4Panel() {
     </div>
     <div className="model-library-selection">
       <div className="model-library-section-heading"><strong>2 · Install the backend</strong><span>{backendJob?.status||"Not installed"}</span></div>
-      {!backendPreview?<button type="button" className="primary-button" disabled={busy||!host?.eligible} onClick={()=>void prepareBackend()}>Prepare Basalt 0.7.0 install</button>:<><p>Basalt 0.7.0 · Linux x86-64 · pinned release archive · SHA-256 verified</p><p className="policy-note">{backendPreview.manifest?.destination_root}</p><button type="button" className="primary-button" disabled={busy||backendJob?.status==="installing"||backendJob?.status==="completed"} onClick={()=>void installBackend()}>{busy?"Working…":"Approve and install Basalt"}</button></>}
+      {backendJob?.status==="completed"?<p className="policy-note">Basalt 0.7.0 is already installed and recognized by Evo. Executable: {backendJob.result?.binary||"verified install record"}</p>:!backendPreview?<button type="button" className="primary-button" disabled={busy||!host?.eligible||backendJob?.status==="installing"} onClick={()=>void prepareBackend()}>Prepare Basalt 0.7.0 install</button>:<><p>Basalt 0.7.0 · Linux x86-64 · pinned release archive · SHA-256 verified</p><p className="policy-note">{backendPreview.manifest?.destination_root}</p><button type="button" className="primary-button" disabled={busy||backendJob?.status==="installing"||backendJob?.status==="completed"} onClick={()=>void installBackend()}>{busy?"Working…":"Approve and install Basalt"}</button></>}
       {backendJob&&<p className="policy-note">Backend status: {backendJob.status} · {backendJob.stage}{backendJob.error?" · "+backendJob.error:""}</p>}
     </div>
     <div className="model-library-selection">
       <div className="model-library-section-heading"><strong>3 · Acquire the model</strong><span>{modelJob?.status||"Not downloaded"}</span></div>
-      {!modelJob?<button type="button" className="primary-button" disabled={busy||!host?.eligible} onClick={()=>void prepareModel()}>Prepare Qwen4 model download</button>:<><p>{modelJob.manifest?.repository} · {modelJob.manifest?.revision} · {bytesLabel(modelJob.manifest?.total_size_bytes)}</p><p className="policy-note">Destination: {modelJob.destination}<br/>SHA-256: {modelJob.manifest?.artifacts?.[0]?.sha256}</p><button type="button" className="primary-button" disabled={busy||!["previewed","failed","interrupted","cancelled"].includes(modelJob.status)} onClick={()=>void downloadModel()}>{modelJob.status==="acquiring"?"Downloading…":"Approve and download Qwen4"}</button></>}
+      {modelJob?.status==="completed"?<p className="policy-note">Qwen4 is already acquired and SHA-256 verified. Model: {modelJob.result?.destination||modelJob.destination}</p>:!modelJob?<button type="button" className="primary-button" disabled={busy||!host?.eligible} onClick={()=>void prepareModel()}>Prepare Qwen4 model download</button>:<><p>{modelJob.manifest?.repository} · {modelJob.manifest?.revision} · {bytesLabel(modelJob.manifest?.total_size_bytes)}</p><p className="policy-note">Destination: {modelJob.destination}<br/>SHA-256: {modelJob.manifest?.artifacts?.[0]?.sha256}</p><button type="button" className="primary-button" disabled={busy||!["previewed","failed","interrupted","cancelled"].includes(modelJob.status)} onClick={()=>void downloadModel()}>{modelJob.status==="acquiring"?"Downloading…":"Approve and download Qwen4"}</button></>}
       {modelJob&&<p className="policy-note">Model status: {modelJob.status} · {bytesLabel(modelJob.progress_bytes)} / {bytesLabel(modelJob.total_bytes)}{modelJob.error?" · "+modelJob.error:""}</p>}
     </div>
     <div className="model-library-selection">
