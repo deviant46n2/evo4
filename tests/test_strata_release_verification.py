@@ -108,7 +108,7 @@ class StrataSignedFeedTests(unittest.TestCase):
         private,keys=keypair(); blob,mhash=archive(private,next(iter(keys)))
         package={"component_id":STRATA_COMPONENT_ID,"version":"0.1.75.1","size_bytes":len(blob),
             "sha256":hashlib.sha256(blob).hexdigest(),"manifest_sha256":mhash,"archs":["sm_120"],
-            "min_driver":{"nvidia":"580.65"},"min_runtime":None,"build_id":None}
+            "min_driver":{"nvidia":"580.65"},"min_runtime":None,"build_id":None,"installed_bytes":200}
         result=verify_q4_lite_engine_archive(blob,package,trusted_keys=keys)
         self.assertTrue(result["verified"]); self.assertFalse(result["archive_extracted"])
         self.assertFalse(result["installed"]); self.assertEqual(result["file_count"],2)
