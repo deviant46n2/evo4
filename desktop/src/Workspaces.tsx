@@ -2506,7 +2506,9 @@ function ModelAcquisitionPanel() {
     )?.assessment;
     if(/qwen4/i.test(repository)&&backendAssessment?.recommendation.status!=="recommended"){
       setJob(null);setBackendJob(null);
-      setNotice("Evo compared Strata and llama.cpp, but neither has exact-build inference proof for this model artifact on this machine. No backend or model download has been selected. Evo will not silently default to llama.cpp.");
+      setNotice(backendAssessment?.recommendation.status==="preferred_validation_candidate"
+        ? "Strata is the strongest upstream-specific candidate to validate first because it publishes a dedicated Qwen4 GGUF engine. Local compatibility is not yet proven and its managed install path is not yet verified, so Evo will not download or launch anything or substitute llama.cpp."
+        : "Evo compared Strata and llama.cpp, but neither has exact-build inference proof for this model artifact on this machine. No backend or model download has been selected. Evo will not silently default to llama.cpp.");
       return;
     }
     if(/qwen4/i.test(repository)&&backendAssessment?.recommendation.backend_id!=="llama.cpp"){
@@ -2672,9 +2674,11 @@ function ModelAcquisitionPanel() {
             </div>
             {selectedBackendAssessment&&<div className="model-library-recommendation">
               <span className="eyebrow">BACKEND COMPATIBILITY</span>
-              <strong>{selectedBackendAssessment.recommendation.backend_id
-                ? "Recommended: "+selectedBackendAssessment.recommendation.backend_id
-                : "No verified backend recommendation yet"}</strong>
+              <strong>{selectedBackendAssessment.recommendation.status==="preferred_validation_candidate"
+                ? "First candidate to validate: "+selectedBackendAssessment.recommendation.backend_id+" (not yet verified)"
+                : selectedBackendAssessment.recommendation.backend_id
+                  ? "Verified recommendation: "+selectedBackendAssessment.recommendation.backend_id
+                  : "No verified backend recommendation yet"}</strong>
               <small>{selectedBackendAssessment.recommendation.reason}</small>
               <div className="process-table">
                 <div className="process-row process-header"><span>Backend</span><span>Assessment</span><span>Evidence</span></div>
