@@ -11,7 +11,8 @@ class BackendCompatibilityContractTests(unittest.TestCase):
         self.artifact = {
             "format": "gguf",
             "architecture": "qwen4-35b-a3b",
-            "quantization": "Q4_K_M",
+            "quantization": "UD-Q4_K_XL",
+            "repository": "unsloth/Qwen4-35B-A3B-GGUF",
             "sha256": "a" * 64,
         }
         self.hardware = {"platform": "linux", "machine": "x86_64"}
@@ -72,6 +73,7 @@ class BackendCompatibilityContractTests(unittest.TestCase):
         self.assertTrue(all(item["evidence_level"] == "upstream_declared" for item in result["candidates"]))
         strata = next(item for item in result["candidates"] if item["backend_id"] == "strata")
         self.assertEqual(strata["release_assets"][0]["engine_asset"]["engine_version"], "0.1.74")
+        self.assertEqual(result["model_identity"]["repository"], "unsloth/qwen4-35b-a3b-gguf")
         self.assertEqual(strata["release_assets"][0]["engine_asset"]["gguf_entrypoint"], "strata")
         self.assertEqual(strata["release_assets"][0]["release_tag"], "v0.2.26")
         self.assertEqual(strata["release_assets"][0]["control_asset"]["control_version"], "0.1.75.0")
@@ -80,6 +82,18 @@ class BackendCompatibilityContractTests(unittest.TestCase):
         self.assertEqual(strata["release_assets"][0]["installability"], "requires_signed_feed_content_and_component_manifest_verification")
         self.assertFalse(result["safety"]["downloads_performed"])
         self.assertFalse(result["safety"]["provider_activation_performed"])
+
+    def test_standard_qwen4_gguf_repository_is_not_assumed_to_be_strata_compatible(self):
+        artifact = {
+            **self.artifact,
+            "repository": "Qwen/Qwen4-35B-A3B",
+            "quantization": "Q4_K_M",
+        }
+        result = assess_backend_compatibility(artifact, self.hardware, self.catalog)
+        self.assertEqual(result["recommendation"]["status"], "no_verified_recommendation")
+        strata = next(item for item in result["candidates"] if item["backend_id"] == "strata")
+        self.assertEqual(strata["status"], "unknown")
+        self.assertTrue(any("not identified as an Unsloth GGUF" in item for item in strata["unknowns"]))
 
     def test_incomplete_strata_release_bundle_is_not_recommended(self):
         incomplete_catalog = [
