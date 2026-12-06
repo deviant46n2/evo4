@@ -21,14 +21,21 @@ class BackendDiscoveryIntegrationTests(unittest.TestCase):
 
         def github_request(url):
             repository = url.split("/repos/", 1)[1].split("/releases", 1)[0]
+            strata_asset = {
+                "name": "strata-q4-lite-0.1.74-linux-x86_64-cuda-cuda13.tar.gz",
+                "size": 613187917,
+                "digest": "sha256:" + "d" * 64,
+                "browser_download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-q4-lite-0.1.74-linux-x86_64-cuda-cuda13.tar.gz",
+            }
+            tag = "v0.2.26" if repository == "Niko1221/Strata" else "v-test"
             return [{
-                "tag_name": "v-test",
+                "tag_name": tag,
                 "name": "test release",
-                "html_url": "https://github.com/" + repository + "/releases/tag/v-test",
+                "html_url": "https://github.com/" + repository + "/releases/tag/" + tag,
                 "published_at": "2026-12-05T00:00:00Z",
                 "prerelease": False,
                 "draft": False,
-                "assets": [],
+                "assets": [strata_asset] if repository == "Niko1221/Strata" else [],
             }]
 
         with tempfile.TemporaryDirectory() as destination:
@@ -56,6 +63,9 @@ class BackendDiscoveryIntegrationTests(unittest.TestCase):
         self.assertTrue(all(item["status"] == "unknown" for item in assessment["candidates"]))
         self.assertEqual(assessment["recommendation"]["status"], "preferred_validation_candidate")
         self.assertEqual(assessment["recommendation"]["backend_id"], "strata")
+        strata = next(item for item in assessment["candidates"] if item["backend_id"] == "strata")
+        self.assertEqual(strata["release_assets"][0]["engine_version"], "0.1.74")
+        self.assertEqual(strata["release_assets"][0]["gguf_entrypoint"], "strata")
         self.assertFalse(assessment["deployment_eligible"])
         self.assertFalse(assessment["safety"]["downloads_performed"])
 
