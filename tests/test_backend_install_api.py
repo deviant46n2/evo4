@@ -192,6 +192,107 @@ class BackendInstallRecommendationTests(unittest.TestCase):
         self.assertEqual(result["build_channel"], "pre-release")
         self.assertIn("CUDA 13.5", result["reason"])
 
+    def test_recommended_accepts_cuda_umd_version_field(self):
+        """Newer nvidia-smi reports CUDA UMD Version instead of CUDA Version."""
+        catalog = [{
+            "repository": "ggml-org/llama.cpp", "status": "available",
+            "releases": [{
+                "tag": "b13004", "draft": False, "prerelease": True,
+                "assets": [{
+                    "name": "llama-b13004-bin-ubuntu-cuda-13.5-x64.tar.gz",
+                    "download_url": "https://github.com/ggml-org/llama.cpp/releases/download/b13004/llama-b13004-bin-ubuntu-cuda-13.5-x64.tar.gz",
+                    "digest": "sha256:" + "a" * 64, "size_bytes": 233713044,
+                }],
+            }],
+        }]
+        completed = type("Completed", (), {"stdout": "NVIDIA-SMI 620.70.06    CUDA UMD Version: 13.5", "stderr": "", "returncode": 0})()
+        with patch("evo_core.backend_install_api.platform.system", return_value="Linux"), patch(
+            "evo_core.backend_install_api.platform.machine", return_value="x86_64"
+        ), patch("evo_core.backend_install_api.shutil.which", return_value="/usr/bin/nvidia-smi"), patch(
+            "evo_core.backend_install_api.subprocess.run", return_value=completed
+        ), patch("evo_core.backend_install_api.build_backend_release_catalog", return_value=catalog):
+            result = _recommended_backend_asset()
+        self.assertEqual(result["tag"], "b13004")
+        self.assertEqual(result["asset_name"], "llama-b13004-bin-ubuntu-cuda-13.5-x64.tar.gz")
+        self.assertIn("CUDA 13.5", result["reason"])
+
+    def test_recommended_accepts_legacy_cuda_version_field(self):
+        """Legacy nvidia-smi reports CUDA Version (already covered but locked in)."""
+        completed = type("Completed", (), {"stdout": "NVIDIA-SMI 560.00.00    CUDA Version: 12.8", "stderr": "", "returncode": 0})()
+        catalog_128 = {
+            "repository": "ggml-org/llama.cpp", "status": "available",
+            "releases": [{
+                "tag": "b12800", "draft": False, "prerelease": True,
+                "assets": [{
+                    "name": "llama-b12800-bin-ubuntu-cuda-12.8-x64.tar.gz",
+                    "download_url": "https://github.com/ggml-org/llama.cpp/releases/download/b12800/llama-b12800-bin-ubuntu-cuda-12.8-x64.tar.gz",
+                    "digest": "sha256:" + "b" * 64, "size_bytes": 233713044,
+                }],
+            }],
+        }
+        with patch("evo_core.backend_install_api.platform.system", return_value="Linux"), patch(
+            "evo_core.backend_install_api.platform.machine", return_value="x86_64"
+        ), patch("evo_core.backend_install_api.shutil.which", return_value="/usr/bin/nvidia-smi"), patch(
+            "evo_core.backend_install_api.subprocess.run", return_value=completed
+        ), patch("evo_core.backend_install_api.build_backend_release_catalog", return_value=[catalog_128]):
+            result = _recommended_backend_asset()
+        self.assertEqual(result["tag"], "b12800")
+        self.assertEqual(result["asset_name"], "llama-b12800-bin-ubuntu-cuda-12.8-x64.tar.gz")
+        self.assertIn("CUDA 12.8", result["reason"])
+
+    def test_recommended_refuses_missing_cuda_version_field(self):
+        """No CUDA version field at all must fail closed."""
+        completed = type("Completed", (), {"stdout": "NVIDIA-SMI 620.70.06", "stderr": "", "returncode": 0})()
+        with patch("evo_core.backend_install_api.platform.system", return_value="Linux"), patch(
+            "evo_core.backend_install_api.platform.machine", return_value="x86_64"
+        ), patch("evo_core.backend_install_api.shutil.which", return_value="/usr/bin/nvidia-smi"), patch(
+            "evo_core.backend_install_api.subprocess.run", return_value=completed
+        ):
+            with self.assertRaisesRegex(ValueError, "did not report its supported CUDA version"):
+                _recommended_backend_asset()
+
+    def test_recommended_refuses_malformed_cuda_version(self):
+        """Malformed CUDA version string must fail closed."""
+        completed = type("Completed", (), {"stdout": "NVIDIA-SMI 620.70.06    CUDA UMD Version: not-a-number", "stderr": "", "returncode": 0})()
+        with patch("evo_core.backend_install_api.platform.system", return_value="Linux"), patch(
+            "evo_core.backend_install_api.platform.machine", return_value="x86_64"
+        ), patch("evo_core.backend_install_api.shutil.which", return_value="/usr/bin/nvidia-smi"), patch(
+            "evo_core.backend_install_api.subprocess.run", return_value=completed
+        ):
+            with self.assertRaisesRegex(ValueError, "did not report its supported CUDA version"):
+                _recommended_backend_asset()
+
+    def test_recommended_refuses_when_nvidia_smi_missing(self):
+        """nvidia-smi not installed must fail closed (CPU-only fallback path)."""
+        with patch("evo_core.backend_install_api.platform.system", return_value="Linux"), patch(
+            "evo_core.backend_install_api.platform.machine", return_value="x86_64"
+        ), patch("evo_core.backend_install_api.shutil.which", return_value=None):
+            result = _recommended_backend_asset()
+        self.assertEqual(result["reason"], "No NVIDIA GPU was detected; selecting the CPU backend")
+
+    def test_recommended_driver_version_must_not_be_confused_with_cuda_version(self):
+        """Driver version (620.70.06) must not be mistaken for CUDA version."""
+        catalog = [{
+            "repository": "ggml-org/llama.cpp", "status": "available",
+            "releases": [{
+                "tag": "b13004", "draft": False, "prerelease": True,
+                "assets": [{
+                    "name": "llama-b13004-bin-ubuntu-cuda-13.5-x64.tar.gz",
+                    "download_url": "https://github.com/ggml-org/llama.cpp/releases/download/b13004/llama-b13004-bin-ubuntu-cuda-13.5-x64.tar.gz",
+                    "digest": "sha256:" + "a" * 64, "size_bytes": 233713044,
+                }],
+            }],
+        }]
+        completed = type("Completed", (), {"stdout": "NVIDIA-SMI 620.70.06    Driver Version: 620.70.06    CUDA UMD Version: 13.5", "stderr": "", "returncode": 0})()
+        with patch("evo_core.backend_install_api.platform.system", return_value="Linux"), patch(
+            "evo_core.backend_install_api.platform.machine", return_value="x86_64"
+        ), patch("evo_core.backend_install_api.shutil.which", return_value="/usr/bin/nvidia-smi"), patch(
+            "evo_core.backend_install_api.subprocess.run", return_value=completed
+        ), patch("evo_core.backend_install_api.build_backend_release_catalog", return_value=catalog):
+            result = _recommended_backend_asset()
+        self.assertEqual(result["tag"], "b13004")
+        self.assertEqual(result["asset_name"], "llama-b13004-bin-ubuntu-cuda-13.5-x64.tar.gz")
+
     def test_recommended_preview_creates_exact_side_by_side_install_manifest(self):
         db = sqlite3.connect(":memory:")
         db.row_factory = sqlite3.Row

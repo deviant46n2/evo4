@@ -510,7 +510,7 @@ def _recommended_backend_asset():
             )
         except (OSError, subprocess.SubprocessError) as exc:
             raise ValueError("NVIDIA driver capability could not be read; refusing to guess a CUDA backend") from exc
-        match = re.search(r"CUDA Version:\s*(\d+)\.(\d+)", result.stdout)
+        match = re.search(r"CUDA (?:UMD )?Version:\s*(\d+)\.(\d+)", result.stdout)
         if not match:
             raise ValueError("NVIDIA driver did not report its supported CUDA version; refusing to guess a backend")
         cuda_major, cuda_minor = int(match.group(1)), int(match.group(2))
