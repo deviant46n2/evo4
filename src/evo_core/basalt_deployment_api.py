@@ -185,11 +185,24 @@ def _safe_extract(archive_path, destination):
                     output.write(chunk)
                     remaining -= len(chunk)
             os.chmod(target, (member.mode & 0o755) or 0o644)
-    binary = destination / "bin" / "basalt"
-    profile = destination / "data" / "profiles" / "qwen4exp-40x256.prof"
-    requirements = destination / "requirements.txt"
-    if not binary.is_file() or not profile.is_file() or not requirements.is_file():
-        raise ValueError("Pinned Basalt archive is missing its binary, Qwen4 expert profile, or requirements")
+    # The pinned upstream release may place the payload directly at the
+    # archive root or beneath one common top-level wrapper directory. Accept
+    # only those two layouts; do not recursively select arbitrary nested files.
+    layouts = []
+    for wrapper in (destination, *(
+        child for child in destination.iterdir() if child.is_dir() and not child.is_symlink()
+    )):
+        binary = wrapper / "bin" / "basalt"
+        profile = wrapper / "data" / "profiles" / "qwen4exp-40x256.prof"
+        requirements = wrapper / "requirements.txt"
+        if binary.is_file() and profile.is_file() and requirements.is_file():
+            layouts.append((wrapper, binary, profile, requirements))
+    if len(layouts) != 1:
+        raise ValueError(
+            "Pinned Basalt archive must contain exactly one complete payload at its root "
+            "or beneath one top-level directory"
+        )
+    wrapper, binary, profile, requirements = layouts[0]
     os.chmod(binary, binary.stat().st_mode | 0o111)
     return {"binary": str(binary), "expert_profile": str(profile), "requirements": str(requirements),
             "expanded_bytes": total, "file_count": len(seen)}
