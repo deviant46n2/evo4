@@ -6,6 +6,7 @@ validation. Unknown evidence never becomes a positive score.
 from __future__ import annotations
 
 from typing import Any
+import re
 
 
 BACKEND_ADAPTERS = (
@@ -27,13 +28,16 @@ BACKEND_ADAPTERS = (
         "display_name": "Strata",
         "upstream_repository": "Niko1221/Strata",
         "adapter_version": 1,
-        "engine_id": "strata-q4-lite",
-        "model_formats": ("gguf", "strata_pack"),
+        "engine_id": "strata",
+        "package_id": "strata-q4-lite",
+        "model_formats": ("gguf",),
         "architectures": ("qwen4-35b-a3b",),
         "platforms": ("linux", "windows"),
         "machines": ("x86_64", "aarch64"),
         "runtime_contract": "openai_compatible_http",
-        "launch_contract": "strata_engine_cli",
+        "launch_contract": "strata_server_cli_unverified",
+        "health_endpoint": "/health",
+        "chat_endpoint": "/v1/chat/completions",
         "capability_evidence_policy": "exact_engine_build_and_artifact_required",
     },
 )
@@ -66,6 +70,38 @@ def _release_for_adapter(catalog: list[dict[str, Any]], repository: str) -> list
     return []
 
 
+
+def _release_asset_candidates(adapter: dict[str, Any], releases: list[dict[str, Any]],
+                              platform_name: str, machine_name: str) -> list[dict[str, Any]]:
+    candidates: list[dict[str, Any]] = []
+    for release in releases:
+        for asset in release.get("assets", []):
+            name = asset.get("name") if isinstance(asset, dict) else None
+            if not isinstance(name, str):
+                continue
+            if adapter["backend_id"] == "strata":
+                match = re.fullmatch(
+                    r"strata-q4-lite-(?P<version>\\d+\\.\\d+\\.\\d+)-linux-x86_64-cuda-cuda(?P<cuda>12|13)\\.tar\\.gz",
+                    name,
+                )
+                if not match or platform_name != "linux" or machine_name not in ("x86-64", "x86_64", "amd64"):
+                    continue
+                candidates.append({
+                    "release_tag": release.get("tag"),
+                    "engine_version": match.group("version"),
+                    "engine_package": "strata-q4-lite",
+                    "gguf_entrypoint": "strata",
+                    "cuda_variant": "cuda" + match.group("cuda"),
+                    "asset_name": name,
+                    "size_bytes": asset.get("size_bytes"),
+                    "publisher_digest": asset.get("digest"),
+                    "download_url": asset.get("download_url"),
+                    "provenance": "github_release_metadata_only",
+                    "installability": "requires_signed_engine_component_manifest_verification",
+                })
+    return candidates
+
+
 def assess_backend_compatibility(
     model_artifact: dict[str, Any],
     hardware: dict[str, Any],
@@ -93,6 +129,7 @@ def assess_backend_compatibility(
     for adapter in BACKEND_ADAPTERS:
         repository = adapter["upstream_repository"]
         releases = _release_for_adapter(backend_catalog, repository)
+        release_assets = _release_asset_candidates(adapter, releases, platform_name, machine_name)
         reasons: list[str] = []
         unknowns: list[str] = []
         hard_mismatches: list[str] = []
@@ -127,7 +164,10 @@ def assess_backend_compatibility(
             reasons.append(f"Found {len(releases)} upstream release record(s) for {adapter['display_name']}")
         if adapter["backend_id"] == "strata" and architecture in ("qwen4", "qwen4-35b-a3b"):
             reasons.append("Strata publishes a dedicated Qwen4 GGUF engine; this is upstream-declared support, not local proof")
-            unknowns.append("Exact Strata engine release, GGUF quantization, package contents, and Linux NVIDIA runtime behavior are not yet verified")
+            if release_assets:
+                reasons.append("A Linux x86_64 CUDA engine package is present in the release catalog; the package entrypoint for GGUF is strata")
+            unknowns.append("The Linux NVIDIA engine package was not run on a card in the upstream 0.2.26 release; local package and GPU inference validation are required")
+            unknowns.append("The signed engine-component manifest and per-file hashes must be verified before installation")
         if adapter["backend_id"] == "llama.cpp" and architecture in ("qwen4", "qwen4-35b-a3b"):
             reasons.append("Qwen4 support is documented upstream for llama.cpp; this does not validate the selected build")
             unknowns.append("Exact llama.cpp build capabilities and this artifact runtime behavior are not yet verified")
@@ -174,6 +214,7 @@ def assess_backend_compatibility(
             "status": status,
             "evidence_level": "exact_runtime_validation" if runtime_matches else ("upstream_declared" if releases else "unknown"),
             "release_count": len(releases),
+            "release_assets": release_assets,
             "model_format": model_format or None,
             "architecture": architecture or None,
             "quantization": quantization or None,
@@ -206,7 +247,7 @@ def assess_backend_compatibility(
         and any(
             item["backend_id"] == "strata"
             and item["status"] == "unknown"
-            and item["release_count"] > 0
+            and bool(item.get("release_assets"))
             for item in candidates
         )
     ):
