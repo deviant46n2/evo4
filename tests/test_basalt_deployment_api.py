@@ -2,7 +2,9 @@ import io
 import json
 import sqlite3
 import tarfile
+import tempfile
 import threading
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -92,8 +94,6 @@ class BasaltDeploymentTests(unittest.TestCase):
                 _hf_model_manifest()
 
     def test_safe_extract_rejects_symlinks_and_traversal(self):
-        with unittest.TestCase().assertRaises(ValueError):
-            pass
         with tempfile.TemporaryDirectory() as directory:
             archive = Path(directory) / "bad.tar.gz"
             with tarfile.open(archive, "w:gz") as tar:
