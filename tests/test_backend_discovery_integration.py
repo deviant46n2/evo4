@@ -54,7 +54,9 @@ class BackendDiscoveryIntegrationTests(unittest.TestCase):
             {"llama.cpp", "strata"},
         )
         self.assertTrue(all(item["status"] == "unknown" for item in assessment["candidates"]))
-        self.assertEqual(assessment["recommendation"]["status"], "no_verified_recommendation")
+        self.assertEqual(assessment["recommendation"]["status"], "preferred_validation_candidate")
+        self.assertEqual(assessment["recommendation"]["backend_id"], "strata")
+        self.assertFalse(assessment["deployment_eligible"])
         self.assertFalse(assessment["safety"]["downloads_performed"])
 
 
