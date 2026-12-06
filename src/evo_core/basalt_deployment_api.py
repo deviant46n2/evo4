@@ -501,6 +501,8 @@ def build_basalt_deployment_router(acquisition_connection, acquisition_lock, con
         if row is None:
             raise HTTPException(status_code=404, detail="Basalt install job not found")
         return {"id": row["id"], "status": row["status"], "stage": row["stage"],
+                "manifest": json.loads(row["manifest_json"]),
+                "manifest_sha256": row["manifest_sha256"],
                 "progress_bytes": row["progress_bytes"],
                 "result": json.loads(row["result_json"]) if row["result_json"] else None,
                 "error": row["error"]}
@@ -546,7 +548,7 @@ def build_basalt_deployment_router(acquisition_connection, acquisition_lock, con
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {key: job.get(key) for key in (
             "id", "status", "progress_bytes", "total_bytes", "current_artifact",
-            "error", "result", "manifest_sha256", "destination",
+            "error", "result", "manifest", "manifest_sha256", "destination",
         )}
 
     @router.post("/api/v1/hardware/basalt/deployment/preview")
