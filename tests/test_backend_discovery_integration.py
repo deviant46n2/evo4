@@ -21,39 +21,56 @@ class BackendDiscoveryIntegrationTests(unittest.TestCase):
 
         def github_request(url):
             repository = url.split("/repos/", 1)[1].split("/releases", 1)[0]
-            strata_asset = {
+            strata_engine = {
                 "name": "strata-q4-lite-0.1.74-linux-x86_64-cuda-cuda13.tar.gz",
                 "size": 613187917,
                 "digest": "sha256:" + "d" * 64,
                 "browser_download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-q4-lite-0.1.74-linux-x86_64-cuda-cuda13.tar.gz",
             }
             strata_control = {
-                "name": "strata-control-0.1.74-linux-x86_64.tar.gz",
-                "size": 96457654,
+                "name": "strata-control-0.1.75.0-linux-x86_64.tar.gz",
+                "size": 96526237,
                 "digest": "sha256:" + "e" * 64,
-                "browser_download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-control-0.1.74-linux-x86_64.tar.gz",
+                "browser_download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.28/strata-control-0.1.75.0-linux-x86_64.tar.gz",
             }
             strata_feed = {
                 "name": "strata-feed.json",
-                "size": 57141,
+                "size": 58553,
                 "digest": "sha256:" + "f" * 64,
-                "browser_download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-feed.json",
+                "browser_download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.28/strata-feed.json",
             }
             strata_feed_sig = {
                 "name": "strata-feed.json.sig",
                 "size": 151,
                 "digest": "sha256:" + "1" * 64,
-                "browser_download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-feed.json.sig",
+                "browser_download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.28/strata-feed.json.sig",
             }
-            tag = "v0.2.26" if repository == "Niko1221/Strata" else "v-test"
-            return [{
+            tag = "v-test"
+            releases = [{
+                "tag_name": "v0.2.28",
+                "name": "latest Control and signed feed",
+                "html_url": "https://github.com/Niko1221/Strata/releases/tag/v0.2.28",
+                "published_at": "2026-12-05T00:00:00Z",
+                "prerelease": False,
+                "draft": False,
+                "assets": [strata_control, strata_feed, strata_feed_sig],
+            }, {
+                "tag_name": "v0.2.26",
+                "name": "Qwen4 engine release",
+                "html_url": "https://github.com/Niko1221/Strata/releases/tag/v0.2.26",
+                "published_at": "2026-12-04T00:00:00Z",
+                "prerelease": False,
+                "draft": False,
+                "assets": [strata_engine],
+            }]
+            return releases if repository == "Niko1221/Strata" else [{
                 "tag_name": tag,
                 "name": "test release",
                 "html_url": "https://github.com/" + repository + "/releases/tag/" + tag,
                 "published_at": "2026-12-05T00:00:00Z",
                 "prerelease": False,
                 "draft": False,
-                "assets": [strata_asset, strata_control, strata_feed, strata_feed_sig] if repository == "Niko1221/Strata" else [],
+                "assets": [],
             }]
 
         with tempfile.TemporaryDirectory() as destination:
