@@ -103,6 +103,25 @@ class BasaltDeploymentTests(unittest.TestCase):
         self.assertEqual(artifact["source"], "pinned_sha256_verified_after_download")
         self.assertEqual(manifest["revision"], "b" * 40)
 
+    def test_hugging_face_manifest_digest_is_stable_across_preview_calls(self):
+        payload = {
+            "sha": "d" * 40,
+            "siblings": [{
+                "rfilename": _MODEL_FILE,
+                "size": _MODEL_SIZE,
+                "lfs": None,
+                "blobId": "1eef088a6fbc4435f071e018f75dffd205913716",
+            }],
+        }
+        response = _Response(json.dumps(payload).encode(),
+            "https://huggingface.co/api/models/jesdga/Qwen4-35B-A3B-Basalt/revision/6c7102b3?blobs=true")
+        with patch("evo_core.basalt_deployment_api.urllib.request.build_opener",
+                   return_value=_Opener(response)):
+            first = _hf_model_manifest()
+            second = _hf_model_manifest()
+        self.assertEqual(first["manifest_sha256"], second["manifest_sha256"])
+        self.assertNotIn("created_at", first)
+
     def test_hugging_face_wrong_lfs_digest_still_fails_closed(self):
         payload = {
             "sha": "c" * 40,
