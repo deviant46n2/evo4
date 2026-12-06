@@ -135,21 +135,27 @@ def verify_strata_feed(payload: bytes, signature_bytes: bytes, *, now=None,
             "document": document}
 
 
-def _release_asset_url(value, expected_name):
-    if not isinstance(value, str):
-        raise StrataVerificationError("Engine package URL is not an approved HTTPS GitHub URL")
-    parsed = urlsplit(value)
+def _release_asset_url(value, expected_name, release_source_url=None):
+    if not isinstance(value, str) or not value or "\\\\" in value:
+        raise StrataVerificationError("Engine package URL is not a valid Strata release reference")
+    if value.startswith("https://"):
+        resolved = value
+    else:
+        if (not isinstance(release_source_url, str) or not release_source_url.startswith("https://github.com/")
+                or value.startswith("/") or any(part in ("", ".", "..") for part in value.split("/"))):
+            raise StrataVerificationError("Relative package URL has no trusted release base or contains traversal")
+        resolved = urljoin(release_source_url.rsplit("/", 1)[0] + "/", value)
+    parsed = urlsplit(resolved)
     path = unquote(parsed.path)
     prefix = f"/{STRATA_REPOSITORY}/releases/download/"
     if (parsed.scheme != "https" or parsed.netloc.lower() != "github.com" or parsed.username
             or parsed.password or parsed.port is not None or parsed.query or parsed.fragment
-            or not path.startswith(prefix) or "\\" in path
+            or not path.startswith(prefix) or "\\\\" in path
             or any(part in (".", "..") for part in path.split("/")[1:])):
         raise StrataVerificationError("Engine package URL escapes the Strata GitHub release path")
-    if path.rsplit("/", 1)[-1] != expected_name or not expected_name or "/" in expected_name or "\\" in expected_name:
+    if path.rsplit("/", 1)[-1] != expected_name or not expected_name or "/" in expected_name or "\\\\" in expected_name:
         raise StrataVerificationError("Engine package URL does not match its signed asset name")
-    return value
-
+    return resolved
 
 def select_q4_lite_packages(verified_feed: dict[str, Any]) -> dict[str, Any]:
     """Select the unique signed Linux CUDA q4_lite engine and Control packages."""
