@@ -203,8 +203,10 @@ def assess_backend_compatibility(
             reasons.append(f"Found {len(releases)} upstream release record(s) for {adapter['display_name']}")
         if adapter["backend_id"] == "strata" and architecture in ("qwen4", "qwen4-35b-a3b"):
             reasons.append("Strata publishes a dedicated Qwen4 GGUF engine; this is upstream-declared support, not local proof")
-            if release_assets:
-                reasons.append("A Linux x86_64 CUDA engine package is present in the release catalog; the package entrypoint for GGUF is strata")
+            if any(item["installability"] == "requires_signed_feed_and_component_manifest_verification" for item in release_assets):
+                reasons.append("A matching Linux x86_64 CUDA engine, Control runtime, and signed feed bundle is present; the GGUF engine entrypoint is strata")
+            elif release_assets:
+                reasons.append("A Linux x86_64 CUDA engine package is present, but its Control runtime or signed feed bundle is incomplete")
             unknowns.append("The Linux NVIDIA engine package was not run on a card in the upstream 0.2.26 release; local package and GPU inference validation are required")
             unknowns.append("The signed engine-component manifest and per-file hashes must be verified before installation")
         if adapter["backend_id"] == "llama.cpp" and architecture in ("qwen4", "qwen4-35b-a3b"):
@@ -286,7 +288,10 @@ def assess_backend_compatibility(
         and any(
             item["backend_id"] == "strata"
             and item["status"] == "unknown"
-            and bool(item.get("release_assets"))
+            and any(
+                bundle["installability"] == "requires_signed_feed_and_component_manifest_verification"
+                for bundle in item.get("release_assets", [])
+            )
             for item in candidates
         )
     ):
