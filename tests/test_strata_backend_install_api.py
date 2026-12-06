@@ -4,6 +4,8 @@ import threading
 import unittest
 from unittest.mock import patch
 
+from fastapi import HTTPException
+
 from evo_core.strata_backend_install_api import (
     StrataApprovalInput, build_strata_install_router,
 )
@@ -106,10 +108,11 @@ class StrataApprovalGatedApiTests(unittest.TestCase):
     def test_approval_reauthenticates_and_rejects_changed_feed_or_package(self):
         result = self.preview_route.endpoint()
         self.current_preview = _preview(digest=hashlib.sha256(b"changed-feed").hexdigest())
-        with self.assertRaisesRegex(Exception, "changed"):
+        with self.assertRaises(HTTPException) as raised:
             self.approve_route.endpoint(result["id"], StrataApprovalInput(
                 approved=True, manifest_sha256=result["manifest_sha256"],
             ))
+        self.assertIn("changed", raised.exception.detail)
         self.assertEqual(self.executor.calls, [])
         row = self.db.execute("SELECT status FROM strata_install_jobs WHERE id=?", (result["id"],)).fetchone()
         self.assertEqual(row["status"], "previewed")
@@ -134,8 +137,9 @@ class StrataApprovalGatedApiTests(unittest.TestCase):
             ("f" * 64, "now"),
         )
         self.db.commit()
-        with self.assertRaisesRegex(Exception, "older"):
+        with self.assertRaises(HTTPException) as raised:
             self.preview_route.endpoint()
+        self.assertIn("older", raised.exception.detail)
         self.assertEqual(self.executor.calls, [])
 
     def test_restart_marks_inflight_install_interrupted_without_replaying(self):
