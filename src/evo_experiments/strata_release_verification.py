@@ -88,7 +88,7 @@ def _timestamp(value: Any, field: str) -> datetime:
 
 
 def verify_strata_feed(payload: bytes, signature_bytes: bytes, *, now=None,
-                       minimum_sequence=None, trusted_keys=None) -> dict[str, Any]:
+                       minimum_sequence=None, trusted_keys=None, source_url=None) -> dict[str, Any]:
     """Verify exact feed bytes, channel, expiry, and optional persisted anti-rollback sequence."""
     key_id = _verify_ed25519(payload, signature_bytes, trusted_keys)
     try:
@@ -119,9 +119,20 @@ def verify_strata_feed(payload: bytes, signature_bytes: bytes, *, now=None,
         raise StrataVerificationError("Signed feed has expired")
     if expires is not None and expires <= generated:
         raise StrataVerificationError("Feed expiry must be later than its generation time")
+    if source_url is not None:
+        parsed_source = urlsplit(source_url)
+        source_path = unquote(parsed_source.path)
+        if (parsed_source.scheme != "https" or parsed_source.netloc.lower() != "github.com"
+                or parsed_source.username or parsed_source.password or parsed_source.port is not None
+                or parsed_source.query or parsed_source.fragment
+                or not source_path.startswith(f"/{STRATA_REPOSITORY}/releases/download/")
+                or PurePosixPath(source_path).name not in ("strata-feed.json", "strata-feed-linux-aarch64.json")
+                or any(part in (".", "..") for part in source_path.split("/"))):
+            raise StrataVerificationError("Feed source URL is not an approved Strata release feed")
     return {"verified": True, "key_id": key_id, "sequence": sequence, "channel": "stable",
             "generated_at": generated.isoformat(), "expires_at": expires.isoformat() if expires else None,
-            "payload_sha256": hashlib.sha256(payload).hexdigest(), "document": document}
+            "payload_sha256": hashlib.sha256(payload).hexdigest(), "source_url": source_url,
+            "document": document}
 
 
 def _release_asset_url(value, expected_name):
