@@ -140,8 +140,12 @@ def _run_strata_install(connection, lock, job_id: str, manifest: dict[str, Any],
     def cancelled() -> bool:
         return executor_event.is_set()
 
+    last_progress = [0]
     def progress(value: int) -> None:
-        _set_job(connection, lock, job_id, current_stage="downloading", progress_bytes=value)
+        # The staging callback reports each archive independently. Keep the
+        # aggregate UI counter monotonic while the second component downloads.
+        last_progress[0] = max(last_progress[0], value)
+        _set_job(connection, lock, job_id, current_stage="downloading", progress_bytes=last_progress[0])
 
     try:
         engine, control = manifest["engine"], manifest["control"]
@@ -200,12 +204,15 @@ def build_strata_install_router(connection: sqlite3.Connection, lock: threading.
             digest = _manifest_digest(manifest)
             with lock:
                 row = connection.execute(
-                    "SELECT highest_sequence FROM strata_feed_state WHERE singleton_id=1"
+                    "SELECT highest_sequence,payload_sha256 FROM strata_feed_state WHERE singleton_id=1"
                 ).fetchone()
             highest = row["highest_sequence"] if row else 0
             sequence = manifest["feed"]["sequence"]
+            payload_digest = manifest["feed"]["payload_sha256"]
             if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < highest:
                 raise StrataVerificationError("Strata feed sequence is older than the highest previously approved feed")
+            if row is not None and sequence == highest and payload_digest != row["payload_sha256"]:
+                raise StrataVerificationError("Strata feed sequence was reused with different signed content")
             job_id = str(uuid4())
             now = _now()
             encoded = _canonical(manifest)
