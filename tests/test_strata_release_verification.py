@@ -64,6 +64,14 @@ class StrataSignedFeedTests(unittest.TestCase):
         with self.assertRaisesRegex(StrataVerificationError,"untrusted"):
             verify_strata_feed(payload,sig,now=now)
 
+    def test_upstream_nullable_expiry_is_accepted_and_still_signed(self):
+        private,keys=keypair(); doc=feed(); doc["expires_at"]=None
+        payload=json.dumps(doc,separators=(",",":")).encode()
+        result=verify_strata_feed(payload,signed(payload,private,next(iter(keys))),
+            now=datetime(2026,12,6,tzinfo=timezone.utc),trusted_keys=keys)
+        self.assertTrue(result["verified"])
+        self.assertIsNone(result["expires_at"])
+
     def test_signed_feed_selects_unique_q4_lite_and_control_packages(self):
         private,keys=keypair(); payload=json.dumps(feed(),separators=(",",":")).encode()
         verified=verify_strata_feed(payload,signed(payload,private,next(iter(keys))),
