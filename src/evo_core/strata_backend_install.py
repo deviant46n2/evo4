@@ -289,8 +289,10 @@ def stage_strata_components(*, engine_package: dict[str, Any], control_package: 
             "binary_executed": False, "runtime_activated": False,
         }
         marker_path = payload / ".evo-strata-install.json"
+        marker_bytes = json.dumps(marker, sort_keys=True, separators=(",", ":")).encode("utf-8")
         with marker_path.open("xb") as stream:
-            stream.write(json.dumps(marker, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+            stream.write(marker_bytes)
+        marker_sha256 = hashlib.sha256(marker_bytes).hexdigest()
         if cancelled and cancelled():
             raise StrataInstallError("Strata component staging was cancelled before promotion")
         if destination.exists():
@@ -302,7 +304,7 @@ def stage_strata_components(*, engine_package: dict[str, Any], control_package: 
             "engine_version": engine_version, "control_version": control_version,
             "engine_sha256": engine_download["sha256"],
             "control_sha256": control_download["sha256"],
-            "marker_sha256": hashlib.sha256(marker_path.read_bytes()).hexdigest(),
+            "marker_sha256": marker_sha256,
             "binary_executed": False, "runtime_activated": False,
             "inference_verified": False,
         }
