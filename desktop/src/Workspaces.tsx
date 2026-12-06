@@ -3192,8 +3192,8 @@ function BasaltQwen4Panel() {
   }
   async function refreshInstalledArtifacts() {
     const [backends,models]=await Promise.all([
-      api<{items:BasaltInstallState[]}>("/hardware/backend-installations/basalt"),
-      api<{items:BasaltModelState[]}>("/hardware/model-acquisitions/basalt"),
+      api<{items:BasaltInstallState[]}>("/hardware/basalt/installations"),
+      api<{items:BasaltModelState[]}>("/hardware/basalt/model-acquisitions"),
     ]);
     const installedBackend=backends.items.find(item=>item.status==="completed")
       ||backends.items.find(item=>item.status==="installing")||null;
