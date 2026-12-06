@@ -1745,7 +1745,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('EVO-SELECTED VERSION', AGENT_WORKSPACES)
         self.assertIn('Alternative versions', AGENT_WORKSPACES)
         self.assertIn('Evo prepares the deployment automatically when you choose a model.', AGENT_WORKSPACES)
-        self.assertIn('await createDeploymentPreview(repository,preferred.quantization)', AGENT_WORKSPACES)
+        self.assertIn('await createDeploymentPreview(repository,preferred.quantization,result)', AGENT_WORKSPACES)
         self.assertIn('Advanced storage and source details', AGENT_WORKSPACES)
         self.assertIn('Model library', AGENT_WORKSPACES)
         self.assertIn('model-library-layout', CSS)
