@@ -136,6 +136,47 @@ class BasaltDeploymentTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "differs from the reviewed"):
                 _hf_model_manifest()
 
+    def _write_basalt_archive(self, archive_path, wrappers):
+        required = {
+            "bin/basalt": (b"#!/bin/sh\\nexit 0\\n", 0o755),
+            "data/profiles/qwen4exp-40x256.prof": (b"profile", 0o644),
+            "requirements.txt": (b"example-dependency==1.0\\n", 0o644),
+        }
+        with tarfile.open(archive_path, "w:gz") as tar:
+            for wrapper in wrappers:
+                for relative, (content, mode) in required.items():
+                    info = tarfile.TarInfo("/".join(part for part in (wrapper, relative) if part))
+                    info.size = len(content)
+                    info.mode = mode
+                    tar.addfile(info, io.BytesIO(content))
+
+    def test_safe_extract_accepts_pinned_release_top_level_wrapper(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "wrapped.tar.gz"
+            self._write_basalt_archive(archive, ["basalt-v0.7.0-linux-x64"])
+            result = _safe_extract(archive, Path(directory) / "out")
+            self.assertEqual(
+                Path(result["binary"]),
+                Path(directory) / "out" / "basalt-v0.7.0-linux-x64" / "bin" / "basalt",
+            )
+            self.assertTrue(Path(result["binary"]).stat().st_mode & 0o111)
+            self.assertTrue(Path(result["expert_profile"]).is_file())
+            self.assertTrue(Path(result["requirements"]).is_file())
+
+    def test_safe_extract_still_accepts_root_payload_layout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "root.tar.gz"
+            self._write_basalt_archive(archive, [""])
+            result = _safe_extract(archive, Path(directory) / "out")
+            self.assertEqual(Path(result["binary"]), Path(directory) / "out" / "bin" / "basalt")
+
+    def test_safe_extract_rejects_ambiguous_multiple_payload_roots(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "ambiguous.tar.gz"
+            self._write_basalt_archive(archive, ["first", "second"])
+            with self.assertRaisesRegex(ValueError, "exactly one complete payload"):
+                _safe_extract(archive, Path(directory) / "out")
+
     def test_safe_extract_rejects_symlinks_and_traversal(self):
         with tempfile.TemporaryDirectory() as directory:
             archive = Path(directory) / "bad.tar.gz"
