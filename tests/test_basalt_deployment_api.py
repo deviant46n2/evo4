@@ -251,12 +251,12 @@ class BasaltDeploymentTests(unittest.TestCase):
 
         backend_list = next(
             route.endpoint for route in router.routes
-            if route.path == "/api/v1/hardware/backend-installations/basalt"
+            if route.path == "/api/v1/hardware/basalt/installations"
             and "GET" in route.methods
         )()
         model_list = next(
             route.endpoint for route in router.routes
-            if route.path == "/api/v1/hardware/model-acquisitions/basalt"
+            if route.path == "/api/v1/hardware/basalt/model-acquisitions"
             and "GET" in route.methods
         )()
         self.assertEqual(backend_list["items"][0]["id"], "basalt-job")
@@ -283,8 +283,8 @@ class BasaltDeploymentTests(unittest.TestCase):
         paths = {route.path for route in router.routes}
         self.assertIn("/api/v1/hardware/basalt/preflight", paths)
         self.assertIn("/api/v1/hardware/backend-installations/basalt/preview", paths)
-        self.assertIn("/api/v1/hardware/backend-installations/basalt", paths)
-        self.assertIn("/api/v1/hardware/model-acquisitions/basalt", paths)
+        self.assertIn("/api/v1/hardware/basalt/installations", paths)
+        self.assertIn("/api/v1/hardware/basalt/model-acquisitions", paths)
         self.assertIn("/api/v1/hardware/model-acquisitions/basalt/preview", paths)
         self.assertIn("/api/v1/hardware/basalt/deployment/preview", paths)
         self.assertIn("/api/v1/hardware/basalt/deployment/{proposal_id}/launch", paths)
