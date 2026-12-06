@@ -31,6 +31,21 @@ class BackendCompatibilityContractTests(unittest.TestCase):
                         "size_bytes": 613187917,
                         "digest": "sha256:" + "d" * 64,
                         "download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-q4-lite-0.1.74-linux-x86_64-cuda-cuda13.tar.gz",
+                    }, {
+                        "name": "strata-control-0.1.74-linux-x86_64.tar.gz",
+                        "size_bytes": 96457654,
+                        "digest": "sha256:" + "e" * 64,
+                        "download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-control-0.1.74-linux-x86_64.tar.gz",
+                    }, {
+                        "name": "strata-feed.json",
+                        "size_bytes": 57141,
+                        "digest": "sha256:" + "f" * 64,
+                        "download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-feed.json",
+                    }, {
+                        "name": "strata-feed.json.sig",
+                        "size_bytes": 151,
+                        "digest": "sha256:" + "1" * 64,
+                        "download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-feed.json.sig",
                     }],
                 }],
             },
@@ -51,9 +66,11 @@ class BackendCompatibilityContractTests(unittest.TestCase):
         self.assertEqual({item["status"] for item in result["candidates"]}, {"unknown"})
         self.assertTrue(all(item["evidence_level"] == "upstream_declared" for item in result["candidates"]))
         strata = next(item for item in result["candidates"] if item["backend_id"] == "strata")
-        self.assertEqual(strata["release_assets"][0]["engine_version"], "0.1.74")
-        self.assertEqual(strata["release_assets"][0]["gguf_entrypoint"], "strata")
+        self.assertEqual(strata["release_assets"][0]["engine_asset"]["engine_version"], "0.1.74")
+        self.assertEqual(strata["release_assets"][0]["engine_asset"]["gguf_entrypoint"], "strata")
         self.assertEqual(strata["release_assets"][0]["release_tag"], "v0.2.26")
+        self.assertEqual(strata["release_assets"][0]["control_asset"]["control_version"], "0.1.74")
+        self.assertEqual(strata["release_assets"][0]["installability"], "requires_signed_feed_and_component_manifest_verification")
         self.assertFalse(result["safety"]["downloads_performed"])
         self.assertFalse(result["safety"]["provider_activation_performed"])
 
