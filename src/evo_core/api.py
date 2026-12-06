@@ -2891,6 +2891,10 @@ def create_app(config_path="config.toml", provider_name=None):
     # application routes are defined. Keep router lifecycle handlers attached,
     # and verify each APIRoute is present on the final FastAPI application.
     backend_install_router = build_backend_install_router(lab_db.connection, lab_db.lock, backend_install_executor)
+    from .strata_backend_install_api import build_strata_install_router
+    strata_install_router = build_strata_install_router(
+        lab_db.connection, lab_db.lock, backend_install_executor,
+    )
     model_deployment_router = build_model_deployment_router(
         store.db, store.lock, lab_db.connection, lab_db.lock,
         managed_runtime_router._evo_runtime_service,
@@ -2899,7 +2903,7 @@ def create_app(config_path="config.toml", provider_name=None):
         lab_db.connection, lab_db.lock,
     )
     for router in (
-        managed_runtime_router, backend_install_router,
+        managed_runtime_router, backend_install_router, strata_install_router,
         model_deployment_router, backend_capability_router,
     ):
         if router is not managed_runtime_router:
