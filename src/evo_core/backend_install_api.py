@@ -923,6 +923,8 @@ def build_backend_install_router(connection, lock, executor=None):
         }
 
     from .backend_capability_api import build_backend_capability_router
+    from .strata_backend_api import build_strata_backend_router
     router.include_router(build_backend_capability_router(connection, lock))
+    router.include_router(build_strata_backend_router())
 
     return router
