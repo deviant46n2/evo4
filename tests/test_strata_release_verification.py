@@ -32,7 +32,7 @@ def archive(private, key_id):
     payloads={"strata":b"engine binary","lib/libstrata.so":b"library"}
     files=[{"path":n,"sha256":hashlib.sha256(b).hexdigest(),"bytes":len(b)} for n,b in payloads.items()]
     manifest={"schema_version":2,"id":STRATA_COMPONENT_ID,"name":STRATA_COMPONENT_ID,
-        "shape":"q4_lite","version":"0.1.75.1","platform":"linux-x86_64","backend":"cuda",
+        "shape":"q4_lite","version":"0.1.75.1","platform":"linux-x86_64","backend":"cuda","archs":["sm_120"],"min_driver":{"nvidia":"580.65"},"min_runtime":None,"build_id":None,
         "entrypoint":"strata","files":files}
     canonical=json.dumps(manifest,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()
     manifest["signature"]={"alg":"ed25519","key_id":key_id,
@@ -42,7 +42,7 @@ def archive(private, key_id):
     with tarfile.open(fileobj=out,mode="w:gz") as tar:
         info=tarfile.TarInfo("pkg/engine-component.json"); info.size=len(mb); tar.addfile(info,io.BytesIO(mb))
         for name,data in payloads.items():
-            info=tarfile.TarInfo("pkg/"+name); info.size=len(data); tar.addfile(info,io.BytesIO(data))
+            info=tarfile.TarInfo("pkg/"+name); info.size=len(data); info.mode=0o755 if name=="strata" else 0o644; tar.addfile(info,io.BytesIO(data))
     return out.getvalue(),hashlib.sha256(mb).hexdigest()
 
 class StrataSignedFeedTests(unittest.TestCase):
@@ -99,7 +99,8 @@ class StrataSignedFeedTests(unittest.TestCase):
     def test_archive_manifest_signature_and_every_file_are_verified_without_extraction(self):
         private,keys=keypair(); blob,mhash=archive(private,next(iter(keys)))
         package={"component_id":STRATA_COMPONENT_ID,"version":"0.1.75.1","size_bytes":len(blob),
-            "sha256":hashlib.sha256(blob).hexdigest(),"manifest_sha256":mhash}
+            "sha256":hashlib.sha256(blob).hexdigest(),"manifest_sha256":mhash,"archs":["sm_120"],
+            "min_driver":{"nvidia":"580.65"},"min_runtime":None,"build_id":None}
         result=verify_q4_lite_engine_archive(blob,package,trusted_keys=keys)
         self.assertTrue(result["verified"]); self.assertFalse(result["archive_extracted"])
         self.assertFalse(result["installed"]); self.assertEqual(result["file_count"],2)
