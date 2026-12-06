@@ -76,7 +76,7 @@ class BackendDiscoveryIntegrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as destination:
             report = build_discovery_report(
                 destination_path=destination,
-                repositories=("Qwen/Qwen4-35B-A3B",),
+                repositories=("unsloth/Qwen4-35B-A3B-GGUF",),
                 request_json=hf_request,
                 backend_request_json=github_request,
                 backend_candidates=[],
@@ -90,6 +90,7 @@ class BackendDiscoveryIntegrationTests(unittest.TestCase):
         self.assertEqual(len(report["backend_assessments"]), 1)
         assessment = report["backend_assessments"][0]["assessment"]
         self.assertEqual(assessment["model_identity"]["architecture"], "qwen4-35b-a3b")
+        self.assertEqual(assessment["model_identity"]["repository"], "unsloth/qwen4-35b-a3b-gguf")
         self.assertEqual(assessment["model_identity"]["quantization"], "Q4_K_M")
         self.assertEqual(
             {item["backend_id"] for item in assessment["candidates"]},
