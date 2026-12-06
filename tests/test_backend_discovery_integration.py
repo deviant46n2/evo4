@@ -91,7 +91,7 @@ class BackendDiscoveryIntegrationTests(unittest.TestCase):
         assessment = report["backend_assessments"][0]["assessment"]
         self.assertEqual(assessment["model_identity"]["architecture"], "qwen4-35b-a3b")
         self.assertEqual(assessment["model_identity"]["repository"], "unsloth/qwen4-35b-a3b-gguf")
-        self.assertEqual(assessment["model_identity"]["quantization"], "Q4_K_M")
+        self.assertEqual(assessment["model_identity"]["quantization"], "q4-k-m")
         self.assertEqual(
             {item["backend_id"] for item in assessment["candidates"]},
             {"llama.cpp", "strata"},
