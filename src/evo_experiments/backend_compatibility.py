@@ -183,6 +183,22 @@ def assess_backend_compatibility(
             "reason": "Multiple candidates passed exact-artifact runtime validation; measured workload evidence is required to rank them.",
         }
         conclusion = "multiple_supported_candidates"
+    elif (
+        artifact.get("format", "gguf") == "gguf"
+        and architecture == "qwen4-35b-a3b"
+        and any(
+            item["backend_id"] == "strata"
+            and item["status"] == "unknown"
+            and item["release_count"] > 0
+            for item in candidates
+        )
+    ):
+        recommendation = {
+            "backend_id": "strata",
+            "status": "preferred_validation_candidate",
+            "reason": "Strata publishes a dedicated Qwen4 GGUF engine. It is the strongest upstream-specific candidate to validate first, but this is not proof of compatibility on this machine and does not authorize installation or activation.",
+        }
+        conclusion = "validation_candidate_identified"
     else:
         recommendation = {
             "backend_id": None,
@@ -194,6 +210,7 @@ def assess_backend_compatibility(
         "schema_version": 1,
         "conclusion": conclusion,
         "recommendation": recommendation,
+        "deployment_eligible": recommendation["status"] == "recommended",
         "candidates": candidates,
         "model_identity": {
             "format": model_format or None,
