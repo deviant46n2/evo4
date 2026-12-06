@@ -14,6 +14,7 @@ from evo_core.basalt_deployment_api import (
     _hf_model_manifest, build_basalt_deployment_router, _REPO,
 )
 from evo_experiments.acquisition_workflow import initialize_acquisition_store
+from evo_experiments.model_discovery import _installed_backend_candidates
 
 
 class _Response:
@@ -265,6 +266,42 @@ class BasaltDeploymentTests(unittest.TestCase):
         self.assertEqual(model_list["items"][0]["result"]["destination"], "/models/qwen4")
         acquisition.close()
         db.close()
+
+    def test_installed_basalt_is_discovered_from_versioned_install_marker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "backends"
+            install = root / "basalt" / "0.7.0"
+            binary = install / "basalt-v0.7.0-linux-x64" / "bin" / "basalt"
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b"not executed")
+            binary.chmod(0o755)
+            marker = {
+                "schema_version": 1, "backend": "basalt", "version": "0.7.0",
+                "archive_sha256": "a" * 64, "binary": str(binary),
+                "installed_at": "2026-12-06T00:00:00+00:00",
+            }
+            (install / ".evo-basalt-install.json").write_text(json.dumps(marker))
+            found = _installed_backend_candidates(root)
+            self.assertEqual(len(found), 1)
+            self.assertEqual(found[0]["path"], str(binary.resolve()))
+            self.assertEqual(found[0]["installation"]["backend_id"], "basalt")
+            self.assertEqual(found[0]["installation"]["version"], "0.7.0")
+            self.assertEqual(found[0]["installation"]["archive_sha256"], "a" * 64)
+
+    def test_installed_basalt_discovery_rejects_binary_outside_install_root(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "backends"
+            install = root / "basalt" / "0.7.0"
+            install.mkdir(parents=True)
+            outside = Path(directory) / "basalt"
+            outside.write_bytes(b"not executed")
+            outside.chmod(0o755)
+            marker = {
+                "backend": "basalt", "version": "0.7.0",
+                "archive_sha256": "a" * 64, "binary": str(outside),
+            }
+            (install / ".evo-basalt-install.json").write_text(json.dumps(marker))
+            self.assertEqual(_installed_backend_candidates(root), [])
 
     def test_router_registers_basalt_acquisition_install_and_deployment_routes(self):
         acquisition = sqlite3.connect(":memory:")
