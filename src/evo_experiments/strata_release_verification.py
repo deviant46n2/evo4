@@ -2,7 +2,7 @@
 from __future__ import annotations
 import base64, hashlib, io, json, re, tarfile
 from datetime import datetime, timezone
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit, unquote, urljoin
 from typing import Any
 from cryptography.exceptions import InvalidSignature
@@ -127,7 +127,7 @@ def verify_strata_feed(payload: bytes, signature_bytes: bytes, *, now=None,
                 or parsed_source.query or parsed_source.fragment
                 or not source_path.startswith(f"/{STRATA_REPOSITORY}/releases/download/")
                 or PurePosixPath(source_path).name not in ("strata-feed.json", "strata-feed-linux-aarch64.json")
-                or any(part in (".", "..") for part in source_path.split("/")[1:])):
+                or any(part in ("", ".", "..") for part in source_path.split("/")[1:])):
             raise StrataVerificationError("Feed source URL is not an approved Strata release feed")
     return {"verified": True, "key_id": key_id, "sequence": sequence, "channel": "stable",
             "generated_at": generated.isoformat(), "expires_at": expires.isoformat() if expires else None,
@@ -151,7 +151,7 @@ def _release_asset_url(value, expected_name, release_source_url=None):
     if (parsed.scheme != "https" or parsed.netloc.lower() != "github.com" or parsed.username
             or parsed.password or parsed.port is not None or parsed.query or parsed.fragment
             or not path.startswith(prefix) or "\\\\" in path
-            or any(part in (".", "..") for part in path.split("/")[1:])):
+            or any(part in ("", ".", "..") for part in path.split("/")[1:])):
         raise StrataVerificationError("Engine package URL escapes the Strata GitHub release path")
     if path.rsplit("/", 1)[-1] != expected_name or not expected_name or "/" in expected_name or "\\\\" in expected_name:
         raise StrataVerificationError("Engine package URL does not match its signed asset name")
@@ -248,23 +248,46 @@ def _verify_manifest_signature(manifest, trusted_keys):
     return _verify_ed25519(canonical, json.dumps(signature).encode("utf-8"), trusted_keys)
 
 
-def verify_q4_lite_engine_archive(archive_bytes: bytes, package: dict[str, Any], *, trusted_keys=None) -> dict[str, Any]:
-    """Verify archive, feed-pinned manifest, manifest signature, and every payload file in-memory."""
+def verify_q4_lite_engine_archive(archive_source, package: dict[str, Any], *, trusted_keys=None) -> dict[str, Any]:
+    """Verify a downloaded archive path or bytes, without extracting or installing it."""
     if not isinstance(package, dict) or package.get("component_id") not in (None, STRATA_COMPONENT_ID):
         raise StrataVerificationError("Expected a signed Strata Q4 Lite package record")
     if package.get("format", "tar.gz") != "tar.gz":
         raise StrataVerificationError("Only the signed tar.gz Q4 Lite archive format is supported")
-    if not isinstance(archive_bytes, bytes) or not archive_bytes or len(archive_bytes) > MAX_ARCHIVE_BYTES:
+    if isinstance(archive_source, bytes):
+        archive_size = len(archive_source)
+        fileobj = io.BytesIO(archive_source)
+        archive_name = None
+    elif isinstance(archive_source, (str, Path)):
+        archive_path = Path(archive_source)
+        try:
+            archive_size = archive_path.stat().st_size
+            fileobj = None
+            archive_name = archive_path
+        except OSError:
+            raise StrataVerificationError("Engine archive file cannot be read") from None
+    else:
+        raise StrataVerificationError("Engine archive source must be bytes or a local file path")
+    if archive_size <= 0 or archive_size > MAX_ARCHIVE_BYTES:
         raise StrataVerificationError("Engine archive is empty or exceeds the archive-size limit")
-    if len(archive_bytes) != package.get("size_bytes"):
+    if archive_size != package.get("size_bytes"):
         raise StrataVerificationError("Engine archive size does not match the signed feed")
-    archive_hash = hashlib.sha256(archive_bytes).hexdigest()
-    if archive_hash != package.get("sha256"):
-        raise StrataVerificationError("Engine archive SHA-256 does not match the signed feed")
+    digest = hashlib.sha256()
     try:
-        archive = tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz")
+        if fileobj is not None:
+            digest.update(fileobj.getbuffer())
+            fileobj.seek(0)
+        else:
+            with archive_name.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+        archive_hash = digest.hexdigest()
+        archive = tarfile.open(fileobj=fileobj, name=str(archive_name) if archive_name else None, mode="r:gz")
     except (tarfile.TarError, OSError):
         raise StrataVerificationError("Q4 Lite engine archive is not a valid gzip TAR") from None
+    if archive_hash != package.get("sha256"):
+        archive.close()
+        raise StrataVerificationError("Engine archive SHA-256 does not match the signed feed")
     with archive:
         members = archive.getmembers()
         if len(members) > MAX_ARCHIVE_MEMBERS:
