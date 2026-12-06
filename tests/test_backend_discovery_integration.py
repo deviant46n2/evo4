@@ -102,6 +102,13 @@ class BackendDiscoveryIntegrationTests(unittest.TestCase):
         strata = next(item for item in assessment["candidates"] if item["backend_id"] == "strata")
         self.assertEqual(strata["release_assets"][0]["engine_asset"]["engine_version"], "0.1.74")
         self.assertEqual(strata["release_assets"][0]["engine_asset"]["gguf_entrypoint"], "strata")
+        self.assertEqual(strata["release_assets"][0]["control_asset"]["control_version"], "0.1.75.0")
+        self.assertEqual(strata["release_assets"][0]["control_asset"]["release_tag"], "v0.2.28")
+        self.assertEqual(strata["release_assets"][0]["feed_asset"]["release_tag"], "v0.2.28")
+        self.assertEqual(
+            strata["release_assets"][0]["installability"],
+            "requires_signed_feed_content_and_component_manifest_verification",
+        )
         self.assertFalse(assessment["deployment_eligible"])
         self.assertFalse(assessment["safety"]["downloads_performed"])
 
