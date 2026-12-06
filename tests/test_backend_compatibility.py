@@ -36,8 +36,10 @@ class BackendCompatibilityContractTests(unittest.TestCase):
 
     def test_upstream_release_metadata_does_not_become_local_compatibility(self):
         result = assess_backend_compatibility(self.artifact, self.hardware, self.catalog)
-        self.assertEqual(result["conclusion"], "not_yet_assessed")
-        self.assertEqual(result["recommendation"]["status"], "no_verified_recommendation")
+        self.assertEqual(result["conclusion"], "validation_candidate_identified")
+        self.assertEqual(result["recommendation"]["status"], "preferred_validation_candidate")
+        self.assertEqual(result["recommendation"]["backend_id"], "strata")
+        self.assertFalse(result["deployment_eligible"])
         self.assertEqual({item["status"] for item in result["candidates"]}, {"unknown"})
         self.assertTrue(all(item["evidence_level"] == "upstream_declared" for item in result["candidates"]))
         self.assertFalse(result["safety"]["downloads_performed"])
