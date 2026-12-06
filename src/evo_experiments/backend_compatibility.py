@@ -96,7 +96,10 @@ def assess_backend_compatibility(
             hard_mismatches.append(
                 f"{adapter['display_name']} does not declare support for {model_format or 'unknown'} artifacts"
             )
-        if architecture and architecture not in adapter["architectures"]:
+        architecture_supported = architecture in adapter["architectures"]
+        if adapter["backend_id"] == "llama.cpp" and architecture.startswith("qwen4"):
+            architecture_supported = True
+        if architecture and not architecture_supported:
             hard_mismatches.append(
                 f"{adapter['display_name']} does not declare support for {architecture}"
             )
