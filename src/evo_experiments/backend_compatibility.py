@@ -17,6 +17,7 @@ BACKEND_ADAPTERS = (
         "model_formats": ("gguf",),
         "architectures": ("qwen4",),
         "platforms": ("linux", "windows", "macos"),
+        "machines": ("x86_64", "aarch64"),
         "runtime_contract": "openai_compatible_http",
         "launch_contract": "llama_server_cli",
         "capability_evidence_policy": "exact_build_required",
@@ -30,6 +31,7 @@ BACKEND_ADAPTERS = (
         "model_formats": ("gguf", "strata_pack"),
         "architectures": ("qwen4-35b-a3b",),
         "platforms": ("linux", "windows"),
+        "machines": ("x86_64", "aarch64"),
         "runtime_contract": "openai_compatible_http",
         "launch_contract": "strata_engine_cli",
         "capability_evidence_policy": "exact_engine_build_and_artifact_required",
@@ -45,6 +47,7 @@ def backend_adapter_registry() -> list[dict[str, Any]]:
             "model_formats": list(adapter["model_formats"]),
             "architectures": list(adapter["architectures"]),
             "platforms": list(adapter["platforms"]),
+            "machines": list(adapter["machines"]),
             "status": "adapter_defined",
             "local_compatibility": "unknown",
         }
@@ -84,6 +87,7 @@ def assess_backend_compatibility(
     quantization = _normalized(artifact.get("quantization"))
     fingerprint = artifact.get("sha256") or artifact.get("artifact_fingerprint")
     platform_name = _normalized(host.get("platform") or "linux")
+    machine_name = _normalized(host.get("machine") or "x86_64")
     candidates: list[dict[str, Any]] = []
 
     for adapter in BACKEND_ADAPTERS:
@@ -106,6 +110,10 @@ def assess_backend_compatibility(
         if platform_name and platform_name not in adapter["platforms"]:
             hard_mismatches.append(
                 f"{adapter['display_name']} has no declared adapter for {platform_name}"
+            )
+        if machine_name and machine_name not in adapter["machines"]:
+            hard_mismatches.append(
+                f"{adapter['display_name']} has no declared build target for {machine_name}"
             )
         if not architecture:
             unknowns.append("Model architecture has not been established from selected artifact metadata")
@@ -132,6 +140,15 @@ def assess_backend_compatibility(
             if not isinstance(validation, dict) or validation.get("status") != "passed":
                 continue
             if not fingerprint or validation.get("model_fingerprint") != fingerprint:
+                continue
+            if validation.get("model_identity_verified") is not True or validation.get("inference_status") != "passed":
+                continue
+            host_fingerprint = record.get("host_fingerprint")
+            if not isinstance(host_fingerprint, str) or not host_fingerprint:
+                continue
+            if validation.get("host_fingerprint") != host_fingerprint:
+                continue
+            if host.get("gpu_name") and validation.get("gpu_attribution_status") != "verified":
                 continue
             executable_sha = record.get("executable_sha256")
             if not isinstance(executable_sha, str) or len(executable_sha) != 64:
