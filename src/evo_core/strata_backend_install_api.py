@@ -297,7 +297,7 @@ def build_strata_install_router(connection: sqlite3.Connection, lock: threading.
             ).fetchone()
         return _public_job(updated)
 
-    @router.get("/api/v1/hardware/backend-installations/strata")
+    @router.get("/api/v1/hardware/backend-installations/strata/jobs")
     def strata_install_list():
         with lock:
             rows = connection.execute(
