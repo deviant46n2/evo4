@@ -2372,7 +2372,7 @@ function ModelAcquisitionPanel() {
       if(preferred){
         setQuantization(preferred.quantization);
         setNotice("Evo is preparing the model and backend checks. Nothing downloads until you approve.");
-        await createDeploymentPreview(repository,preferred.quantization);
+        await createDeploymentPreview(repository,preferred.quantization,result);
       } else {
         setNotice("No complete GGUF version currently passes the disk-space and integrity checks.");
       }
@@ -2496,7 +2496,24 @@ function ModelAcquisitionPanel() {
     } catch(e) {setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
   }
-  async function createDeploymentPreview(repository:string,chosenQuantization:string) {
+  async function createDeploymentPreview(
+    repository:string,
+    chosenQuantization:string,
+    discoveryReport:ModelDiscoveryReport|null=report
+  ) {
+    const backendAssessment=discoveryReport?.backend_assessments?.find(item=>
+      item.repository===repository&&item.quantization===chosenQuantization
+    )?.assessment;
+    if(/qwen4/i.test(repository)&&backendAssessment?.recommendation.status!=="recommended"){
+      setJob(null);setBackendJob(null);
+      setNotice("Evo compared Strata and llama.cpp, but neither has exact-build inference proof for this model artifact on this machine. No backend or model download has been selected. Evo will not silently default to llama.cpp.");
+      return;
+    }
+    if(/qwen4/i.test(repository)&&backendAssessment?.recommendation.backend_id!=="llama.cpp"){
+      setJob(null);setBackendJob(null);
+      setNotice("A different backend was recommended, but its managed installation path is not yet available. Evo will not substitute llama.cpp.");
+      return;
+    }
     const [modelPreview,backendPreview]=await Promise.all([
       api<ModelAcquisitionJob>("/hardware/model-acquisitions/preview",json({
         repository,destination,quantization:chosenQuantization
