@@ -342,6 +342,7 @@ def assess_backend_compatibility(
         "model_identity": {
             "format": model_format or None,
             "architecture": architecture or None,
+            "repository": model_repository or None,
             "quantization": quantization or None,
             "artifact_fingerprint": fingerprint,
         },
