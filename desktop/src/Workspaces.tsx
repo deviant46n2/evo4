@@ -2188,6 +2188,10 @@ type ModelDiscoveryReport = {
   generated_at:string; repositories:Array<{repository:string;revision:string|null;license:string|null;status:string;error?:string}>;
   quantization_sets:Array<{repository:string;quantization:string;total_size_bytes:number|null;disk_assessment:string;disk_reason:string;disk_reserve_bytes:number;set_completeness:string;shard_count:number}>;
   backend_catalog:Array<{repository:string;status:string;releases:Array<{tag:string;name:string;published_at:string|null;assets:Array<{name:string;size_bytes:number|null;digest:string|null}>}>}>;
+  backend_assessments:Array<{repository:string|null;revision:string|null;quantization:string|null;assessment:{
+    recommendation:{backend_id:string|null;status:string;reason:string};
+    candidates:Array<{backend_id:string;display_name:string;status:string;evidence_level:string;reasons:string[];unknowns:string[];installability:string;resource_estimate:{status:string;vram_mib:number|null;ram_mib:number|null}}>;
+  }}>;
   backends:Array<{path:string;sha256:string|null;hash_status:string;size_bytes:number;capabilities?:Record<string,{status:string}>}>;
 };
 const bytesLabel=(value:number|null|undefined)=>value==null?"Unknown":value>=1024**3?(value/1024**3).toFixed(2)+" GiB":(value/1024**2).toFixed(0)+" MiB";
@@ -2221,6 +2225,9 @@ function ModelAcquisitionPanel() {
   const variants=(report?.quantization_sets||[]).filter(item=>item.repository===selectedRepository);
   const safeVariants=variants.filter(item=>item.disk_assessment==="disk_candidate");
   const selectedVariant=safeVariants.find(item=>item.quantization===quantization);
+  const selectedBackendAssessment=report?.backend_assessments?.find(item=>
+    item.repository===selectedRepository&&item.quantization===quantization
+  )?.assessment;
   const selectedModel=catalog?.models.find(item=>item.repository===selectedRepository);
   const deploymentLocked=busy||fitBusy||launchBusy||
     (deploymentApproved.current&&!launchResult&&!fitError&&fitPreview?.status!=="blocked")||
@@ -2646,6 +2653,24 @@ function ModelAcquisitionPanel() {
               <span className="eyebrow">EVO-SELECTED VERSION</span>
               {selectedVariant?<><strong>{selectedVariant.quantization} · {bytesLabel(selectedVariant.total_size_bytes)}</strong><small>Selected automatically as the default GGUF version. Evo still has to validate runtime fit before it can launch the model.</small></>:<strong>No downloadable version currently passes the storage checks.</strong>}
             </div>
+            {selectedBackendAssessment&&<div className="model-library-recommendation">
+              <span className="eyebrow">BACKEND COMPATIBILITY</span>
+              <strong>{selectedBackendAssessment.recommendation.backend_id
+                ? "Recommended: "+selectedBackendAssessment.recommendation.backend_id
+                : "No verified backend recommendation yet"}</strong>
+              <small>{selectedBackendAssessment.recommendation.reason}</small>
+              <div className="process-table">
+                <div className="process-row process-header"><span>Backend</span><span>Assessment</span><span>Evidence</span></div>
+                {selectedBackendAssessment.candidates.map(candidate=><div className="process-row" key={candidate.backend_id}>
+                  <strong>{candidate.display_name}</strong>
+                  <span>{candidate.status.replaceAll("_"," ")}</span>
+                  <span>{candidate.evidence_level.replaceAll("_"," ")}</span>
+                  <small>{candidate.reasons.join(" · ")}</small>
+                  {candidate.unknowns.length>0&&<small>Still unknown: {candidate.unknowns.join(" · ")}</small>}
+                </div>)}
+              </div>
+              <small>Upstream claims and static inspection are not proof that this exact model and backend build work on this machine. Evo will not install or activate a backend from an unknown assessment.</small>
+            </div>}
             <div className="model-library-actions">
               <span>{busy?"Evo is checking the model files, storage, and recommended backend…":job?"Deployment preview ready. One approval will start the complete process.":selectedVariant?"Evo prepares the deployment automatically when you choose a model.":"Evo cannot safely prepare this model with the available storage evidence."}</span>
               {error&&selectedVariant&&!job&&<button type="button" className="quiet-button" disabled={busy} onClick={()=>void preview()}>Retry preparation</button>}
