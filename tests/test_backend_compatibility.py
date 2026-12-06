@@ -25,27 +25,32 @@ class BackendCompatibilityContractTests(unittest.TestCase):
                 "repository": "Niko1221/Strata",
                 "status": "available",
                 "releases": [{
+                    "tag": "v0.2.28",
+                    "published_at": "2026-12-05T00:00:00Z",
+                    "assets": [{
+                        "name": "strata-control-0.1.75.0-linux-x86_64.tar.gz",
+                        "size_bytes": 96526237,
+                        "digest": "sha256:" + "e" * 64,
+                        "download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.28/strata-control-0.1.75.0-linux-x86_64.tar.gz",
+                    }, {
+                        "name": "strata-feed.json",
+                        "size_bytes": 58553,
+                        "digest": "sha256:" + "f" * 64,
+                        "download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.28/strata-feed.json",
+                    }, {
+                        "name": "strata-feed.json.sig",
+                        "size_bytes": 151,
+                        "digest": "sha256:" + "1" * 64,
+                        "download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.28/strata-feed.json.sig",
+                    }],
+                }, {
                     "tag": "v0.2.26",
+                    "published_at": "2026-12-04T00:00:00Z",
                     "assets": [{
                         "name": "strata-q4-lite-0.1.74-linux-x86_64-cuda-cuda13.tar.gz",
                         "size_bytes": 613187917,
                         "digest": "sha256:" + "d" * 64,
                         "download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-q4-lite-0.1.74-linux-x86_64-cuda-cuda13.tar.gz",
-                    }, {
-                        "name": "strata-control-0.1.74-linux-x86_64.tar.gz",
-                        "size_bytes": 96457654,
-                        "digest": "sha256:" + "e" * 64,
-                        "download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-control-0.1.74-linux-x86_64.tar.gz",
-                    }, {
-                        "name": "strata-feed.json",
-                        "size_bytes": 57141,
-                        "digest": "sha256:" + "f" * 64,
-                        "download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-feed.json",
-                    }, {
-                        "name": "strata-feed.json.sig",
-                        "size_bytes": 151,
-                        "digest": "sha256:" + "1" * 64,
-                        "download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-feed.json.sig",
                     }],
                 }],
             },
@@ -69,7 +74,9 @@ class BackendCompatibilityContractTests(unittest.TestCase):
         self.assertEqual(strata["release_assets"][0]["engine_asset"]["engine_version"], "0.1.74")
         self.assertEqual(strata["release_assets"][0]["engine_asset"]["gguf_entrypoint"], "strata")
         self.assertEqual(strata["release_assets"][0]["release_tag"], "v0.2.26")
-        self.assertEqual(strata["release_assets"][0]["control_asset"]["control_version"], "0.1.74")
+        self.assertEqual(strata["release_assets"][0]["control_asset"]["control_version"], "0.1.75.0")
+        self.assertEqual(strata["release_assets"][0]["control_asset"]["release_tag"], "v0.2.28")
+        self.assertEqual(strata["release_assets"][0]["feed_asset"]["release_tag"], "v0.2.28")
         self.assertEqual(strata["release_assets"][0]["installability"], "requires_signed_feed_and_component_manifest_verification")
         self.assertFalse(result["safety"]["downloads_performed"])
         self.assertFalse(result["safety"]["provider_activation_performed"])
