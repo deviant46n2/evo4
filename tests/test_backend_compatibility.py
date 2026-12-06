@@ -71,7 +71,7 @@ class BackendCompatibilityContractTests(unittest.TestCase):
             },
         ]
 
-    def test_registry_exposes_two_backend_neutral_adapters_without_claiming_support(self):
+    def test_registry_exposes_three_backend_neutral_adapters_without_claiming_support(self):
         registry = backend_adapter_registry()
         self.assertEqual({item["backend_id"] for item in registry}, {"llama.cpp", "strata", "basalt"})
         self.assertTrue(all(item["local_compatibility"] == "unknown" for item in registry))
