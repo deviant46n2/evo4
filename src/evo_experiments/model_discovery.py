@@ -558,6 +558,12 @@ def _installed_backend_candidates(backend_root=None):
             metadata = json.loads(marker.read_text(encoding="utf-8"))
             if not isinstance(metadata, dict) or metadata.get("backend") != "basalt":
                 continue
+            version = metadata.get("version")
+            archive_sha256 = metadata.get("archive_sha256")
+            if (not isinstance(version, str) or version != marker.parent.name
+                    or not isinstance(archive_sha256, str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", archive_sha256)):
+                continue
             if marker.parent.is_symlink():
                 continue
             install_root = marker.parent.resolve(strict=True)
