@@ -2815,7 +2815,7 @@ function StrataInstallPanel() {
     if(!job)return;
     setBusy(true);setError("");
     try {
-      await api("/hardware/backend-installations/strata/"+encodeURIComponent(job.id)+"/cancel",{method:"POST"});
+      await api<{id:string;status:string;cancel_requested:boolean}>("/hardware/backend-installations/strata/"+encodeURIComponent(job.id)+"/cancel",{method:"POST"});
       setJob(current=>current?{...current,cancel_requested:true}:current);
     } catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setBusy(false);}
