@@ -83,7 +83,7 @@ class BackendCompatibilityContractTests(unittest.TestCase):
         self.assertEqual(result["recommendation"]["status"], "preferred_validation_candidate")
         self.assertEqual(result["recommendation"]["backend_id"], "strata")
         self.assertFalse(result["deployment_eligible"])
-        self.assertEqual({item["status"] for item in result["candidates"]}, {"unknown"})
+        self.assertEqual({item["backend_id"]: item["status"] for item in result["candidates"]}, {"llama.cpp": "unknown", "strata": "unknown", "basalt": "unsupported"})
         self.assertTrue(all(item["evidence_level"] == "upstream_declared" for item in result["candidates"]))
         strata = next(item for item in result["candidates"] if item["backend_id"] == "strata")
         self.assertEqual(strata["release_assets"][0]["engine_asset"]["engine_version"], "0.1.74")
@@ -192,7 +192,7 @@ class BackendCompatibilityContractTests(unittest.TestCase):
             self.artifact, self.hardware, self.catalog, installed_backends=installed
         )
         statuses = {item["backend_id"]: item["status"] for item in result["candidates"]}
-        self.assertEqual(statuses, {"llama.cpp": "unknown", "strata": "supported"})
+        self.assertEqual(statuses, {"llama.cpp": "unknown", "strata": "supported", "basalt": "unsupported"})
         self.assertEqual(result["recommendation"]["backend_id"], "strata")
         self.assertEqual(result["recommendation"]["status"], "recommended")
 
@@ -214,7 +214,7 @@ class BackendCompatibilityContractTests(unittest.TestCase):
         result = assess_backend_compatibility(
             self.artifact, self.hardware, self.catalog, installed_backends=installed
         )
-        self.assertTrue(all(item["status"] == "unknown" for item in result["candidates"]))
+        self.assertEqual({item["backend_id"]: item["status"] for item in result["candidates"]}, {"llama.cpp": "unknown", "strata": "unknown", "basalt": "unsupported"})
 
 
 if __name__ == "__main__":
