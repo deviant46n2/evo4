@@ -315,7 +315,10 @@ def _hf_model_manifest():
     }
     manifest = {
         "schema_version": 1, "repository": _REPO, "revision": revision,
-        "quantization": "NVFP4-Basalt", "created_at": _now(), "artifact_count": 1,
+        # Do not include preview-generation time in the approval identity.
+        # Approval re-fetches this manifest; only immutable model identity and
+        # acquisition parameters may contribute to its digest.
+        "quantization": "NVFP4-Basalt", "artifact_count": 1,
         "total_size_bytes": _MODEL_SIZE, "disk_reserve_bytes": 2 * 1024 ** 3,
         "completeness": "single_artifact_verified", "artifacts": [artifact],
         "authorization_required": True, "activation_performed": False,
