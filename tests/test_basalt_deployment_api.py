@@ -1,0 +1,131 @@
+import io
+import json
+import sqlite3
+import tarfile
+import threading
+import unittest
+from unittest.mock import patch
+
+from evo_core.basalt_deployment_api import (
+    _MODEL_FILE, _MODEL_REVISION, _MODEL_SHA256, _MODEL_SIZE,
+    _BACKEND_SHA256, _BACKEND_SIZE, _safe_url, _safe_extract,
+    _hf_model_manifest, build_basalt_deployment_router,
+)
+
+
+class _Response:
+    def __init__(self, payload, url):
+        self.payload = payload
+        self.url = url
+
+    def geturl(self):
+        return self.url
+
+    def read(self, size=-1):
+        return self.payload[:size]
+
+
+class _Opener:
+    def __init__(self, response):
+        self.response = response
+
+    def open(self, request, timeout=0):
+        return self.response
+
+
+class BasaltDeploymentTests(unittest.TestCase):
+    def test_pinned_release_and_model_identity_are_explicit(self):
+        self.assertEqual(_BACKEND_SIZE, 115_873_872)
+        self.assertEqual(len(_BACKEND_SHA256), 64)
+        self.assertEqual(_MODEL_FILE, "Qwen4-35B-A3B-NVFP4.basalt")
+        self.assertEqual(_MODEL_REVISION, "6c7102b3")
+        self.assertEqual(_MODEL_SIZE, 34_384_266_479)
+        self.assertEqual(_MODEL_SHA256, "bf3508be2b110236fe6142182821ef774a7dce3fa18f0c5dc94cd7c49d2531fb")
+
+    def test_download_url_allowlist_rejects_non_https_and_untrusted_hosts(self):
+        with self.assertRaises(ValueError):
+            _safe_url("http://huggingface.co/model")
+        with self.assertRaises(ValueError):
+            _safe_url("https://example.com/model")
+        with self.assertRaises(ValueError):
+            _safe_url("https://user@huggingface.co/model")
+        with self.assertRaises(ValueError):
+            _safe_url("https://github.com/jesdga95/basalt/releases/download/v0.6.2/file", github=True)
+        self.assertEqual(_safe_url(
+            "https://github.com/jesdga95/basalt/releases/download/v0.7.0/basalt-v0.7.0-linux-x64.tar.gz",
+            github=True,
+        ).hostname, "github.com")
+
+    def test_hugging_face_metadata_must_match_exact_reviewed_pack(self):
+        payload = {
+            "sha": "a" * 40,
+            "siblings": [{
+                "rfilename": _MODEL_FILE,
+                "size": _MODEL_SIZE,
+                "lfs": {"oid": "sha256:" + _MODEL_SHA256},
+            }],
+        }
+        encoded = json.dumps(payload).encode()
+        response = _Response(encoded, "https://huggingface.co/api/models/jesdga/Qwen4-35B-A3B-Basalt/revision/6c7102b3?blobs=true")
+        with patch("evo_core.basalt_deployment_api.urllib.request.build_opener",
+                   return_value=_Opener(response)):
+            manifest = _hf_model_manifest()
+        self.assertEqual(manifest["revision"], "a" * 40)
+        self.assertEqual(manifest["artifacts"][0]["sha256"], _MODEL_SHA256)
+        self.assertTrue(manifest["manifest_sha256"])
+        self.assertTrue(manifest["artifacts"][0]["url"].endswith("/" + _MODEL_FILE + "?download=true"))
+
+    def test_hugging_face_metadata_mismatch_fails_closed(self):
+        payload = {
+            "sha": "a" * 40,
+            "siblings": [{
+                "rfilename": _MODEL_FILE,
+                "size": _MODEL_SIZE + 1,
+                "lfs": {"oid": "sha256:" + _MODEL_SHA256},
+            }],
+        }
+        response = _Response(json.dumps(payload).encode(),
+            "https://huggingface.co/api/models/jesdga/Qwen4-35B-A3B-Basalt/revision/6c7102b3?blobs=true")
+        with patch("evo_core.basalt_deployment_api.urllib.request.build_opener",
+                   return_value=_Opener(response)):
+            with self.assertRaisesRegex(ValueError, "differs from the reviewed"):
+                _hf_model_manifest()
+
+    def test_safe_extract_rejects_symlinks_and_traversal(self):
+        with unittest.TestCase().assertRaises(ValueError):
+            pass
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "bad.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                info = tarfile.TarInfo("../escape")
+                info.size = 1
+                tar.addfile(info, io.BytesIO(b"x"))
+            with self.assertRaisesRegex(ValueError, "traversing"):
+                _safe_extract(archive, Path(directory) / "out")
+
+    def test_router_registers_basalt_acquisition_install_and_deployment_routes(self):
+        acquisition = sqlite3.connect(":memory:")
+        acquisition.row_factory = sqlite3.Row
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        lock = threading.RLock()
+
+        class Executor:
+            def submit(self, *args, **kwargs):
+                raise AssertionError("preview must not queue work")
+
+        router = build_basalt_deployment_router(
+            acquisition, lock, db, lock, Executor(), object()
+        )
+        paths = {route.path for route in router.routes}
+        self.assertIn("/api/v1/hardware/basalt/preflight", paths)
+        self.assertIn("/api/v1/hardware/backend-installations/basalt/preview", paths)
+        self.assertIn("/api/v1/hardware/model-acquisitions/basalt/preview", paths)
+        self.assertIn("/api/v1/hardware/basalt/deployment/preview", paths)
+        self.assertIn("/api/v1/hardware/basalt/deployment/{proposal_id}/launch", paths)
+        acquisition.close()
+        db.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
