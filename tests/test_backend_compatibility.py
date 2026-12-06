@@ -77,9 +77,29 @@ class BackendCompatibilityContractTests(unittest.TestCase):
         self.assertEqual(strata["release_assets"][0]["control_asset"]["control_version"], "0.1.75.0")
         self.assertEqual(strata["release_assets"][0]["control_asset"]["release_tag"], "v0.2.28")
         self.assertEqual(strata["release_assets"][0]["feed_asset"]["release_tag"], "v0.2.28")
-        self.assertEqual(strata["release_assets"][0]["installability"], "requires_signed_feed_and_component_manifest_verification")
+        self.assertEqual(strata["release_assets"][0]["installability"], "requires_signed_feed_content_and_component_manifest_verification")
         self.assertFalse(result["safety"]["downloads_performed"])
         self.assertFalse(result["safety"]["provider_activation_performed"])
+
+    def test_incomplete_strata_release_bundle_is_not_recommended(self):
+        incomplete_catalog = [
+            {
+                "repository": "Niko1221/Strata",
+                "status": "available",
+                "releases": [{
+                    "tag": "v0.2.26",
+                    "assets": [{
+                        "name": "strata-q4-lite-0.1.74-linux-x86_64-cuda-cuda13.tar.gz",
+                        "size_bytes": 613187917,
+                        "digest": "sha256:" + "d" * 64,
+                        "download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-q4-lite-0.1.74-linux-x86_64-cuda-cuda13.tar.gz",
+                    }],
+                }],
+            },
+        ]
+        result = assess_backend_compatibility(self.artifact, self.hardware, incomplete_catalog)
+        self.assertEqual(result["recommendation"]["status"], "no_verified_recommendation")
+        self.assertFalse(result["deployment_eligible"])
 
     def test_non_gguf_artifact_is_explicitly_unsupported_by_both_initial_adapters(self):
         artifact = {**self.artifact, "format": "safetensors"}
