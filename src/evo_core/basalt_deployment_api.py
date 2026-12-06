@@ -285,14 +285,20 @@ def _hf_model_manifest():
     item = matches[0]
     size = item.get("size")
     lfs = item.get("lfs") or {}
-    oid = lfs.get("oid") or item.get("blobId")
-    digest = oid.split(":", 1)[-1] if isinstance(oid, str) else None
-    if size != _MODEL_SIZE or digest != _MODEL_SHA256:
+    oid = lfs.get("oid")
+    digest = oid.split(":", 1)[-1].lower() if isinstance(oid, str) else None
+    # Hugging Face may omit lfs.oid for Xet-backed files. blobId is a Git
+    # object ID, not the downloaded file's SHA-256, so never use it as a
+    # content digest. The immutable revision, exact path and size bind the
+    # preview; the pinned SHA-256 is then enforced against every downloaded
+    # byte by the acquisition worker before the artifact is promoted.
+    if size != _MODEL_SIZE or (digest is not None and digest != _MODEL_SHA256):
         raise ValueError("Pinned Hugging Face pack metadata differs from the reviewed 34.4 GB artifact")
     artifact = {
         "path": _MODEL_FILE, "size_bytes": _MODEL_SIZE, "sha256": _MODEL_SHA256,
         "url": f"https://huggingface.co/{_REPO}/resolve/{revision}/{_MODEL_FILE}?download=true",
-        "source": "huggingface_revision_lfs_sha256",
+        "source": ("huggingface_revision_lfs_sha256" if digest is not None
+                   else "pinned_sha256_verified_after_download"),
     }
     manifest = {
         "schema_version": 1, "repository": _REPO, "revision": revision,
