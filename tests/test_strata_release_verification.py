@@ -20,11 +20,11 @@ def feed():
     return {"schema_version":1,"feed":"strata-updates","channel":"stable","sequence":7,
         "generated_at":"2026-12-05T00:00:00Z","expires_at":"2027-01-05T00:00:00Z",
         "control":{"version":"0.1.75.0","packages":[{"platform":"linux-x86_64",
-            "url":"https://github.com/Niko1221/Strata/releases/download/v0.2.28/control.tar.gz",
+            "format":"tar.gz","url":"https://github.com/Niko1221/Strata/releases/download/v0.2.28/control.tar.gz",
             "size":10,"sha256":"a"*64,"installed_bytes":20}]},
         "shape_engines":{"packages":[{"shape":"q4_lite","version":"0.1.75.1",
             "platform":"linux-x86_64","backend":"cuda",
-            "url":"https://github.com/Niko1221/Strata/releases/download/v0.2.28/q4-lite.tar.gz",
+            "format":"tar.gz","url":"https://github.com/Niko1221/Strata/releases/download/v0.2.28/q4-lite.tar.gz",
             "size":100,"sha256":"b"*64,"manifest_sha256":"c"*64,"installed_bytes":200,
             "archs":["sm_120"],"min_driver":{"nvidia":"580.65"}}]}}
 
@@ -73,6 +73,18 @@ class StrataSignedFeedTests(unittest.TestCase):
         self.assertEqual(selected["engine"]["archs"],["sm_120"])
         self.assertEqual(selected["control"]["version"],"0.1.75.0")
         self.assertFalse(selected["installable"])
+
+    def test_relative_release_assets_are_bound_to_the_signed_feed_release(self):
+        private,keys=keypair(); doc=feed()
+        doc["shape_engines"]["packages"][0]["url"]="q4-lite.tar.gz"
+        doc["control"]["packages"][0]["url"]="control.tar.gz"
+        payload=json.dumps(doc).encode()
+        source="https://github.com/Niko1221/Strata/releases/download/v0.2.28/strata-feed.json"
+        verified=verify_strata_feed(payload,signed(payload,private,next(iter(keys))),
+            now=datetime(2026,12,6,tzinfo=timezone.utc),trusted_keys=keys,source_url=source)
+        selected=select_q4_lite_packages(verified)
+        self.assertEqual(selected["engine"]["url"],"https://github.com/Niko1221/Strata/releases/download/v0.2.28/q4-lite.tar.gz")
+        self.assertEqual(selected["control"]["url"],"https://github.com/Niko1221/Strata/releases/download/v0.2.28/control.tar.gz")
 
     def test_duplicate_package_and_untrusted_url_are_refused(self):
         private,keys=keypair(); doc=feed(); doc["shape_engines"]["packages"].append(dict(doc["shape_engines"]["packages"][0]))
