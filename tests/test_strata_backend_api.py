@@ -8,6 +8,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import serialization
 
 from evo_core.strata_backend_api import verify_strata_bundle_preview
+from evo_core.backend_install_api import build_backend_install_router
+import sqlite3
+import threading
+from unittest.mock import patch
 from evo_experiments.strata_release_verification import STRATA_REPOSITORY
 
 
@@ -117,6 +121,25 @@ class StrataBackendPreviewTests(unittest.TestCase):
                 catalog=catalog, fetch_asset=self.fetch_asset, trusted_keys=self.keys,
                 now=datetime(2026, 12, 6, 2, tzinfo=timezone.utc),
             )
+
+
+    def test_backend_install_router_exposes_preview_without_creating_install_job(self):
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        router = build_backend_install_router(db, threading.RLock())
+        route = next(
+            item for item in router.routes
+            if getattr(item, "path", None) == "/api/v1/hardware/backend-installations/strata-preview"
+        )
+        with patch("evo_core.strata_backend_api.verify_strata_bundle_preview", return_value={
+            "status": "signed_bundle_verified", "installation_authorized": False,
+        }):
+            result = route.endpoint()
+        self.assertEqual(result["status"], "signed_bundle_verified")
+        self.assertFalse(result["installation_authorized"])
+        count = db.execute("SELECT COUNT(*) FROM backend_install_jobs").fetchone()[0]
+        self.assertEqual(count, 0)
+        db.close()
 
     def test_preview_rejects_feed_expiry(self):
         document = json.loads(self.payload)
