@@ -50,7 +50,7 @@ def _validate_asset_url(url: str, *, expected_path: str | None = None, allow_red
     hosts = _RELEASE_HOSTS if allow_redirect else {"github.com"}
     if (parsed.scheme != "https" or hostname not in hosts or parsed.username or parsed.password
             or port is not None or parsed.fragment or not path.startswith("/")
-            or "\\\\" in path or "\\x00" in path
+            or "\\" in path or "\x00" in path
             or any(part in ("", ".", "..") for part in path.split("/")[1:])):
         raise StrataVerificationError("Strata release asset URL is outside the approved HTTPS origin")
     if not allow_redirect and parsed.query:
@@ -65,7 +65,7 @@ def _read_release_asset(asset: dict[str, Any], *, repository: str, tag: str, max
     name = asset.get("name")
     url = asset.get("download_url")
     size = asset.get("size_bytes")
-    if (not isinstance(name, str) or not name or "/" in name or "\\\\" in name
+    if (not isinstance(name, str) or not name or "/" in name or "\\" in name
             or isinstance(size, bool) or not isinstance(size, int) or size <= 0 or size > maximum
             or not isinstance(url, str)):
         raise StrataVerificationError("Strata signed-feed asset metadata is invalid or exceeds its size limit")
