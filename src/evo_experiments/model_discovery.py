@@ -200,8 +200,8 @@ def fetch_repository_metadata(repository, *, request_json=None, timeout=8.0):
 
 # Backend release discovery is deliberately limited to curated upstream projects.
 # A catalog record is a research candidate, never evidence of local compatibility.
-BACKEND_REPOSITORIES = ("ggml-org/llama.cpp",)
-BACKEND_CATALOG_REPOSITORIES = ("ggml-org/llama.cpp", "Niko1221/Strata")
+BACKEND_REPOSITORIES = ("ggml-org/llama.cpp", "jesdga95/basalt")
+BACKEND_CATALOG_REPOSITORIES = ("ggml-org/llama.cpp", "Niko1221/Strata", "jesdga95/basalt")
 MAX_RELEASES = 12
 MAX_RELEASE_ASSETS = 64
 
