@@ -83,6 +83,43 @@ class BasaltDeploymentTests(unittest.TestCase):
         self.assertTrue(manifest["manifest_sha256"])
         self.assertTrue(manifest["artifacts"][0]["url"].endswith("/" + _MODEL_FILE + "?download=true"))
 
+    def test_hugging_face_xet_metadata_without_lfs_digest_uses_pinned_hash(self):
+        payload = {
+            "sha": "b" * 40,
+            "siblings": [{
+                "rfilename": _MODEL_FILE,
+                "size": _MODEL_SIZE,
+                "lfs": None,
+                "blobId": "1eef088a6fbc4435f071e018f75dffd205913716",
+            }],
+        }
+        response = _Response(json.dumps(payload).encode(),
+            "https://huggingface.co/api/models/jesdga/Qwen4-35B-A3B-Basalt/revision/6c7102b3?blobs=true")
+        with patch("evo_core.basalt_deployment_api.urllib.request.build_opener",
+                   return_value=_Opener(response)):
+            manifest = _hf_model_manifest()
+        artifact = manifest["artifacts"][0]
+        self.assertEqual(artifact["sha256"], _MODEL_SHA256)
+        self.assertEqual(artifact["source"], "pinned_sha256_verified_after_download")
+        self.assertEqual(manifest["revision"], "b" * 40)
+
+    def test_hugging_face_wrong_lfs_digest_still_fails_closed(self):
+        payload = {
+            "sha": "c" * 40,
+            "siblings": [{
+                "rfilename": _MODEL_FILE,
+                "size": _MODEL_SIZE,
+                "lfs": {"oid": "sha256:" + ("0" * 64)},
+                "blobId": "1eef088a6fbc4435f071e018f75dffd205913716",
+            }],
+        }
+        response = _Response(json.dumps(payload).encode(),
+            "https://huggingface.co/api/models/jesdga/Qwen4-35B-A3B-Basalt/revision/6c7102b3?blobs=true")
+        with patch("evo_core.basalt_deployment_api.urllib.request.build_opener",
+                   return_value=_Opener(response)):
+            with self.assertRaisesRegex(ValueError, "differs from the reviewed"):
+                _hf_model_manifest()
+
     def test_hugging_face_metadata_mismatch_fails_closed(self):
         payload = {
             "sha": "a" * 40,
