@@ -24,7 +24,15 @@ class BackendCompatibilityContractTests(unittest.TestCase):
             {
                 "repository": "Niko1221/Strata",
                 "status": "available",
-                "releases": [{"tag": "v0.2.28", "assets": []}],
+                "releases": [{
+                    "tag": "v0.2.26",
+                    "assets": [{
+                        "name": "strata-q4-lite-0.1.74-linux-x86_64-cuda-cuda13.tar.gz",
+                        "size_bytes": 613187917,
+                        "digest": "sha256:" + "d" * 64,
+                        "download_url": "https://github.com/Niko1221/Strata/releases/download/v0.2.26/strata-q4-lite-0.1.74-linux-x86_64-cuda-cuda13.tar.gz",
+                    }],
+                }],
             },
         ]
 
@@ -42,6 +50,10 @@ class BackendCompatibilityContractTests(unittest.TestCase):
         self.assertFalse(result["deployment_eligible"])
         self.assertEqual({item["status"] for item in result["candidates"]}, {"unknown"})
         self.assertTrue(all(item["evidence_level"] == "upstream_declared" for item in result["candidates"]))
+        strata = next(item for item in result["candidates"] if item["backend_id"] == "strata")
+        self.assertEqual(strata["release_assets"][0]["engine_version"], "0.1.74")
+        self.assertEqual(strata["release_assets"][0]["gguf_entrypoint"], "strata")
+        self.assertEqual(strata["release_assets"][0]["release_tag"], "v0.2.26")
         self.assertFalse(result["safety"]["downloads_performed"])
         self.assertFalse(result["safety"]["provider_activation_performed"])
 
