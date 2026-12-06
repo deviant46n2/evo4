@@ -10,7 +10,6 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
-import stat
 import tarfile
 import urllib.parse
 import urllib.request
@@ -21,7 +20,6 @@ from evo_experiments.strata_release_verification import (
     MAX_ARCHIVE_CONTENT_BYTES,
     MAX_ARCHIVE_MEMBERS,
     STRATA_REPOSITORY,
-    StrataVerificationError,
     verify_q4_lite_engine_archive,
 )
 
@@ -242,6 +240,7 @@ def _extract_verified_tar(archive_path: Path, destination: Path, *, cancelled=No
 
 def stage_strata_components(*, engine_package: dict[str, Any], control_package: dict[str, Any],
                             destination_root: str | Path, trusted_keys=None,
+                            feed_evidence: dict[str, Any] | None = None,
                             opener_factory=None, cancelled=None, progress=None) -> dict[str, Any]:
     """Download, verify, and atomically stage both components; never execute or activate.
 
@@ -283,8 +282,9 @@ def stage_strata_components(*, engine_package: dict[str, Any], control_package: 
             "schema_version": 1, "backend_id": "strata",
             "engine": {**engine_verification, "download": engine_download},
             "control": {**control_verification, "download": control_download},
-            "feed_sequence": engine_package.get("feed_sequence"),
-            "feed_key_id": engine_package.get("feed_key_id"),
+            "feed_sequence": (feed_evidence or {}).get("sequence"),
+            "feed_key_id": (feed_evidence or {}).get("key_id"),
+            "feed_payload_sha256": (feed_evidence or {}).get("payload_sha256"),
             "installed_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
             "binary_executed": False, "runtime_activated": False,
         }
