@@ -245,7 +245,7 @@ def _install_worker(connection, lock, job_id, manifest, cancel_event):
         subprocess.run([py, "-m", "venv", str(venv)], check=True, timeout=180)
         pip = venv / "bin" / "pip"
         subprocess.run([str(pip), "install", "--disable-pip-version-check", "--no-input",
-                        "-r", str(payload / "requirements.txt")],
+                        "-r", extracted["requirements"]],
                        check=True, timeout=1800, capture_output=True, text=True)
         if cancel_event.is_set():
             raise ValueError("Basalt installation cancelled before promotion")
