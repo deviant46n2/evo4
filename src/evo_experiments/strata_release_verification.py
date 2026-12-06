@@ -115,9 +115,11 @@ def verify_strata_feed(payload: bytes, signature_bytes: bytes, *, now=None,
     current = current.astimezone(timezone.utc)
     if generated > current.replace(microsecond=0):
         raise StrataVerificationError("Feed generation time is in the future")
-    if expires is not None and expires <= current:
+    if expires is None:
+        raise StrataVerificationError("Stable signed feed must declare an expiry time")
+    if expires <= current:
         raise StrataVerificationError("Signed feed has expired")
-    if expires is not None and expires <= generated:
+    if expires <= generated:
         raise StrataVerificationError("Feed expiry must be later than its generation time")
     if source_url is not None:
         parsed_source = urlsplit(source_url)
@@ -262,7 +264,7 @@ def verify_q4_lite_engine_archive(archive_source, package: dict[str, Any], *, tr
         archive_path = Path(archive_source)
         try:
             archive_size = archive_path.stat().st_size
-            fileobj = None
+            fileobj = archive_path.open("rb")
             archive_name = archive_path
         except OSError:
             raise StrataVerificationError("Engine archive file cannot be read") from None
@@ -274,15 +276,11 @@ def verify_q4_lite_engine_archive(archive_source, package: dict[str, Any], *, tr
         raise StrataVerificationError("Engine archive size does not match the signed feed")
     digest = hashlib.sha256()
     try:
-        if fileobj is not None:
-            digest.update(fileobj.getbuffer())
-            fileobj.seek(0)
-        else:
-            with archive_name.open("rb") as stream:
-                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                    digest.update(chunk)
+        for chunk in iter(lambda: fileobj.read(1024 * 1024), b""):
+            digest.update(chunk)
         archive_hash = digest.hexdigest()
-        archive = tarfile.open(fileobj=fileobj, name=str(archive_name) if archive_name else None, mode="r:gz")
+        fileobj.seek(0)
+        archive = tarfile.open(fileobj=fileobj, mode="r:gz")
     except (tarfile.TarError, OSError):
         raise StrataVerificationError("Q4 Lite engine archive is not a valid gzip TAR") from None
     if archive_hash != package.get("sha256"):
