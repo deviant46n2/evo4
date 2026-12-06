@@ -267,10 +267,17 @@ def stage_strata_components(*, engine_package: dict[str, Any], control_package: 
     control_archive = stage / "control.tar.gz"
     payload = stage / "payload"
     try:
-        engine_download = _download_verified(engine_package, engine_archive, opener_factory=opener_factory,
-                                             cancelled=cancelled, progress=progress)
-        control_download = _download_verified(control_package, control_archive, opener_factory=opener_factory,
-                                              cancelled=cancelled, progress=progress)
+        engine_download = _download_verified(
+            engine_package, engine_archive, opener_factory=opener_factory,
+            cancelled=cancelled, progress=progress,
+        )
+        def control_progress(value):
+            if progress:
+                progress(engine_package["size_bytes"] + value)
+        control_download = _download_verified(
+            control_package, control_archive, opener_factory=opener_factory,
+            cancelled=cancelled, progress=control_progress,
+        )
         engine_verification = verify_q4_lite_engine_archive(engine_archive, engine_package, trusted_keys=trusted_keys)
         control_verification = verify_control_archive(control_archive, control_package)
         payload.mkdir(mode=0o700)
