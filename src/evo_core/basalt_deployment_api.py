@@ -648,7 +648,7 @@ def build_basalt_deployment_router(acquisition_connection, acquisition_lock, con
                 raise ValueError("Model or backend identity changed after preview")
             runtime = runtime_service.create(
                 name="Evo · Qwen4 35B A3B · Basalt",
-                argv=payload["argv"], working_directory=str(Path(payload["model_path"]).parent),
+                argv=payload["argv"], working_directory=str(Path(payload["backend_binary"]).parent.parent),
                 authorized=True,
                 resource_estimates={"estimated_vram_mib": 13_700, "estimated_ram_mib": 17_500,
                                     "estimated_cpu_cores": None},
