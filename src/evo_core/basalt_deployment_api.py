@@ -650,7 +650,7 @@ def build_basalt_deployment_router(acquisition_connection, acquisition_lock, con
                 name="Evo · Qwen4 35B A3B · Basalt",
                 argv=payload["argv"], working_directory=str(Path(payload["backend_binary"]).parent.parent),
                 authorized=True,
-                resource_estimates={"estimated_vram_mib": 13_700, "estimated_ram_mib": 17_500,
+                resource_estimates={"estimated_vram_mib": 13_700, "estimated_ram_mib": 16_700,
                                     "estimated_cpu_cores": None},
                 approval_evidence={"proposal_id": proposal_id, "fingerprint": row["fingerprint"],
                     "approved_at": _now(), "provenance": {"channel": "evo_desktop",
@@ -709,6 +709,8 @@ def build_basalt_deployment_router(acquisition_connection, acquisition_lock, con
                     probe_available=gpu_sample.get("gpu_processes_available") is True)
             except Exception as exc:
                 gpu_evidence = {"status": "unavailable", "error": str(exc)[:200]}
+            if not _verify_runtime_process(live) or not _verify_guardian(live):
+                raise ValueError("Basalt process identity changed before final activation")
             if (gpu_evidence.get("status") != "attributed"
                     or not isinstance(gpu_evidence.get("memory_used_mib"), (int, float))
                     or gpu_evidence["memory_used_mib"] <= 0):
