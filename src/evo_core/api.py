@@ -369,6 +369,7 @@ def create_app(config_path="config.toml", provider_name=None):
     from .backend_install_api import build_backend_install_router
     from .backend_capability_api import build_backend_capability_router
     from .model_deployment_api import build_model_deployment_router
+    from .basalt_deployment_api import build_basalt_deployment_router
     # Register managed-runtime shutdown before the API's database-closing handler.
     # Its health observers must drain while the shared lab database is still open.
     managed_runtime_router = build_managed_runtime_router(lab_db.connection, lab_db.lock)
@@ -2902,9 +2903,13 @@ def create_app(config_path="config.toml", provider_name=None):
     backend_capability_router = build_backend_capability_router(
         lab_db.connection, lab_db.lock,
     )
+    basalt_deployment_router = build_basalt_deployment_router(
+        store.db, store.lock, lab_db.connection, lab_db.lock,
+        backend_install_executor, managed_runtime_router._evo_runtime_service,
+    )
     for router in (
         managed_runtime_router, backend_install_router, strata_install_router,
-        model_deployment_router, backend_capability_router,
+        model_deployment_router, backend_capability_router, basalt_deployment_router,
     ):
         if router is not managed_runtime_router:
             app.include_router(router)
