@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import ctypes.util
 import os
 import platform
 import shutil
@@ -309,10 +310,31 @@ def _hf_model_manifest():
 def _host_preflight():
     evidence = {"platform": platform.system(), "machine": platform.machine(),
                 "python": platform.python_version(), "gpu": None, "driver": None,
-                "vram_total_mib": None, "vram_used_mib": None, "ram_available_mib": None,
-                "cuda_runtime": None}
+                "vram_total_mib": None, "vram_used_mib": None, "vram_free_mib": None,
+                "ram_available_mib": None, "glibc": None, "avx2": False,
+                "libstdcxx_3_4_32": False, "cuda_runtime": None}
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         return {"eligible": False, "evidence": evidence, "reasons": ["Basalt Qwen4 requires Linux x86-64"]}
+    libc_name, libc_version = platform.libc_ver()
+    evidence["glibc"] = libc_version if libc_name == "glibc" else None
+    try:
+        with open("/proc/cpuinfo", "r", encoding="ascii", errors="ignore") as stream:
+            evidence["avx2"] = any(" avx2 " in (" " + line.split(":", 1)[1].strip() + " ")
+                                   for line in stream if line.lower().startswith("flags"))
+    except OSError:
+        pass
+    gxx = shutil.which("g++")
+    strings = shutil.which("strings")
+    if gxx and strings:
+        try:
+            lib = subprocess.run([gxx, "-print-file-name=libstdc++.so.6"],
+                                 capture_output=True, text=True, timeout=3, check=True).stdout.strip()
+            if lib and Path(lib).is_file():
+                symbols = subprocess.run([strings, lib], capture_output=True, text=True,
+                                         timeout=5, check=True).stdout
+                evidence["libstdcxx_3_4_32"] = "GLIBCXX_3.4.32" in symbols
+        except (OSError, subprocess.SubprocessError):
+            pass
     try:
         with open("/proc/meminfo", "r", encoding="ascii") as stream:
             values = {line.split(":", 1)[0]: int(line.split()[1]) for line in stream if ":" in line}
@@ -336,12 +358,40 @@ def _host_preflight():
         except (OSError, subprocess.SubprocessError, ValueError, IndexError):
             pass
     reasons = []
+    if not isinstance(evidence.get("glibc"), str):
+        reasons.append("glibc could not be identified")
+    else:
+        try:
+            if tuple(int(part) for part in evidence["glibc"].split(".")[:2]) < (2, 38):
+                reasons.append("glibc 2.38 or newer is required by the pinned Basalt archive")
+        except ValueError:
+            reasons.append("glibc version could not be parsed")
+    if not evidence["avx2"]:
+        reasons.append("CPU AVX2 support could not be confirmed")
+    if not evidence["libstdcxx_3_4_32"]:
+        reasons.append("libstdc++ GLIBCXX_3.4.32 is required by the pinned Basalt archive")
+    try:
+        if tuple(int(part) for part in evidence["python"].split(".")[:2]) < (3, 12):
+            reasons.append("Python 3.12 or newer is required for Basalt's server")
+    except ValueError:
+        reasons.append("Python version could not be parsed")
     if evidence.get("compute_capability") != "12.0":
         reasons.append("NVIDIA compute capability 12.0 (sm_120) could not be confirmed")
     if not isinstance(evidence.get("vram_total_mib"), int) or evidence["vram_total_mib"] < 15000:
         reasons.append("A 16 GB-class Blackwell GPU could not be confirmed")
+    else:
+        evidence["vram_free_mib"] = evidence["vram_total_mib"] - evidence["vram_used_mib"]
+        if evidence["vram_free_mib"] < 13_000:
+            reasons.append("Less than 13,000 MiB of free VRAM remains for the conservative Qwen4 launch")
     if not isinstance(evidence.get("ram_available_mib"), int) or evidence["ram_available_mib"] < 18_500:
         reasons.append("Available physical RAM is below the conservative 18.5 GiB first-launch floor")
+    try:
+        disk_free = shutil.disk_usage("/mnt/evo-ssd").free
+        evidence["model_volume_free_bytes"] = disk_free
+        if disk_free < _MODEL_SIZE + 4 * 1024 ** 3:
+            reasons.append("The model volume lacks space for the pinned pack and safety reserve")
+    except OSError:
+        reasons.append("The dedicated /mnt/evo-ssd model volume is unavailable")
     cuda = Path("/opt/cuda/lib64/libcudart.so.13")
     if not cuda.exists():
         reasons.append("CUDA 13 runtime library was not found at the validated host path")
