@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64, hashlib, io, json, re, tarfile
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
-from urllib.parse import urlsplit, unquote
+from urllib.parse import urlsplit, unquote, urljoin
 from typing import Any
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -161,7 +161,10 @@ def select_q4_lite_packages(verified_feed: dict[str, Any]) -> dict[str, Any]:
         raise StrataVerificationError("Signed q4_lite engine version is invalid")
     url = engine.get("url")
     name = url.rsplit("/", 1)[-1] if isinstance(url, str) else ""
-    _release_asset_url(url, name)
+    engine_format = engine.get("format")
+    if engine_format != "tar.gz":
+        raise StrataVerificationError("Q4 Lite engine archive format is not supported by this verifier")
+    resolved_engine_url = _release_asset_url(url, name, verified_feed.get("source_url"))
     size, installed = engine.get("size"), engine.get("installed_bytes")
     if any(isinstance(v, bool) or not isinstance(v, int) or v <= 0 for v in (size, installed)):
         raise StrataVerificationError("Signed q4_lite package sizes are invalid")
@@ -186,7 +189,10 @@ def select_q4_lite_packages(verified_feed: dict[str, Any]) -> dict[str, Any]:
     control = controls[0]
     control_url = control.get("url")
     control_name = control_url.rsplit("/", 1)[-1] if isinstance(control_url, str) else ""
-    _release_asset_url(control_url, control_name)
+    control_format = control.get("format")
+    if control_format != "tar.gz":
+        raise StrataVerificationError("Linux Control archive format is not supported by this verifier")
+    resolved_control_url = _release_asset_url(control_url, control_name, verified_feed.get("source_url"))
     if any(isinstance(v, bool) or not isinstance(v, int) or v <= 0
            for v in (control.get("size"), control.get("installed_bytes"))):
         raise StrataVerificationError("Signed Control package sizes are invalid")
@@ -195,11 +201,11 @@ def select_q4_lite_packages(verified_feed: dict[str, Any]) -> dict[str, Any]:
     return {
         "feed_sequence": verified_feed["sequence"], "feed_key_id": verified_feed["key_id"],
         "engine": {"component_id": STRATA_COMPONENT_ID, "shape": STRATA_SHAPE, "version": version,
-                   "platform": STRATA_PLATFORM, "backend": STRATA_BACKEND, "url": url, "asset_name": name,
+                   "platform": STRATA_PLATFORM, "backend": STRATA_BACKEND, "format": engine_format, "url": resolved_engine_url, "asset_name": name,
                    "size_bytes": size, "sha256": archive_hash, "manifest_sha256": manifest_hash,
                    "installed_bytes": installed, "archs": list(archs), "min_driver": dict(driver),
                    "min_runtime": engine.get("min_runtime"), "build_id": engine.get("build_id")},
-        "control": {"version": control_version, "platform": STRATA_PLATFORM, "url": control_url,
+        "control": {"version": control_version, "platform": STRATA_PLATFORM, "format": control_format, "url": resolved_control_url,
                     "asset_name": control_name, "size_bytes": control["size"], "sha256": control["sha256"],
                     "installed_bytes": control["installed_bytes"]},
         "archive_verified": False, "installable": False, "activation_performed": False}
@@ -208,6 +214,8 @@ def select_q4_lite_packages(verified_feed: dict[str, Any]) -> dict[str, Any]:
 def _safe_archive_path(name):
     if not isinstance(name, str) or not name or "\x00" in name or "\\" in name:
         raise StrataVerificationError("Engine archive contains an invalid path")
+    if name.startswith("/") or any(part in ("", ".", "..") for part in name.split("/")):
+        raise StrataVerificationError("Engine archive contains an absolute or traversing path")
     path = PurePosixPath(name)
     if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
         raise StrataVerificationError("Engine archive contains an absolute or traversing path")
@@ -227,6 +235,8 @@ def verify_q4_lite_engine_archive(archive_bytes: bytes, package: dict[str, Any],
     """Verify archive, feed-pinned manifest, manifest signature, and every payload file in-memory."""
     if not isinstance(package, dict) or package.get("component_id") not in (None, STRATA_COMPONENT_ID):
         raise StrataVerificationError("Expected a signed Strata Q4 Lite package record")
+    if package.get("format", "tar.gz") != "tar.gz":
+        raise StrataVerificationError("Only the signed tar.gz Q4 Lite archive format is supported")
     if not isinstance(archive_bytes, bytes) or not archive_bytes or len(archive_bytes) > MAX_ARCHIVE_BYTES:
         raise StrataVerificationError("Engine archive is empty or exceeds the archive-size limit")
     if len(archive_bytes) != package.get("size_bytes"):
@@ -297,13 +307,14 @@ def verify_q4_lite_engine_archive(archive_bytes: bytes, package: dict[str, Any],
             if isinstance(size, bool) or not isinstance(size, int) or size < 0 or path in expected:
                 raise StrataVerificationError("Engine component manifest has an invalid or duplicate file entry")
             expected[path] = (digest, size)
-        payload_paths = {n for n, item in entries.items() if item.isfile() and n != manifest_names[0]}
-        # Archive members may be nested under one common root; normalize manifest paths to that root.
+        # Strata's packer archives the component folder at its root. Accept one common wrapper
+        # directory for transport, but refuse payload files outside that wrapper.
         root_prefix = manifest_names[0].rsplit("/", 1)[0] + "/" if "/" in manifest_names[0] else ""
-        normalized_entries = {n[len(root_prefix):]: item for n, item in entries.items()
-                              if root_prefix and n.startswith(root_prefix) and item.isfile() and n != manifest_names[0]}
-        if not root_prefix:
-            normalized_entries = {n: item for n, item in entries.items() if item.isfile() and n != manifest_names[0]}
+        payload_names = [n for n, item in entries.items() if item.isfile() and n != manifest_names[0]]
+        if root_prefix and any(not n.startswith(root_prefix) for n in payload_names):
+            raise StrataVerificationError("Engine archive has unlisted files outside its component root")
+        normalized_entries = {n[len(root_prefix):] if root_prefix else n: item
+                              for n, item in entries.items() if item.isfile() and n != manifest_names[0]}
         if set(normalized_entries) != set(expected):
             raise StrataVerificationError("Engine archive files do not exactly match the signed component inventory")
         for path, (digest, size) in expected.items():
