@@ -2,14 +2,31 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 const API = (import.meta.env.VITE_EVO_API_BASE || "http://127.0.0.1:8765/api/v1").replace(/\/$/, "");
+function formatApiErrorDetail(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value == null) return "";
+  if (Array.isArray(value)) return value.map(formatApiErrorDetail).filter(Boolean).join(" · ");
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    for (const key of ["message", "error", "reason", "detail", "description"]) {
+      const candidate = record[key];
+      if (typeof candidate === "string" && candidate.trim()) return candidate;
+    }
+    try { return JSON.stringify(value); } catch { return "Unrecognized error details"; }
+  }
+  return String(value);
+}
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers ?? {});
   headers.set("X-Evo-Request", "1");
   const response = await fetch(API + path, { ...init, headers });
   if (!response.ok) {
     let detail = response.statusText || "Request failed";
-    try { const body = await response.json(); detail = body.detail || detail; } catch { /* ignore */ }
-    throw new Error(detail);
+    try {
+      const body = await response.json();
+      detail = formatApiErrorDetail(body?.detail) || formatApiErrorDetail(body?.message) || formatApiErrorDetail(body?.error) || detail;
+    } catch { /* response was not JSON */ }
+    throw new Error(`Evo API error (${response.status}): ${detail}`);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
