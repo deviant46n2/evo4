@@ -2756,6 +2756,26 @@ function BasaltQwen4Panel() {
     </div>
   </section>;
 }
+function BasaltBackendStatusCard() {
+  const [items,setItems]=useState<BasaltInstallState[]>([]);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const refresh=useCallback(async()=>{
+    setBusy(true);setError("");
+    try { const result=await api<{items:BasaltInstallState[]}>("/hardware/basalt/installations"); setItems(result.items||[]); }
+    catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  },[]);
+  useEffect(()=>{void refresh();},[refresh]);
+  const installed=items.find(item=>item.status==="completed");
+  return <section className="workspace-panel">
+    <div className="panel-toolbar"><div><h2>Basalt inference backend</h2><p>Native backend used by the Qwen4 35B A3B model package.</p></div><span className="workspace-count">{installed?"INSTALLED":"STATUS UNKNOWN"}</span></div>
+    {installed?<div className="policy-note"><strong>Basalt 0.7.0 is installed.</strong><p>It is available for a deployment. It is not currently running.</p></div>:<p className="policy-note">Evo has no completed Basalt installation record yet. This does not install or launch anything.</p>}
+    {error&&<div className="workspace-error" role="alert">{error}</div>}
+    <div className="inline-actions"><button type="button" className="quiet-button" disabled={busy} onClick={()=>void refresh()}>{busy?"Checking…":"Refresh status"}</button></div>
+  </section>;
+}
+
 type ModelManagementTab = "models" | "backends" | "runtime";
 
 export function ModelManagementWorkspace() {
@@ -2782,7 +2802,7 @@ export function ModelManagementWorkspace() {
       {tabs.map((item,index)=><button type="button" key={item.id} className={"model-workflow-step "+(tab===item.id?"active":"")} aria-current={tab===item.id?"step":undefined} onClick={()=>setTab(item.id)}><span className="model-workflow-number">{index+1}</span><span><strong>{item.label}</strong><small>{item.description}</small></span></button>)}
     </nav>
     <div className="model-workflow-intro"><div><span className="eyebrow">WORKSPACE</span><h2>{active.label}</h2><p>{active.description}</p></div><div className="model-workflow-actions">{tab!=="models"&&<button type="button" className="quiet-button" onClick={()=>setTab(tab==="runtime"?"backends":"models")}>Back to {tab==="runtime"?"Backends":"Models"}</button>}{tab!=="runtime"&&<button type="button" className="primary-button" onClick={()=>setTab(tab==="models"?"backends":"runtime")}>Open {tab==="models"?"Backends":"Runtime"} →</button>}</div></div>
-    {tab==="models"?<><BasaltQwen4Panel/><details className="runtime-advanced-tools"><summary>Other model acquisition tools</summary><ModelAcquisitionPanel/></details></>:tab==="backends"?<BackendInstallPanel/>:<div className="model-runtime-stack">
+    {tab==="models"?<><BasaltQwen4Panel/><details className="runtime-advanced-tools"><summary>Other model acquisition tools</summary><ModelAcquisitionPanel/></details></>:tab==="backends"?<><BasaltBackendStatusCard/><BackendInstallPanel/></>:<div className="model-runtime-stack">
       <nav className="runtime-workflow-nav" aria-label="Runtime tools">{runtimeTabs.slice(0,2).map(item=><button type="button" key={item.id} className={runtimeTab===item.id?"active":""} aria-pressed={runtimeTab===item.id} onClick={()=>setRuntimeTab(item.id)}>{item.label}</button>)}</nav>
       <details className="runtime-advanced-tools" open={runtimeTabs.slice(2).some(item=>item.id===runtimeTab)}>
         <summary>Advanced tools <span>Profiles · Benchmarks · Workload · Evidence</span></summary>
