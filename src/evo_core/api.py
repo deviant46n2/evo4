@@ -361,7 +361,16 @@ def create_app(config_path="config.toml", provider_name=None):
     initialize_scheduler(lab_db.connection)
     from .managed_runtime_api import build_managed_runtime_router
     from .backend_install_api import build_backend_install_router
-    app.include_router(build_managed_runtime_router(lab_db.connection, lab_db.lock))
+    from .basalt_deployment_api import build_basalt_deployment_router
+    from evo_experiments.runtime_lifecycle import ManagedRuntimeLifecycle
+    managed_runtime_router = build_managed_runtime_router(lab_db.connection, lab_db.lock)
+    basalt_runtime_service = ManagedRuntimeLifecycle(lab_db.connection, lab_db.lock)
+    basalt_deployment_router = build_basalt_deployment_router(
+        store.db, store.lock, lab_db.connection, lab_db.lock,
+        backend_install_executor, basalt_runtime_service,
+    )
+    app.include_router(managed_runtime_router)
+    app.include_router(basalt_deployment_router)
     app.include_router(build_backend_install_router(lab_db.connection, lab_db.lock, backend_install_executor))
     initialize_execution(lab_db.connection)
     background_agent.initialize(lab_db.connection)

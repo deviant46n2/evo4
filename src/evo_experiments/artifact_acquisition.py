@@ -16,6 +16,11 @@ import urllib.parse
 import urllib.request
 
 MODEL_REPOSITORY = "ggml-org/Qwen4-35B-A3B-GGUF"
+# The Basalt native Qwen4 pack is the second Evo-reviewed artifact repository.
+# Acquisition manifests for either reviewed pack are allowlisted; GGUF
+# acquisition continues to require MODEL_REPOSITORY.
+BASALT_MODEL_REPOSITORY = "jesdga/Qwen4-35B-A3B-Basalt"
+_ALLOWED_MODEL_REPOSITORIES = frozenset((MODEL_REPOSITORY, BASALT_MODEL_REPOSITORY))
 HF_HOST = "huggingface.co"
 MAX_ARTIFACTS = 128
 MAX_ARTIFACT_BYTES = 200 * 1024 ** 3
@@ -194,7 +199,8 @@ def validate_manifest(manifest):
     """Validate all security-relevant manifest fields before any filesystem write."""
     if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
         raise AcquisitionError("Unsupported acquisition manifest")
-    if manifest.get("repository") != MODEL_REPOSITORY:
+    repository = manifest.get("repository")
+    if not isinstance(repository, str) or repository not in _ALLOWED_MODEL_REPOSITORIES:
         raise AcquisitionError("Manifest repository is not allowlisted")
     revision = manifest.get("revision")
     if not isinstance(revision, str) or not _REVISION.fullmatch(revision):
@@ -233,7 +239,7 @@ def validate_manifest(manifest):
         ):
             raise AcquisitionError("Artifact URL must use the exact pinned HTTPS Hub authority and query")
         expected_url_path = (
-            "/" + MODEL_REPOSITORY + "/resolve/" + revision + "/"
+            "/" + repository + "/resolve/" + revision + "/"
             + urllib.parse.quote(path, safe="/")
         )
         if parsed.path != expected_url_path:
@@ -260,6 +266,7 @@ class _AllowlistedRedirectHandler(urllib.request.HTTPRedirectHandler):
     ALLOWED_HOSTS = {
         "huggingface.co", "cdn-lfs.huggingface.co", "cdn-lfs-us-1.huggingface.co",
         "cdn-lfs-eu-1.huggingface.co", "cdn-lfs-ap-1.huggingface.co",
+        "us.aws.cdn.hf.co", "eu.aws.cdn.hf.co", "ap.aws.cdn.hf.co",
         "cas-bridge.xethub.hf.co", "cas-server.xethub.hf.co",
     }
 
