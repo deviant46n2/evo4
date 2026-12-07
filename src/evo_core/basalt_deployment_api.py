@@ -49,6 +49,7 @@ _DOWNLOAD_HOSTS = {
     "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com",
     "huggingface.co", "cdn-lfs.huggingface.co", "cdn-lfs-us-1.huggingface.co",
     "cdn-lfs-eu-1.huggingface.co", "cdn-lfs-ap-1.huggingface.co",
+    "us.aws.cdn.hf.co", "eu.aws.cdn.hf.co", "ap.aws.cdn.hf.co",
     "cas-bridge.xethub.hf.co", "cas-server.xethub.hf.co",
 }
 _BACKEND_ROOT = Path("/mnt/evo-ssd/evo/backends/basalt")
@@ -515,6 +516,57 @@ def build_basalt_deployment_router(acquisition_connection, acquisition_lock, con
                 connection.commit()
             raise HTTPException(status_code=503, detail="Unable to queue Basalt installer") from exc
         return {"id": job_id, "status": "installing", "stage": "queued"}
+
+    @router.get("/api/v1/hardware/basalt/installations")
+    def basalt_installations():
+        """List completed Basalt installs so the dedicated UI can recover durable state."""
+        with lock:
+            rows = connection.execute(
+                """SELECT * FROM basalt_install_jobs
+                   WHERE status='completed' ORDER BY updated_at DESC LIMIT 100"""
+            ).fetchall()
+        return {"items": [
+            {
+                "id": row["id"], "status": row["status"], "stage": row["stage"],
+                "manifest": json.loads(row["manifest_json"]),
+                "manifest_sha256": row["manifest_sha256"],
+                "progress_bytes": row["progress_bytes"],
+                "result": json.loads(row["result_json"]) if row["result_json"] else None,
+                "error": row["error"], "updated_at": row["updated_at"],
+            }
+            for row in rows
+        ]}
+
+    @router.get("/api/v1/hardware/basalt/model-acquisitions")
+    def basalt_model_installations():
+        """List durable acquisition jobs for the exact pinned Qwen4 Basalt pack."""
+        with acquisition_lock:
+            rows = acquisition_connection.execute(
+                """SELECT * FROM model_acquisition_jobs
+                   ORDER BY updated_at DESC LIMIT 100"""
+            ).fetchall()
+        items = []
+        for row in rows:
+            manifest = json.loads(row["manifest_json"])
+            artifacts = manifest.get("artifacts", [])
+            if manifest.get("repository") != _REPO or not any(
+                isinstance(item, dict)
+                and item.get("path") == _MODEL_FILE
+                and item.get("sha256") == _MODEL_SHA256
+                and item.get("size_bytes") == _MODEL_SIZE
+                for item in artifacts
+            ):
+                continue
+            items.append({
+                "id": row["id"], "status": row["status"],
+                "manifest": manifest, "manifest_sha256": row["manifest_sha256"],
+                "destination": row["destination"],
+                "progress_bytes": row["progress_bytes"],
+                "total_bytes": row["total_bytes"],
+                "result": json.loads(row["result_json"]) if row["result_json"] else None,
+                "error": row["error"], "updated_at": row["updated_at"],
+            })
+        return {"items": items}
 
     @router.get("/api/v1/hardware/backend-installations/basalt/{job_id}")
     def basalt_install_status(job_id: str):

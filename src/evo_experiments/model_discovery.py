@@ -533,11 +533,84 @@ def _summarize_static_capabilities(executable_scan, libraries):
     return evidence
 
 
-def inspect_backend_executables(candidates=None):
-    """Inspect executable file identity without invoking it or inspecting processes."""
+def _installed_backend_candidates(backend_root=None):
+    """Return executable paths recorded by verified Evo-managed installation markers.
+
+    Markers are treated as discovery hints, not proof: paths must resolve to a
+    regular executable contained within the versioned installation directory.
+    No backend executable is invoked.
+    """
+    root = Path(backend_root or os.environ.get(
+        "EVO_BACKENDS_ROOT", "/mnt/evo-ssd/evo/backends"
+    ))
+    basalt_root = root / "basalt"
+    if not basalt_root.is_dir() or basalt_root.is_symlink():
+        return []
+    candidates = []
+    try:
+        markers = sorted(basalt_root.glob("*/.evo-basalt-install.json"))
+    except OSError:
+        return []
+    for marker in markers:
+        try:
+            if marker.is_symlink() or not marker.is_file():
+                continue
+            metadata = json.loads(marker.read_text(encoding="utf-8"))
+            if not isinstance(metadata, dict) or metadata.get("backend") != "basalt":
+                continue
+            version = metadata.get("version")
+            archive_sha256 = metadata.get("archive_sha256")
+            if (not isinstance(version, str) or version != marker.parent.name
+                    or not isinstance(archive_sha256, str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", archive_sha256)):
+                continue
+            if marker.parent.is_symlink():
+                continue
+            install_root = marker.parent.resolve(strict=True)
+            resolved_basalt_root = basalt_root.resolve(strict=True)
+            install_root.relative_to(resolved_basalt_root)
+            if install_root.parent != resolved_basalt_root:
+                continue
+            binary_value = metadata.get("binary")
+            if not isinstance(binary_value, str) or not binary_value:
+                continue
+            binary = Path(binary_value)
+            if binary.is_symlink():
+                continue
+            binary = binary.resolve(strict=True)
+            binary.relative_to(install_root)
+            info = binary.stat()
+            if (binary.name != "basalt" or not stat.S_ISREG(info.st_mode)
+                    or not os.access(binary, os.X_OK)):
+                continue
+            candidates.append({
+                "path": str(binary),
+                "installation": {
+                    "backend_id": "basalt",
+                    "version": metadata.get("version"),
+                    "archive_sha256": metadata.get("archive_sha256"),
+                    "installed_at": metadata.get("installed_at"),
+                    "marker_path": str(marker.resolve()),
+                    "install_root": str(install_root),
+                },
+            })
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+    return candidates
+
+
+def inspect_backend_executables(candidates=None, *, installed_backend_root=None):
+    """Inspect known and Evo-installed executable identities without executing them."""
     records = []
     seen = set()
-    candidates = BACKEND_CANDIDATES if candidates is None else tuple(candidates)
+    installation_metadata = {}
+    if candidates is None:
+        candidates = list(BACKEND_CANDIDATES)
+        for installed in _installed_backend_candidates(installed_backend_root):
+            candidates.append(installed["path"])
+            installation_metadata[installed["path"]] = installed["installation"]
+    else:
+        candidates = tuple(candidates)
     for candidate in candidates:
         expanded = str(Path(candidate).expanduser()) if candidate.startswith("~") else candidate
         resolved = shutil.which(expanded) if "/" not in expanded else expanded
@@ -576,7 +649,7 @@ def inspect_backend_executables(candidates=None):
                 }
                 for needed in elf.get("needed", [])
             ]
-            records.append({
+            record = {
                 "configured_candidate": candidate, "path": key,
                 "size_bytes": info.st_size, "mtime_ns": info.st_mtime_ns,
                 "device": info.st_dev, "inode": info.st_ino,
@@ -592,7 +665,12 @@ def inspect_backend_executables(candidates=None):
                     "Adjacent libraries are inventoried; this is not a complete dynamic-loader resolution or dependency-closure proof.",
                     "Static strings and symbol names are evidence of compiled references, not proof that a feature works for a particular model.",
                 ],
-            })
+            }
+            installation = installation_metadata.get(candidate) or installation_metadata.get(key)
+            if installation:
+                record["backend_id"] = installation["backend_id"]
+                record["installation"] = installation
+            records.append(record)
         except OSError:
             continue
     return records

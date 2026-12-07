@@ -2908,8 +2908,8 @@ def create_app(config_path="config.toml", provider_name=None):
         backend_install_executor, managed_runtime_router._evo_runtime_service,
     )
     for router in (
-        managed_runtime_router, backend_install_router, strata_install_router,
-        model_deployment_router, backend_capability_router, basalt_deployment_router,
+        managed_runtime_router, basalt_deployment_router, backend_install_router, strata_install_router,
+        model_deployment_router, backend_capability_router,
     ):
         if router is not managed_runtime_router:
             app.include_router(router)
