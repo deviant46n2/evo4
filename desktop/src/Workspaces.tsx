@@ -2782,7 +2782,7 @@ export function ModelManagementWorkspace() {
       {tabs.map((item,index)=><button type="button" key={item.id} className={"model-workflow-step "+(tab===item.id?"active":"")} aria-current={tab===item.id?"step":undefined} onClick={()=>setTab(item.id)}><span className="model-workflow-number">{index+1}</span><span><strong>{item.label}</strong><small>{item.description}</small></span></button>)}
     </nav>
     <div className="model-workflow-intro"><div><span className="eyebrow">WORKSPACE</span><h2>{active.label}</h2><p>{active.description}</p></div><div className="model-workflow-actions">{tab!=="models"&&<button type="button" className="quiet-button" onClick={()=>setTab(tab==="runtime"?"backends":"models")}>Back to {tab==="runtime"?"Backends":"Models"}</button>}{tab!=="runtime"&&<button type="button" className="primary-button" onClick={()=>setTab(tab==="models"?"backends":"runtime")}>Open {tab==="models"?"Backends":"Runtime"} →</button>}</div></div>
-    {tab==="models"?<ModelAcquisitionPanel/>:tab==="backends"?<BackendInstallPanel/>:<div className="model-runtime-stack">
+    {tab==="models"?<><BasaltQwen4Panel/><ModelAcquisitionPanel/></>:tab==="backends"?<><BasaltQwen4Panel/><BackendInstallPanel/></>:<div className="model-runtime-stack">
       <nav className="runtime-workflow-nav" aria-label="Runtime tools">{runtimeTabs.slice(0,2).map(item=><button type="button" key={item.id} className={runtimeTab===item.id?"active":""} aria-pressed={runtimeTab===item.id} onClick={()=>setRuntimeTab(item.id)}>{item.label}</button>)}</nav>
       <details className="runtime-advanced-tools" open={runtimeTabs.slice(2).some(item=>item.id===runtimeTab)}>
         <summary>Advanced tools <span>Profiles · Benchmarks · Workload · Evidence</span></summary>
