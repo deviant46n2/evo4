@@ -20,7 +20,12 @@ DELIVERY="${EVO_DELIVERY_WORKTREE:-$HOME/Projects/evo4-basalt-qwen4-recovery-int
 REPO="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not inside a git repository" >&2; exit 2; }
 BACKEND_URL="http://127.0.0.1:8765/api/v1/health"
 FRONTEND_URL="http://127.0.0.1:4173"
-BUILD_INFO="$DELIVERY/.evo-build-info"
+# Instance state lives outside the delivery worktree so the checkout stays
+# pristine: an artifact-looking dirty worktree also makes the backend's own
+# backend_dirty build flag misleading.
+STATE_DIR="$HOME/.local/share/evo"
+BUILD_INFO="$STATE_DIR/build-info"
+DIST_PREV="$STATE_DIR/dist.prev"
 
 fail() { echo "evo-update-build: $*" >&2; exit 1; }
 [[ -d "$DELIVERY/.git" || -f "$DELIVERY/.git" ]] || fail "delivery worktree not found: $DELIVERY (set EVO_DELIVERY_WORKTREE)"
@@ -115,14 +120,15 @@ build_frontend() {
     (cd desktop && "$npm" run build -- --outDir dist-staged >/dev/null 2>&1) \
         || fail "frontend build failed; the previously staged dist was left untouched"
     if [[ -d desktop/dist ]]; then
-        rm -rf desktop/dist.prev
-        mv desktop/dist desktop/dist.prev
+        rm -rf "$DIST_PREV"
+        mv desktop/dist "$DIST_PREV"
     fi
     mv desktop/dist-staged desktop/dist
 }
 
 write_build_info() {
     local sha subject
+    mkdir -p "$STATE_DIR" || fail "cannot create state directory: $STATE_DIR"
     sha="$(git rev-parse HEAD)"
     subject="$(git log -1 --format=%s)"
     cat >"$BUILD_INFO" <<EOF
@@ -194,10 +200,19 @@ fi
 
 echo "fetching origin/main"
 git fetch origin --quiet
-# The script's own build-info file is an expected untracked artifact; it
-# must not make the worktree look dirty to subsequent runs.
-DIRTY="$(git status --porcelain | grep -v '^?? \.evo-build-info$' || true)"
-[[ -z "$DIRTY" ]] || fail "delivery worktree is dirty; resolve it before updating the build"
+[[ -z "$(git status --porcelain)" ]] || fail "delivery worktree is dirty; resolve it before updating the build"
+
+# One-time migration of artifacts that earlier script versions placed inside
+# the worktree (the backend's build-identity flag reads git status there).
+if [[ -f "$DELIVERY/.evo-build-info" ]]; then
+    mkdir -p "$STATE_DIR"
+    mv "$DELIVERY/.evo-build-info" "$BUILD_INFO"
+fi
+if [[ -d "$DELIVERY/desktop/dist.prev" ]]; then
+    mkdir -p "$STATE_DIR"
+    rm -rf "$DIST_PREV"
+    mv "$DELIVERY/desktop/dist.prev" "$DIST_PREV"
+fi
 
 PREV_SHA="$(git rev-parse HEAD)"
 git checkout --quiet --detach origin/main
