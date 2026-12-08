@@ -1,6 +1,6 @@
 # Autonomous UI/UX Recovery — Progress
 
-**Status:** Audit complete; baseline captured; batches B1–B5 implemented and validated; B6 next.
+**Status:** Audit complete; baseline captured; batches B1–B6 implemented and validated; B7 next.
 **Implementation branch:** `experiment/qwen-autonomous-ui-recovery` @ `317114b9` (from `experiment/qwen-autonomous-ui-recovery-docs`).
 **Last updated:** 2026-12-08
 
@@ -60,9 +60,16 @@ Deliver a substantial, cohesive recovery of Evo's desktop UI/UX. See `00-MISSION
   - Gate honesty (this host): the Basalt eligibility gate fails for real here (free VRAM ~1.2 GiB, RAM below the 18.5 GiB floor), so the check proves enforcement instead of exercising an unreachable approve flow: prepare buttons disabled, no approve button before a preview, and the server rejects the read-only preview at the API boundary (409, "Basalt host requirements are not met") — no gate bypassed. A full approve→evidence UI capture requires an eligible operator host; reproduce with the same script there.
   - Limitations: runtime sub-panels (fit/launch, managed runtime, profiles, benchmarks, workload, evidence) and hardware telemetry remain B7 per the plan; `window.confirm` gates are native and unstyleable by mandate (they carry the payload and are kept). The server's 409 for ineligible-host previews is pinned as observed — changing an API status code is a contract change, out of recovery scope.
 
+- **Batch B6 implemented and validated** (memory continuity; milestone boundary):
+  - Supersession lineage is now reachable through the read API as two additive keys (`supersedes_memory_id`, `supersession_reason`) projected from the metadata the store already preserves; the UI renders it as narrative ("Corrects a prior record: …") instead of dropping it. Old clients ignore the keys; no existing field changes meaning. Red/green proven by stashing the backend change (2 errors without it, 12/12 with).
+  - F-09 fixed: the add form's category is a constrained `<select>` whose options mirror the form's own placeholder wording plus the categories in real use (general/fact/preference/project/correction/hardware/models/safety/engineering); the server stays permissive — the constraint is a UI curation choice, and legacy arbitrary categories still render verbatim on cards. The recall query input is no longer width-constrained (measured 873px at 1440 vs the 210px box).
+  - Lifecycle honesty: non-active records carry a status chip; superseded takes the warning family (D-013 tokens) because it interrupts trust in the record. Memory generation rebased on tokens: record cards/top/bottom/category on the surface and muted tokens, metadata type floor 9→10px (the shared metadata rule also unifies run-row/event-card small text — noted), candidate-card border folded to the canonical green.
+  - Evidence: `docs/autonomous-ui-rework/tools/check-b6-memory.mjs` — 11/11 runtime checks PASS at 1440/620, twice consecutively; captures add→list→supersede→lineage, duplicate-scan review, recall preview with ranked provenance, mobile stacking; 4 screenshots at `docs/autonomous-ui-rework/evidence/b6/`, 0 console/page errors; lineage capture visually reviewed. `tests/test_memories_lineage_api.py` 2/2; `tests/test_desktop_memory_contract.py` 10/10; combined frontend contracts 177/177; milestone `bash scripts/evo-validate.sh` green (Python 1743/1743, compilation, shell syntax, desktop build, whitespace).
+  - Limitations: candidate accept/reject capture is limited to the honest empty state plus demo-seed candidates — candidate creation is conversation-driven with no public seeding endpoint, so a synthetic pending candidate cannot be created without inventing one; duplicate-scan review stands in for the read-only review capture. The harness backend does not hot-reload Python: after backend changes the :8766 process must be restarted before runtime checks (this batch hit exactly that; restarted and re-ran).
+
 ## Not yet done
 
-- Batches B6–B8.
+- Batches B7–B8.
 - Independent review pass.
 
 ## Current blockers
@@ -74,6 +81,6 @@ None. Local runtime and browser automation availability are resolved (isolated h
 1. Read root `AGENTS.md`, this directory's `AGENTS.md`, `IMPLEMENTATION-AUDIT.md`, `IMPLEMENTATION-PLAN.md`, `09-DECISIONS.md`.
 2. Harness for runtime work (recreate if `/tmp` was cleared): backend `python /tmp/opencode/evo-ui-harness/serve.py` (worktree source, port 8766, cwd = worktree root); frontend `cd desktop && VITE_EVO_API_BASE=http://127.0.0.1:8766/api/v1 npm run dev -- --port 5173 --strictPort`. Never bind 8765/4173 (running instance).
 3. Capture/compare with `docs/autonomous-ui-rework/tools/capture-ui-baseline.js` (Playwright installed at `/tmp/opencode/evo-ui-harness`).
-4. Next action: implement batch B6 per `IMPLEMENTATION-PLAN.md` §4, validate per §5, update this file and `09-DECISIONS.md`, commit. B6 is a milestone boundary (full `bash scripts/evo-validate.sh`). Acceptance scripts (expect the harness on :8766/:5173): B1 `docs/autonomous-ui-rework/tools/check-b1-shell.mjs`, B2 `check-b2-chat.mjs` (seeds its own fixture), B3 `check-b3-projects.mjs`, B4 `check-b4-settings.mjs`, B5 `check-b5-models.mjs` (all `NODE_PATH=/tmp/opencode/evo-ui-harness/node_modules node …`).
+4. Next action: implement batch B7 per `IMPLEMENTATION-PLAN.md` §4, validate per §5, update this file and `09-DECISIONS.md`, commit. Acceptance scripts (expect the harness on :8766/:5173; restart the backend after any Python change — it does not hot-reload): B1 `docs/autonomous-ui-rework/tools/check-b1-shell.mjs`, B2 `check-b2-chat.mjs` (seeds its own fixture), B3 `check-b3-projects.mjs`, B4 `check-b4-settings.mjs`, B5 `check-b5-models.mjs`, B6 `check-b6-memory.mjs` (seeds/resets its own fixtures; all `NODE_PATH=/tmp/opencode/evo-ui-harness/node_modules node …`). B8 closure is the next full `evo-validate.sh` milestone.
 
 Do not treat documentation or audit as implementation or acceptance.

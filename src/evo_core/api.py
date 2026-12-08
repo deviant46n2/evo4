@@ -1595,13 +1595,29 @@ def create_app(config_path="config.toml", provider_name=None):
             sql += " ORDER BY updated_at DESC LIMIT ?"
             params.append(bounded)
             rows = store.db.execute(sql, params).fetchall()
-        return [{
-            "id": row["id"], "content": row["content"], "category": row["category"],
-            "tags": json.loads(row["tags_json"] or "[]"), "source": row["source"],
-            "confidence": row["confidence"], "status": row["status"],
-            "created_at": row["created_at"], "updated_at": row["updated_at"],
-            "access_count": row["access_count"],
-        } for row in rows]
+        # B6: supersession lineage is preserved in metadata_json; expose it
+        # additively so the UI can present continuity, not just rows.
+        def lineage(row):
+            try:
+                metadata = json.loads(row["metadata_json"] or "{}")
+            except (TypeError, ValueError):
+                metadata = {}
+            if not isinstance(metadata, dict):
+                metadata = {}
+            return metadata.get("supersedes_memory_id"), metadata.get("supersession_reason", "")
+        records = []
+        for row in rows:
+            supersedes_id, supersedes_reason = lineage(row)
+            records.append({
+                "id": row["id"], "content": row["content"], "category": row["category"],
+                "tags": json.loads(row["tags_json"] or "[]"), "source": row["source"],
+                "confidence": row["confidence"], "status": row["status"],
+                "created_at": row["created_at"], "updated_at": row["updated_at"],
+                "access_count": row["access_count"],
+                "supersedes_memory_id": supersedes_id,
+                "supersession_reason": supersedes_reason,
+            })
+        return records
 
     @app.get("/api/v1/memories/review")
     def memory_review(limit: int = 20, project_id: str | None = None, workspace_id: str | None = None):

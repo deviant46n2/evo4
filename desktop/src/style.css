@@ -9,27 +9,34 @@
 .workspace-panel h2{font-size:14px;color:#e5edf6;margin:0 0 14px;font-weight:650}
 .panel-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px}
 .panel-toolbar h2{margin:0 0 4px}
-.memory-add textarea,.agent-launch textarea{display:block;width:100%;resize:vertical;min-height:72px;border:1px solid #344252;background:#111820;color:#e2eaf3;border-radius:7px;padding:11px 12px;outline:none;font-family:inherit;font-size:12px;line-height:1.6}
-.memory-add textarea:focus,.agent-launch textarea:focus,.memory-add-footer input:focus,.agent-launch-footer input:focus,.memory-filters input:focus{border-color:#587da6}
+/* B6: border colour, surface, focus, and radius for these controls are owned
+   by the canonical workspace-input rule; geometry stays here. */
+.memory-add textarea,.agent-launch textarea{display:block;width:100%;resize:vertical;min-height:72px;border:1px solid;padding:11px 12px;outline:none;font-family:inherit;font-size:12px;line-height:1.6}
 .memory-add-footer,.agent-launch-footer{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px}
-.memory-add-footer input,.agent-launch-footer input,.memory-filters input,.memory-filters select{height:34px;border:1px solid #344252;background:#111820;color:#dce5ef;border-radius:6px;padding:0 10px;outline:none;font-size:11px;min-width:0}
+.memory-add-footer input,.agent-launch-footer input,.memory-filters input,.memory-filters select{height:34px;border:1px solid;padding:0 10px;outline:none;font-size:11px;min-width:0}
 .memory-add-footer input{width:210px}
+/* B6 (F-09): the recall query must not truncate at panel width. */
+.memory-add-footer input[aria-label="Memory recall query"]{width:auto;flex:1;min-width:0}
 /* B3: quiet buttons inside .inline-actions must fall through to the canonical
    quiet-button language; the base blue generation used to win on specificity. */
 .memory-add button,.agent-launch button,.inline-actions button:not(.quiet-button),.approval-card button{border:1px solid #496b91;background:#345678;color:#f0f6fc;border-radius:6px;padding:8px 13px;font-size:11px;font-weight:600}
 .memory-add button:disabled,.agent-launch button:disabled{opacity:.4;cursor:default}
 .memory-filters{display:flex;gap:8px;min-width:0}.memory-filters input{width:210px}.memory-filters select{width:120px}
 .record-list{display:flex;flex-direction:column;gap:8px}
-.record-card{border:1px solid #2c3947;background:#141c25;border-radius:7px;padding:12px 13px}
+.record-card{border:1px solid var(--evo-border);background:var(--evo-surface-deep);border-radius:7px;padding:12px 13px}
 .record-top,.record-bottom,.event-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.record-top{font-size:9px;color:#7f90a4}
-.record-category{color:#a9c2df;background:#26384b;border:1px solid #354b63;border-radius:4px;padding:3px 6px}
-.record-card>p{font-size:12px;line-height:1.65;color:#dce5ef;margin:10px 0}
-.record-bottom{justify-content:space-between}.record-bottom small,.run-row small,.run-summary small,.event-card small{font-size:9px;color:#74869a}
+.record-top{font-size:10px;color:var(--evo-muted)}
+.record-category{border-radius:4px;padding:3px 6px}
+.record-card>p{font-size:12px;line-height:1.65;color:var(--evo-text);margin:10px 0}
+.record-bottom{justify-content:space-between}.record-bottom small,.run-row small,.run-summary small,.event-card small{font-size:10px;color:var(--evo-muted)}
+/* B6: honest lifecycle state on the card; superseded is an interruption of
+   trust in the record, so it takes the warning family. */
+.record-status{border:1px solid var(--evo-border-deep);background:var(--evo-surface-deep);color:var(--evo-muted);border-radius:4px;padding:3px 6px;font-size:10px}
+.record-status-superseded{border-color:var(--evo-warning-border);background:var(--evo-warning-bg);color:var(--evo-warning-text)}
 .quiet-button{border:1px solid #3a4858;background:#202b37;color:#aebdcd;border-radius:5px;padding:6px 10px;font-size:10px}
 .quiet-button.danger{color:#e1a9a3;border-color:#694541;background:#302321}
 .inline-actions{display:flex;gap:7px}
-.candidate-card{border-left:2px solid #947d54}
+.candidate-card{border-left:2px solid}
 .empty-state{padding:24px 12px;text-align:center;color:#75869a;font-size:11px}
 .workspace-error{max-width:1240px;margin:0 auto 15px;border:1px solid #744542;background:#342321;color:#f0c0bb;padding:10px 12px;border-radius:7px;font-size:11px}
 .policy-note{font-size:10px;color:var(--evo-muted);margin-top:11px;line-height:1.5}
