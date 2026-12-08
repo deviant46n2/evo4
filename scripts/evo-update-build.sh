@@ -200,10 +200,11 @@ fi
 
 echo "fetching origin/main"
 git fetch origin --quiet
-[[ -z "$(git status --porcelain)" ]] || fail "delivery worktree is dirty; resolve it before updating the build"
 
 # One-time migration of artifacts that earlier script versions placed inside
 # the worktree (the backend's build-identity flag reads git status there).
+# Runs BEFORE the cleanliness check: those artifacts are this script's own
+# legacy mess, and moving them is what makes the tree checkable.
 if [[ -f "$DELIVERY/.evo-build-info" ]]; then
     mkdir -p "$STATE_DIR"
     mv "$DELIVERY/.evo-build-info" "$BUILD_INFO"
@@ -213,6 +214,8 @@ if [[ -d "$DELIVERY/desktop/dist.prev" ]]; then
     rm -rf "$DIST_PREV"
     mv "$DELIVERY/desktop/dist.prev" "$DIST_PREV"
 fi
+
+[[ -z "$(git status --porcelain)" ]] || fail "delivery worktree is dirty; resolve it before updating the build"
 
 PREV_SHA="$(git rev-parse HEAD)"
 git checkout --quiet --detach origin/main
