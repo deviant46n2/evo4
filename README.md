@@ -18,6 +18,10 @@ Evo should provide the environment to connect and manage different models, provi
 
 The long-term ambition is to support increasingly capable software-engineering systems through memory, context management, orchestration, tools, collaboration, evaluation, and controlled self-improvement. This is a research and product direction, not a claim about current autonomy or capability.
 
+## Autonomous UI/UX recovery
+
+The current scoped redesign mission, product vision, user workflows, technical guardrails, autonomous implementation process, memory/context requirements, and validation criteria are documented in [`docs/autonomous-ui-rework/`](docs/autonomous-ui-rework/00-MISSION.md). This is a task-specific implementation brief; `ROADMAP.md` remains authoritative for overall sequencing and acceptance.
+
 ## Development philosophy
 
 - Models and external frameworks are replaceable components, not architectural foundations.
