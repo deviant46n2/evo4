@@ -70,8 +70,7 @@ HARDWARE_PREFIXES = (".metric-", ".history-chart", ".history-grid", ".resource-w
                      ".warning-list", ".live-indicator", ".telemetry-", ".reconciliation-")
 SCHEDULER_PREFIXES = (".scheduler-", ".execution-")
 EXPERIMENTS_PREFIXES = (".aggregate-", ".experiment-", ".failed-note")
-REGISTRY_PREFIXES = (".project-fields", ".project-list-search", ".checkout-",
-                     ".project-checkout", ".search-clear")
+REGISTRY_PREFIXES = (".project-fields", ".checkout-search", ".search-clear")
 TASK_REVIEW_PREFIXES = (".conversation-task-review", ".conversation-run-summary",
                         ".conversation-run-event")
 
@@ -141,11 +140,9 @@ class DesktopSecondaryContractTests(unittest.TestCase):
         self.assertNoDeadHex(rules, REGISTRY_DEAD_HEX, "registry")
         self.assertTypeFloor(rules, "registry")
 
-    def test_checkout_availability_states_on_semantic_tokens(self):
-        rules = rules_for(".checkout-availability")
-        self.assertIn("var(--evo-accent)", rules)
-        self.assertIn("var(--evo-danger-text)", rules)
-        self.assertIn("var(--evo-warning-text)", rules)
+    # B8: the .checkout-availability row/chip classes died with the dead
+    # ProjectsWorkspace surface (D-014/D-020); the live registry offers
+    # checkouts as form options, captured by check-b7-surfaces.mjs.
 
     # ---- task workspace browser ----
 

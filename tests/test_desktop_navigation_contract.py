@@ -5,7 +5,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 APP = (ROOT / "desktop" / "src" / "App.tsx").read_text(encoding="utf-8")
 API = (ROOT / "src" / "evo_core" / "api.py").read_text(encoding="utf-8")
-PROJECTS = (ROOT / "desktop" / "src" / "ProjectsWorkspace.tsx").read_text(encoding="utf-8")
 CONFIGURATIONS = (ROOT / "desktop" / "src" / "ConfigurationsWorkspace.tsx").read_text(encoding="utf-8")
 WORKSPACES = (ROOT / "desktop" / "src" / "WorkspaceRegistryWorkspace.tsx").read_text(encoding="utf-8")
 AGENT_WORKSPACES = (ROOT / "desktop" / "src" / "Workspaces.tsx").read_text(encoding="utf-8")
@@ -313,9 +312,9 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('aria-expanded={mobileNavOpen}', APP)
         self.assertIn('aria-label={mobileNavOpen ? "Close navigation" : "Open navigation"}', APP)
 
-    def test_mobile_drawer_keeps_conversation_history_and_scope_controls_available(self):
+    def test_mobile_drawer_keeps_conversation_history_and_navigation_available(self):
         self.assertIn('.sidebar.mobile-open .history{display:flex', CSS)
-        self.assertIn('.sidebar.mobile-open .project-context{display:block}', CSS)
+        # B8: the dead .project-context scope control is gone from the drawer.
         self.assertIn('.sidebar.mobile-open .nav-item:not(.selected){display:flex', CSS)
         self.assertIn('.mobile-nav-toggle[aria-expanded="true"]{position:relative;z-index:32}', CSS)
 
@@ -423,116 +422,6 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('setActiveConversation(current => current?.id === conversation.id ? { ...current, archived_at: null } : current)', APP)
         self.assertIn('disabled={conversationActionBusy || busy || exportingConversation}', APP)
 
-    def test_project_recent_work_can_open_the_matching_agent_run(self):
-        self.assertIn('onOpenRun?: (projectId: string, runId: string) => void', PROJECTS)
-        self.assertIn('onOpenRun?.(selected.project_id, run.id)', PROJECTS)
-        self.assertIn('>Inspect</button>', PROJECTS)
-        self.assertIn("function openProjectRun(projectId: string, runId: string)", APP)
-        handler_start = APP.index("function openProjectRun(")
-        handler_end = APP.index("async function openProjectConversation", handler_start)
-        handler = APP[handler_start:handler_end]
-        self.assertIn('setFocusedAgentRun(runId)', handler)
-        self.assertIn('setScopeProjectId(projectId)', handler)
-        self.assertIn('setScopeWorkspaceId(null)', handler)
-        self.assertIn('activeRef.current = null', handler)
-        self.assertIn('setActiveConversation(null)', handler)
-        self.assertIn('setDraft(draftsByKeyRef.current[`scope:${projectId}:`] || "")', handler)
-        self.assertIn('conversationOpenRequestRef.current += 1', handler)
-        self.assertIn('setMessages([])', handler)
-
-    def test_project_activity_identifies_each_workspace_scope(self):
-        self.assertIn('workspace_name?: string | null', PROJECTS)
-        self.assertIn('workspaceName: item.name', PROJECTS)
-        self.assertIn('const workspaceNames = new Map(workspaces.map(workspace => [workspace.workspace_id, workspace.name]))', PROJECTS)
-        self.assertIn('const workspaceId = conversation.workspace_id ?? null', PROJECTS)
-        self.assertIn('const rawWorkspaceId = run.metadata?.workspace_id', PROJECTS)
-        self.assertIn('workspace_name: workspaceId', PROJECTS)
-        self.assertIn('workspace_id: workspaceId', PROJECTS)
-        self.assertIn('(conversation.workspace_id ? "Execution workspace" : "Project-wide")', PROJECTS)
-        self.assertIn('(run.workspace_id ? "Execution workspace" : "Project-wide")', PROJECTS)
-        self.assertIn('Conversation scope: {conversation.workspace_name', PROJECTS)
-        self.assertIn('Parent scope: {run.workspace_name', PROJECTS)
-        self.assertIn('role="status" aria-live="polite"', PROJECTS)
-        self.assertIn('{conversation.workspace_name || (conversation.workspace_id ? "Execution workspace" : "Project-wide")}', PROJECTS)
-        self.assertIn('{run.workspace_name || (run.workspace_id ? "Execution workspace" : "Project-wide")}', PROJECTS)
-        self.assertIn('aria-label={`Continue conversation: ${conversation.title || "Untitled conversation"}`}', PROJECTS)
-        self.assertIn('aria-label={`Inspect task: ${String(run.metadata?.request || run.summary || run.kind)}`}', PROJECTS)
-        self.assertIn('(Date.parse(right || "") || 0) - (Date.parse(left || "") || 0)', PROJECTS)
-        self.assertIn('aria-busy={projectActivityLoading}', PROJECTS)
-        activity_effect = PROJECTS[PROJECTS.index('if (!selectedId) {'):PROJECTS.index('useEffect(() => {\n    if (!provisionMode)')]
-        self.assertIn('setRecentConversations([])', activity_effect)
-        self.assertIn('setRecentRuns([])', activity_effect)
-        self.assertIn('setProjectActivityRefresh(current => current + 1)', PROJECTS)
-        self.assertIn('{projectActivityLoading ? "Refreshing…" : "Refresh activity"}', PROJECTS)
-        self.assertIn('const checkoutAvailability = checkouts.reduce(', PROJECTS)
-        self.assertIn('aria-label="Checkout directory availability"', PROJECTS)
-        self.assertIn('.project-overview-activity>.panel-toolbar{grid-column:1/-1', CSS)
-        self.assertIn('{checkoutAvailability.available} available', PROJECTS)
-        self.assertIn('{checkoutAvailability.missing} missing', PROJECTS)
-        self.assertIn('{checkoutAvailability.unavailable} unavailable', PROJECTS)
-
-    def test_project_activity_preserves_null_scope_and_rejects_cross_scope_records(self):
-        activity_start = PROJECTS.index("const workspaceNames = new Map(")
-        activity_end = PROJECTS.index("const newestFirst =", activity_start)
-        activity = PROJECTS[activity_start:activity_end]
-        self.assertIn("conversation.workspace_id ?? null", activity)
-        self.assertIn("const rawWorkspaceId = run.metadata?.workspace_id", activity)
-        self.assertIn("run.metadata.project_id !== selectedId", activity)
-        self.assertIn("conversation.project_id !== selectedId", activity)
-        self.assertIn("value.project_id === projectId", PROJECTS)
-        self.assertIn("!isProjectWorkspace(item, selectedId)", PROJECTS)
-        self.assertIn("workspaceId !== scopes[index].workspaceId", activity)
-        self.assertIn("value.metadata.workspace_id === null || value.metadata.workspace_id === undefined", PROJECTS)
-        self.assertIn("typeof value.metadata.workspace_id === \"string\"", PROJECTS)
-        self.assertIn("the API returned an invalid item list.", activity)
-        self.assertIn("the API returned an item outside the requested project/workspace scope.", activity)
-        self.assertIn("workspace_name: workspaceId ? workspaceNames.get(workspaceId) ?? null : null", activity)
-        self.assertNotIn("scopes[index].workspaceName", activity)
-
-    def test_project_registry_supports_search_and_deterministic_order(self):
-        self.assertIn('projectSearch, setProjectSearch', PROJECTS)
-        self.assertIn('const visibleProjects = useMemo(() => {', PROJECTS)
-        self.assertIn('[project.name, project.description, project.project_type || ""]', PROJECTS)
-        self.assertIn('left.name.localeCompare(right.name)', PROJECTS)
-        self.assertIn('visibleProjects.map(project => (', PROJECTS)
-        self.assertIn('Find a project', PROJECTS)
-        self.assertIn('No projects match this search.', PROJECTS)
-        self.assertIn('.project-list-search input{', CSS)
-
-    def test_checkout_filters_reset_when_switching_projects(self):
-        select_start = PROJECTS.index("async function selectProject(")
-        select_end = PROJECTS.index("function beginCreateProject()", select_start)
-        select_project = PROJECTS[select_start:select_end]
-        self.assertIn('setCheckoutFilter("all")', select_project)
-        self.assertIn('setCheckoutSearch("")', select_project)
-        provision_start = PROJECTS.index("async function submitProvision(")
-        provision_end = PROJECTS.index("async function submitProject(", provision_start)
-        provision = PROJECTS[provision_start:provision_end]
-        self.assertIn('setCheckoutFilter("all")', provision)
-        self.assertIn('setCheckoutSearch("")', provision)
-        self.assertIn('setSelectedCheckout(null)', provision)
-
-    def test_project_checkouts_support_search_filtering_and_path_copy(self):
-        self.assertIn('checkoutFilter, setCheckoutFilter', PROJECTS)
-        self.assertIn('checkoutSearch, setCheckoutSearch', PROJECTS)
-        self.assertIn('const visibleCheckouts = useMemo(() => {', PROJECTS)
-        self.assertIn('checkout.canonical_path, checkout.branch_or_ref || "", checkout.last_known_commit || ""', PROJECTS)
-        self.assertIn('checkoutFilter === "attention" && status !== "available"', PROJECTS)
-        self.assertIn('localeCompare(right.canonical_path)', PROJECTS)
-        self.assertIn('navigator.clipboard.writeText(checkout.canonical_path)', PROJECTS)
-        self.assertIn('Could not copy the checkout path.', PROJECTS)
-        self.assertIn('aria-label={`Copy path: ${checkout.canonical_path}`}', PROJECTS)
-        self.assertIn('aria-label={`Edit checkout metadata: ${checkout.canonical_path}`}', PROJECTS)
-        self.assertIn('aria-label={`Refresh availability: ${checkout.canonical_path}`}', PROJECTS)
-        self.assertIn('aria-label={`Unregister checkout: ${checkout.canonical_path}`}', PROJECTS)
-        self.assertIn('No checkouts match your search and filter.', PROJECTS)
-        self.assertIn('No checkouts match your search.', PROJECTS)
-        self.assertIn('No checkouts in this filter.', PROJECTS)
-        self.assertIn('role="group" aria-label="Filter checkouts"', PROJECTS)
-        self.assertIn('aria-pressed={checkoutFilter === "available"}', PROJECTS)
-        self.assertIn('.checkout-toolbar{display:flex;', CSS)
-        self.assertIn('.checkout-search input{', CSS)
-
     def test_conversation_search_is_debounced_and_invalidates_stale_requests(self):
         health_start = APP.index("const interval = window.setInterval", APP.index("const refreshHealth"))
         health_end = APP.index("useEffect(() => {", health_start)
@@ -556,41 +445,6 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('aria-label="Clear conversation search"', APP)
         self.assertIn('role="status">Updating conversations…</div>', APP)
         self.assertIn('.search-clear-button:focus-visible{', CSS)
-
-    def test_project_registry_search_supports_multi_term_queries_and_accessible_filters(self):
-        self.assertIn("function matchesSearch(searchable: string, query: string): boolean", PROJECTS)
-        self.assertIn(".split(/\\s+/).filter(Boolean)", PROJECTS)
-        self.assertIn(".every(term => normalized.includes(term))", PROJECTS)
-        self.assertIn('aria-label="Project list" aria-busy={loading}', PROJECTS)
-        self.assertIn('aria-pressed={filter === "active"}', PROJECTS)
-        self.assertIn('aria-pressed={filter === "archived"}', PROJECTS)
-        self.assertIn('aria-pressed={selectedId === project.project_id}', PROJECTS)
-        self.assertIn('className="project-list-search-row"', PROJECTS)
-        self.assertIn('aria-label="Clear project search"', PROJECTS)
-        self.assertIn('onClick={() => setProjectSearch("")}', PROJECTS)
-        self.assertIn('className="checkout-search-row"', PROJECTS)
-        self.assertIn('aria-label="Clear checkout search"', PROJECTS)
-        self.assertIn('onClick={() => setCheckoutSearch("")}', PROJECTS)
-        self.assertIn('aria-label="Registered checkouts" aria-busy={saving}', PROJECTS)
-        self.assertIn('role="status">No projects match this search.', PROJECTS)
-        self.assertIn('role="status">{checkoutSearch && checkoutFilter !== "all" ?', PROJECTS)
-        self.assertIn(".project-list-search-row{", CSS)
-        self.assertIn(".checkout-search-row{", CSS)
-        self.assertIn(".search-clear{", CSS)
-
-    def test_project_and_checkout_search_feedback_is_consistent_and_accessible(self):
-        self.assertIn('role="status" aria-live="polite">{visibleProjects.length} shown of {projects.length}', PROJECTS)
-        self.assertIn('aria-controls="project-list-results"', PROJECTS)
-        self.assertIn('id="project-list-results" role="region" aria-label="Project list"', PROJECTS)
-        self.assertIn('role="status">Loading projects…</div>', PROJECTS)
-        self.assertIn('className="empty-state" role="status">\n              {filter === "active" ? "No active projects. Create one to get started." : "No archived projects."}', PROJECTS)
-        self.assertIn('role="status" aria-live="polite">{visibleCheckouts.length} shown of {checkouts.length} checkouts', PROJECTS)
-        self.assertIn('aria-controls="registered-checkout-results"', PROJECTS)
-        self.assertIn('id="registered-checkout-results" role="region" aria-label="Registered checkouts"', PROJECTS)
-        self.assertIn('No checkouts match your search and filter.', PROJECTS)
-        self.assertIn('No checkouts match your search.', PROJECTS)
-        self.assertIn('No checkouts in this filter.', PROJECTS)
-        self.assertIn('role="status">No checkouts registered to this project.</div>', PROJECTS)
 
     def test_archived_project_name_remains_in_chat_breadcrumb(self):
         self.assertIn(
@@ -730,80 +584,6 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('updated.updated_at === selected.updated_at', WORKSPACES)
         self.assertIn('Workspace status update returned an unexpected identity, version, or immutable workspace snapshot.', WORKSPACES)
 
-    def test_project_and_checkout_responses_are_identity_checked(self):
-        self.assertIn('item.status !== status', PROJECTS)
-        self.assertIn('Project list returned invalid items for the requested status.', PROJECTS)
-        self.assertIn('new Set(result.items.map(item => (item as Project).project_id)).size !== result.items.length', PROJECTS)
-        self.assertIn('Project detail returned invalid or conflicting registry identity.', PROJECTS)
-        self.assertIn('checkoutResult.items.some(item => !isCheckout(item) || item.project_id !== id)', PROJECTS)
-        self.assertIn("function isTimestamp(value: unknown): value is string", PROJECTS)
-        self.assertIn("isTimestamp(value.created_at) && isTimestamp(value.updated_at)", PROJECTS)
-        self.assertIn("isTimestamp(value.started_at)", PROJECTS)
-        self.assertIn('new Set(checkoutResult.items.map(item => (item as Checkout).checkout_id)).size !== checkoutResult.items.length', PROJECTS)
-        self.assertIn('Project checkout list returned invalid project ownership or duplicate identities.', PROJECTS)
-        self.assertIn('Project workspace activity returned invalid or duplicate workspace identities.', PROJECTS)
-        self.assertIn('isTimestamp(value.created_at) && isTimestamp(value.updated_at)', PROJECTS)
-        self.assertIn('Number.isInteger(value.version) && (value.version as number) > 0', PROJECTS)
-        self.assertIn('Project creation returned mismatched project identity or fields.', PROJECTS)
-        self.assertIn('created.version !== 1', PROJECTS)
-        self.assertIn('isTimestamp(workspace.created_at) && isTimestamp(workspace.updated_at)', PROJECTS)
-        self.assertIn('Number.isInteger(workspace.version)', PROJECTS)
-        self.assertIn('result.workspace.version !== 1', PROJECTS)
-        self.assertIn('updated.version !== selected.version + 1', PROJECTS)
-        self.assertIn('updated.description !== projectDescription', PROJECTS)
-        self.assertIn('updated.git_remote !== nullable(gitRemote)', PROJECTS)
-        self.assertIn('updated.default_ref !== nullable(defaultRef)', PROJECTS)
-        self.assertIn('updated.project_type !== nullable(projectType)', PROJECTS)
-        self.assertIn('updated.updated_at === selected.updated_at', PROJECTS)
-        self.assertIn('updated.created_at !== selected.created_at', PROJECTS)
-        self.assertIn('Project update returned an unexpected identity, version, or metadata snapshot.', PROJECTS)
-        self.assertIn('updated.version !== selected.version + 1', PROJECTS)
-        self.assertIn('updated.git_remote !== selected.git_remote', PROJECTS)
-        self.assertIn('updated.updated_at === selected.updated_at', PROJECTS)
-        self.assertIn('Project status update returned an unexpected identity, version, or immutable project snapshot.', PROJECTS)
-        self.assertIn('updated.version !== selectedCheckout.version + 1', PROJECTS)
-        self.assertIn('updated.branch_or_ref !== nullable(checkoutBranch)', PROJECTS)
-        self.assertIn('updated.last_known_commit !== nullable(checkoutCommit)', PROJECTS)
-        self.assertIn('updated.updated_at === selectedCheckout.updated_at', PROJECTS)
-        self.assertIn('Checkout update returned an unexpected identity, version, or metadata snapshot.', PROJECTS)
-        self.assertIn('updated.version !== checkout.version + 1', PROJECTS)
-        self.assertIn('updated.availability_status !== checkout.availability_status', PROJECTS)
-        self.assertIn('Availability refresh returned an unexpected checkout identity, version, or state transition.', PROJECTS)
-        self.assertIn('Checkout registration returned a different project or missing checkout identity.', PROJECTS)
-        self.assertIn('created.version !== 1', PROJECTS)
-        self.assertIn('Checkout update returned an unexpected identity, version, or metadata snapshot.', PROJECTS)
-        self.assertIn('Availability refresh returned an unexpected checkout identity, version, or state transition.', PROJECTS)
-        self.assertIn('Checkout unregister returned an unexpected identity or outcome.', PROJECTS)
-
-    def test_project_provisioning_validates_configuration_revision_and_created_bindings(self):
-        self.assertIn('type ProjectProvisionResult = {', PROJECTS)
-        self.assertIn('type ProvisionConfiguration =', PROJECTS)
-        self.assertIn('type ProvisionRevision =', PROJECTS)
-        self.assertIn('function isProvisionConfiguration(value: unknown): value is ProvisionConfiguration', PROJECTS)
-        self.assertIn('function isProvisionRevision(value: unknown, configurationId: string): value is ProvisionRevision', PROJECTS)
-        self.assertIn('value.configuration_id === configurationId', PROJECTS)
-        self.assertIn('Provisioning configuration options returned invalid identities or status.', PROJECTS)
-        self.assertIn('Provisioning revision list returned invalid configuration ownership or duplicate identities.', PROJECTS)
-        self.assertIn('Choose both a configuration and an exact revision, or leave both unset.', PROJECTS)
-        self.assertIn('The selected configuration revision is no longer available.', PROJECTS)
-        provision_start = PROJECTS.index('async function submitProvision')
-        provision_end = PROJECTS.index('async function submitProject', provision_start)
-        provision = PROJECTS[provision_start:provision_end]
-        validation_index = provision.index('Project provisioning returned incomplete or mismatched project, checkout, or workspace state.')
-        clear_index = provision.index('setProvisionMode(false);')
-        self.assertLess(validation_index, clear_index)
-        self.assertIn('result.status !== "completed"', provision)
-        self.assertIn("result.error !== null", provision)
-        self.assertIn('result.project.version !== 1', provision)
-        self.assertIn('result.checkout.version !== 1', provision)
-        self.assertIn('result.workspace.version !== 1', provision)
-        self.assertIn('result.checkout.canonical_path !== result.canonical_path', provision)
-        self.assertIn('result.workspace.configuration_revision_id !== revisionId', provision)
-        self.assertIn('result.workspace.checkout_id !== result.checkout.checkout_id', provision)
-        self.assertIn('result.workspace_bound !== Boolean(configurationId)', provision)
-        self.assertIn('const items = await fetchProjects(filter);', provision)
-        self.assertNotIn('api<ProjectList>("/projects?status=" + filter)', provision)
-
     def test_configuration_registry_is_accessible_and_locked_during_saves(self):
         self.assertIn('aria-label="Configuration registry" aria-busy={loading || saving}', CONFIGURATIONS)
         self.assertIn('aria-pressed={filter === "active"}', CONFIGURATIONS)
@@ -872,56 +652,6 @@ class DesktopNavigationContractTests(unittest.TestCase):
         export = APP[export_start:export_end]
         self.assertIn("const page = await request<unknown>", export)
         self.assertIn("assertMessageList(page)", export)
-
-    def test_project_activity_validates_records_and_detects_duplicate_or_conflicting_identities(self):
-        self.assertIn("function isRecord(value: unknown): value is Record<string, unknown>", PROJECTS)
-        self.assertIn("type ProjectConversation = { id: string; title: string; created_at: string; updated_at: string; message_count: number; project_id: string;", PROJECTS)
-        self.assertIn('type ProjectWorkspace = { workspace_id: string; name: string; status: "active" | "archived"; project_id: string; checkout_id: string | null; configuration_id: string; configuration_revision_id: string; created_at: string; updated_at: string; version: number }', PROJECTS)
-        self.assertIn("function isProjectConversation(value: unknown): value is ProjectConversation", PROJECTS)
-        conversation_guard_start = PROJECTS.index("function isProjectConversation")
-        conversation_guard_end = PROJECTS.index("function isProjectRun", conversation_guard_start)
-        self.assertIn("isTimestamp(value.created_at) && isTimestamp(value.updated_at)", PROJECTS[conversation_guard_start:conversation_guard_end])
-        self.assertIn("function isProjectRun(value: unknown): value is ProjectRun", PROJECTS)
-        self.assertIn("Number.isInteger(value.version) && (value.version as number) > 0", PROJECTS)
-        self.assertIn("typeof value.metadata.project_id === \"string\"", PROJECTS)
-        self.assertIn("the API returned a malformed activity record.", PROJECTS)
-        self.assertIn("const responseIds = new Set<string>();", PROJECTS)
-        self.assertIn("the API returned a duplicate identity in one scope response.", PROJECTS)
-        self.assertIn("the same identity returned conflicting ownership or content across scopes.", PROJECTS)
-        self.assertIn("the same identity returned conflicting ownership or state across scopes.", PROJECTS)
-        self.assertIn("previous.workspace_id !== workspaceId", PROJECTS)
-        self.assertIn("previous.updated_at !== conversation.updated_at", PROJECTS)
-        self.assertIn("Number.isInteger(value.message_count)", PROJECTS)
-        self.assertIn("previous.message_count !== conversation.message_count", PROJECTS)
-        self.assertIn("JSON.stringify(previous.metadata) !== JSON.stringify(run.metadata)", PROJECTS)
-        self.assertIn("previous.started_at !== run.started_at", PROJECTS)
-
-
-    def test_project_provisioning_never_substitutes_an_unrequested_configuration_revision(self):
-        self.assertIn("function isProvisionConfiguration(value: unknown): value is ProvisionConfiguration", PROJECTS)
-        self.assertIn('typeof value.configuration_id === "string" && value.configuration_id.trim().length > 0', PROJECTS)
-        self.assertIn('typeof value.current_revision_id === "string" && value.current_revision_id.trim().length > 0', PROJECTS)
-        self.assertIn("function isProvisionRevision(value: unknown, configurationId: string): value is ProvisionRevision", PROJECTS)
-        self.assertIn("value.configuration_id === configurationId", PROJECTS)
-        self.assertIn("Never silently substitute an older revision for the configuration's current pin.", PROJECTS)
-        self.assertNotIn("setProvisionRevisionId(result.items[0].revision_id)", PROJECTS)
-
-
-    def test_project_and_checkout_registry_records_validate_full_response_shapes(self):
-        self.assertIn("function isProject(value: unknown): value is Project", PROJECTS)
-        self.assertIn('typeof value.description === "string"', PROJECTS)
-        self.assertIn('value.status === "active" || value.status === "archived"', PROJECTS)
-        self.assertIn("Number.isInteger(value.version)", PROJECTS)
-        self.assertIn("function isCheckout(value: unknown): value is Checkout", PROJECTS)
-        self.assertIn('typeof value.canonical_path === "string"', PROJECTS)
-        self.assertIn('typeof value.availability_status === "string"', PROJECTS)
-        self.assertIn('api<unknown>(`/projects?status=${status}`)', PROJECTS)
-        self.assertIn('!Number.isInteger(result.total)', PROJECTS)
-        self.assertIn('result.items.some(item => !isProject(item) || item.status !== status)', PROJECTS)
-        self.assertIn('api<unknown>(`/projects/${encodeURIComponent(id)}`)', PROJECTS)
-        self.assertIn('!isProject(projectResult) || projectResult.project_id !== id', PROJECTS)
-        self.assertIn('checkoutResult.items.some(item => !isCheckout(item) || item.project_id !== id)', PROJECTS)
-
 
     def test_workspace_registry_validates_full_records_dependencies_and_runtime_evidence(self):
         self.assertIn("function isWorkspace(value: unknown): value is Workspace", WORKSPACES)
@@ -1017,42 +747,6 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("result.configuration.version !== selected.version + 1", restore)
         self.assertIn("result.revision.revision_number !== previousRevision.revision_number + 1", restore)
 
-
-    def test_project_detail_must_match_the_selected_registry_snapshot(self):
-        self.assertIn("async (id: string, token: number, expected?: Project)", PROJECTS)
-        self.assertIn("projectResult.status !== expected.status", PROJECTS)
-        self.assertIn("projectResult.version !== expected.version", PROJECTS)
-        self.assertIn("const expected = projects.find(item => item.project_id === id)", PROJECTS)
-        self.assertIn("await loadDetail(id, token, expected)", PROJECTS)
-
-
-    def test_project_and_checkout_mutations_validate_complete_records(self):
-        self.assertIn('const created = await api<unknown>("/projects"', PROJECTS)
-        self.assertIn("!isProject(created)", PROJECTS)
-        self.assertIn("!isProject(updated)", PROJECTS)
-        self.assertIn("!isCheckout(created)", PROJECTS)
-        self.assertIn("!isCheckout(updated)", PROJECTS)
-        self.assertIn('const result = await api<unknown>(', PROJECTS)
-        self.assertIn('!isRecord(result) || result.checkout_id !== checkout.checkout_id || result.unregistered !== true', PROJECTS)
-
-
-    def test_project_activity_requires_complete_workspace_scope_records(self):
-        self.assertIn("function isProjectWorkspace(value: unknown, projectId: string)", PROJECTS)
-        self.assertIn("typeof value.workspace_id === \"string\" && value.workspace_id.trim().length > 0", PROJECTS)
-        self.assertIn("value.project_id === projectId", PROJECTS)
-        self.assertIn("!Number.isInteger(result.total) || (result.total as number) < result.items.length", PROJECTS)
-        self.assertIn("result.items.some(item => !isProjectWorkspace(item, selectedId))", PROJECTS)
-        self.assertIn("value.project_id.trim().length > 0", PROJECTS)
-        self.assertIn("value.metadata.project_id.trim().length > 0", PROJECTS)
-
-
-    def test_project_provisioning_uses_complete_dependency_and_result_guards(self):
-        self.assertIn("function isProvisionConfiguration(value: unknown)", PROJECTS)
-        self.assertIn("function isProvisionRevision(value: unknown, configurationId: string)", PROJECTS)
-        self.assertIn("function isProvisionResult(value: unknown): value is ProjectProvisionResult", PROJECTS)
-        self.assertIn("const result = await api<unknown>(\n        \"/projects/provision\",", PROJECTS)
-        self.assertIn("!isProvisionResult(result)", PROJECTS)
-        self.assertIn("new Set(result.items.map(item => (item as ProvisionRevision).revision_number)).size !== result.items.length", PROJECTS)
 
     def test_agent_detail_responses_must_match_the_selected_run_and_plan(self):
         refresh_start = AGENT_WORKSPACES.index("const refreshDetail = useCallback")
@@ -1173,10 +867,6 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertNotIn("ConversationTaskLauncher", APP)
         self.assertNotIn("onStartTask=", APP)
         self.assertIn("ConversationTaskReview", APP)
-        self.assertIn("New conversation", PROJECTS)
-        self.assertNotIn("New coding task", PROJECTS)
-        self.assertNotIn("onStartTask", PROJECTS)
-        self.assertIn('selected.status !== "active"', PROJECTS)
         self.assertIn("onOpenWorkspaces: () => void", AGENT_WORKSPACES)
         self.assertIn("Manage workspaces", AGENT_WORKSPACES)
         self.assertIn('setView("workspaces")', APP)
@@ -1280,40 +970,6 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn(".conversation-run-older-events", CSS)
 
 
-    def test_project_overview_explains_coding_task_prerequisites(self):
-        self.assertIn('aria-label="Coding task prerequisites"', PROJECTS)
-        self.assertIn('aria-live="polite" aria-atomic="false"', PROJECTS)
-        self.assertIn("Connect a working directory to start coding tasks", PROJECTS)
-        self.assertIn("Register existing checkout", PROJECTS)
-        self.assertIn("No checkout is currently confirmed available", PROJECTS)
-        self.assertIn("active workspace and configuration", PROJECTS)
-        self.assertIn(".project-task-readiness", CSS)
-
-
-    def test_project_task_activity_uses_readable_lifecycle_labels(self):
-        self.assertIn("function projectTaskStatusLabel(status: string)", PROJECTS)
-        self.assertIn('case "awaiting_approval": return "Waiting for approval"', PROJECTS)
-        self.assertIn("aria-label={`Task status: ${projectTaskStatusLabel(run.status)}`}", PROJECTS)
-
-
-    def test_project_overview_reports_workspace_readiness_without_guessing(self):
-        self.assertIn("projectWorkspacesLoaded", PROJECTS)
-        self.assertIn("setProjectWorkspacesLoaded(true)", PROJECTS)
-        self.assertIn("active execution workspace", PROJECTS)
-        self.assertIn("workspace/configuration link", PROJECTS)
-        self.assertIn("The launcher still checks checkout availability and the selected scope before execution.", PROJECTS)
-        self.assertIn("Workspace readiness could not be confirmed", PROJECTS)
-        self.assertIn("onOpenWorkspaces(selected.project_id)", PROJECTS)
-        self.assertIn("activeConfigurationsLoaded", PROJECTS)
-        self.assertIn('typeof value.configuration_id === "string"', PROJECTS)
-        self.assertIn('typeof value.configuration_revision_id === "string"', PROJECTS)
-        self.assertIn("activeConfigurationWorkspaceCount", PROJECTS)
-        self.assertIn("configuration.current_revision_id === workspace.configuration_revision_id", PROJECTS)
-        self.assertIn("activeConfigurationIdentityMatchCount", PROJECTS)
-        self.assertIn("not its current revision", PROJECTS)
-        self.assertIn("No active project workspace is linked to an active configuration", PROJECTS)
-
-
     def test_conversation_activity_explains_terminal_task_outcomes(self):
         self.assertIn("function terminalTaskOutcome(status: string)", APP)
         self.assertIn('case "completed":', APP)
@@ -1333,15 +989,6 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("background_agent.recent_events", API)
         self.assertIn("background_agent.event_count", API)
         self.assertIn("background_events_omitted", API)
-
-
-    def test_project_task_activity_can_return_to_its_conversation(self):
-        self.assertIn("finished_at?: string | null", PROJECTS)
-        self.assertIn("run.finished_at", PROJECTS)
-        self.assertIn("run.metadata.conversation_id", PROJECTS)
-        self.assertIn("recentConversations.find(conversation => conversation.id === run.metadata.conversation_id)", PROJECTS)
-        self.assertIn("Open conversation", PROJECTS)
-        self.assertIn("project-overview-row-summary", CSS)
 
 
     def test_agent_task_inspection_can_return_to_originating_conversation(self):
