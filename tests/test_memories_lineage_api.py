@@ -101,6 +101,74 @@ class MemoryLineageApiTests(unittest.TestCase):
         self.assertIsNone(row["supersedes_memory_id"])
         self.assertEqual(row["supersession_reason"], "")
 
+    # ---- B8 review corrections: behavioral proof of the additive resolution ----
+
+    def test_supersedes_memory_resolves_the_actual_prior_record(self):
+        # The resolved object must carry the prior record's real identity —
+        # not merely exist as a field.
+        status, created = asgi_request(self.app, "POST", "/api/v1/memories",
+                                       {"content": "Original preference", "category": "preference"})
+        self.assertEqual(status, 201)
+        old_id = created["id"]
+        status, superseded = asgi_request(self.app, "POST", f"/api/v1/memories/{old_id}/supersede",
+                                          {"content": "Corrected preference",
+                                           "reason": "User updated their preference"})
+        self.assertEqual(status, 200)
+        status, rows = asgi_request(self.app, "GET", "/api/v1/memories")
+        self.assertEqual(status, 200)
+        active = next(row for row in rows if row["id"] == superseded["id"])
+        prior = active["supersedes_memory"]
+        self.assertIsNotNone(prior)
+        self.assertEqual(prior["id"], old_id)
+        self.assertEqual(prior["content"], "Original preference")
+        self.assertEqual(prior["status"], "superseded")
+
+    def test_memory_without_history_resolves_to_null(self):
+        status, created = asgi_request(self.app, "POST", "/api/v1/memories",
+                                       {"content": "Standalone fact", "category": "fact"})
+        self.assertEqual(status, 201)
+        status, rows = asgi_request(self.app, "GET", "/api/v1/memories")
+        row = next(item for item in rows if item["id"] == created["id"])
+        self.assertIsNone(row["supersedes_memory"])
+        self.assertIsNone(row["supersedes_memory_id"])
+
+    def test_lineage_reference_across_scope_stays_unresolved(self):
+        # A visible record whose lineage metadata references a record outside
+        # the requesting scope must NOT resolve: the read endpoint applies the
+        # same scope filter to the prior lookup, and the additive reference
+        # fields (id + reason) stay available for the honest fallback.
+        store = self.app.state.assistant.store
+        # A real project row so scope validation stays genuine: the prior
+        # memory is legitimately scoped, and the requesting global context
+        # simply cannot see that scope.
+        from evo_core.store import utc_now
+        with store.lock:
+            now = utc_now()
+            store.db.execute(
+                "INSERT INTO software_projects(project_id,name,description,status,created_at,updated_at)"
+                " VALUES(?,?,?,?,?,?)",
+                ("proj-hidden", "Hidden fixture project", "", "active", now, now))
+        prior_id = store.add_memory("Prior scoped to a hidden project", "preference",
+                                    project_id="proj-hidden")
+        status, created = asgi_request(self.app, "POST", "/api/v1/memories",
+                                       {"content": "Visible corrected preference", "category": "preference"})
+        self.assertEqual(status, 201)
+        visible_id = created["id"]
+        # Construct the edge state directly: the supersede route itself refuses
+        # out-of-scope targets, so this metadata state can only arrive via
+        # direct writes — which is exactly what the read side must survive.
+        with store.lock:
+            store.db.execute(
+                "UPDATE memories SET metadata_json=? WHERE id=?",
+                (_json.dumps({"supersedes_memory_id": prior_id,
+                              "supersession_reason": "Hidden-scope correction"}), visible_id))
+        status, rows = asgi_request(self.app, "GET", "/api/v1/memories")
+        self.assertEqual(status, 200)
+        visible = next(row for row in rows if row["id"] == visible_id)
+        self.assertIsNone(visible["supersedes_memory"])
+        self.assertEqual(visible["supersedes_memory_id"], prior_id)
+        self.assertEqual(visible["supersession_reason"], "Hidden-scope correction")
+
 
 if __name__ == "__main__":
     unittest.main()
