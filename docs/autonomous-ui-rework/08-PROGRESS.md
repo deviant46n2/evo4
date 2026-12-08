@@ -1,7 +1,8 @@
 # Autonomous UI/UX Recovery — Progress
 
-**Status:** Audit complete; baseline captured; batches B1–B8 implemented and validated; GPT-6 review corrections applied; independent re-review next.
-**Implementation branch:** `experiment/qwen-autonomous-ui-recovery` @ `317114b9` (from `experiment/qwen-autonomous-ui-recovery-docs`).
+**Status:** Recovery batches B1–B8 implemented, validated, and merged to `main` with GPT-6 review corrections applied; the functional UI handoff has been received — the interactive product implementation phase (per `10-INTERACTIVE-PRODUCT-IMPLEMENTATION.md`) is now the active mission.
+**Documentation handoff branch:** `experiment/qwen-evo-functional-ui-handoff`.
+**Implementation branch:** `experiment/qwen-autonomous-ui-recovery` (created from `experiment/qwen-autonomous-ui-recovery-docs`; updated from the handoff branch and `main`).
 **Last updated:** 2026-12-08
 
 ## Mission
@@ -95,6 +96,16 @@ Deliver a substantial, cohesive recovery of Evo's desktop UI/UX. See `00-MISSION
   - Evidence: focused B5 + B6 checks green (B5 exit 0 with C2b/C2c/C2d passing on a 12-release catalog; B6 exit 0 with the lineage/navigation checks passing); captures inspected. Full `evo-validate.sh` re-run at the corrections commit.
   - Limitations: none new. The B8 recorded limitations stand (older-generation hex rebase is the optional follow-up; task browser still contract-pinned).
 
+- **Functional UI handoff received (2026-12-08).** The documentation handoff branch `experiment/qwen-evo-functional-ui-handoff` was merged into this branch; its product direction is recorded as decisions D-022–D-025 and specified in `10-INTERACTIVE-PRODUCT-IMPLEMENTATION.md`:
+  - User direction clarified: ChatGPT's simplicity and conversational clarity are the primary UX reference.
+  - User confirmed the expected deliverable is a working, clickable/interactive application—not a static Figma design.
+  - The existing conversation/sidebar experience should be preserved; redesign the supporting pages as one coherent product.
+  - The user explicitly approved a three-level Memory experience: memory universe → topic exploration → individual memory inspection/editing.
+  - Evo must go beyond ChatGPT with local model discovery/acquisition, automatic backend configuration, deep settings control, and a top-tier persistent memory system.
+  - Existing product redesign and interaction specifications inspected.
+  - Scoped autonomous implementation workflow documented for Qwen4 35B A3B through OpenCode + Basalt.
+  - Technical preservation and evidence requirements documented.
+
 ## Not yet done
 
 - Independent re-review of the corrections (GPT-6) and final-candidate validation (Kilo).
@@ -106,9 +117,10 @@ None. Local runtime and browser automation availability are resolved (isolated h
 
 ## Handoff
 
-1. Read root `AGENTS.md`, this directory's `AGENTS.md`, `IMPLEMENTATION-AUDIT.md`, `IMPLEMENTATION-PLAN.md`, `09-DECISIONS.md`.
+1. Read root `AGENTS.md`, this directory's `AGENTS.md`, `10-INTERACTIVE-PRODUCT-IMPLEMENTATION.md`, `IMPLEMENTATION-AUDIT.md`, `IMPLEMENTATION-PLAN.md`, `09-DECISIONS.md`.
 2. Harness for runtime work (recreate if `/tmp` was cleared): backend `python /tmp/opencode/evo-ui-harness/serve.py` (worktree source, port 8766, cwd = worktree root); frontend `cd desktop && VITE_EVO_API_BASE=http://127.0.0.1:8766/api/v1 npm run dev -- --port 5173 --strictPort`. Never bind 8765/4173 (running instance).
 3. Capture/compare with `docs/autonomous-ui-rework/tools/capture-ui-baseline.js` (Playwright installed at `/tmp/opencode/evo-ui-harness`).
-4. Next action: independent review pass (Kilo/GPT-6) against the exact revision; then owner acceptance. All batch acceptance scripts remain runnable (expect the harness on :8766/:5173; restart the backend after any Python change — it does not hot-reload): B1 `docs/autonomous-ui-rework/tools/check-b1-shell.mjs`, B2 `check-b2-chat.mjs` (seeds its own fixture), B3 `check-b3-projects.mjs`, B4 `check-b4-settings.mjs`, B5 `check-b5-models.mjs`, B6 `check-b6-memory.mjs`, B7 `check-b7-surfaces.mjs` (seeds/resets its own fixtures), B8 `check-b8-final.mjs` (all `NODE_PATH=/tmp/opencode/evo-ui-harness/node_modules node …`).
+4. Functional phase: implement against `10-INTERACTIVE-PRODUCT-IMPLEMENTATION.md` as the explicit product/functional target. The running/harness Evo application is the design-review medium; do not produce static mockups. Validate real browser interactions, not only screenshots and successful builds. Design/prototype tools (Figma, MagicPath) are optional references, not blockers (D-025).
+5. All recovery batch acceptance scripts remain runnable (expect the harness on :8766/:5173; restart the backend after any Python change — it does not hot-reload): B1 `docs/autonomous-ui-rework/tools/check-b1-shell.mjs`, B2 `check-b2-chat.mjs` (seeds its own fixture), B3 `check-b3-projects.mjs`, B4 `check-b4-settings.mjs`, B5 `check-b5-models.mjs`, B6 `check-b6-memory.mjs`, B7 `check-b7-surfaces.mjs` (seeds/resets its own fixtures), B8 `check-b8-final.mjs` (all `NODE_PATH=/tmp/opencode/evo-ui-harness/node_modules node …`).
 
 Do not treat documentation or audit as implementation or acceptance.

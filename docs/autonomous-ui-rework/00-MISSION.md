@@ -2,7 +2,7 @@
 
 **Target:** Evo 4 desktop application
 
-**Execution branch:** `experiment/qwen-autonomous-ui-recovery` (create it from `experiment/qwen-autonomous-ui-recovery-docs` so the implementation branch inherits this instruction set; that documentation branch itself is based on `main`).
+**Execution branch:** `experiment/qwen-autonomous-ui-recovery` (created from `experiment/qwen-autonomous-ui-recovery-docs`; updated from `experiment/qwen-evo-functional-ui-handoff`, which contains the current documentation handoff).
 
 **Product owner:** User / CEO / Vision Officer
 
@@ -23,7 +23,7 @@ Evo should combine:
 3. Deep configurability and observability without forcing complexity onto ordinary use.
 4. Persistent memory and project continuity that reduce dependence on large conversation windows.
 
-The result must be a genuinely usable desktop product, not a collection of subsystem dashboards.
+The result must be a genuinely usable desktop product, not a collection of subsystem dashboards. The required deliverable is a runnable, interactive application whose redesigned controls perform real supported actions. See `10-INTERACTIVE-PRODUCT-IMPLEMENTATION.md` for the detailed product and functional handoff.
 
 ## Product promise
 
@@ -41,11 +41,13 @@ The user should not need to understand model formats, inference backends, GPU me
 - A powerful, trustworthy memory system with clear scopes, provenance, retrieval evidence, and correction.
 - Advanced capabilities exposed through progressive disclosure rather than clutter.
 - Existing working functionality preserved or improved, not silently removed.
-- Visual and functional validation against the running application.
+- A working, interactive redesign implemented in the existing React/Vite desktop application—not merely a static Figma file, screenshots, or nonfunctional mockup.
+- Visual and functional validation against the running application, including real browser interaction.
 
 ## Non-goals
 
 - A superficial theme refresh.
+- Treating Figma, MagicPath, screenshots, or a static design file as the final deliverable.
 - Blindly cloning ChatGPT or another application.
 - Replacing working backend/runtime architecture merely to simplify the frontend.
 - Inventing capabilities that the backend does not implement.

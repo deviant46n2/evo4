@@ -20,7 +20,7 @@ The long-term ambition is to support increasingly capable software-engineering s
 
 ## Autonomous UI/UX recovery
 
-The current scoped redesign mission, product vision, user workflows, technical guardrails, autonomous implementation process, memory/context requirements, and validation criteria are documented in [`docs/autonomous-ui-rework/`](docs/autonomous-ui-rework/00-MISSION.md). This is a task-specific implementation brief; `ROADMAP.md` remains authoritative for overall sequencing and acceptance.
+The current scoped redesign mission, product vision, interactive implementation target, user workflows, technical guardrails, autonomous implementation process, memory/context requirements, and validation criteria are documented in [`docs/autonomous-ui-rework/`](docs/autonomous-ui-rework/00-MISSION.md). The explicit working-application requirements are in [`10-INTERACTIVE-PRODUCT-IMPLEMENTATION.md`](docs/autonomous-ui-rework/10-INTERACTIVE-PRODUCT-IMPLEMENTATION.md). This is a task-specific implementation brief; `ROADMAP.md` remains authoritative for overall sequencing and acceptance.
 
 ## Development philosophy
 

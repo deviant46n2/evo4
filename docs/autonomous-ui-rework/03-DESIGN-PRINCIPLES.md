@@ -80,3 +80,8 @@ Before committing to a visual direction:
 6. Implement the complete shell and core workflow consistently before polishing low-priority details.
 
 Do not spend the whole task producing mockups. The objective is a working, validated application.
+
+
+## Working application over static mockups
+
+Design exploration must lead directly into a working application. A static Figma canvas or screenshot can help compare visual directions, but it does not satisfy this mission. Build the shared design system in the existing React/Vite application and keep it runnable for hands-on review. Every primary control must have a meaningful behavior backed by an existing API or a documented implementation task; do not leave inert controls or fake success states. Validate the actual rendered application in a browser, including navigation, forms, overlays, editing, save/reload, error states, and keyboard operation. The current Figma file is an exploratory reference for one Memory screen only, not a canonical design or clickable prototype.

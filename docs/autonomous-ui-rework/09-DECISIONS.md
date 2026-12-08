@@ -155,3 +155,37 @@ This log records decisions specific to this redesign. General product priorities
 **Date:** 2026-12-08
 **Decision:** GPT-6's review of head `1809ad8a` produced four corrections, applied without touching API contracts, safety gates, or lifecycle semantics. (1) Supersession lineage now identifies the specific prior record: `GET /memories` gained one strictly additive field, `supersedes_memory: {id, content, status} | null`, resolved inside the same scope filter as the listing (an out-of-scope reference resolves to null and the UI keeps its reason-only narrative fallback — a lineage reference never leaks a record across scopes). The card shows the prior content as a 140-char snippet and a "View prior record" control that switches the status view to the prior record's status, clears the search, highlights the card on the accent family, and scrolls it into view; the highlight clears when the operator changes the view manually. (2) The B5 backends capture waits for the discovery responses (registered before the stage click — the B7 race lesson), then asserts the settled outcome: a real release catalog and installed section on success, an explicit UI error on failure, and never the busy state; the screenshot is full-page so the catalog result is visible. (3) The B6 lineage screenshot is taken on the active view before any filter switch, and the superseded-view chip evidence moved to its own capture reached through the lineage navigation itself — the check now exercises the new control instead of switching filters by hand. (4) The plan's responsive bands were restated at the settled D-010 boundaries and the type-scale entry notes the D-013 refinement, so the documents match the implementation and the decision record.
 **Rationale:** A lineage that names only "a prior record" forces the operator to remember which record was corrected; naming it and navigating to it is what makes continuity traceable, and resolving in-scope keeps the additive field scope-safe. Waiting for the responses and branching on success/error is the honest way to capture a discovery result — a loading-state screenshot proves nothing. Capturing before the filter switch keeps each screenshot to one claim.
+
+*D-022 through D-025 were drafted on the documentation handoff branch as D-007 through D-010 against the older documentation base; they are renumbered here so the decision identifiers stay unique.*
+
+## D-022 — The deliverable is a working interactive application
+
+**Date:** 2026-12-08
+
+**Decision:** The UI/UX recovery must produce a runnable, interactive redesign in Evo's existing React/Vite desktop application. Static Figma designs, screenshots, and nonfunctional mockups are supporting references only and do not satisfy the mission.
+
+**Rationale:** The user wants to explore and nitpick the design by actually using the application—navigating, opening details, editing, configuring, and testing workflows.
+
+## D-023 — Preserve chat; redesign supporting workspaces
+
+**Date:** 2026-12-08
+
+**Decision:** Preserve the existing conversation interface and sidebar as the baseline. Concentrate the substantial redesign on non-conversation workspaces, making them coherent parts of the same product.
+
+**Rationale:** The conversational simplicity is already close to the intended experience; the supporting pages are the areas that need to become understandable and useful.
+
+## D-024 — Memory uses a three-level explorer
+
+**Date:** 2026-12-08
+
+**Decision:** Memory navigation has three levels: (1) a compact memory universe of collections/topics and counts, (2) topic exploration with subtopics and grouped records, and (3) individual memory inspection/editing with provenance, scope, confidence, freshness, and relationships. Do not render all records as graph nodes.
+
+**Rationale:** The user approved this structure as the scalable way to organize a large, automatically maintained shared memory system.
+
+## D-025 — Figma and MagicPath are optional references, not blockers
+
+**Date:** 2026-12-08
+
+**Decision:** Continue design refinement in the running Evo application. Figma may support visual exploration; the current Figma file is an early Memory-screen study, not a full prototype. MagicPath availability is not a prerequisite for Qwen to begin.
+
+**Rationale:** The user wants to continue design work and start implementation without being blocked by prototype-tool rendering failures.

@@ -21,6 +21,7 @@ Read:
 - `07-VALIDATION.md`
 - `08-PROGRESS.md`
 - `09-DECISIONS.md`
+- `10-INTERACTIVE-PRODUCT-IMPLEMENTATION.md`
 
 ## Operating rule
 
