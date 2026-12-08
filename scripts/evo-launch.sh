@@ -45,6 +45,16 @@ is_frontend_running() {
     curl -fsS --max-time 2 "$FRONTEND_URL" >/dev/null 2>&1
 }
 
+# True when a PID record exists and its process is still alive. This is a
+# heuristic for logging only; stop_tracked_process performs the full
+# identity verification before signalling anything.
+has_valid_pid_record() {
+    local pid_file="$1" pid
+    [[ -f "$pid_file" ]] || return 1
+    pid="$(awk '{print $1}' "$pid_file" 2>/dev/null)" || return 1
+    [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
+}
+
 write_pid_record() {
     local pid="$1" path="$2" token="$3"
     python3 - "$pid" "$path" "$token" <<'PY'
@@ -161,9 +171,16 @@ PY
 
 start_backend() {
     if is_backend_running; then
-        log "Backend already running; leaving existing process untouched"
+        if has_valid_pid_record "$LOG_DIR/backend.pid"; then
+            log "Backend already running; leaving existing process untouched"
+        else
+            log "WARNING: port 8765 is served by an untracked instance (no live backend PID record);"
+            log "WARNING: the launcher will not signal it. To replace it with the delivered build run:"
+            log "WARNING:   scripts/evo-update-build.sh --restart"
+        fi
         return 0
     fi
+    [[ -f "$PROJECT_ROOT/config.toml" ]] || fail "config.toml is missing in $PROJECT_ROOT (copy config.example.toml to config.toml)"
     [[ -x "$EVO" ]] || fail "Backend executable not found: $EVO"
     cd "$PROJECT_ROOT" || fail "Cannot enter project root: $PROJECT_ROOT"
     local token pid
@@ -197,7 +214,13 @@ ensure_frontend_build() {
 
 start_frontend() {
     if is_frontend_running; then
-        log "Frontend already running; leaving existing process untouched"
+        if has_valid_pid_record "$LOG_DIR/frontend.pid"; then
+            log "Frontend already running; leaving existing process untouched"
+        else
+            log "WARNING: port 4173 is served by an untracked instance (no live frontend PID record);"
+            log "WARNING: the launcher will not signal it. To replace it with the delivered build run:"
+            log "WARNING:   scripts/evo-update-build.sh --restart"
+        fi
         return 0
     fi
     ensure_frontend_build
