@@ -506,3 +506,24 @@ Conversation activity uses concise human-readable labels for queued, running, ap
 ## Safe editing of bounded task-file previews
 
 Task-workspace file inspection is bounded by the API response limit. When a file response is marked truncated, the displayed text is an incomplete preview, not the complete file. The editor must present an explicit warning, remain read-only, and disable the apply action. The save handler independently rejects truncated content even if invoked outside the visible control. This prevents a partial preview from replacing the full file. Compare-and-swap content hashes continue to protect writes against concurrent changes for complete previews. Supporting larger-file editing requires a separate chunked or streaming design; it must not be approximated by silently increasing the current response limit. The response validator accepts both complete and explicitly truncated payloads, checks their UTF-8 byte lengths against the reported file size and preview limit, and requires complete payloads to contain the entire file. Navigating to another directory or file, or reopening the browser, asks for confirmation before discarding an unsaved draft. Creating a new file also asks before replacing the current editor context, so an unsaved draft cannot be discarded by that action. The editor is temporarily disabled while an apply request is in flight, preventing late keystrokes from being silently discarded when the refreshed file is loaded. The write-busy state is owned by the active write request and invalidated when the inspected operation changes, so a delayed completion from an older workspace cannot unlock or overwrite the state of a newer one. File creation, directory/file navigation, and the new-path control are also held while a write or listing request is active, preventing competing actions from producing stale browser state.
+
+
+## 12. Interactive implementation and Memory information architecture (2026-12-08)
+
+### Implementation medium
+
+This specification is to be implemented in the existing React/Vite desktop application as a working product. Figma and screenshots may be used as visual references, but a static design or nonfunctional mockup does not satisfy the mission. Primary navigation, controls, editors, dialogs, search, and save actions must have meaningful behavior connected to real supported API contracts. Unsupported backend behavior must be identified honestly rather than simulated as successful. Browser-level interaction is required for validation.
+
+Preserve the existing conversation interface and sidebar as the starting point. Redesign the non-conversation workspaces cohesively; do not replace the conversation-first operating model with a dashboard-first layout.
+
+### Memory's three-level navigation
+
+The Memory workspace uses the user-approved hierarchy:
+
+1. **Memory universe:** compact collections/topic clusters, counts, scope, and high-level signals. Never render the entire memory database as individual graph nodes.
+2. **Topic exploration:** open a collection to inspect its subtopics and grouped memories, with search/filter and clear navigation back to the universe.
+3. **Individual memory:** inspect and edit a record, including content, global/project scope, source conversation or artifact, timestamps, provenance, confidence/verification, freshness/current status, and relationships. Expose only mutations supported by the backend, and make their effects clear.
+
+The experience must scale to hundreds or thousands of records using aggregation, progressive disclosure, pagination/virtualization where appropriate, and search. A graph may supplement navigation or show selected relationships, but it is not the source of truth or primary database view. Preserve SQLite ownership and existing provenance/supersession/contradiction history. Automatic extraction and organization are desired product behavior, but do not claim unimplemented semantic clustering, consolidation, or conflict resolution is already available.
+
+For complete workspace requirements and functional acceptance criteria, see `docs/autonomous-ui-rework/10-INTERACTIVE-PRODUCT-IMPLEMENTATION.md`.
