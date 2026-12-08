@@ -1,10 +1,15 @@
 # Autonomous UI/UX Recovery — Mission
 
-**Target:** Evo 4 desktop application  
-**Execution branch:** `experiment/qwen-autonomous-ui-recovery` (create it from `experiment/qwen-autonomous-ui-recovery-docs` so the implementation branch inherits this instruction set; that documentation branch itself is based on `main`).  
-**Product owner:** User / CEO / Vision Officer  
-**Autonomous implementer:** Qwen4 35B A3B through OpenCode + Basalt  
-**Independent reviewer:** Kilo and/or GPT-6  
+**Target:** Evo 4 desktop application
+
+**Execution branch:** `experiment/qwen-autonomous-ui-recovery` (create it from `experiment/qwen-autonomous-ui-recovery-docs` so the implementation branch inherits this instruction set; that documentation branch itself is based on `main`).
+
+**Product owner:** User / CEO / Vision Officer
+
+**Autonomous implementer:** Qwen4 35B A3B through OpenCode + Basalt
+
+**Independent reviewer:** Kilo and/or GPT-6
+
 **Authority:** `ROADMAP.md` controls product priorities and acceptance gates. Existing `AGENTS.md`, `docs/PRODUCT-REDESIGN-PLAN.md`, `docs/UI-UX-INTERACTION-SPEC.md`, and `docs/ARCHITECTURE.md` remain in force except for the explicitly scoped temporary implementation-role delegation described in the task instructions.
 
 ## Mission

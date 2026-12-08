@@ -4,74 +4,98 @@ This log records decisions specific to this redesign. General product priorities
 
 ## D-001 — ChatGPT simplicity is the primary UX reference
 
-**Date:** 2026-12-08  
-**Decision:** Use ChatGPT's clean conversational interface and simplicity as the main quality reference. Do not clone its exact appearance or limit Evo to its feature set.  
+**Date:** 2026-12-08
+
+**Decision:** Use ChatGPT's clean conversational interface and simplicity as the main quality reference. Do not clone its exact appearance or limit Evo to its feature set.
+
 **Rationale:** Familiarity and low friction matter, but Evo's differentiating value is local model/backend management, configurable AI infrastructure, and persistent memory.
 
 ## D-002 — Power features must remain available through progressive disclosure
 
-**Date:** 2026-12-08  
-**Decision:** Every meaningful supported setting should be tweakable, but advanced settings must not overwhelm the default experience.  
+**Date:** 2026-12-08
+
+**Decision:** Every meaningful supported setting should be tweakable, but advanced settings must not overwhelm the default experience.
+
 **Rationale:** The product must serve both everyday use and deep technical control.
 
 ## D-003 — Local model acquisition and backend lifecycle are first-class product capabilities
 
-**Date:** 2026-12-08  
-**Decision:** Model discovery/acquisition and backend discovery/compatibility/installation/configuration/validation must be treated as core Evo workflows, not hidden developer utilities.  
+**Date:** 2026-12-08
+
+**Decision:** Model discovery/acquisition and backend discovery/compatibility/installation/configuration/validation must be treated as core Evo workflows, not hidden developer utilities.
+
 **Rationale:** These are key ways Evo should exceed ChatGPT.
 
 ## D-004 — Memory is a core continuity system
 
-**Date:** 2026-12-08  
-**Decision:** Design memory as layered, scope-aware, provenance-preserving knowledge retrieval and working-state reconstruction. Do not equate memory with transcript history or a vector database alone.  
+**Date:** 2026-12-08
+
+**Decision:** Design memory as layered, scope-aware, provenance-preserving knowledge retrieval and working-state reconstruction. Do not equate memory with transcript history or a vector database alone.
+
 **Rationale:** The user wants continuity that reduces repeated explanations and makes large context windows more effective.
 
 ## D-005 — Qwen receives scoped autonomous implementation authority
 
-**Date:** 2026-12-08  
-**Decision:** Qwen4 35B A3B through OpenCode + Basalt is authorized as the primary implementer for this isolated UI/UX recovery experiment. This is a task-specific delegation and does not permanently replace the repository's general collaboration roles.  
+**Date:** 2026-12-08
+
+**Decision:** Qwen4 35B A3B through OpenCode + Basalt is authorized as the primary implementer for this isolated UI/UX recovery experiment. This is a task-specific delegation and does not permanently replace the repository's general collaboration roles.
+
 **Rationale:** The user wants a substantial autonomous implementation pass with minimal supervision, followed by evidence-based review.
 
 ## D-006 — Preserve backend and runtime behavior
 
-**Date:** 2026-12-08  
-**Decision:** Keep the experiment frontend-focused. Change backend/API contracts only where a demonstrated gap blocks a critical user workflow, with appropriate tests and review.  
+**Date:** 2026-12-08
+
+**Decision:** Keep the experiment frontend-focused. Change backend/API contracts only where a demonstrated gap blocks a critical user workflow, with appropriate tests and review.
+
 **Rationale:** The objective is UI/UX recovery, not an unbounded rewrite of Evo's runtime and safety architecture.
 
 ## D-007 — Isolated runtime harness instead of the running instance
 
-**Date:** 2026-12-08  
-**Decision:** Validate against an isolated harness: worktree-source backend on `127.0.0.1:8766` with the worktree's gitignored `results/` store, Vite dev frontend on `:5173` pointed at it via `VITE_EVO_API_BASE`, demo data seeded through the public API. The user's running instance (`:8765`/`:4173`) is never bound or modified.  
+**Date:** 2026-12-08
+
+**Decision:** Validate against an isolated harness: worktree-source backend on `127.0.0.1:8766` with the worktree's gitignored `results/` store, Vite dev frontend on `:5173` pointed at it via `VITE_EVO_API_BASE`, demo data seeded through the public API. The user's running instance (`:8765`/`:4173`) is never bound or modified.
+
 **Rationale:** The mission requires exercising the real application, but the running instance holds user data and must stay untouched; port 5173/4174 origins are already inside the API's CSRF/CORS allowlist, so no guard is weakened.
 
 ## D-008 — Consolidate the stylesheet generation-by-generation, not big-bang
 
-**Date:** 2026-12-08  
-**Decision:** Treat `style.css` as two stacked generations (original ~441 lines + appended override layer lines 442-1054 with a partial `--evo-*` token set). Each batch folds its screens' rules into one canonical token-based generation and deletes the superseded duplicates, instead of appending a third layer.  
+**Date:** 2026-12-08
+
+**Decision:** Treat `style.css` as two stacked generations (original ~441 lines + appended override layer lines 442-1054 with a partial `--evo-*` token set). Each batch folds its screens' rules into one canonical token-based generation and deletes the superseded duplicates, instead of appending a third layer.
+
 **Rationale:** The audit (F-01, F-02) showed equal-specificity later-wins collisions between generations cause the critical 621-850px defect; stacking another layer would repeat the failure.
 
 ## D-009 — Three explicit responsive modes
 
-**Date:** 2026-12-08  
-**Decision:** Desktop full sidebar ≥900px; compact icon rail 761-899px with a visible expand toggle and rendered scope selects; off-canvas drawer ≤760px. The dead `.mobile-scope-controls` CSS becomes real JSX (or is deleted) — the band must not promise targeting it cannot deliver.  
+**Date:** 2026-12-08
+
+**Decision:** Desktop full sidebar ≥900px; compact icon rail 761-899px with a visible expand toggle and rendered scope selects; off-canvas drawer ≤760px. The dead `.mobile-scope-controls` CSS becomes real JSX (or is deleted) — the band must not promise targeting it cannot deliver.
+
 **Rationale:** The current overlapping media queries leave 621-850px with a wide unlabeled icon column and no expand affordance (F-01); one rule per mode removes the overlap.
 
 ## D-010 — Band boundaries settled at 850/620, overlay reuses the drawer contract
 
-**Date:** 2026-12-08  
-**Decision:** D-009's mode names stand, but the numeric boundaries are settled at the values where the existing rules and contract assertions already live: full sidebar ≥851px, icon rail 621-850px, off-canvas drawer ≤620px. In the band, the hamburger toggle expands the rail to `min(310px,88vw)` as a fixed overlay reusing the drawer's exact contract (backdrop, Escape, focus return, restored labels), instead of inventing a second expansion mechanism or re-rendering scope selects. One canonical responsive media block in `style.css` owns every `.sidebar` width/state rule.  
+**Date:** 2026-12-08
+
+**Decision:** D-009's mode names stand, but the numeric boundaries are settled at the values where the existing rules and contract assertions already live: full sidebar ≥851px, icon rail 621-850px, off-canvas drawer ≤620px. In the band, the hamburger toggle expands the rail to `min(310px,88vw)` as a fixed overlay reusing the drawer's exact contract (backdrop, Escape, focus return, restored labels), instead of inventing a second expansion mechanism or re-rendering scope selects. One canonical responsive media block in `style.css` owns every `.sidebar` width/state rule.
+
 **Rationale:** Moving the boundaries would have required rewriting the ≤620 drawer mechanics and their contract tests for no user-visible gain; reusing the drawer contract keeps one overlay behavior to test and review. The audit defect was the cascade collision and missing affordance, not the exact pixel thresholds.
 
 ## D-011 — Rail hides text-only sections; the overlay restores them
 
-**Date:** 2026-12-08  
-**Decision:** In the 621-850 icon rail, sections whose content is text and lists (conversations toolbar/history, More tools) are hidden rather than crushed into 44px; projects remain as icon affordances (pre-existing rail design). The overlay restoration rules un-hide exactly those selectors against the live DOM (`.conversation-history-toolbar`, `.projects-navigation-heading`, project names/chevrons, `.sidebar-more-tools`). The earlier orphaned band blocks named DOM classes that no longer exist (`.project-context`, `.new-chat`), which is why the band rendered empty gaps and crushed glyphs; they are deleted and folded into the canonical block.  
+**Date:** 2026-12-08
+
+**Decision:** In the 621-850 icon rail, sections whose content is text and lists (conversations toolbar/history, More tools) are hidden rather than crushed into 44px; projects remain as icon affordances (pre-existing rail design). The overlay restoration rules un-hide exactly those selectors against the live DOM (`.conversation-history-toolbar`, `.projects-navigation-heading`, project names/chevrons, `.sidebar-more-tools`). The earlier orphaned band blocks named DOM classes that no longer exist (`.project-context`, `.new-chat`), which is why the band rendered empty gaps and crushed glyphs; they are deleted and folded into the canonical block.
+
 **Rationale:** A 68px column cannot represent a searchable list honestly; hiding plus overlay keeps every capability reachable (B1 check B1-B6) while removing the dead-hybrid artifacts visible in the baseline.
 
 ## D-012 — Navigation truthfulness: honest eyebrows, derived counts, scoped breadcrumbs
 
-**Date:** 2026-12-08  
-**Decision:** The empty SYSTEM nav eyebrow is deleted (LOCAL AI is the single honest group header for local-model views); the positional `nth-of-type` label hiding is deleted with it. The "More tools" badge is derived from `SIDEBAR_MORE_TOOLS.length` instead of a hardcoded "3". Breadcrumb project/workspace scope is rendered only for the scope-aware views (chat, agents, memory); other views show an unscoped crumb.  
+**Date:** 2026-12-08
+
+**Decision:** The empty SYSTEM nav eyebrow is deleted (LOCAL AI is the single honest group header for local-model views); the positional `nth-of-type` label hiding is deleted with it. The "More tools" badge is derived from `SIDEBAR_MORE_TOOLS.length` instead of a hardcoded "3". Breadcrumb project/workspace scope is rendered only for the scope-aware views (chat, agents, memory); other views show an unscoped crumb.
+
 **Rationale:** Audit F-0x: an eyebrow that renders nothing while CSS hides siblings trains users to ignore eyebrows; a hardcoded count silently drifts; breadcrumbs that claim a project scope on views which do not consume it misrepresent state (check A1-A7).
 
 ## D-013 — B2: one semantic banner pair, accent send affordance, type floors where they earn their keep
@@ -82,14 +106,18 @@ This log records decisions specific to this redesign. General product priorities
 
 ## D-014 — B3: dead `ProjectsWorkspace.tsx` recorded, deletion deferred to B8; checkout-management gap reported, not built
 
-**Date:** 2026-12-08  
-**Decision:** `desktop/src/ProjectsWorkspace.tsx` (1404 lines) has no importers in any live file and is tree-shaken out of the production bundle; it is a dead parallel implementation of a projects view, including the only checkout-management UI (edit metadata, unregister, refresh availability). Deleting the file plus its CSS block (`.projects-page`, `.project-checkout*`, `.checkout-availability*`, `.project-overview-*`, `.project-list-*`, `.project-task-readiness` — note `.project-fields` and `.checkout-search*` are LIVE via the workspace registry and must survive the fold) is deferred to the B8 dead-generation sweep with owner visibility, because removing an entire view implementation is a product-visible decision, not a routine cleanup. The live gap it exposes — checkout registration exists (project wizard, project `···` menu) but management does not — is recorded here and in 08-PROGRESS; B3 does not build new management UI, since a recovery batch restores and unifies existing surfaces rather than adding features. B3 instead fixed the truthful-disclosure defect in the live registry surface (see 08-PROGRESS B3 entry).  
+**Date:** 2026-12-08
+
+**Decision:** `desktop/src/ProjectsWorkspace.tsx` (1404 lines) has no importers in any live file and is tree-shaken out of the production bundle; it is a dead parallel implementation of a projects view, including the only checkout-management UI (edit metadata, unregister, refresh availability). Deleting the file plus its CSS block (`.projects-page`, `.project-checkout*`, `.checkout-availability*`, `.project-overview-*`, `.project-list-*`, `.project-task-readiness` — note `.project-fields` and `.checkout-search*` are LIVE via the workspace registry and must survive the fold) is deferred to the B8 dead-generation sweep with owner visibility, because removing an entire view implementation is a product-visible decision, not a routine cleanup. The live gap it exposes — checkout registration exists (project wizard, project `···` menu) but management does not — is recorded here and in 08-PROGRESS; B3 does not build new management UI, since a recovery batch restores and unifies existing surfaces rather than adding features. B3 instead fixed the truthful-disclosure defect in the live registry surface (see 08-PROGRESS B3 entry).
+
 **Rationale:** The scoped mandate is UI/UX recovery under preserved functionality; inventing a checkout-management view would expand scope into product design that belongs to the owner. Deleting dead code mid-recovery would also mix a large irreversible removal into a visual batch; B8 already owns "delete leftover duplicate CSS generations", and the file deletion rides with it.
 
 ## D-015 — B3: quiet buttons win inside inline actions; base blue generation excluded from that slot
 
-**Date:** 2026-12-08  
-**Decision:** The base-generation rule `.memory-add button,.agent-launch button,.inline-actions button,.approval-card button{…background:#345678…}` now reads `.inline-actions button:not(.quiet-button)` for the inline-actions slot, so quiet buttons inside inline-actions containers fall through to the canonical quiet-button token language (green `#1b2922` surface) instead of being painted dead blue by a higher-specificity base rule. The canonical `.quiet-button` rule (specificity 0,1,0) could never win against the base `.inline-actions button` (0,1,1), and the canonical inline-actions green rule excludes quiet buttons by design — the exclusion in the base rule is the minimal fix that makes both intents true at once.  
+**Date:** 2026-12-08
+
+**Decision:** The base-generation rule `.memory-add button,.agent-launch button,.inline-actions button,.approval-card button{…background:#345678…}` now reads `.inline-actions button:not(.quiet-button)` for the inline-actions slot, so quiet buttons inside inline-actions containers fall through to the canonical quiet-button token language (green `#1b2922` surface) instead of being painted dead blue by a higher-specificity base rule. The canonical `.quiet-button` rule (specificity 0,1,0) could never win against the base `.inline-actions button` (0,1,1), and the canonical inline-actions green rule excludes quiet buttons by design — the exclusion in the base rule is the minimal fix that makes both intents true at once.
+
 **Rationale:** Found by the B3 workspace-registry capture (screenshot showed steel-blue submit/cancel beside green sibling quiet buttons; computed-style probe confirmed `rgb(52,86,120)` vs `rgb(27,41,34)` for the same class in the same view). The collision is in the shared button layer and affects every view with quiet buttons inside inline actions, so it is fixed once here rather than re-discovered per batch; the cross-view impact is acknowledged and pinned by `test_desktop_projects_contract.py`. Red/green was demonstrated against the pre-fix revision (the shadowing selector exists at HEAD, absent after the fix).
 
 ## D-016 — B4: one owner per settings rule; dirty state as single source; notice banner kept as-is
