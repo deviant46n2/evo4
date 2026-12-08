@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 const API = (import.meta.env.VITE_EVO_API_BASE || "http://127.0.0.1:8765/api/v1").replace(/\/$/, "");
@@ -80,7 +80,7 @@ function DemoDataBanner() {
   </section>;
 }
 
-type Memory = { id: string; content: string; category: string; source: string; confidence: number; status: string; created_at: string; access_count: number; supersedes_memory_id?: string | null; supersession_reason?: string; supersedes_memory?: { id: string; content: string; status: string } | null };
+type Memory = { id: string; content: string; category: string; tags: string[]; source: string; confidence: number; status: string; created_at: string; updated_at: string; access_count: number; supersedes_memory_id?: string | null; supersession_reason?: string; supersedes_memory?: { id: string; content: string; status: string } | null };
 // B6 (F-09): the add form offers a constrained category control; the wording
 // mirrors the form's own placeholder, plus the categories in real use.
 const MEMORY_CATEGORIES = ["general", "fact", "preference", "project", "correction", "hardware", "models", "safety", "engineering"];
@@ -444,7 +444,11 @@ function isTaskWorkspaceFileChanges(value: unknown, operationId: string): value 
 
 
 export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string | null; workspaceId: string | null }) {
-  const [items, setItems] = useState<Memory[]>([]);
+  // F1: three-level explorer state. Universe → collection → record.
+  const [level, setLevel] = useState<"universe" | "collection" | "record">("universe");
+  const [activeCategory, setActiveCategory] = useState<string | null>(null);
+  const [activeMemoryId, setActiveMemoryId] = useState<string | null>(null);
+  const [byStatus, setByStatus] = useState<Record<string, Memory[]>>({ active: [], archived: [], superseded: [] });
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [query, setQuery] = useState("");
   const [recallQuery, setRecallQuery] = useState("");
@@ -455,6 +459,9 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
   const [status, setStatus] = useState("active");
   const [content, setContent] = useState("");
   const [category, setCategory] = useState("general");
+  // F1: user-assigned topics feed the collection level's tag grouping; the
+  // API bounds them (12 tags, 80 chars each) and the store persists them.
+  const [tagsInput, setTagsInput] = useState("");
   const [replacing, setReplacing] = useState<string | null>(null);
   const [replacement, setReplacement] = useState("");
   const [reason, setReason] = useState("");
@@ -482,23 +489,31 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
     const requestId = ++refreshGeneration.current;
     const requestedScope = scopeKey;
     try {
-      const params = new URLSearchParams({ status, limit: "200" });
-      if (query.trim()) params.set("q", query.trim());
-      scopeParams().forEach((value, key) => params.set(key, value));
+      // F1: the universe level needs counts across statuses, so fetch all
+      // three status sets in parallel (each honours the search + scope).
+      const statusParams = (statusValue: string) => {
+        const p = new URLSearchParams({ status: statusValue, limit: "200" });
+        if (query.trim()) p.set("q", query.trim());
+        scopeParams().forEach((value, key) => p.set(key, value));
+        return p.toString();
+      };
       const candidateParams = new URLSearchParams({ limit: "200" });
       scopeParams().forEach((value, key) => candidateParams.set(key, value));
-      const [memoryRows, candidateRows] = await Promise.all([
-        api<Memory[]>("/memories?" + params.toString()),
+      const [activeRows, archivedRows, supersededRows, candidateRows] = await Promise.all([
+        api<Memory[]>("/memories?" + statusParams("active")),
+        api<Memory[]>("/memories?" + statusParams("archived")),
+        api<Memory[]>("/memories?" + statusParams("superseded")),
         api<Candidate[]>("/memory-candidates?" + candidateParams.toString()),
       ]);
       if (requestId !== refreshGeneration.current || scopeKeyRef.current !== requestedScope) return;
-      setItems(memoryRows); setCandidates(candidateRows); setError("");
+      setByStatus({ active: activeRows, archived: archivedRows, superseded: supersededRows });
+      setCandidates(candidateRows); setError("");
     } catch (e) {
       if (requestId === refreshGeneration.current && scopeKeyRef.current === requestedScope) {
         setError(e instanceof Error ? e.message : String(e));
       }
     }
-  }, [query, status, scopeParams, scopeKey]);
+  }, [query, scopeParams, scopeKey]);
   useEffect(() => {
     setRecallPreview(null);
     setReviewResults(null);
@@ -507,6 +522,58 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
     window.addEventListener("evo-demo-data-changed",changed);
     return ()=>window.removeEventListener("evo-demo-data-changed",changed);
   }, [refresh]);
+  // F1 derived views. The API caps each status page at 200 records; counts
+  // below are therefore "latest 200 per status", labelled as such in the UI.
+  const items = byStatus[status] ?? [];
+  const collections = useMemo(() => {
+    const counts = new Map<string, { active: number; archived: number; superseded: number; latest: string; retrieved: number }>();
+    for (const statusValue of ["active", "archived", "superseded"] as const) {
+      for (const m of byStatus[statusValue] ?? []) {
+        let c = counts.get(m.category);
+        if (!c) { c = { active: 0, archived: 0, superseded: 0, latest: "", retrieved: 0 }; counts.set(m.category, c); }
+        c[statusValue]++;
+        c.retrieved += m.access_count;
+        if (m.updated_at > c.latest) c.latest = m.updated_at;
+      }
+    }
+    return [...counts.entries()].sort((a, b) =>
+      (b[1].active + b[1].archived + b[1].superseded) - (a[1].active + a[1].archived + a[1].superseded));
+  }, [byStatus]);
+  const collectionRecords = useMemo(
+    () => activeCategory ? items.filter(m => m.category === activeCategory) : items,
+    [items, activeCategory]);
+  const tagGroups = useMemo(() => {
+    const groups = new Map<string, Memory[]>();
+    for (const m of collectionRecords) {
+      const tags = m.tags && m.tags.length ? m.tags : ["(no tags)"];
+      for (const t of tags) {
+        const g = groups.get(t);
+        if (g) g.push(m); else groups.set(t, [m]);
+      }
+    }
+    return [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
+  }, [collectionRecords]);
+  // F1: a multi-tag record renders under each of its tags; DOM ids must stay
+  // unique, so only the first group occurrence carries the scroll/highlight id.
+  const recordDomId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const [, rows] of tagGroups) {
+      for (const m of rows) if (!map.has(m.id)) map.set(m.id, "memory-" + m.id);
+    }
+    return map;
+  }, [tagGroups]);
+  const activeMemory = useMemo(() => {
+    if (level !== "record" || !activeMemoryId) return null;
+    for (const statusValue of ["active", "archived", "superseded"] as const) {
+      const hit = (byStatus[statusValue] ?? []).find(m => m.id === activeMemoryId);
+      if (hit) return hit;
+    }
+    return null;
+  }, [level, activeMemoryId, byStatus]);
+  function openCollection(name: string) { setActiveCategory(name); setLevel("collection"); setHighlightedMemoryId(""); }
+  function openRecord(id: string) { setActiveMemoryId(id); setLevel("record"); }
+  function backToUniverse() { setLevel("universe"); setActiveCategory(null); setActiveMemoryId(null); setHighlightedMemoryId(""); }
+  function backToCollection() { setLevel("collection"); setActiveMemoryId(null); }
   async function previewRecall(event: FormEvent) {
     event.preventDefault();
     if (!recallQuery.trim() || recallBusy) return;
@@ -537,44 +604,136 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
     if (!content.trim()) return;
     setBusy(true);
     try {
+      const tags = tagsInput.split(",").map(tag => tag.trim()).filter(Boolean);
       await api("/memories", json({ content: content.trim(), category, source: "user", confidence: 1,
+        ...(tags.length ? { tags } : {}),
         ...(projectId ? { project_id: projectId } : {}),
         ...(workspaceId ? { workspace_id: workspaceId } : {}) }));
-      setContent(""); await refresh();
+      setContent(""); setTagsInput(""); await refresh();
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   }
   async function archive(id: string) {
-    try { await api("/memories/" + encodeURIComponent(id) + "/archive" + scopeSuffix(), { method: "POST" }); await refresh(); }
+    try {
+      await api("/memories/" + encodeURIComponent(id) + "/archive" + scopeSuffix(), { method: "POST" });
+      // F1: archiving from the inspector leaves the active list; return to the
+      // collection so the operator lands on a view that still exists.
+      if (level === "record") { setLevel("collection"); setActiveMemoryId(null); }
+      await refresh();
+    }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }
   async function supersede(id: string) {
     if (!replacement.trim()) return;
     try {
       await api("/memories/" + encodeURIComponent(id) + "/supersede" + scopeSuffix(), json({ content: replacement.trim(), reason: reason.trim() }));
-      setReplacing(null); setReplacement(""); setReason(""); await refresh();
+      setReplacing(null); setReplacement(""); setReason("");
+      // F1: the corrected record replaces the inspected one; return to the
+      // collection where the new record is now visible.
+      if (level === "record") { setLevel("collection"); setActiveMemoryId(null); }
+      await refresh();
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }
   async function review(id: string, approved: boolean) {
     try { await api("/memory-candidates/" + encodeURIComponent(id) + "/review" + scopeSuffix(), json({ approved })); await refresh(); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }
-  // B8 review correction: lineage navigation. Switch to the status view that
-  // contains the prior record, clear the search so it is reachable, and mark
-  // the card for highlight + scroll.
+  // B8 review correction + F1: lineage navigation. Switch to the status view
+  // that contains the prior record, clear the search so it is reachable, mark
+  // it for highlight, and open it directly in the record inspector (the prior
+  // record may live in a different collection, so resolve that too).
   function revealPriorRecord(id: string, priorStatus: string) {
     setQuery("");
-    setStatus(priorStatus === "archived" || priorStatus === "superseded" ? priorStatus : "active");
+    const nextStatus = priorStatus === "archived" || priorStatus === "superseded" ? priorStatus : "active";
+    setStatus(nextStatus);
     setHighlightedMemoryId(id);
+    const priorCategory = activeCategory;
+    const hit = (byStatus[nextStatus] ?? []).find(m => m.id === id);
+    if (hit) setActiveCategory(hit.category);
+    else if (priorCategory) setActiveCategory(priorCategory);
+    setActiveMemoryId(id);
+    setLevel("record");
   }
   useEffect(() => {
     if (!highlightedMemoryId) return;
     document.getElementById("memory-" + highlightedMemoryId)?.scrollIntoView({ block: "center" });
   }, [highlightedMemoryId, items]);
+  // F1: move focus to the active level's heading when the operator drills in
+  // or back out, so keyboard users always land somewhere meaningful.
+  const levelHeadingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { levelHeadingRef.current?.focus(); }, [level, activeCategory, activeMemoryId]);
+  // F1: compact record row for the collection level; the explicit Inspect
+  // button keeps keyboard access without nesting interactive controls.
+  function recordRow(m: Memory) {
+    return <article className={"record-card" + (highlightedMemoryId === m.id ? " record-highlight" : "")} id={recordDomId.get(m.id)} key={m.id}>
+      <div className="record-top"><span className="record-category">{m.category}</span><span>{m.source}</span>{m.source === "demo-seed" && <span className="demo-tag">SAMPLE</span>}<span>{Math.round(m.confidence * 100)}% confidence</span>{m.status !== "active" && <span className={"record-status record-status-" + m.status}>{m.status}</span>}</div>
+      <p>{m.content}</p>
+      {m.supersedes_memory_id && <p className="policy-note">Corrects a prior record{m.supersession_reason ? ": " + m.supersession_reason : ""}.</p>}
+      <div className="record-bottom"><small>Added {new Date(m.created_at).toLocaleString()} · Retrieved {m.access_count} time{m.access_count === 1 ? "" : "s"}</small><div className="inline-actions"><button className="quiet-button" onClick={() => openRecord(m.id)}>Inspect</button></div></div>
+    </article>;
+  }
   return <div className="workspace-page">
     <DemoDataBanner/>
-    <div className="workspace-heading"><div><div className="eyebrow">PERSISTENT KNOWLEDGE</div><h1>Memory</h1><p>Review what Evo has stored, where it came from, and what is still awaiting your approval.</p></div><span className="workspace-count">{items.length} records</span></div>
+    <div className="workspace-heading"><div><div className="eyebrow">PERSISTENT KNOWLEDGE</div><h1>Memory</h1><p>Explore what Evo retains — collections, topics, and individual records with full provenance.</p></div><span className="workspace-count">{(byStatus.active ?? []).length} active records</span></div>
     {error && <div className="workspace-error" role="alert">{error}</div>}
+    <nav className="mem-level-nav" aria-label="Memory levels">
+      <button className={"mem-level-link" + (level === "universe" ? " current" : "")} onClick={backToUniverse} disabled={level === "universe"} aria-current={level === "universe" ? "page" : undefined}>Universe</button>
+      {level !== "universe" && <><span className="mem-level-sep" aria-hidden="true">/</span>
+        <button className={"mem-level-link" + (level === "collection" ? " current" : "")} onClick={backToCollection} disabled={level === "collection"} aria-current={level === "collection" ? "page" : undefined}>{activeCategory ?? "Collection"}</button></>}
+      {level === "record" && <><span className="mem-level-sep" aria-hidden="true">/</span><span className="mem-level-current" aria-current="page">Record</span></>}
+    </nav>
+    <p className="policy-note mem-scope-note">Scope: global memory plus records scoped to the current project/workspace selection. This is page-level context — individual records do not expose their scope.</p>
+    {level === "universe" && <section className="workspace-panel" aria-label="Memory collections">
+      <div className="panel-toolbar"><div><h2 ref={levelHeadingRef} tabIndex={-1}>Memory universe</h2><p>Collections group what Evo retains. Open a collection to explore its topics and records.</p></div>
+        <span className="workspace-count">{(byStatus.archived ?? []).length} archived · {(byStatus.superseded ?? []).length} superseded · {candidates.length} pending review</span></div>
+      <div className="mem-collections">
+        {collections.map(([name, c]) => <button className="mem-collection-card" key={name} onClick={() => openCollection(name)} aria-label={`Open collection ${name}: ${c.active} active records`}>
+          <span className="mem-collection-name">{name}</span>
+          <span className="mem-collection-count">{c.active} active</span>
+          <span className="mem-collection-meta">{[c.archived ? `${c.archived} archived` : "", c.superseded ? `${c.superseded} superseded` : "", `retrieved ${c.retrieved}×`].filter(Boolean).join(" · ")}</span>
+          {c.latest && <span className="mem-collection-meta">last updated {new Date(c.latest).toLocaleDateString()}</span>}
+        </button>)}
+        {collections.length === 0 && <div className="empty-state">No memories stored{query.trim() ? " match this search" : " yet"}. Add one below, or review candidates detected from conversations.</div>}
+      </div>
+      {query.trim() && <p className="policy-note">Counts respect the search filter “{query.trim()}”.</p>}
+    </section>}
+    {level === "collection" && activeCategory && <section className="workspace-panel" aria-label={`Collection ${activeCategory}`}>
+      <div className="panel-toolbar"><div><h2 ref={levelHeadingRef} tabIndex={-1}>{activeCategory}</h2><p>{collectionRecords.length} {status} record{collectionRecords.length === 1 ? "" : "s"}, grouped by tags. A record carrying several tags appears under each.</p></div>
+        <div className="memory-filters"><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search memories…" aria-label="Search memories"/><select value={status} onChange={e => { setStatus(e.target.value); setHighlightedMemoryId(""); }} aria-label="Record status"><option value="active">Active</option><option value="archived">Archived</option><option value="superseded">Superseded</option></select></div></div>
+      {collectionRecords.length >= 200 && <p className="policy-note">Showing the latest 200 {status} records — the API caps each page at 200.</p>}
+      <div className="record-list">
+        {tagGroups.map(([tag, rows]) => <div className="mem-tag-group" key={tag}>
+          <h3 className="mem-tag-header">{tag}<span className="mem-tag-count">{rows.length}</span></h3>
+          {rows.map(recordRow)}
+        </div>)}
+        {tagGroups.length === 0 && <div className="empty-state">No {status} records in this collection{query.trim() ? " match the search" : ""}.</div>}
+      </div>
+    </section>}
+    {level === "record" && <section className="workspace-panel mem-detail" aria-label="Memory record">
+      <div className="panel-toolbar"><div><h2 ref={levelHeadingRef} tabIndex={-1}>Record</h2><p>Full content, provenance, and supported operations. In-place editing is not supported by the backend: a correction creates a new record that supersedes this one, preserving history.</p></div>
+        <button className="quiet-button" onClick={backToCollection}>← {activeCategory ?? "Collection"}</button></div>
+      {activeMemory ? <>
+        <div className="mem-detail-content"><p>{activeMemory.content}</p></div>
+        {activeMemory.supersedes_memory ? <div className="record-lineage"><p className="policy-note">Corrects prior record{activeMemory.supersession_reason ? ": " + activeMemory.supersession_reason : ""}: “{activeMemory.supersedes_memory.content.length > 140 ? activeMemory.supersedes_memory.content.slice(0, 140).trimEnd() + "…" : activeMemory.supersedes_memory.content}”</p><button className="quiet-button" onClick={() => revealPriorRecord(activeMemory.supersedes_memory!.id, activeMemory.supersedes_memory!.status)}>View prior record</button></div> : activeMemory.supersedes_memory_id ? <p className="policy-note">Corrects a prior record{activeMemory.supersession_reason ? ": " + activeMemory.supersession_reason : ""}.</p> : null}
+        <dl className="mem-detail-grid">
+          <div><dt>Category</dt><dd>{activeMemory.category}</dd></div>
+          <div><dt>Tags</dt><dd>{activeMemory.tags && activeMemory.tags.length ? activeMemory.tags.join(", ") : "none"}</dd></div>
+          <div><dt>Source</dt><dd>{activeMemory.source}</dd></div>
+          <div><dt>Status</dt><dd>{activeMemory.status}</dd></div>
+          <div><dt>Confidence</dt><dd>{Math.round(activeMemory.confidence * 100)}%</dd></div>
+          <div><dt>Created</dt><dd>{new Date(activeMemory.created_at).toLocaleString()}</dd></div>
+          <div><dt>Updated</dt><dd>{new Date(activeMemory.updated_at).toLocaleString()}</dd></div>
+          <div><dt>Retrieved</dt><dd>{activeMemory.access_count} time{activeMemory.access_count === 1 ? "" : "s"}</dd></div>
+        </dl>
+        <p className="policy-note">Freshness signals come from update time and retrieval count — the API does not expose a per-record last-accessed timestamp.</p>
+        {activeMemory.status === "active" && <div className="inline-actions">
+          <button className="quiet-button" onClick={() => { setReplacing(replacing === activeMemory.id ? null : activeMemory.id); setReplacement(""); setReason(""); }}>Correct / replace</button>
+          <button className="quiet-button danger" onClick={() => void archive(activeMemory.id)}>Archive</button>
+        </div>}
+        {activeMemory.status !== "active" && <p className="policy-note">This record is {activeMemory.status}; correction and archiving apply to active records.</p>}
+        {replacing === activeMemory.id && <div className="supersede-editor"><textarea value={replacement} onChange={e => setReplacement(e.target.value)} placeholder="Enter the corrected memory…" rows={2}/><input value={reason} onChange={e => setReason(e.target.value)} placeholder="Why is this replacing the old record? (optional)"/><div className="inline-actions"><button className="quiet-button" onClick={() => setReplacing(null)}>Cancel</button><button disabled={!replacement.trim()} onClick={() => void supersede(activeMemory.id)}>Save correction</button></div></div>}
+      </> : <div className="empty-state">This record is not in the loaded views (the status filter or search may exclude it). <button className="quiet-button" onClick={backToCollection}>Back to collection</button></div>}
+    </section>}
     <section className="workspace-panel">
       <h2>Test memory recall</h2>
       <p>Preview the records Evo would retrieve for a prompt, including why each result matched.</p>
@@ -606,12 +765,8 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
       <h2>Add a memory</h2>
       <form className="memory-add" onSubmit={addMemory}>
         <textarea value={content} onChange={e => setContent(e.target.value)} placeholder="A fact, preference, project decision, or correction you want Evo to retain…" rows={3}/>
-        <div className="memory-add-footer"><select aria-label="Memory category" value={category} onChange={e => setCategory(e.target.value)}>{MEMORY_CATEGORIES.map(value => <option key={value} value={value}>{value}</option>)}</select><button disabled={busy || !content.trim()}>{busy ? "Saving…" : "Save memory"}</button></div>
+        <div className="memory-add-footer"><select aria-label="Memory category" value={category} onChange={e => setCategory(e.target.value)}>{MEMORY_CATEGORIES.map(value => <option key={value} value={value}>{value}</option>)}</select><input value={tagsInput} onChange={e => setTagsInput(e.target.value)} placeholder="Tags, comma-separated (optional)" aria-label="Memory tags"/><button disabled={busy || !content.trim()}>{busy ? "Saving…" : "Save memory"}</button></div>
       </form>
-    </section>
-    <section className="workspace-panel">
-      <div className="panel-toolbar"><div><h2>Saved records</h2><p>Explicitly stored facts and user-approved candidates</p></div><div className="memory-filters"><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search memories…"/><select value={status} onChange={e => { setStatus(e.target.value); setHighlightedMemoryId(""); }}><option value="active">Active</option><option value="archived">Archived</option><option value="superseded">Superseded</option></select></div></div>
-      <div className="record-list">{items.map(item => <article className={"record-card" + (highlightedMemoryId === item.id ? " record-highlight" : "")} id={"memory-" + item.id} key={item.id}><div className="record-top"><span className="record-category">{item.category}</span><span>{item.source}</span>{item.source==="demo-seed"&&<span className="demo-tag">SAMPLE</span>}<span>{Math.round(item.confidence * 100)}% confidence</span>{item.status !== "active" && <span className={"record-status record-status-" + item.status}>{item.status}</span>}</div><p>{item.content}</p>{item.supersedes_memory ? <div className="record-lineage"><p className="policy-note">Corrects prior record{item.supersession_reason ? ": " + item.supersession_reason : ""}: “{item.supersedes_memory.content.length > 140 ? item.supersedes_memory.content.slice(0, 140).trimEnd() + "…" : item.supersedes_memory.content}”</p><button className="quiet-button" onClick={() => revealPriorRecord(item.supersedes_memory!.id, item.supersedes_memory!.status)}>View prior record</button></div> : item.supersedes_memory_id && <p className="policy-note">Corrects a prior record{item.supersession_reason ? ": " + item.supersession_reason : ""}.</p>}<div className="record-bottom"><small>Added {new Date(item.created_at).toLocaleString()} · Retrieved {item.access_count} times</small>{item.status === "active" && <div className="inline-actions"><button className="quiet-button" onClick={() => { setReplacing(replacing === item.id ? null : item.id); setReplacement(""); setReason(""); }}>Correct / replace</button><button className="quiet-button danger" onClick={() => void archive(item.id)}>Archive</button></div>}</div>{replacing === item.id && <div className="supersede-editor"><textarea value={replacement} onChange={e => setReplacement(e.target.value)} placeholder="Enter the corrected memory…" rows={2}/><input value={reason} onChange={e => setReason(e.target.value)} placeholder="Why is this replacing the old record? (optional)"/><div className="inline-actions"><button className="quiet-button" onClick={() => setReplacing(null)}>Cancel</button><button disabled={!replacement.trim()} onClick={() => void supersede(item.id)}>Save correction</button></div></div>}</article>)}{items.length === 0 && <div className="empty-state">No {status} memories match this view.</div>}</div>
     </section>
     <section className="workspace-panel">
       <div className="panel-toolbar"><div><h2>Awaiting review</h2><p>Heuristically detected candidates are not used as trusted memories until accepted.</p></div><span className="workspace-count">{candidates.length} pending</span></div>

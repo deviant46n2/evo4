@@ -189,3 +189,12 @@ This log records decisions specific to this redesign. General product priorities
 **Decision:** Continue design refinement in the running Evo application. Figma may support visual exploration; the current Figma file is an early Memory-screen study, not a full prototype. MagicPath availability is not a prerequisite for Qwen to begin.
 
 **Rationale:** The user wants to continue design work and start implementation without being blocked by prototype-tool rendering failures.
+
+
+## D-026 — Memory tags are writable through the API and lineage-stable
+
+**Date:** 2026-12-08
+
+**Decision:** `POST /api/v1/memories` accepts an optional bounded tags list (at most 12 tags, 80 characters each; whitespace-only entries dropped, duplicates folded). Supersession inherits the prior record's tags unless the caller explicitly supplies a replacement list. The store and lexical search already persisted and matched tags; only the HTTP layer dropped them.
+
+**Rationale:** The approved three-level Memory experience (D-024) organizes records into topics via tags. Without a writable tags field, user-added records could never carry topics and the collection level's grouping would be vacuous — a demonstrated workflow gap under D-006. Inheritance on supersession keeps a correction from silently erasing a record's topics. Additive only: clients that omit tags keep the previous behaviour, and the store contract for CLI/other callers is unchanged.

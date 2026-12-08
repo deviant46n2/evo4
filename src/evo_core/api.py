@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .assistant import EvoAssistant
 from .runtime_binding import (
@@ -192,6 +192,28 @@ class ConversationCreate(BaseModel):
     workspace_id: str | None = None
 
 
+def _clean_memory_tags(value):
+    """F1: bounded, de-duplicated tags for the three-level memory explorer.
+
+    The store has always persisted tags_json (and lexical search matches
+    it), but the HTTP layer dropped tags entirely, so user-added records
+    could never carry topics. Bounds keep one record's topic list small
+    and legible; whitespace-only entries are dropped, duplicates folded.
+    """
+    if len(value) > 12:
+        raise ValueError("a memory carries at most 12 tags")
+    cleaned = []
+    for tag in value:
+        tag = tag.strip()
+        if not tag:
+            continue
+        if len(tag) > 80:
+            raise ValueError("each tag is at most 80 characters")
+        if tag not in cleaned:
+            cleaned.append(tag)
+    return cleaned
+
+
 class MemoryCreate(BaseModel):
     content: str = Field(min_length=1, max_length=12000)
     category: str = Field(default="general", max_length=80)
@@ -199,11 +221,26 @@ class MemoryCreate(BaseModel):
     confidence: float = Field(default=1.0, ge=0, le=1)
     project_id: str | None = None
     workspace_id: str | None = None
+    tags: list[str] = Field(default_factory=list)
+
+    @field_validator("tags")
+    @classmethod
+    def _validate_tags(cls, value):
+        return _clean_memory_tags(value)
 
 
 class MemorySupersede(BaseModel):
     content: str = Field(min_length=1, max_length=12000)
     reason: str = Field(default="", max_length=2000)
+    # F1 continuity: omitted tags inherit the prior record's topics; an
+    # explicit list replaces them. The store contract (None = no tags) is
+    # unchanged for CLI/other callers — inheritance is resolved here.
+    tags: list[str] | None = None
+
+    @field_validator("tags")
+    @classmethod
+    def _validate_tags(cls, value):
+        return None if value is None else _clean_memory_tags(value)
 
 
 class AgentCreate(BaseModel):
@@ -1688,7 +1725,8 @@ def create_app(config_path="config.toml", provider_name=None):
     def create_memory(payload: MemoryCreate):
         try:
             project_id, workspace_id = store.validate_scope(payload.project_id, payload.workspace_id)
-            memory_id = store.add_memory(payload.content, payload.category, source=payload.source,
+            memory_id = store.add_memory(payload.content, payload.category, tags=payload.tags,
+                                         source=payload.source,
                                          confidence=payload.confidence, project_id=project_id,
                                          workspace_id=workspace_id)
         except ValueError as exc:
@@ -1727,8 +1765,22 @@ def create_app(config_path="config.toml", provider_name=None):
                          project_id: str | None = None, workspace_id: str | None = None):
         try:
             project_id, workspace_id = store.validate_scope(project_id, workspace_id)
+            tags = payload.tags
+            if tags is None:
+                # F1 continuity: a correction inherits the prior record's
+                # topics unless the caller explicitly replaces them. The
+                # scope check inside supersede_memory still gates access;
+                # an out-of-scope id fails there with 404 regardless.
+                old_row = store.db.execute(
+                    "SELECT tags_json FROM memories WHERE id=?", (memory_id,)).fetchone()
+                if old_row is not None:
+                    try:
+                        tags = json.loads(old_row["tags_json"] or "[]")
+                    except (TypeError, ValueError):
+                        tags = []
             replacement_id = store.supersede_memory(
-                memory_id, payload.content, source="user", confidence=1.0,
+                memory_id, payload.content, tags=tags if tags is not None else [],
+                source="user", confidence=1.0,
                 reason=payload.reason, project_id=project_id, workspace_id=workspace_id)
         except ValueError as exc:
             message = str(exc)

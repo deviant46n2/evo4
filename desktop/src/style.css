@@ -1028,3 +1028,32 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .model-status-panel dd{margin:0;color:#d5e0ec;font-size:10px;overflow-wrap:anywhere}
 .model-status-panel p{margin:12px 0 0;padding-top:10px;border-top:1px solid #303d4b;color:#8494a7;font-size:10px;line-height:1.5}
 @media(max-width:620px){.model-status-panel{right:-5px}.model-status-panel dl>div{grid-template-columns:72px minmax(0,1fr)}}
+
+/* F1: three-level memory explorer — universe collections, tag groups, record inspector. */
+.mem-level-nav{max-width:1240px;margin:0 auto 12px;display:flex;align-items:center;gap:8px;font-size:11px}
+.mem-level-link{border:1px solid transparent;background:transparent;color:var(--evo-accent);padding:4px 8px;border-radius:5px;font-size:11px}
+.mem-level-link:hover:not(:disabled){background:#202b38}
+.mem-level-link.current{color:var(--evo-text);font-weight:650}
+.mem-level-link:disabled{cursor:default}
+.mem-level-sep{color:#5a6a7d}
+.mem-level-current{color:var(--evo-text);font-weight:650}
+.mem-scope-note{max-width:1240px;margin:0 auto 15px}
+.mem-collections{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.mem-collection-card{display:flex;flex-direction:column;align-items:flex-start;gap:5px;border:1px solid var(--evo-border);background:var(--evo-surface-deep);border-radius:8px;padding:13px 14px;text-align:left}
+.mem-collection-card:hover{border-color:var(--evo-accent)}
+.mem-collection-name{font-size:13px;font-weight:650;color:var(--evo-text);text-transform:capitalize}
+.mem-collection-count{font-size:11px;color:var(--evo-accent)}
+.mem-collection-meta{font-size:10px;color:var(--evo-muted)}
+.mem-tag-group{margin-bottom:14px}
+.mem-tag-header{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--evo-muted);margin:0 0 7px;font-weight:650;letter-spacing:.4px}
+.mem-tag-count{border:1px solid var(--evo-border);border-radius:10px;padding:1px 7px;font-size:10px}
+.mem-detail-content{border:1px solid var(--evo-border);background:var(--evo-surface-deep);border-radius:7px;padding:13px 14px;margin-bottom:12px}
+.mem-detail-content p{margin:0;font-size:13px;line-height:1.7;color:var(--evo-text);overflow-wrap:anywhere}
+.mem-detail-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:9px 16px;margin:0 0 4px}
+.mem-detail-grid>div{display:flex;flex-direction:column;gap:2px}
+.mem-detail-grid dt{font-size:10px;color:var(--evo-muted);letter-spacing:.4px}
+.mem-detail-grid dd{margin:0;font-size:11px;color:var(--evo-text)}
+@media(max-width:620px){.mem-collections{grid-template-columns:1fr}.mem-detail-grid{grid-template-columns:1fr 1fr}}
+
+/* F1: the add form now carries a tags input beside the category select. */
+.memory-add-footer{flex-wrap:wrap}

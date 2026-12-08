@@ -7,8 +7,9 @@
  * Fixture handling (idempotent, harness store only): archives any previous
  * ACTIVE "B6 continuity fixture" records before seeding this run's fixtures;
  * superseded/duplicate records accumulate honestly in the harness store.
- * Captures: add -> list -> review (duplicate scan) -> supersede, recall
- * preview, lineage + lifecycle honesty. Screenshots land in
+ * Captures: add -> collection -> inspect -> supersede -> lineage, review
+ * (duplicate scan), recall preview, lineage + lifecycle honesty. Adapted for
+ * the F1 three-level memory explorer. Screenshots land in
  * docs/autonomous-ui-rework/evidence/b6/.
  * Exit 0 = all green, 1 = failures listed, 2 = harness unreachable.
  */
@@ -74,7 +75,11 @@ async function shot(page, name) {
 const css = async (page, selector, prop) =>
   page.locator(selector).first().evaluate((el, p) => getComputedStyle(el)[p], prop);
 
-// A — add -> list -> supersede -> lineage (1440).
+// A — add -> collection -> inspect -> supersede -> lineage (1440).
+// F1 adaptation: records now live under the three-level explorer
+// (universe -> collection -> record). The continuity journey is the same
+// product behaviour: add, correct, lineage names the specific prior record,
+// and lineage navigation lands on that prior record.
 {
   const { context, page } = await open(1440, 900);
   await page.locator(".nav-item[title='Memory']").click();
@@ -89,44 +94,66 @@ const css = async (page, selector, prop) =>
     recallBox ? `${Math.round(recallBox.width)}px` : "missing");
   await shot(page, "01-memory-add-1440.png");
 
-  // add -> list
+  // add through the form (universe level); the record lands in its collection
   const addPanel = page.locator(".workspace-panel", { has: page.locator("h2", { hasText: "Add a memory" }) });
-  await addPanel.locator("textarea").fill("B6 continuity fixture: Evo answers concisely by default.");
+  await addPanel.locator("textarea").fill(ORIGINAL);
   await categorySelect.selectOption("preference");
   await addPanel.locator("button", { hasText: "Save memory" }).click();
+
+  // open the preference collection (level 2)
+  await page.locator(".mem-collection-card", { hasText: "preference" }).click();
   const savedCard = page.locator(".record-card", { hasText: ORIGINAL });
   await savedCard.waitFor({ timeout: 15000 });
   check("A4 added record lists with provenance chips",
     (await savedCard.locator(".record-top span").count()) >= 3);
+  await shot(page, "02-memory-collection-1440.png");
 
-  // supersede through the UI
-  await savedCard.locator("button", { hasText: "Correct / replace" }).click();
-  const editor = savedCard.locator(".supersede-editor");
+  // inspect the record (level 3)
+  await savedCard.locator("button", { hasText: "Inspect" }).click();
+  const detail = page.locator(".mem-detail");
+  await detail.waitFor({ timeout: 15000 });
+
+  // supersede through the inspector
+  await detail.locator("button", { hasText: "Correct / replace" }).click();
+  const editor = detail.locator(".supersede-editor");
   await editor.waitFor({ timeout: 15000 });
   await editor.locator("textarea").fill(CORRECTED);
   await editor.locator("input").fill("User refined the fixture");
   await editor.locator("button", { hasText: "Save correction" }).click();
+
+  // the corrected record returns to the collection view
   const correctedCard = page.locator(".record-card", { hasText: CORRECTED });
   await correctedCard.waitFor({ timeout: 15000 });
-  // B8 review correction: the lineage must identify the SPECIFIC prior record
-  // (its content) and offer navigation — not just the narrative reason.
-  const lineage = await correctedCard.locator(".record-lineage").textContent();
+  // B8 review correction (F1 placement): the lineage that names the SPECIFIC
+  // prior record lives in the record inspector.
+  await correctedCard.locator("button", { hasText: "Inspect" }).click();
+  const lineage = await detail.locator(".record-lineage").textContent();
   check("A5 lineage names the specific prior record",
     lineage.includes(ORIGINAL) && lineage.includes("User refined the fixture"),
     lineage.slice(0, 140));
   check("A5b lineage capture shows the corrected record before any filter switch",
-    (await correctedCard.locator(".record-lineage button", { hasText: "View prior record" }).count()) === 1);
-  await shot(page, "02-memory-lineage-1440.png");
+    (await detail.locator(".record-lineage button", { hasText: "View prior record" }).count()) === 1);
+  await shot(page, "03-memory-lineage-1440.png");
 
-  // Navigate through the lineage control itself: the view must switch to the
-  // prior record's status and highlight exactly that card.
-  await correctedCard.locator(".record-lineage button", { hasText: "View prior record" }).click();
+  // Navigate through the lineage control itself: the inspector must land on
+  // the prior record, showing its superseded status.
+  await detail.locator(".record-lineage button", { hasText: "View prior record" }).click();
+  await page.waitForFunction(
+    () => document.querySelector(".mem-detail .mem-detail-content")?.textContent?.includes("concisely by default"),
+    null, { timeout: 15000 });
+  const priorStatusValue = await detail.locator(".mem-detail-grid > div", { hasText: "Status" }).locator("dd").textContent();
+  check("A6 lineage navigation lands on the prior record", true);
+  check("A6b prior record shows superseded status", priorStatusValue === "superseded", priorStatusValue);
+
+  // back at the collection level the status view followed the lineage target
+  // and the revealed prior record carries the highlight + warning chip.
+  await detail.locator(".panel-toolbar button", { hasText: "←" }).click();
   const filterValue = await page.locator(".memory-filters select").inputValue();
-  check("A6 lineage navigation switches to the prior record's view", filterValue === "superseded", filterValue);
+  check("A6c lineage navigation switched the collection status view", filterValue === "superseded", filterValue);
   const oldCard = page.locator(".record-card.record-highlight", { hasText: ORIGINAL });
   await oldCard.waitFor({ timeout: 15000 });
   const chipBg = await oldCard.locator(".record-status-superseded").evaluate(el => getComputedStyle(el).backgroundColor);
-  check("A6b superseded chip on the warning family (within the lineage target)",
+  check("A6d superseded chip on the warning family (within the lineage target)",
     chipBg === "rgb(33, 29, 24)", chipBg);
   await shot(page, "04-memory-superseded-lifecycle-1440.png");
 
