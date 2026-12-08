@@ -264,11 +264,10 @@
 
 .history{flex:1}
 
-.mobile-scope-controls{display:none}
+/* B1 fold: dead .mobile-scope-controls rules deleted — no JSX renders them.
+   Scope targeting lives in the project navigation (revisit UX in B3). */
 @media(max-width:620px){
   .project-context{display:none}
-  .mobile-scope-controls{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex:1;min-width:0;max-width:230px}
-  .mobile-scope-controls select{height:30px;min-width:0;max-width:50%;flex:1;padding:0 5px;border:1px solid #354354;border-radius:6px;background:#121a23;color:#dce6f0;font-size:9px}
   .breadcrumbs>span:first-child,.breadcrumbs>b{display:none}
   .topbar-right{display:none}
 }
@@ -290,11 +289,12 @@
 
 /* Mobile navigation drawer: preserve access to history, scope controls, and every workspace. */
 .mobile-nav-toggle,.mobile-nav-backdrop{display:none}
+/* B1: toggle stacking order is width-independent — the band overlay reuses it. */
+.mobile-nav-toggle[aria-expanded="true"]{position:relative;z-index:32}
 @media(max-width:620px){
   .mobile-nav-toggle{display:inline-flex;align-items:center;justify-content:center;flex:0 0 34px;width:34px;height:34px;margin-right:9px;border:1px solid #354354;border-radius:7px;background:#1a2430;color:#dce6f0;font-size:18px;line-height:1}
-  .mobile-nav-toggle[aria-expanded="true"]{position:relative;z-index:32}
   .sidebar{visibility:hidden;position:fixed;inset:0 auto 0 0;z-index:31;width:min(300px,calc(100vw - 56px));height:100dvh;min-height:0;overflow-y:auto;overscroll-behavior:contain;transform:translateX(-105%);transition:transform .18s ease,box-shadow .18s ease;box-shadow:none;padding:18px 13px 12px}
-  .sidebar.mobile-open{visibility:visible;transform:translateX(0);box-shadow:16px 0 42px #0008}
+  .sidebar.mobile-open{visibility:visible;transform:translateX(0);box-shadow:var(--evo-shadow-overlay)}
   .sidebar.mobile-open .brand{justify-content:flex-start;padding:0 8px 20px}
   .sidebar.mobile-open .brand>div:last-child,.sidebar.mobile-open .new-chat span,.sidebar.mobile-open .new-chat kbd,.sidebar.mobile-open .nav-label,.sidebar.mobile-open .history-head,.sidebar.mobile-open .search-wrap,.sidebar.mobile-open .history,.sidebar.mobile-open .sidebar-bottom>div{display:block}
   .sidebar.mobile-open .new-chat{width:100%;height:40px;justify-content:flex-start;padding:0 11px;font-size:12px}
@@ -302,13 +302,12 @@
   .sidebar.mobile-open .history-head{display:flex}
   .sidebar.mobile-open .search-wrap{display:flex}
   .sidebar.mobile-open .history{display:flex;flex:1;min-height:120px;max-height:34vh}
-  .sidebar.mobile-open .nav-item,.sidebar.mobile-open .nav-item:not(.selected){display:flex;justify-content:flex-start;margin-top:0;padding:9px 10px;font-size:11px}
+  .sidebar.mobile-open .nav-item,.sidebar.mobile-open .nav-item:not(.selected){display:flex;justify-content:flex-start;margin-top:0;padding:9px 10px;font-size:12px}
   .sidebar.mobile-open .nav-current{display:inline-flex}
   .sidebar.mobile-open .sidebar-bottom{justify-content:flex-start;padding:13px 8px}
-  .mobile-nav-backdrop{display:block;position:fixed;inset:0;z-index:30;width:100%;height:100%;border:0;border-radius:0;background:#05080dcc;cursor:default}
+  .mobile-nav-backdrop{display:block;position:fixed;inset:0;z-index:30;width:100%;height:100%;border:0;border-radius:0;background:var(--evo-backdrop);cursor:default}
   .topbar{justify-content:flex-start;gap:0}
   .breadcrumbs{min-width:0;flex:1}
-  .mobile-scope-controls{flex:0 1 190px}
 }
 @media(hover:none){.history-actions{opacity:1}.history-actions button{min-width:30px;min-height:30px}}
 .history-actions button:focus-visible{outline:2px solid #83a9d2;outline-offset:1px;border-radius:4px}
@@ -397,22 +396,13 @@
 .sidebar.collapsed .nav-current{display:none}
 .sidebar.collapsed .sidebar-bottom{width:100%;justify-content:center;padding:13px 0}
 .sidebar.collapsed .sidebar-bottom .status-dot{margin:0}
-@media(max-width:620px){.desktop-sidebar-toggle{display:none}.sidebar.collapsed{width:min(300px,calc(100vw - 56px));align-items:stretch;padding:18px 13px 12px}.sidebar.mobile-open.collapsed .brand{justify-content:flex-start;padding:0 8px 20px}.sidebar.mobile-open.collapsed .brand>div:last-child,.sidebar.mobile-open.collapsed .new-chat span,.sidebar.mobile-open.collapsed .new-chat kbd,.sidebar.mobile-open.collapsed .project-context,.sidebar.mobile-open.collapsed .history-head,.sidebar.mobile-open.collapsed .search-wrap,.sidebar.mobile-open.collapsed .history,.sidebar.mobile-open.collapsed .nav-label,.sidebar.mobile-open.collapsed .sidebar-bottom>div{display:block}.sidebar.mobile-open.collapsed .new-chat{width:100%;justify-content:flex-start;padding:0 11px;font-size:12px}.sidebar.mobile-open.collapsed .history-head{display:flex}.sidebar.mobile-open.collapsed .search-wrap{display:flex}.sidebar.mobile-open.collapsed .history{display:flex;flex:1;min-height:120px;max-height:34vh}.sidebar.mobile-open.collapsed .nav-item,.sidebar.mobile-open.collapsed .nav-item:not(.selected){display:flex;justify-content:flex-start;width:100%;height:38px;margin-top:0;padding:9px 10px;font-size:11px}.sidebar.mobile-open.collapsed .nav-icon{width:17px;font-size:15px}.sidebar.mobile-open.collapsed .nav-current{display:inline-flex}.sidebar.mobile-open.collapsed .sidebar-bottom{justify-content:flex-start}.sidebar.mobile-open.collapsed .sidebar-bottom>div{display:block}}
+@media(max-width:620px){.desktop-sidebar-toggle{display:none}.sidebar.collapsed{width:min(310px,88vw);align-items:stretch;padding:18px 13px 12px}.sidebar.mobile-open.collapsed .brand{justify-content:flex-start;padding:0 8px 20px}.sidebar.mobile-open.collapsed .brand>div:last-child,.sidebar.mobile-open.collapsed .new-chat span,.sidebar.mobile-open.collapsed .new-chat kbd,.sidebar.mobile-open.collapsed .project-context,.sidebar.mobile-open.collapsed .history-head,.sidebar.mobile-open.collapsed .search-wrap,.sidebar.mobile-open.collapsed .history,.sidebar.mobile-open.collapsed .nav-label,.sidebar.mobile-open.collapsed .sidebar-bottom>div{display:block}.sidebar.mobile-open.collapsed .new-chat{width:100%;justify-content:flex-start;padding:0 11px;font-size:12px}.sidebar.mobile-open.collapsed .history-head{display:flex}.sidebar.mobile-open.collapsed .search-wrap{display:flex}.sidebar.mobile-open.collapsed .history{display:flex;flex:1;min-height:120px;max-height:34vh}.sidebar.mobile-open.collapsed .nav-item,.sidebar.mobile-open.collapsed .nav-item:not(.selected){display:flex;justify-content:flex-start;width:100%;height:38px;margin-top:0;padding:9px 10px;font-size:12px}.sidebar.mobile-open.collapsed .nav-icon{width:17px;font-size:15px}.sidebar.mobile-open.collapsed .nav-current{display:inline-flex}.sidebar.mobile-open.collapsed .sidebar-bottom{justify-content:flex-start}.sidebar.mobile-open.collapsed .sidebar-bottom>div{display:block}}
 
 /* Intermediate-width layout: retain project targeting while reducing sidebar footprint. */
+/* B1: band topbar tuning stays here; the sidebar rail rules moved to the
+   canonical responsive block below the conversation-first generation so the
+   rail wins the cascade (it previously lost to later .sidebar width rules). */
 @media(min-width:621px) and (max-width:850px){
-  .desktop-sidebar-toggle{display:none}
-  .sidebar{width:68px;padding:20px 10px 12px;align-items:center}
-  .sidebar .brand{justify-content:center;padding:0 0 22px}
-  .sidebar .brand>div:last-child,.sidebar .new-chat span,.sidebar .new-chat kbd,.sidebar .project-context,.sidebar .history-head,.sidebar .search-wrap,.sidebar .history,.sidebar .nav-label,.sidebar .sidebar-bottom>div{display:none}
-  .sidebar .new-chat{width:44px;justify-content:center;padding:0;font-size:18px}
-  .sidebar .nav-item{justify-content:center;width:44px;height:42px;margin:2px 0;padding:0;font-size:0}
-  .sidebar .nav-icon{width:auto;font-size:17px}
-  .sidebar .nav-current{display:none}
-  .sidebar .sidebar-bottom{width:100%;justify-content:center;padding:13px 0}
-  .sidebar .sidebar-bottom .status-dot{margin:0}
-  .mobile-scope-controls{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex:1;min-width:0;max-width:290px;margin-left:auto}
-  .mobile-scope-controls select{height:30px;min-width:0;max-width:50%;flex:1;padding:0 5px;border:1px solid #354354;border-radius:6px;background:#121a23;color:#dce6f0;font-size:9px}
   .breadcrumbs{min-width:0;flex:1;overflow:hidden;white-space:nowrap}
   .topbar{gap:8px;padding:0 14px}
   .topbar-right{gap:8px}
@@ -420,8 +410,6 @@
 }
 @media(min-width:621px) and (max-width:760px){
   .topbar-right{display:none}
-  .mobile-scope-controls{max-width:340px}
-  .breadcrumbs>span:first-child,.breadcrumbs>b{display:none}
 }
 
 
@@ -440,17 +428,9 @@
 
 
 /* Chat-first visual system: calmer surfaces, stronger hierarchy, readable defaults. */
-:root{
-  color-scheme:dark;
-  --evo-bg:#0d131a;
-  --evo-surface:#141d27;
-  --evo-surface-raised:#192431;
-  --evo-border:#2b3a49;
-  --evo-border-strong:#3b5065;
-  --evo-text:#e7edf5;
-  --evo-muted:#91a1b4;
-  --evo-accent:#83a9d2;
-}
+/* B1 fold: this chat-first :root is fully superseded by the unified-workspace
+   token block further down (identical names, later definition wins). The
+   canonical tokens live there; shell chrome references them. */
 body{background:var(--evo-bg);color:var(--evo-text)}
 .app-shell{background:var(--evo-bg)}
 .sidebar{width:286px;padding:20px 14px 13px;background:#121a23;border-right-color:#263543}
@@ -526,17 +506,15 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .workspace-heading p,.panel-toolbar p{font-size:12px;line-height:1.7}
 .workspace-panel{border-color:#2b3b4c;background:#141e28;border-radius:12px;padding:21px}
 .workspace-panel h2{font-size:15px}
-@media(max-width:850px){
-  .sidebar{width:238px}
-  .chat-area{padding:0 24px}
-}
+/* B1 fold: the old <=850 block is dead — its sidebar width lost the cascade
+   to the conversation-first generation and its chat-area padding lost to the
+   generation's clamp() rule. Deleted; responsive sidebar lives in one block. */
 @media(max-width:620px){
-  .sidebar{width:min(310px,calc(100vw - 48px));padding:18px 13px 12px}
+  /* B1 fold: dead sidebar-width/topbar/scope-control rules removed —
+     superseded by the conversation-first generation and the canonical
+     responsive block below. */
   .sidebar.mobile-open{box-shadow:18px 0 48px #0009}
-  .topbar{height:56px;padding:0 12px}
   .mobile-nav-toggle{border-radius:9px;background:#172431;border-color:#34495d}
-  .mobile-scope-controls{max-width:205px}
-  .mobile-scope-controls select{height:32px;border-radius:7px;background:#111b26;font-size:10px}
   .chat-area{padding:0 14px}
   .welcome h1{font-size:25px}
   .welcome p{font-size:13px}
@@ -624,12 +602,9 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .sidebar.collapsed .project-navigation-trigger{justify-content:center;width:44px;padding:8px 0;font-size:0}
 .sidebar.collapsed .project-navigation-trigger .project-chevron{display:none}
 .sidebar.collapsed .project-navigation-name,.sidebar.collapsed .project-navigation-details{display:none}
-@media(min-width:621px) and (max-width:850px){
- .sidebar .projects-navigation{width:100%;align-items:center}
- .sidebar .projects-navigation-heading,.sidebar .project-navigation-name,.sidebar .project-navigation-details,.sidebar .project-chevron{display:none}
- .sidebar .project-navigation-list{width:100%;align-items:center;overflow:visible}
- .sidebar .project-navigation-trigger{justify-content:center;width:44px;padding:8px 0;font-size:0}
-}
+/* B1 fold: the band rail content rules that lived in orphaned 621-850 blocks
+   here moved into the canonical responsive block (they named a mix of live and
+   dead DOM classes; the canonical block owns the rail and its overlay). */
 
 .project-conversations-toolbar{display:flex;align-items:center;justify-content:space-between;margin-top:8px}.project-conversations-toolbar .project-conversations-heading{margin:7px 8px 3px}.project-archive-toggle{padding:3px 6px;border:1px solid #34495d;border-radius:5px;background:#182634;color:#aebfd0;font:inherit;font-size:9px;cursor:pointer}.project-search-wrap{padding:3px 6px}.project-search-wrap input{width:100%;height:28px;padding:0 8px;border:1px solid #34495d;border-radius:6px;background:#111b25;color:#dce6f0;font:inherit;font-size:10px}.project-conversation-row{display:flex;align-items:center;gap:2px;min-width:0}.project-conversation-row>button:first-child{flex:1;min-width:0}.project-conversation-actions{display:flex;gap:1px;opacity:.45}.project-conversation-row:hover .project-conversation-actions,.project-conversation-row.active .project-conversation-actions{opacity:1}.project-conversation-actions button{width:22px;height:23px;border:0;border-radius:4px;background:transparent;color:#9fb2c5;font-size:11px;cursor:pointer}.project-conversation-actions button:hover{background:#2a3e52;color:#fff}.project-conversation-actions button:disabled{opacity:.35;cursor:not-allowed}
 
@@ -651,10 +626,8 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .conversation-history-toolbar .history-empty{padding:12px 9px;color:#8294a7;font-size:10px;line-height:1.5}
 .sidebar.collapsed .projects-navigation,.sidebar.collapsed .conversations-navigation{width:100%;max-height:none;min-height:0;align-items:center}
 .sidebar.collapsed .projects-navigation-heading,.sidebar.collapsed .conversations-navigation-heading,.sidebar.collapsed .conversation-history-toolbar{display:none}
-@media(min-width:621px) and (max-width:850px){
- .sidebar .projects-navigation,.sidebar .conversations-navigation{width:100%;max-height:none;min-height:0;align-items:center}
- .sidebar .projects-navigation-heading,.sidebar .conversations-navigation-heading,.sidebar .conversation-history-toolbar{display:none}
-}
+/* B1 fold: second orphaned band block (heading/toolbar hiding) folded into the
+   canonical responsive block above. */
 
 /* Compact project creation wizard. */
 .project-wizard-backdrop{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px;background:#05090fbb;backdrop-filter:blur(5px)}
@@ -745,30 +718,30 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 
 
 /* Conversation-first shell: reduce navigation competition and keep advanced tools discoverable. */
-.sidebar{width:292px;padding:20px 14px 12px;background:#111923;border-right:1px solid #263544}
+.sidebar{width:292px;padding:20px 14px 12px;background:var(--evo-surface-deep);border-right:1px solid var(--evo-border-deep)}
 .brand{padding:0 9px 20px}
-.brand-mark{width:34px;height:34px;border-radius:10px;background:#263c32;border-color:#3d5d4b;color:#d9f2df;box-shadow:none}
+.brand-mark{width:34px;height:34px;border-radius:10px;background:var(--evo-accent-deep);border-color:#3d5d4b;color:#d9f2df;box-shadow:none}
 .brand strong{font-size:16px;letter-spacing:-.25px}
 .brand small{font-size:8px;letter-spacing:1.1px}
-.new-chat{height:42px;border-radius:9px;background:#263c32;border-color:#3c5c49;color:#e4f1e7;font-size:12px}
+.new-chat{height:42px;border-radius:9px;background:var(--evo-accent-deep);border-color:#3c5c49;color:#e4f1e7;font-size:12px}
 .new-chat:hover{background:#304b3c}
 .projects-navigation{margin-top:17px}
 .projects-navigation-heading,.conversations-navigation-heading{padding:0 8px}
 .projects-navigation-heading>span,.conversations-navigation-heading>button:first-child{font-size:9px;letter-spacing:1.15px;color:#8393a5}
 .projects-navigation-heading>button,.conversations-navigation-heading>button:last-child{width:25px;height:25px;border-radius:7px;background:#1b2732;color:#c8d4df}
 .project-navigation-trigger{min-height:36px;border-radius:8px}
-.project-navigation-item.selected>.project-navigation-trigger{background:#1b2a25;color:#e0eee4}
-.project-selected-dot{background:#91c7a0;box-shadow:0 0 0 3px #91c7a01c}
+.project-navigation-item.selected>.project-navigation-trigger{background:var(--evo-surface-active);color:#e0eee4}
+.project-selected-dot{background:var(--evo-accent);box-shadow:0 0 0 3px #91c7a01c}
 .conversations-navigation{margin:17px 0 8px}
 .conversation-history-toolbar .history-head{font-size:8px;letter-spacing:1px;color:#78899b}
 .search-wrap{height:36px;border-radius:8px;background:#0e151d;border-color:#2b3a48}
 .history{gap:3px}
 .history-row{border:1px solid transparent;border-radius:8px}
-.history-row.active{background:#1b2a25;border-color:#2d4938}
+.history-row.active{background:var(--evo-surface-active);border-color:#2d4938}
 .history-item{padding:9px 9px;font-size:11px}
 .history-row.active .history-title{color:#e2f0e5}
-.nav-label{margin:17px 10px 6px;font-size:8px;letter-spacing:1.1px;color:#6f8194}
-.nav-item{height:36px;border-radius:8px;font-size:11px;color:#a7b5c4}
+.nav-label{margin:17px 10px 6px;font-size:9px;letter-spacing:1.1px;color:#6f8194}
+.nav-item{height:36px;border-radius:8px;font-size:12px;color:#a7b5c4}
 .nav-item.selected{background:#1d2a35;color:#eaf1f7;box-shadow:inset 2px 0 #83b795}
 .nav-icon{color:#91a2b4}
 .sidebar-more-tools{margin:3px 0 0}
@@ -780,10 +753,10 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .sidebar-more-hint{margin-left:auto;color:#6f8091;font-size:9px}
 .sidebar-more-items{padding:2px 0 4px 10px;margin-left:9px;border-left:1px solid #2a3946}
 .sidebar-more-items .nav-item{width:100%}
-.sidebar-utility{margin-top:auto;padding-top:9px;border-top:1px solid #263544}
+.sidebar-utility{margin-top:auto;padding-top:9px;border-top:1px solid var(--evo-border-deep)}
 .sidebar-bottom{margin-top:0;border-top:0;padding:11px 7px 3px}
 .sidebar-bottom strong{font-size:10px}
-.topbar{height:58px;padding:0 clamp(16px,2.5vw,34px);background:#111923;border-bottom-color:#263544}
+.topbar{height:58px;padding:0 clamp(16px,2.5vw,34px);background:var(--evo-surface-deep);border-bottom-color:var(--evo-border-deep)}
 .breadcrumbs{gap:9px}
 .breadcrumbs>span:first-child,.breadcrumbs>b:first-of-type{display:none}
 .breadcrumbs>strong{font-size:12px}
@@ -805,15 +778,69 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .composer:focus-within{border-color:#739a7e;box-shadow:0 0 0 2px #739a7e22,0 12px 34px #0003}
 .composer textarea{font-size:14px;min-height:58px}
 @media(min-width:1500px){.chat-area{max-width:1220px}.message{max-width:880px}}
-@media(max-width:760px){.sidebar{width:min(310px,88vw)}.chat-area{padding:0 17px}.topbar{padding:0 14px}.breadcrumbs{min-width:0;overflow:hidden}.conversation-header-title{max-width:36vw}}
+/* B1 fold: drawer width canonicalized in the responsive block below. */
+@media(max-width:760px){.chat-area{padding:0 17px}.topbar{padding:0 14px}.breadcrumbs{min-width:0;overflow:hidden}.conversation-header-title{max-width:36vw}}
 .sidebar.collapsed .sidebar-more-tools,.sidebar.collapsed .sidebar-utility{width:100%}
 .sidebar.collapsed .sidebar-more-tools>summary{justify-content:center;padding:0;font-size:0}
 .sidebar.collapsed .sidebar-more-chevron{font-size:16px}
 .sidebar.collapsed .sidebar-more-hint,.sidebar.collapsed .sidebar-more-items{display:none}
-.sidebar.collapsed .sidebar-utility{border-top:1px solid #263544}
+.sidebar.collapsed .sidebar-utility{border-top:1px solid var(--evo-border-deep)}
 
-/* Retain stable navigation landmarks for existing accessibility/contract checks while keeping the visual hierarchy compact. */
-.sidebar>.nav-label:nth-of-type(2),.sidebar>.nav-label:nth-of-type(3){display:none}
+/* B1 canonical responsive navigation modes (D-009) — single source of truth,
+   folded from the scattered generation rules above (band rail, drawer width,
+   collapsed-drawer width). Desktop (>=851px) keeps the 292px conversation-first
+   sidebar; the band (621-850px) is a 68px icon rail whose toggle opens the same
+   overlay contract as the drawer (backdrop, Escape, focus return, labels back);
+   the <=620px drawer mechanics live in the mobile drawer block above. */
+@media(min-width:621px) and (max-width:850px){
+  .desktop-sidebar-toggle{display:none}
+  .mobile-nav-toggle{display:inline-flex;align-items:center;justify-content:center;flex:0 0 34px;width:34px;height:34px;margin-right:9px;border:1px solid #354354;border-radius:7px;background:#1a2430;color:#dce6f0;font-size:18px;line-height:1}
+  .sidebar{width:68px;padding:20px 10px 12px;align-items:center}
+  .sidebar .brand{justify-content:center;padding:0 0 22px}
+  .sidebar .brand>div:last-child,.sidebar .nav-label,.sidebar .sidebar-bottom>div{display:none}
+  .sidebar .nav-item{justify-content:center;width:44px;height:42px;margin:2px 0;padding:0;font-size:0}
+  .sidebar .nav-icon{width:auto;font-size:17px}
+  .sidebar .nav-current{display:none}
+  .sidebar .sidebar-bottom{width:100%;justify-content:center;padding:13px 0}
+  .sidebar .sidebar-bottom .status-dot{margin:0}
+  /* Rail content: projects stay as icon affordances; conversations and More
+     tools are text/list content — hidden in the rail, restored in the overlay.
+     (Folded from the orphaned band blocks; the old selectors there named DOM
+     classes that no longer exist, e.g. .project-context / .new-chat.) */
+  .sidebar .projects-navigation{width:100%;align-items:center;max-height:none}
+  .sidebar .projects-navigation-heading{display:none}
+  .sidebar .project-navigation-name,.sidebar .project-navigation-details,.sidebar .project-chevron{display:none}
+  .sidebar .project-navigation-list{width:100%;align-items:center;overflow:visible}
+  .sidebar .project-navigation-trigger{justify-content:center;width:44px;padding:8px 0;font-size:0}
+  .sidebar .conversations-navigation,.sidebar .conversation-history-toolbar,.sidebar .sidebar-more-tools{display:none}
+  /* Overlay expansion: same restoration contract as the <=620 drawer. */
+  .sidebar.mobile-open{position:fixed;inset:0 auto 0 0;z-index:31;width:min(310px,88vw);height:100dvh;min-height:0;overflow-y:auto;overscroll-behavior:contain;transform:none;box-shadow:var(--evo-shadow-overlay);align-items:stretch;padding:20px 14px 12px;visibility:visible}
+  .sidebar.mobile-open .brand{justify-content:flex-start;padding:0 8px 20px}
+  .sidebar.mobile-open .brand>div:last-child,.sidebar.mobile-open .nav-label,.sidebar.mobile-open .sidebar-bottom>div{display:block}
+  .sidebar.mobile-open .nav-item,.sidebar.mobile-open .nav-item:not(.selected){display:flex;justify-content:flex-start;width:100%;height:38px;margin:2px 0 0;padding:9px 10px;font-size:12px}
+  .sidebar.mobile-open .nav-current{display:inline-flex}
+  .sidebar.mobile-open .sidebar-bottom{justify-content:flex-start;padding:13px 8px}
+  /* Overlay restoration of the rail content hiding, against the live DOM:
+     projects list, conversations toolbar/history, and More tools. */
+  .sidebar.mobile-open .projects-navigation,.sidebar.mobile-open .conversations-navigation{display:flex;align-items:stretch;width:100%;max-height:none;min-height:0}
+  .sidebar.mobile-open .projects-navigation-heading,.sidebar.mobile-open .conversations-navigation-heading{display:flex}
+  .sidebar.mobile-open .conversation-history-toolbar{display:flex}
+  .sidebar.mobile-open .project-navigation-name,.sidebar.mobile-open .project-chevron{display:inline}
+  .sidebar.mobile-open .project-navigation-details{display:flex}
+  .sidebar.mobile-open .project-navigation-list{align-items:stretch;overflow-y:auto}
+  .sidebar.mobile-open .project-navigation-trigger{justify-content:flex-start;width:100%;padding:7px 9px;font-size:11px}
+  .sidebar.mobile-open .sidebar-more-tools{display:block}
+  .mobile-nav-backdrop{display:block;position:fixed;inset:0;z-index:30;width:100%;height:100%;border:0;border-radius:0;background:var(--evo-backdrop);cursor:default}
+}
+@media(max-width:620px){
+  .sidebar{width:min(310px,88vw)}
+}
+
+/* B1 fold: the positional nav-label hiding (nth-of-type 2/3) is deleted —
+   after the empty SYSTEM eyebrow removal it would hide both remaining group
+   headers. CAPABILITIES and LOCAL AI are honest, visible group eyebrows;
+   rail modes hide labels through their own rules. */
+
 
 
 /* Unified workspace language: secondary tools should feel like rooms in Evo,
@@ -830,6 +857,13 @@ body{background:var(--evo-bg);color:var(--evo-text)}
   --evo-accent:#91c7a0;
   --evo-accent-strong:#b1d9ba;
   --evo-accent-soft:#1b2b22;
+  /* B1 shell tokens: conversation-first shell chrome, declared once. */
+  --evo-surface-deep:#111923;
+  --evo-surface-active:#1b2a25;
+  --evo-border-deep:#263544;
+  --evo-accent-deep:#263c32;
+  --evo-backdrop:#05080dcc;
+  --evo-shadow-overlay:16px 0 42px #0008;
 }
 .workspace-page{
   background:

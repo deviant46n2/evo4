@@ -1551,11 +1551,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('case "cancel_requested": return "Cancellation requested"', APP)
         self.assertIn("taskStatusLabel(run.background_task?.status || run.status)", APP)
 
-    def test_intermediate_width_shell_uses_compact_rail_and_keeps_scope_selectors(self):
+    def test_intermediate_width_shell_uses_compact_rail_with_overlay_navigation(self):
         self.assertIn("@media(min-width:621px) and (max-width:850px){", CSS)
         self.assertIn(".sidebar{width:68px;padding:20px 10px 12px;align-items:center}", CSS)
-        self.assertIn(".mobile-scope-controls{display:flex;align-items:center;justify-content:flex-end", CSS)
-        self.assertIn(".mobile-scope-controls select{height:30px;min-width:0", CSS)
+        # B1: the dead .mobile-scope-controls CSS was removed (nothing rendered
+        # it); scope targeting lives in the project navigation, which the band
+        # overlay reuses. The rail toggle and overlay contract replace it.
+        self.assertIn(".mobile-nav-toggle{display:inline-flex", CSS)
+        self.assertIn(".sidebar.mobile-open{position:fixed;inset:0 auto 0 0;z-index:31;width:min(310px,88vw)", CSS)
         self.assertIn("@media(min-width:621px) and (max-width:760px){", CSS)
 
     def test_desktop_sidebar_can_collapse_and_persists_preference(self):
@@ -1625,12 +1628,17 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("if (!text || busy || creatingConversation || exportingConversation) return;", send)
         self.assertIn("const isCurrentTurn = () => activeRef.current === conversationId", send)
 
-    def test_sidebar_groups_capabilities_separately_from_system_views(self):
+    def test_sidebar_groups_capabilities_separately_from_local_ai_views(self):
+        # B1: the empty SYSTEM eyebrow was removed (it rendered no content and
+        # was hidden by positional CSS); LOCAL AI is the single honest group
+        # header for the local-model views. Grouping and order stay contracted.
         self.assertIn('<div className="nav-label">CAPABILITIES</div>', APP)
-        self.assertIn('<div className="nav-label">SYSTEM</div>', APP)
+        self.assertIn('<div className="nav-label">LOCAL AI</div>', APP)
+        self.assertNotIn('<div className="nav-label">SYSTEM</div>', APP)
         self.assertLess(APP.index('<div className="nav-label">CAPABILITIES</div>'), APP.index('title="Agents"'))
-        self.assertLess(APP.index('title="Memory"'), APP.index('<div className="nav-label">SYSTEM</div>'))
-        self.assertLess(APP.index('<div className="nav-label">SYSTEM</div>'), APP.index('title="Hardware"'))
+        self.assertLess(APP.index('title="Memory"'), APP.index('<div className="nav-label">LOCAL AI</div>'))
+        self.assertLess(APP.index('<div className="nav-label">LOCAL AI</div>'), APP.index('title="Models"'))
+        self.assertLess(APP.index('title="Hardware"'), APP.index('<details className="sidebar-more-tools"'))
 
     def test_runtime_profiles_feed_scheduler_resource_admission(self):
         self.assertIn("resident_vram_mib", API)

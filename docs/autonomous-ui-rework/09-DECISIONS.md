@@ -55,3 +55,21 @@ This log records decisions specific to this redesign. General product priorities
 **Date:** 2026-12-08  
 **Decision:** Desktop full sidebar ≥900px; compact icon rail 761-899px with a visible expand toggle and rendered scope selects; off-canvas drawer ≤760px. The dead `.mobile-scope-controls` CSS becomes real JSX (or is deleted) — the band must not promise targeting it cannot deliver.  
 **Rationale:** The current overlapping media queries leave 621-850px with a wide unlabeled icon column and no expand affordance (F-01); one rule per mode removes the overlap.
+
+## D-010 — Band boundaries settled at 850/620, overlay reuses the drawer contract
+
+**Date:** 2026-12-08  
+**Decision:** D-009's mode names stand, but the numeric boundaries are settled at the values where the existing rules and contract assertions already live: full sidebar ≥851px, icon rail 621-850px, off-canvas drawer ≤620px. In the band, the hamburger toggle expands the rail to `min(310px,88vw)` as a fixed overlay reusing the drawer's exact contract (backdrop, Escape, focus return, restored labels), instead of inventing a second expansion mechanism or re-rendering scope selects. One canonical responsive media block in `style.css` owns every `.sidebar` width/state rule.  
+**Rationale:** Moving the boundaries would have required rewriting the ≤620 drawer mechanics and their contract tests for no user-visible gain; reusing the drawer contract keeps one overlay behavior to test and review. The audit defect was the cascade collision and missing affordance, not the exact pixel thresholds.
+
+## D-011 — Rail hides text-only sections; the overlay restores them
+
+**Date:** 2026-12-08  
+**Decision:** In the 621-850 icon rail, sections whose content is text and lists (conversations toolbar/history, More tools) are hidden rather than crushed into 44px; projects remain as icon affordances (pre-existing rail design). The overlay restoration rules un-hide exactly those selectors against the live DOM (`.conversation-history-toolbar`, `.projects-navigation-heading`, project names/chevrons, `.sidebar-more-tools`). The earlier orphaned band blocks named DOM classes that no longer exist (`.project-context`, `.new-chat`), which is why the band rendered empty gaps and crushed glyphs; they are deleted and folded into the canonical block.  
+**Rationale:** A 68px column cannot represent a searchable list honestly; hiding plus overlay keeps every capability reachable (B1 check B1-B6) while removing the dead-hybrid artifacts visible in the baseline.
+
+## D-012 — Navigation truthfulness: honest eyebrows, derived counts, scoped breadcrumbs
+
+**Date:** 2026-12-08  
+**Decision:** The empty SYSTEM nav eyebrow is deleted (LOCAL AI is the single honest group header for local-model views); the positional `nth-of-type` label hiding is deleted with it. The "More tools" badge is derived from `SIDEBAR_MORE_TOOLS.length` instead of a hardcoded "3". Breadcrumb project/workspace scope is rendered only for the scope-aware views (chat, agents, memory); other views show an unscoped crumb.  
+**Rationale:** Audit F-0x: an eyebrow that renders nothing while CSS hides siblings trains users to ignore eyebrows; a hardcoded count silently drifts; breadcrumbs that claim a project scope on views which do not consume it misrepresent state (check A1-A7).
