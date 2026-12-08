@@ -260,20 +260,32 @@ def reactivate_project(store, project_id, *, expected_version):
 
 
 def delete_project(store, project_id, *, expected_version, delete_conversations=False):
-    """Hard-delete a project, its checkout registrations, and workspace bindings.
+    """Delete a project with data-preservation semantics (D-031, amended D-032).
 
-    Data-preservation contract (D-031): conversations are user data and are
-    never removed implicitly — with conversations present and
-    ``delete_conversations`` false, raise ProjectConflictError naming the
-    count and the move/delete guidance. Checkout rows are path registrations;
-    the folders on disk are never touched. Workspace bindings are cascade-
-    deleted (meaningless without the project); configurations and revisions
-    survive. Task-workspace state RESTRICTs at the FK level and surfaces as
-    sqlite3.IntegrityError for the caller to map honestly.
+    Two honest paths:
+
+    - Hard delete (clean projects): conversations only when explicitly
+      confirmed (``delete_conversations``), then task-workspace state and
+      its file changes cascade, workspace bindings cascade, checkout
+      registrations are removed (the folders on disk are never touched),
+      and the project row goes.
+    - Archive tombstone (provenance-tied projects): invocation snapshots
+      and binding history are append-only by architectural trigger — they
+      are never fought. When either references the project's workspaces,
+      confirmed conversations are still removed, but the project is
+      archived instead: it leaves the active list while its record and
+      provenance survive.
+
+    Version conflicts follow the existing archive/reactivate contract.
     """
     expected_version = _expected_version(expected_version)
     if not isinstance(delete_conversations, bool):
         raise ProjectValidationError("delete_conversations must be a boolean")
+
+    def _table_exists(db, name):
+        return db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
+        ).fetchone() is not None
 
     def operation(db):
         project = _project_row(db, project_id)
@@ -292,15 +304,62 @@ def delete_project(store, project_id, *, expected_version, delete_conversations=
             row["workspace_id"] for row in db.execute(
                 "SELECT workspace_id FROM workspaces WHERE project_id=?", (project_id,)).fetchall()
         ]
-        checkout_count = db.execute(
-            "SELECT COUNT(*) AS n FROM project_checkouts WHERE project_id=?", (project_id,)
-        ).fetchone()["n"]
+        # Provenance diagnosis (D-032): snapshots and binding history are
+        # delete-protected by trigger; their presence forces the tombstone.
+        snapshot_count = 0
+        history_count = 0
+        if workspace_ids and _table_exists(db, "runtime_invocation_snapshots"):
+            placeholders = ",".join("?" for _ in workspace_ids)
+            snapshot_count = db.execute(
+                f"SELECT COUNT(*) AS n FROM runtime_invocation_snapshots WHERE workspace_id IN ({placeholders})",
+                workspace_ids).fetchone()["n"]
+        if workspace_ids and _table_exists(db, "workspace_binding_history"):
+            placeholders = ",".join("?" for _ in workspace_ids)
+            history_count = db.execute(
+                f"SELECT COUNT(*) AS n FROM workspace_binding_history WHERE workspace_id IN ({placeholders})",
+                workspace_ids).fetchone()["n"]
+
+        if snapshot_count or history_count:
+            # Tombstone path: remove confirmed conversations, archive the
+            # project, preserve every provenance record and binding.
+            if conversation_ids:
+                for conversation_id in conversation_ids:
+                    # messages cascade via the conversations FK.
+                    db.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))
+            cursor = db.execute(
+                """UPDATE software_projects
+                   SET status='archived', updated_at=?, version=?
+                   WHERE project_id=? AND version=?""",
+                (utc_now(), expected_version + 1, project_id, expected_version),
+            )
+            if cursor.rowcount != 1:
+                raise ProjectConflictError("stale project version")
+            return {
+                "deleted": False,
+                "archived": True,
+                "conversations_deleted": len(conversation_ids),
+                "task_workspaces_deleted": 0,
+                "file_changes_deleted": 0,
+                "workspaces_deleted": 0,
+                "checkouts_deleted": 0,
+            }
+
+        # Hard path.
+        file_changes_deleted = 0
+        task_workspaces_deleted = 0
+        if _table_exists(db, "task_workspace_file_changes") and _table_exists(db, "task_workspaces"):
+            file_changes_deleted = db.execute(
+                """DELETE FROM task_workspace_file_changes
+                   WHERE operation_id IN (SELECT operation_id FROM task_workspaces WHERE project_id=?)""",
+                (project_id,)).rowcount
+            task_workspaces_deleted = db.execute(
+                "DELETE FROM task_workspaces WHERE project_id=?", (project_id,)).rowcount
         for conversation_id in conversation_ids:
-            # messages cascade via the conversations FK (ON DELETE CASCADE).
             db.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))
         for workspace_id in workspace_ids:
             db.execute("DELETE FROM workspaces WHERE workspace_id=?", (workspace_id,))
-        db.execute("DELETE FROM project_checkouts WHERE project_id=?", (project_id,))
+        checkouts_deleted = db.execute(
+            "DELETE FROM project_checkouts WHERE project_id=?", (project_id,)).rowcount
         cursor = db.execute(
             "DELETE FROM software_projects WHERE project_id=? AND version=?",
             (project_id, expected_version),
@@ -309,9 +368,12 @@ def delete_project(store, project_id, *, expected_version, delete_conversations=
             raise ProjectConflictError("stale project version")
         return {
             "deleted": True,
+            "archived": False,
             "conversations_deleted": len(conversation_ids),
+            "task_workspaces_deleted": task_workspaces_deleted,
+            "file_changes_deleted": file_changes_deleted,
             "workspaces_deleted": len(workspace_ids),
-            "checkouts_deleted": checkout_count,
+            "checkouts_deleted": checkouts_deleted,
         }
 
     return _write(store, operation)

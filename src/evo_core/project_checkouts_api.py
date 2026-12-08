@@ -56,9 +56,12 @@ class ProjectDeleteRequest(BaseModel):
 
 class ProjectDeleteResponse(BaseModel):
     deleted: bool
-    conversations_deleted: int
-    workspaces_deleted: int
-    checkouts_deleted: int
+    archived: bool = False
+    conversations_deleted: int = 0
+    task_workspaces_deleted: int = 0
+    file_changes_deleted: int = 0
+    workspaces_deleted: int = 0
+    checkouts_deleted: int = 0
 
 
 class ProjectRecord(BaseModel):
@@ -259,10 +262,11 @@ def build_project_checkout_router(store):
         except project_checkouts.ProjectValidationError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except sqlite3.IntegrityError as exc:
-            # Task-workspace state RESTRICTs the cascade; surface it honestly
-            # instead of a 500. The project and its data are untouched.
+            # A dependent record blocked the cascade. With the D-032
+            # diagnosis this should be unreachable; keep an honest,
+            # non-misleading message instead of a 500.
             raise HTTPException(status_code=409, detail=(
-                "this project still has task workspace state that must be "
+                "this project still has dependent records that must be "
                 "resolved before it can be deleted"
             )) from exc
         except Exception as exc:

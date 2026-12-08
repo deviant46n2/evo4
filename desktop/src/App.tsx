@@ -2370,7 +2370,7 @@ export default function App() {
             <h2 id="project-delete-dialog-title">Delete project?</h2>
             <button type="button" className="dialog-close" aria-label="Close dialog" disabled={projectDeleteDialog.busy} onClick={() => setProjectDeleteDialog(null)}>×</button>
           </div>
-          <p id="project-delete-dialog-description" className="conversation-dialog-warning">“{projectDeleteDialog.project.name}”, its folder connections, and its workspace bindings will be permanently deleted. Folders on disk are not touched. This cannot be undone.</p>
+          <p id="project-delete-dialog-description" className="conversation-dialog-warning">“{projectDeleteDialog.project.name}”, its folder connections, and its workspace bindings will be permanently deleted. Folders on disk are not touched. Preserved runtime history is never deleted — if this project has any, it is removed from your list with its record kept instead. This cannot be undone.</p>
           {projectDeleteDialog.count !== null && projectDeleteDialog.count > 0 && <>
             <p className="project-delete-note">This project holds {projectDeleteDialog.count >= 100 ? "100+" : projectDeleteDialog.count} conversation{projectDeleteDialog.count === 1 ? "" : "s"}.</p>
             <label className="project-delete-also">

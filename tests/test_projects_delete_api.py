@@ -11,6 +11,11 @@ Evo's data-preservation rules bound the semantics:
   registration but never the folder on disk (asserted against the real FS).
 - Workspace bindings are cascade-deleted with the project (meaningless
   without it); configurations and their revisions survive.
+- Provenance-tied projects (invocation snapshots / binding history
+  referencing their workspaces) are append-only by architectural trigger
+  and never fought: the delete tombstones via the existing archive
+  lifecycle — confirmed conversations still go, the project leaves the
+  active list, its record and provenance survive (D-032).
 - Version conflicts follow the existing archive/reactivate contract
   (expected_version, optimistic concurrency).
 """
@@ -195,6 +200,119 @@ class ProjectDeleteApiTest(unittest.TestCase):
         status, body = self._delete(expected_version=self.version + 1)
         self.assertEqual(status, 200, body)
         self.assertTrue(body["deleted"])
+
+    # ---- D-032: provenance-tied projects tombstone via archive; the
+    # immutability triggers on snapshots/binding history are never fought. ----
+
+    def _add_workspace(self):
+        config_result = create_configuration(self.store, VALID_DEFINITION, name="cfg")
+        workspace = create_workspace(
+            self.store, "Bound workspace", self.project_id,
+            config_result["configuration"]["configuration_id"],
+            config_result["revision"]["revision_id"], checkout_id=self.checkout["checkout_id"])
+        return workspace["workspace_id"] if isinstance(workspace, dict) else workspace.workspace_id
+
+    def _add_snapshot(self, workspace_id):
+        self.store.db.execute(
+            """INSERT INTO runtime_invocation_snapshots
+               (invocation_id, workspace_id, project_id, workspace_version,
+                configuration_id, revision_id, revision_hash, snapshot_json,
+                snapshot_hash, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            ("inv-1", workspace_id, self.project_id, 1, "cfg", "rev", "hash",
+             "{}", "hash", "2026-12-08T00:00:00+00:00"))
+        self.store.db.commit()
+
+    def _add_binding_history(self, workspace_id):
+        self.store.db.execute(
+            """INSERT INTO workspace_binding_history
+               (history_id, workspace_id, from_version, to_version,
+                old_configuration_id, old_revision_id, new_configuration_id,
+                new_revision_id, old_checkout_id, new_checkout_id, actor,
+                reason, changed_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("hist-1", workspace_id, 1, 2, "cfg", "rev", "cfg", "rev",
+             None, self.checkout["checkout_id"], "test", "rebind",
+             "2026-12-08T00:00:00+00:00"))
+        self.store.db.commit()
+
+    def test_delete_with_invocation_snapshots_tombstones_via_archive(self):
+        workspace_id = self._add_workspace()
+        self._add_snapshot(workspace_id)
+        status, body = self._delete()
+        self.assertEqual(status, 200, body)
+        self.assertFalse(body["deleted"])
+        self.assertTrue(body["archived"])
+        fetched, fetched_body = asgi_request(self.app, "GET", f"/api/v1/projects/{self.project_id}")
+        self.assertEqual(fetched, 200)
+        self.assertEqual(fetched_body["status"], "archived")
+        # Provenance and the workspace survive — the immutability guarantee holds.
+        rows = self.store.db.execute(
+            "SELECT COUNT(*) AS n FROM runtime_invocation_snapshots WHERE invocation_id='inv-1'").fetchone()["n"]
+        self.assertEqual(rows, 1)
+        ws = self.store.db.execute(
+            "SELECT COUNT(*) AS n FROM workspaces WHERE workspace_id=?", (workspace_id,)).fetchone()["n"]
+        self.assertEqual(ws, 1)
+
+    def test_delete_with_binding_history_tombstones_via_archive(self):
+        workspace_id = self._add_workspace()
+        self._add_binding_history(workspace_id)
+        status, body = self._delete()
+        self.assertEqual(status, 200, body)
+        self.assertFalse(body["deleted"])
+        self.assertTrue(body["archived"])
+        rows = self.store.db.execute(
+            "SELECT COUNT(*) AS n FROM workspace_binding_history WHERE history_id='hist-1'").fetchone()["n"]
+        self.assertEqual(rows, 1)
+
+    def test_tombstone_still_honors_the_conversation_gate_and_flag(self):
+        workspace_id = self._add_workspace()
+        self._add_snapshot(workspace_id)
+        conversation_id = self._add_conversation("Kept or gone")
+        status, body = self._delete()
+        self.assertEqual(status, 409, body)
+        status, body = self._delete(delete_conversations=True)
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["archived"])
+        self.assertEqual(body["conversations_deleted"], 1)
+        rows = self.store.db.execute(
+            "SELECT COUNT(*) AS n FROM conversations WHERE id=?", (conversation_id,)).fetchone()["n"]
+        self.assertEqual(rows, 0)
+
+    def test_delete_cascades_task_workspaces_and_file_changes(self):
+        # Mirror production lazy-initialization of the task-workspace tables.
+        from evo_core.task_workspaces import _ensure_table
+        from evo_core.task_workspace_files import _ensure_file_change_table
+        _ensure_table(self.store)
+        _ensure_file_change_table(self.store)
+        workspace_id = self._add_workspace()
+        self.store.db.execute(
+            """INSERT INTO task_workspaces
+               (operation_id, task_id, parent_workspace_id, task_workspace_id,
+                project_id, checkout_id, source_revision, destination_path,
+                status, error, created_at, updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("op-1", "task-1", workspace_id, workspace_id, self.project_id,
+             self.checkout["checkout_id"], "rev-1", str(self.root / "tw-dest"),
+             "completed", None, "2026-12-08T00:00:00+00:00", "2026-12-08T00:00:00+00:00"))
+        self.store.db.execute(
+            """INSERT INTO task_workspace_file_changes
+               (change_id, operation_id, path, before_sha256, after_sha256,
+                size_bytes, created_at)
+               VALUES (?,?,?,?,?,?,?)""",
+            ("change-1", "op-1", "file.txt", None, "abc", 10,
+             "2026-12-08T00:00:00+00:00"))
+        self.store.db.commit()
+        status, body = self._delete()
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["deleted"])
+        self.assertEqual(body["task_workspaces_deleted"], 1)
+        self.assertEqual(body["file_changes_deleted"], 1)
+        for table, key in (("task_workspaces", "op-1"), ("task_workspace_file_changes", "change-1")):
+            rows = self.store.db.execute(
+                f"SELECT COUNT(*) AS n FROM {table} WHERE {'operation_id' if table == 'task_workspaces' else 'change_id'}=?",
+                (key,)).fetchone()["n"]
+            self.assertEqual(rows, 0, table)
 
 
 if __name__ == "__main__":
