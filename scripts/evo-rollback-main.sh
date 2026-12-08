@@ -26,7 +26,7 @@ echo "reverting merge $FULL_SHA:"
 git log -1 --format='  %h %s (%an, %ad)' "$FULL_SHA"
 
 TMP="$(mktemp -d)"
-cleanup() { git worktree remove --force "$TMP/repo" >/dev/null 2>&1 || true; rmdir "$TMP" >/dev/null 2>&1 || true; }
+cleanup() { rm -f "$TMP/repo/desktop/node_modules" 2>/dev/null || true; git worktree remove --force "$TMP/repo" >/dev/null 2>&1 || true; rmdir "$TMP" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 git worktree add --quiet --detach "$TMP/repo" origin/main
 (
@@ -36,7 +36,17 @@ git worktree add --quiet --detach "$TMP/repo" origin/main
         echo "REVERT-CONFLICT" >"$TMP/conflicted"
         exit 1
     fi
-    echo "running canonical validation on the reverted tree"
+    # A fresh worktree has no desktop dependencies. Reuse the caller's
+    # node_modules by symlink when it exists (full validation scope);
+    # otherwise run the Python/shell/whitespace scope and say so explicitly.
+    if [[ -d "$REPO/desktop/node_modules" ]]; then
+        ln -s "$REPO/desktop/node_modules" "$TMP/repo/desktop/node_modules"
+        echo "running canonical validation on the reverted tree (full scope)"
+    else
+        export EVO_SKIP_DESKTOP=1
+        echo "running validation on the reverted tree (desktop build skipped:"
+        echo "  caller has no desktop/node_modules; Python/shell/whitespace scope)"
+    fi
     bash scripts/evo-validate.sh
     git push origin HEAD:main --quiet
 ) || {
