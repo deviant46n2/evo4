@@ -25,6 +25,11 @@ export const TAGS_ZOOM = 1.5;
 export const MEMORIES_ZOOM = 2.4;
 export const UNSORTED = "Unsorted";
 
+// Labels grow gently with zoom (sqrt, capped) so they stay readable at
+// every level instead of holding one small screen size (user feedback
+// 2026-12-08: "text labels stay tiny when I zoom in and out").
+const labelGrowth = (ratio: number) => Math.min(Math.sqrt(Math.max(ratio, 1)), 1.6);
+
 // Violet-family lightness ramp (design language, D-030): category identity
 // comes from the ramp + label, never from fabricated meaning in the hue.
 const CATEGORY_RAMP = [
@@ -299,6 +304,12 @@ export function MemoryGraph({ memories, status }: { memories: GraphMemory[]; sta
   }
   const showTags = ratio >= TAGS_ZOOM;
   const showMemories = ratio >= MEMORIES_ZOOM;
+  const growth = labelGrowth(ratio);
+  const levelName = showMemories ? "Records" : showTags ? "Subjects" : "Categories";
+  // Labels size in SCREEN space: dividing by the camera scale (not the fit
+  // ratio) keeps them readable regardless of how many bubbles the fit has
+  // to shrink for; growth then enlarges them further as zoom deepens.
+  const camScale = cam?.s ?? fit;
   const transform = cam
     ? `translate(${size.w / 2} ${size.h / 2}) scale(${cam.s}) translate(${-cam.cx} ${-cam.cy})`
     : undefined;
@@ -311,12 +322,21 @@ export function MemoryGraph({ memories, status }: { memories: GraphMemory[]; sta
           role="application" aria-label="Memory graph — zoom through categories, subjects, and records"
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
           onClick={event => { if (!movedRef.current && event.target === event.currentTarget) setSelection(null); }}>
+          <defs>
+            {layout.categories.map((category, gradIndex) => (
+              <radialGradient key={gradIndex} id={`mg-cat-${gradIndex}`} cx="50%" cy="40%" r="70%">
+                <stop offset="0%" stopColor={category.color} stopOpacity="0.34" />
+                <stop offset="65%" stopColor={category.color} stopOpacity="0.16" />
+                <stop offset="100%" stopColor={category.color} stopOpacity="0.06" />
+              </radialGradient>
+            ))}
+          </defs>
           <g transform={transform}>
             {showMemories && layout.edges.map(edge => (
               <line key={edge.key} className="memory-graph-edge" data-edge={edge.key}
                 x1={edge.x1} y1={edge.y1} x2={edge.x2} y2={edge.y2} />
             ))}
-            {layout.categories.map(category => (
+            {layout.categories.map((category, catIndex) => (
               <g key={category.name} className="memory-graph-node memory-graph-category"
                 data-category={category.name} role="button" tabIndex={0}
                 aria-label={`Category ${category.name}: ${category.count} ${status} records`}
@@ -328,14 +348,19 @@ export function MemoryGraph({ memories, status }: { memories: GraphMemory[]; sta
                     handleSelect({ kind: "category", node: category });
                   }
                 }}>
+                <circle className="memory-graph-cat-halo" cx={category.x} cy={category.y} r={category.r + 6}
+                  fill="none" stroke={category.color} strokeOpacity={0.22} strokeWidth={1.5} />
                 <circle cx={category.x} cy={category.y} r={category.r}
-                  fill={category.color} fillOpacity={0.12}
+                  fill={`url(#mg-cat-${catIndex})`}
                   stroke={category.color}
-                  strokeOpacity={selection?.kind === "category" && selection.node.name === category.name ? 1 : 0.7}
-                  strokeWidth={selection?.kind === "category" && selection.node.name === category.name ? 3 : 2} />
-                <text className="memory-graph-category-label" x={category.x}
-                  y={category.y - category.r + 22 / ratio}
-                  textAnchor="middle" fontSize={13 / ratio}>{category.name} · {category.count}</text>
+                  strokeOpacity={selection?.kind === "category" && selection.node.name === category.name ? 1 : 0.9}
+                  strokeWidth={selection?.kind === "category" && selection.node.name === category.name ? 3 : 2.5} />
+                {/* Semantic zoom: at record level the category identity is
+                    carried by the bubble, halo, and legend — its label would
+                    collide with subject labels inside the cluster. */}
+                {!showMemories && <text className="memory-graph-category-label" x={category.x}
+                  y={category.y - category.r + (24 * growth) / camScale}
+                  textAnchor="middle" fontSize={(15 * growth) / camScale}>{category.name} · {category.count}</text>}
               </g>
             ))}
             {showTags && layout.categories.flatMap(category => category.tags.map(tag => (
@@ -353,12 +378,16 @@ export function MemoryGraph({ memories, status }: { memories: GraphMemory[]; sta
                 <circle className={"memory-graph-tag-circle" + (tag.unsorted ? " unsorted" : "")}
                   cx={tag.x} cy={tag.y} r={tag.r}
                   strokeWidth={selection?.kind === "tag" && selection.node.name === tag.name ? 3 : 1.5} />
-                <text className="memory-graph-tag-label" x={tag.x} y={tag.y - tag.r + 15 / ratio}
-                  textAnchor="middle" fontSize={11 / ratio}>{tag.name}</text>
+                {/* Subject label at the bubble center: record dots orbit the
+                    ring, so the center stays clear at every zoom level. */}
+                <text className="memory-graph-tag-label" x={tag.x} y={tag.y + ((12.5 * growth) / camScale) * 0.35}
+                  textAnchor="middle" fontSize={(12.5 * growth) / camScale}>{tag.name}</text>
               </g>
             )))}
             {showMemories && layout.categories.flatMap(category => category.tags.flatMap(tag => tag.memories.map(node => (
-              <g key={node.memory.id} className="memory-graph-node memory-graph-memory"
+              // A multi-tag record plots under each of its subjects (the list
+              // view does the same); the key must be unique per placement.
+              <g key={`${category.name}|${tag.name}|${node.memory.id}`} className="memory-graph-node memory-graph-memory"
                 data-memory={node.memory.id} role="button" tabIndex={0}
                 aria-label={`Memory: ${node.memory.content.slice(0, 90)}`}
                 onClick={event => { event.stopPropagation(); handleSelect({ kind: "memory", node }); }}
@@ -389,6 +418,13 @@ export function MemoryGraph({ memories, status }: { memories: GraphMemory[]; sta
             setFit(next.s);
             setSelection(null);
           }}>⤢</button>
+        </div>
+        <div className="memory-graph-level"><span className="memory-graph-level-name" aria-live="polite">{levelName}</span><span className="memory-graph-level-zoom">{Math.round(ratio * 100)}%</span></div>
+        <div className="memory-graph-legend" aria-hidden="true">
+          <span className="memory-graph-legend-item"><span className="memory-graph-swatch swatch-category" />Category</span>
+          <span className="memory-graph-legend-item"><span className="memory-graph-swatch swatch-subject" />Subject</span>
+          <span className="memory-graph-legend-item"><span className="memory-graph-swatch swatch-record" />Record</span>
+          <span className="memory-graph-legend-item"><span className="memory-graph-swatch swatch-lineage" />Lineage</span>
         </div>
         {selection && <aside className="memory-graph-panel" aria-label="Memory details">
         <div className="memory-graph-panel-top">

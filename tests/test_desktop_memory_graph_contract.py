@@ -99,6 +99,18 @@ class MemoryGraphContractTest(unittest.TestCase):
         self.assertIn("caps each page at 200", GRAPH)  # API cap disclosure
         self.assertIn("aria-label=\"Memory details\"", GRAPH)  # side panel
 
+    def test_centerpiece_markers_pinned(self):
+        # User directive 2026-12-08: the graph is the visual centerpiece and
+        # labels must stay readable while zooming (the tiny-constant-label
+        # complaint). labelGrowth ties label size to zoom depth; the level
+        # indicator and legend are part of the surface contract.
+        self.assertIn("labelGrowth", GRAPH)
+        self.assertIn("memory-graph-level", GRAPH)
+        self.assertIn('aria-live="polite"', GRAPH)
+        self.assertIn("memory-graph-legend", GRAPH)
+        for name in ("Categories", "Subjects", "Records"):
+            self.assertIn(name, GRAPH)
+
     def test_graph_css_type_floor_and_hex(self):
         rules = graph_rules(".memory-graph") + graph_rules(".mem-view-toggle")
         self.assertTrue(rules, "no .memory-graph CSS rules found")

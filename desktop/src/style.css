@@ -1160,16 +1160,16 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .mem-view-toggle button.current{background:var(--evo-accent-soft);border-color:var(--evo-accent);color:var(--evo-accent-strong)}
 .memory-graph-shell{display:flex;flex-direction:column;gap:8px}
 .memory-graph-canvas-wrap{position:relative;min-width:0}
-.memory-graph-canvas{display:block;width:100%;border:1px solid var(--evo-border);border-radius:8px;background:var(--evo-surface-deep);cursor:grab;touch-action:none}
+.memory-graph-canvas{display:block;width:100%;height:clamp(460px,66vh,780px);border:1px solid var(--evo-border-strong);border-radius:10px;background:radial-gradient(900px 480px at 50% 38%,rgba(150,129,215,.08),transparent 65%),var(--evo-surface-deep);box-shadow:0 0 0 1px rgba(150,129,215,.05),0 18px 50px rgba(0,0,0,.35);cursor:grab;touch-action:none}
 .memory-graph-canvas.panning{cursor:grabbing}
 .memory-graph-controls{position:absolute;bottom:10px;right:10px;display:flex;flex-direction:column;gap:6px}
 .memory-graph-controls button{width:32px;height:32px;padding:0;font-size:14px;line-height:1}
 .memory-graph-node{cursor:pointer;animation:memory-graph-fade .25s ease}
 .memory-graph-node:focus{outline:none}
 .memory-graph-node:focus-visible circle{stroke:var(--evo-accent-strong);stroke-width:3}
-.memory-graph-category-label{fill:var(--evo-text);font-weight:600;pointer-events:none}
-.memory-graph-tag-label{fill:var(--evo-muted);pointer-events:none}
-.memory-graph-tag-circle{fill:var(--evo-accent-soft);fill-opacity:.5;stroke:var(--evo-accent);stroke-opacity:.65}
+.memory-graph-category-label{fill:var(--evo-text);font-weight:600;pointer-events:none;paint-order:stroke;stroke:var(--evo-surface-deep);stroke-width:3px;stroke-linejoin:round}
+.memory-graph-tag-label{fill:var(--evo-text);font-weight:500;pointer-events:none;paint-order:stroke;stroke:var(--evo-surface-deep);stroke-width:2.5px;stroke-linejoin:round}
+.memory-graph-tag-circle{fill:var(--evo-accent);fill-opacity:.14;stroke:var(--evo-accent);stroke-opacity:.8}
 .memory-graph-tag-circle.unsorted{stroke-dasharray:5 4;stroke-opacity:.5}
 .memory-graph-memory-dot{fill:var(--evo-accent-strong);stroke:var(--evo-surface-deep);stroke-width:1.5}
 .memory-graph-memory-dot.selected{stroke:var(--evo-accent-strong);stroke-width:2.5}
@@ -1183,3 +1183,25 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .memory-graph-excerpts li{display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:1.5;color:var(--evo-muted)}
 .memory-graph-empty{padding:28px 16px;border:1px dashed var(--evo-border);border-radius:8px;color:var(--evo-muted);font-size:12px;text-align:center}
 @keyframes memory-graph-fade{from{opacity:0}to{opacity:1}}
+
+/* M1 polish (user directive 2026-12-08): the graph is the visual centerpiece
+   — gradient bubbles with halos, gentle glows, level indicator, legend.
+   Glows use accent rgba() only; no new palette entries. */
+.memory-graph-category:hover .memory-graph-cat-halo{stroke-opacity:.45}
+.memory-graph-cat-halo{pointer-events:none;transition:stroke-opacity .2s}
+.memory-graph-tag-circle{filter:drop-shadow(0 0 5px rgba(150,129,215,.18));transition:stroke-opacity .2s}
+.memory-graph-memory-dot{transition:filter .2s}
+.memory-graph-memory-dot:hover{filter:drop-shadow(0 0 6px rgba(181,165,229,.55))}
+.memory-graph-memory-dot.selected{filter:drop-shadow(0 0 8px rgba(181,165,229,.7))}
+.memory-graph-edge{filter:drop-shadow(0 0 3px rgba(150,129,215,.4))}
+.memory-graph-level{position:absolute;top:10px;left:10px;display:flex;gap:8px;align-items:baseline;padding:5px 11px;border:1px solid var(--evo-border);border-radius:999px;background:var(--evo-surface-raised);font-size:11px;pointer-events:none}
+.memory-graph-level-name{color:var(--evo-accent-strong);font-weight:600}
+.memory-graph-level-zoom{color:var(--evo-muted)}
+.memory-graph-legend{position:absolute;bottom:10px;left:10px;display:flex;flex-wrap:wrap;gap:10px;padding:5px 11px;border:1px solid var(--evo-border);border-radius:8px;background:var(--evo-surface-raised);font-size:11px;color:var(--evo-muted);pointer-events:none}
+.memory-graph-legend-item{display:flex;align-items:center;gap:5px}
+.memory-graph-swatch{width:10px;height:10px;border-radius:50%;display:inline-block;flex-shrink:0}
+.swatch-category{background:var(--evo-accent);opacity:.5}
+.swatch-subject{border:1.5px solid var(--evo-accent);background:transparent}
+.swatch-record{background:var(--evo-accent-strong)}
+.swatch-lineage{width:14px;height:0;border-radius:0;border-top:2px dashed var(--evo-accent)}
+.memory-graph-panel h3{color:var(--evo-accent-strong)}

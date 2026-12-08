@@ -115,6 +115,8 @@ try {
   check("G3 subjects appear at the first zoom level",
     ["gpu", "display", "ui", "Unsorted"].every(t => tagNodes.includes(t)), tagNodes.join(","));
   check("G3 records still hidden below their threshold", (await page.locator(".memory-graph-node[data-memory]").count()) === 0);
+  // Let the subject fade-in settle so the evidence shows plotted bubbles.
+  await page.waitForTimeout(400);
   await shot("02-subjects-1440.png");
 
   // ---- G4: second step reveals records + lineage ----
@@ -126,6 +128,9 @@ try {
     `${memoryNodes.length} nodes plotted (superset — residue tolerated)`);
   check("G4 lineage prior outside the set renders a ghost", (await page.locator(".memory-graph-ghost").count()) >= 1);
   check("G4 supersedes lineage draws a real edge", (await page.locator(".memory-graph-edge").count()) >= 1);
+  // Let the node fade-in animation settle so the evidence screenshot shows
+  // the plotted records, not a mid-fade frame.
+  await page.waitForTimeout(400);
   await shot("03-records-lineage-1440.png");
 
   // ---- G5: drill in with double-clicks, then click a record bubble ----
