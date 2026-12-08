@@ -1,0 +1,13 @@
+{
+  "consoleErrors": [],
+  "screenshots": [
+    "01-hardware-1440.png",
+    "02-hardware-620.png",
+    "03-experiments-1440.png",
+    "04-experiments-620.png",
+    "05-registry-1440.png",
+    "06-registry-620.png",
+    "07-scheduler-1440.png"
+  ],
+  "failures": 0
+}

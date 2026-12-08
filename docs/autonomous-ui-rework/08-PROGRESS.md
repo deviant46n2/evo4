@@ -1,6 +1,6 @@
 # Autonomous UI/UX Recovery — Progress
 
-**Status:** Audit complete; baseline captured; batches B1–B6 implemented and validated; B7 next.
+**Status:** Audit complete; baseline captured; batches B1–B7 implemented and validated; B8 next.
 **Implementation branch:** `experiment/qwen-autonomous-ui-recovery` @ `317114b9` (from `experiment/qwen-autonomous-ui-recovery-docs`).
 **Last updated:** 2026-12-08
 
@@ -67,9 +67,19 @@ Deliver a substantial, cohesive recovery of Evo's desktop UI/UX. See `00-MISSION
   - Evidence: `docs/autonomous-ui-rework/tools/check-b6-memory.mjs` — 11/11 runtime checks PASS at 1440/620, twice consecutively; captures add→list→supersede→lineage, duplicate-scan review, recall preview with ranked provenance, mobile stacking; 4 screenshots at `docs/autonomous-ui-rework/evidence/b6/`, 0 console/page errors; lineage capture visually reviewed. `tests/test_memories_lineage_api.py` 2/2; `tests/test_desktop_memory_contract.py` 10/10; combined frontend contracts 177/177; milestone `bash scripts/evo-validate.sh` green (Python 1743/1743, compilation, shell syntax, desktop build, whitespace).
   - Limitations: candidate accept/reject capture is limited to the honest empty state plus demo-seed candidates — candidate creation is conversation-driven with no public seeding endpoint, so a synthetic pending candidate cannot be created without inventing one; duplicate-scan review stands in for the read-only review capture. The harness backend does not hot-reload Python: after backend changes the :8766 process must be restarted before runtime checks (this batch hit exactly that; restarted and re-ran).
 
+- **Batch B7 implemented and validated** (hardware, workflows, diagnostics, secondary areas):
+  - Hardware telemetry generation rebased on tokens: metric cards keep geometry while the canonical card-surface rule owns border/gradient/radius/shadow (its partial overrides folded into the base generation, one owner per rule); pressure warnings take the semantic families (warning default, danger critical, neutral informational); healthy state and the LIVE chip on the accent family; history charts, process tables, reconciliation cards, budget recommendation, and runtime details on the surface/border/text/muted tokens; chart lines on the accent token. Type floors 8/9→10px across the generation.
+  - Scheduler generation rebased the same way; its inputs and focus now come from the canonical workspace-input rule (geometry stays in the base generation), and the two classes that had no rules at all — `.execution-measurements` and `.scheduler-decision-history` — are structured on tokens like their neighbours.
+  - Experiments generation (aggregate cards, experiment rows, failed notes) rebased; failed runs read on the danger token.
+  - Workspace registry (live surface): checkout search row/label and project fields on tokens with the 10px floor; input colours from the canonical rule. The `.project-checkout`/`.checkout-availability` row+chip classes belong to the dead `ProjectsWorkspace` surface (D-014, deletion B8) — their CSS is rebased and contract-pinned now, runtime deletion lands with B8.
+  - Task workspace browser rebased on tokens (surfaces, borders, warning/danger families, accent focus outline); the evidence-dense readability block remains its single type owner and the dead 9px declarations it superseded are folded. Chat-shell chrome (activity container, dialogs, task launcher, project context) stays for B8's cross-cutting sweep.
+  - Progressive disclosure verified at runtime: secondary runtime tuning (profiles/benchmarks/workload/evidence) stays behind the `runtime-advanced-tools` disclosure; the scheduler renders inside it with its argv safety copy visible.
+  - Evidence: `docs/autonomous-ui-rework/tools/check-b7-surfaces.mjs` — 21/21 runtime checks PASS at 1440/620, twice consecutively; 7 screenshots at `docs/autonomous-ui-rework/evidence/b7/` with 0 console/page errors; hardware and scheduler captures visually reviewed. `tests/test_desktop_secondary_contract.py` 17/17 (red-first: 13 failures before the rebase, guards green); combined frontend contracts 194/194; `cd desktop && npm run build` succeeded. Fixture handling is idempotent (one seeded checkout per run, pre-cleaned from crashed runs and unregistered after).
+  - Limitations: the task-workspace browser itself needs real task operations, which this harness cannot seed without an agent run — its surface is pinned by contract tests instead. Registry checkout rows/chips render only in the dead `ProjectsWorkspace` surface; the live registry offers checkouts as form options (captured). Hardware history charts show data for the five fields with ≥2 recorded samples and an honest empty state for the rest (rates need two samples). Check-script races fixed in the test, not the product: response waits are registered before the action that triggers them, and a crashed run's stale checkout registration is pre-cleaned.
+
 ## Not yet done
 
-- Batches B7–B8.
+- Batch B8.
 - Independent review pass.
 
 ## Current blockers
@@ -81,6 +91,6 @@ None. Local runtime and browser automation availability are resolved (isolated h
 1. Read root `AGENTS.md`, this directory's `AGENTS.md`, `IMPLEMENTATION-AUDIT.md`, `IMPLEMENTATION-PLAN.md`, `09-DECISIONS.md`.
 2. Harness for runtime work (recreate if `/tmp` was cleared): backend `python /tmp/opencode/evo-ui-harness/serve.py` (worktree source, port 8766, cwd = worktree root); frontend `cd desktop && VITE_EVO_API_BASE=http://127.0.0.1:8766/api/v1 npm run dev -- --port 5173 --strictPort`. Never bind 8765/4173 (running instance).
 3. Capture/compare with `docs/autonomous-ui-rework/tools/capture-ui-baseline.js` (Playwright installed at `/tmp/opencode/evo-ui-harness`).
-4. Next action: implement batch B7 per `IMPLEMENTATION-PLAN.md` §4, validate per §5, update this file and `09-DECISIONS.md`, commit. Acceptance scripts (expect the harness on :8766/:5173; restart the backend after any Python change — it does not hot-reload): B1 `docs/autonomous-ui-rework/tools/check-b1-shell.mjs`, B2 `check-b2-chat.mjs` (seeds its own fixture), B3 `check-b3-projects.mjs`, B4 `check-b4-settings.mjs`, B5 `check-b5-models.mjs`, B6 `check-b6-memory.mjs` (seeds/resets its own fixtures; all `NODE_PATH=/tmp/opencode/evo-ui-harness/node_modules node …`). B8 closure is the next full `evo-validate.sh` milestone.
+4. Next action: implement batch B8 per `IMPLEMENTATION-PLAN.md` §4 (accessibility sweep, typography-floor enforcement across remaining generations, responsive sweep, dead-generation deletion incl. the dead `ProjectsWorkspace` surface, final capture set), validate per §5, update this file and `09-DECISIONS.md`, commit. B8 closure is the full `evo-validate.sh` milestone. Acceptance scripts (expect the harness on :8766/:5173; restart the backend after any Python change — it does not hot-reload): B1 `docs/autonomous-ui-rework/tools/check-b1-shell.mjs`, B2 `check-b2-chat.mjs` (seeds its own fixture), B3 `check-b3-projects.mjs`, B4 `check-b4-settings.mjs`, B5 `check-b5-models.mjs`, B6 `check-b6-memory.mjs`, B7 `check-b7-surfaces.mjs` (seeds/resets its own fixtures; all `NODE_PATH=/tmp/opencode/evo-ui-harness/node_modules node …`).
 
 Do not treat documentation or audit as implementation or acceptance.
