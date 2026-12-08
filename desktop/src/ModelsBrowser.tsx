@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
+import { ModelConsole } from "./ModelConsole";
 
 // M2 (user directive 2026-12-08): the Models page is a visual model and
 // backend browser — hand-rolled SVG marks, per-entity info chips, and each
@@ -11,18 +12,16 @@ import type { ReactElement, ReactNode } from "react";
 // Hand-rolled SVG keeps the desktop dependency set unchanged (M1 contract
 // pattern); the per-file api helper follows the established workspace-file
 // pattern (ConfigurationsWorkspace, SettingsWorkspace, ...).
-// M3 (user directive 2026-12-08): the Models tab is machine-first —
-// "show all of my installed models in different locations... the browser to
-// just be a list of models my hardware i can load from huggingface... see
-// when a model is running and be able to start and stop it." The tab is now
-// three sections — Running (Evo-managed runtimes with Stop + read-only
-// probes of foreign model servers), Installed (read-only scan of known
-// locations + runtime-profile records), Browse HuggingFace (public catalog
-// proxy + weight-only fit estimates + honest link-out) — with the two M2
-// acquisition chains folded into one collapsed disclosure. The ownership
-// split is binding: Evo starts models under its own management and keeps
-// full start/stop control; servers Evo did not start are visible but
-// untouchable. Every gate and confirm payload survived verbatim.
+// M3 (2026-12-08): the tab became machine-first (installed inventory, HF
+// browser, running control); those detail sections proved too information-
+// heavy. M4 (user directive 2026-12-08): "too much information... just select
+// a model I have, select a backend and run them, with all the settings
+// hidden... start and stop whatever model is running whether Evo started it
+// or not." The tab is now a single console (ModelConsole.tsx) with a hero,
+// two pickers, one RUN/STOP action, and a running strip. Everything else —
+// discovery, scan ledger, HF browsing, and the M2 acquisition chains — is
+// tucked behind one collapsed "Evo-managed acquisition" disclosure. Every
+// gate and confirm payload in those chains survived byte-identical.
 
 const API = (import.meta.env.VITE_EVO_API_BASE || "http://127.0.0.1:8765/api/v1").replace(/\/$/, "");
 function formatApiErrorDetail(value: unknown): string {
@@ -642,231 +641,6 @@ function LlamacppBackendCard() {
     </div>}
   </article>;
 }
-type MachineServer = {endpoint:string;port:number;kind:string;model_ids:string[];owned:boolean;note:string};
-type ProbeResult = {servers:MachineServer[];probed:Array<{port:number;state:string}>;probed_at:string;ownership_note:string;probe_policy:string};
-type InventoryItem = {id:string;name:string;format:string;path:string;root:string;root_label:string;size_bytes:number|null;files:number;note:string|null};
-type InventoryReport = {items:InventoryItem[];scanned_roots:Array<{path:string;label:string;status:string;found:number;note:string|null}>;generated_at:string;scan_policy:string};
-type FitEstimate = {basis:string;q4_weight_bytes:number|null;bf16_weight_bytes:number|null;verdict:string;note:string|null};
-type HfResult = {id:string;downloads:number|null;likes:number|null;tags:string[];params_total:number|null;fit_estimate:FitEstimate};
-type HfSearch = {query:string;limit:number;results:HfResult[];hardware_budget:{vram_free_bytes:number|null;ram_available_bytes:number|null;gpu_name:string|null;sampled_at:string|null};generated_at:string};
-type ManagedRuntimeRow = {id:string;name:string;command:string;status:string;pid:number|null;readiness_status:string;error:string};
-type ProfileRow = {id:string;name:string;model:string;model_file:string;executable_path:string;allowed_arguments:string[]};
-type RuntimeProposal = {proposal_id:string;expires_at:string;name:string;command:string;executable_path:string;arguments:string[];working_directory:string;limitations:string[]};
-
-function paramsLabel(value:number):string{
-  return value>=1e9?(value/1e9).toFixed(1)+"B":value>=1e6?(value/1e6).toFixed(0)+"M":value>=1e3?(value/1e3).toFixed(0)+"K":String(value);
-}
-function verdictTone(verdict:string):"done"|"active"|"bad"|"idle"{
-  return verdict==="fits_vram"?"done":verdict==="fits_with_offload"?"active":verdict==="too_large"?"bad":"idle";
-}
-function verdictLabel(verdict:string):string{
-  return verdict==="fits_vram"?"fits in VRAM (est.)":verdict==="fits_with_offload"?"fits with CPU offload (est.)":verdict==="too_large"?"too large for this host (est.)":"fit unknown";
-}
-function markForFormat(format:string):MarkKind{
-  return format==="basalt"?"basalt":format==="gguf"?"gguf":format==="safetensors"||format==="bin"?"weights":format==="ollama"?"disk":"qwen";
-}
-
-// The machine sections fetch four read-only surfaces once on mount: the
-// disk inventory, the loopback server probes, Evo-managed runtimes, and the
-// runtime profiles that decide whether a Load gate can even open.
-export function useMachineModels() {
-  const [inventory,setInventory]=useState<InventoryReport|null>(null);
-  const [inventoryError,setInventoryError]=useState("");
-  const [probe,setProbe]=useState<ProbeResult|null>(null);
-  const [probeError,setProbeError]=useState("");
-  const [runtimes,setRuntimes]=useState<ManagedRuntimeRow[]>([]);
-  const [profiles,setProfiles]=useState<ProfileRow[]>([]);
-  const [actionError,setActionError]=useState("");
-  const [busy,setBusy]=useState(false);
-  const refresh=useCallback(async()=>{
-    setBusy(true);setActionError("");
-    const [inv,prb,rt,pf]=await Promise.allSettled([
-      api<InventoryReport>("/hardware/model-inventory"),
-      api<ProbeResult>("/hardware/local-model-servers"),
-      api<{items:ManagedRuntimeRow[]}>("/hardware/managed-runtimes"),
-      api<ProfileRow[]>("/hardware/profiles"),
-    ]);
-    if(inv.status==="fulfilled"){setInventory(inv.value);setInventoryError("");}
-    else setInventoryError(inv.reason instanceof Error?inv.reason.message:String(inv.reason));
-    if(prb.status==="fulfilled"){setProbe(prb.value);setProbeError("");}
-    else setProbeError(prb.reason instanceof Error?prb.reason.message:String(prb.reason));
-    if(rt.status==="fulfilled")setRuntimes(rt.value.items||[]);
-    if(pf.status==="fulfilled")setProfiles(pf.value||[]);
-    setBusy(false);
-  },[]);
-  useEffect(()=>{void refresh();},[refresh]);
-  async function stopRuntime(id:string,name:string){
-    if(!window.confirm("Stop the Evo-managed runtime \""+name+"\"?\n\nEvo only signals process groups it started itself."))return;
-    setBusy(true);setActionError("");
-    try{
-      await api("/hardware/managed-runtimes/"+encodeURIComponent(id)+"/stop",json({}));
-      await refresh();
-      setBusy(false);
-    }catch(e){setActionError(e instanceof Error?e.message:String(e));setBusy(false);}
-  }
-  return {inventory,inventoryError,probe,probeError,runtimes,profiles,actionError,busy,refresh,stopRuntime};
-}
-type MachineModels = ReturnType<typeof useMachineModels>;
-
-// A Load gate can only open when a saved runtime profile already covers the
-// model file (executable + allowed arguments are the profile's policy). With
-// no matching profile the button says so honestly instead of inventing a
-// launch path; profile creation lives in Runtime → Profiles.
-function matchingProfile(profiles:ProfileRow[],item:InventoryItem):ProfileRow|null{
-  const prefix=item.path.endsWith("/")?item.path:item.path+"/";
-  return profiles.find(p=>{const mf=p.model_file||"";return mf!==""&&(mf===item.path||mf.startsWith(prefix));})||null;
-}
-
-function LoadControl({item,profiles,busy,onDone}:{item:InventoryItem;profiles:ProfileRow[];busy:boolean;onDone:()=>void}){
-  const [proposal,setProposal]=useState<RuntimeProposal|null>(null);
-  const [error,setError]=useState("");
-  const [working,setWorking]=useState(false);
-  const profile=matchingProfile(profiles,item);
-  if(!profile)return <div className="load-control">
-    <button type="button" className="quiet-button" disabled>Load</button>
-    <small className="load-note">No runtime profile launches this model</small>
-  </div>;
-  const profileId=profile.id;
-  async function propose(){
-    setWorking(true);setError("");
-    const directory=item.path.toLowerCase().endsWith(".basalt")?item.path.split("/").slice(0,-1).join("/"):item.path;
-    try{
-      setProposal(await api<RuntimeProposal>("/hardware/managed-runtimes/proposals",json({
-        name:("Evo · "+item.name).slice(0,120),working_directory:directory,profile_id:profileId,
-      })));
-    }catch(e){setError(e instanceof Error?e.message:String(e));}
-    finally{setWorking(false);}
-  }
-  async function confirmLaunch(){
-    if(!proposal)return;
-    if(!window.confirm("Launch "+item.name+" as an Evo-managed runtime?\n\nCommand: "+proposal.executable_path+"\nArguments: "+proposal.arguments.join(" ")+"\nWorking directory: "+proposal.working_directory+"\n\nEvo starts the process group, keeps full stop control, and rechecks admission at approval."))return;
-    setWorking(true);setError("");
-    try{
-      await api("/hardware/managed-runtimes/confirm",json({proposal_id:proposal.proposal_id,approved:true}));
-      setProposal(null);onDone();
-    }catch(e){setError(e instanceof Error?e.message:String(e));}
-    finally{setWorking(false);}
-  }
-  if(proposal)return <div className="load-control load-proposal">
-    <strong>Launch preview · {proposal.name}</strong>
-    <small><code>{proposal.executable_path} {proposal.arguments.join(" ")}</code></small>
-    <small>Working directory: {proposal.working_directory}</small>
-    {proposal.limitations.map(l=><small key={l}>{l}</small>)}
-    <div className="inline-actions">
-      <button type="button" className="primary-button" disabled={working} onClick={()=>void confirmLaunch()}>Approve launch</button>
-      <button type="button" className="quiet-button" disabled={working} onClick={()=>setProposal(null)}>Discard</button>
-    </div>
-    {error&&<div className="workspace-error" role="alert">{error}</div>}
-  </div>;
-  return <div className="load-control">
-    <button type="button" className="quiet-button" disabled={working} onClick={()=>void propose()}>Load</button>
-    {error&&<small className="load-note">{error}</small>}
-  </div>;
-}
-
-function RunningSection({machine}:{machine:MachineModels}){
-  return <section className="machine-section" data-section="running">
-    <div className="machine-section-head">
-      <div><h2>Running models</h2><p>Evo-managed runtimes and other local model servers, probed read-only on loopback.</p></div>
-      <button type="button" className="quiet-button" disabled={machine.busy} onClick={()=>void machine.refresh()}>{machine.busy?"Working…":"Refresh"}</button>
-    </div>
-    <div className="running-list">
-      {machine.runtimes.length===0&&<div className="empty-state">No Evo-managed runtimes are recorded. Load an installed model above, or use the Evo-managed acquisition workflows below.</div>}
-      {machine.runtimes.map(rt=><div className="running-row" key={rt.id}>
-        <BrowserMark kind="engine"/>
-        <div className="running-id"><strong>{rt.name}</strong><small>{rt.command} · pid {rt.pid==null?"—":rt.pid} · {rt.readiness_status||"no readiness probe"}</small></div>
-        <span className="owned-chip">Evo-managed</span>
-        <StatusChip tone={rt.status==="running"?"done":rt.status==="failed"?"bad":"idle"}>{rt.status}</StatusChip>
-        {rt.status==="running"&&<button type="button" className="quiet-button" disabled={machine.busy} onClick={()=>void machine.stopRuntime(rt.id,rt.name)}>Stop</button>}
-      </div>)}
-      {(machine.probe?.servers||[]).map(s=><div className="running-row external" key={s.endpoint} title={s.note}>
-        <BrowserMark kind="disk"/>
-        <div className="running-id"><strong>{s.model_ids.join(", ")||"Model server"}</strong><small>{s.endpoint} · {s.kind.replaceAll("_"," ")}</small></div>
-        <span className="external-chip">not Evo-managed</span>
-      </div>)}
-    </div>
-    {machine.probeError&&<div className="workspace-error" role="alert">{machine.probeError}</div>}
-    {machine.actionError&&<div className="workspace-error" role="alert">{machine.actionError}</div>}
-    <p className="policy-note">Servers Evo did not start are shown with their identity and endpoint. Evo will not signal processes it does not own; models started through Evo keep full start/stop control.</p>
-  </section>;
-}
-function InstalledSection({machine}:{machine:MachineModels}){
-  const grouped:Record<string,InventoryItem[]>={};
-  for(const item of machine.inventory?.items||[]){(grouped[item.root_label]??=[]).push(item);}
-  const roots=Object.keys(grouped);
-  return <section className="machine-section" data-section="installed">
-    <div className="machine-section-head">
-      <div><h2>Installed models</h2><p>Known locations scanned on this machine — read-only; nothing is modified or hashed.</p></div>
-      <button type="button" className="quiet-button" disabled={machine.busy} onClick={()=>void machine.refresh()}>{machine.busy?"Working…":"Refresh"}</button>
-    </div>
-    {machine.inventory&&<div className="browser-context" aria-label="Scan scope">
-      {machine.inventory.scanned_roots.map(r=><InfoChip key={r.label+r.path}>{r.label}: {r.status==="missing"?"not present":r.found+" found"}</InfoChip>)}
-      <InfoChip>{machine.inventory.items.length} models · {new Date(machine.inventory.generated_at).toLocaleTimeString()}</InfoChip>
-    </div>}
-    {machine.inventoryError&&<div className="workspace-error" role="alert">{machine.inventoryError}</div>}
-    {roots.length===0&&!machine.inventoryError&&<div className="empty-state">No installed models were found in the scanned locations.</div>}
-    {roots.map(label=><div className="inventory-group" key={label}>
-      <div className="inventory-root">{label}</div>
-      {grouped[label].map(item=><div className="inventory-row" key={item.id}>
-        <BrowserMark kind={markForFormat(item.format)}/>
-        <div className="inventory-id"><strong>{item.name}</strong><small>{item.path}</small>{item.note&&<small className="inventory-note">{item.note}</small>}</div>
-        <InfoChip>{item.format}</InfoChip>
-        <InfoChip>{item.size_bytes==null?"size unknown":bytesLabel(item.size_bytes)}</InfoChip>
-        {item.files>1&&<InfoChip>{item.files} files</InfoChip>}
-        <LoadControl item={item} profiles={machine.profiles} busy={machine.busy} onDone={()=>void machine.refresh()}/>
-      </div>)}
-    </div>)}
-    <p className="policy-note">{machine.inventory?.scan_policy||"Read-only scan."} To start a model through Evo, its model file must be covered by a runtime profile (Runtime → Profiles), or acquired through the Evo-managed workflows below.</p>
-  </section>;
-}
-
-const HF_SUGGESTIONS=["qwen","llama","mistral","embed"];
-function BrowseSection(){
-  const [query,setQuery]=useState("");
-  const [result,setResult]=useState<HfSearch|null>(null);
-  const [error,setError]=useState("");
-  const [busy,setBusy]=useState(false);
-  async function search(next:string){
-    const q=next.trim();if(!q)return;
-    setBusy(true);setError("");
-    try{
-      setResult(await api<HfSearch>("/hardware/hf-search?q="+encodeURIComponent(q)+"&limit=12"));
-      setQuery(q);
-    }catch(e){setError(e instanceof Error?e.message:String(e));}
-    finally{setBusy(false);}
-  }
-  const budget=result?.hardware_budget;
-  return <section className="machine-section" data-section="browse">
-    <div className="machine-section-head">
-      <div><h2>Browse HuggingFace</h2><p>Models from the public HuggingFace catalog, with hardware-fit estimates for this machine.</p></div>
-    </div>
-    <form className="browse-search" onSubmit={e=>{e.preventDefault();void search(query);}}>
-      <input aria-label="HuggingFace search" placeholder="Search HuggingFace models…" value={query} onChange={e=>setQuery(e.target.value)} disabled={busy}/>
-      <button type="submit" className="quiet-button" disabled={busy||!query.trim()}>{busy?"Searching…":"Search"}</button>
-    </form>
-    <div className="browse-suggestions">{HF_SUGGESTIONS.map(s=><button key={s} type="button" className="quiet-button" disabled={busy} onClick={()=>void search(s)}>{s}</button>)}</div>
-    {budget&&budget.gpu_name&&<div className="browser-context" aria-label="Hardware budget">
-      <InfoChip>GPU {budget.gpu_name}</InfoChip>
-      <InfoChip>Free VRAM {budget.vram_free_bytes==null?"unknown":bytesLabel(budget.vram_free_bytes)}</InfoChip>
-      <InfoChip>RAM available {budget.ram_available_bytes==null?"unknown":bytesLabel(budget.ram_available_bytes)}</InfoChip>
-      <InfoChip>{new Date(budget.sampled_at||Date.now()).toLocaleTimeString()}</InfoChip>
-    </div>}
-    {error&&<div className="workspace-error" role="alert">{error}</div>}
-    {(result?.results||[]).map(r=><div className="browse-row" key={r.id}>
-      <BrowserMark kind={r.tags.some(t=>t.toLowerCase()==="gguf")?"gguf":"weights"}/>
-      <div className="browse-id"><strong>{r.id}</strong><small>{[r.downloads==null?null:r.downloads.toLocaleString()+" downloads",r.likes==null?null:r.likes.toLocaleString()+" likes"].filter(Boolean).join(" · ")}</small></div>
-      {r.tags.slice(0,3).map(t=><InfoChip key={t}>{t}</InfoChip>)}
-      {r.params_total!=null&&<InfoChip>{paramsLabel(r.params_total)} params</InfoChip>}
-      <StatusChip tone={verdictTone(r.fit_estimate.verdict)}>{verdictLabel(r.fit_estimate.verdict)}</StatusChip>
-      <a className="quiet-button browse-link" href={"https://huggingface.co/"+r.id} target="_blank" rel="noreferrer">Open on HuggingFace</a>
-    </div>)}
-    {result&&result.results.length===0&&<div className="empty-state">No HuggingFace models matched “{result.query}”.</div>}
-    <p className="policy-note">Evo does not download arbitrary HuggingFace models yet — this browser links out to the repository page. Fit chips are estimates: weights only, no KV cache or runtime overhead. Downloading through Evo remains an approval-gated workflow in the acquisition disclosure below.</p>
-  </section>;
-}
-
-// The two M2 acquisition chains fold into one collapsed disclosure: the
-// gates and confirm payloads are untouched, the page identity is not.
 function AcquisitionDisclosure({discovery,discoveryError,discoveryBusy,onRefreshDiscovery,flow}:ModelsBrowserProps){
   return <details className="model-browser acquisition-disclosure">
     <summary>Evo-managed acquisition <span>approval-gated downloads and deployments</span></summary>
@@ -894,13 +668,10 @@ type ModelsBrowserProps = {
   flow:BasaltFlow;
 };
 export function ModelsBrowser({discovery,discoveryError,discoveryBusy,onRefreshDiscovery,flow}:ModelsBrowserProps) {
-  const machine=useMachineModels();
   return <div className="model-machine">
-    <RunningSection machine={machine}/>
-    <InstalledSection machine={machine}/>
-    <BrowseSection/>
+    <ModelConsole/>
     <AcquisitionDisclosure discovery={discovery} discoveryError={discoveryError} discoveryBusy={discoveryBusy} onRefreshDiscovery={onRefreshDiscovery} flow={flow}/>
-    <div className="policy-note">Scanning, probing, and browsing are read-only. Installing, downloading, launching, and stopping each keep their review and approval gates.</div>
+    <div className="policy-note">Select a model and backend to run. Scanning and discovery are read-only; downloads, deployments and launches keep their review and approval gates.</div>
   </div>;
 }
 

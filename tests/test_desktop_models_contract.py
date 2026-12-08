@@ -34,6 +34,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WORKSPACES = (ROOT / "desktop" / "src" / "Workspaces.tsx").read_text(encoding="utf-8")
 BROWSER = (ROOT / "desktop" / "src" / "ModelsBrowser.tsx").read_text(encoding="utf-8")
+CONSOLE = (ROOT / "desktop" / "src" / "ModelConsole.tsx").read_text(encoding="utf-8")
 CSS = (ROOT / "desktop" / "src" / "style.css").read_text(encoding="utf-8")
 # Fold comments legitimately name the dead classes/hex values they removed;
 # rule assertions run against the comment-stripped stylesheet.
@@ -57,6 +58,7 @@ BROWSER_RULES = (
     + rules_with(".inventory-")
     + rules_with(".browse-")
     + rules_with(".acquisition-disclosure")
+    + rules_with(".console")
     + rules_with(".backend-browser")
     + rules_with(".primary-button")
     + rules_with(".runtime-workflow-")
@@ -100,9 +102,14 @@ class DesktopModelsContractTests(unittest.TestCase):
     def test_browser_exports_and_dependency_discipline(self):
         self.assertIn("export function ModelsBrowser", BROWSER)
         self.assertIn("export function BackendsBrowser", BROWSER)
+        self.assertIn("export function ModelConsole", CONSOLE)
         # Hand-rolled SVG marks only: the desktop dependency set stays
-        # unchanged (M1 contract pattern). Only react may be imported.
+        # unchanged (M1 contract pattern). React plus the local console module
+        # are the only imports.
         for line in BROWSER.splitlines():
+            if line.startswith("import "):
+                self.assertTrue('from "react"' in line or 'from "./ModelConsole"' in line, line)
+        for line in CONSOLE.splitlines():
             if line.startswith("import "):
                 self.assertIn('from "react"', line, line)
 
@@ -178,48 +185,45 @@ class DesktopModelsContractTests(unittest.TestCase):
             self.assertIn(f'mark-{kind}', BROWSER + CSS_RULES, kind)
         self.assertIn("<svg", BROWSER)
 
-    # ---- M3: the models page is machine-first ----
+    # ---- M4: one model, one backend, RUN/STOP; everything else hidden ----
 
-    def test_machine_sections_are_present(self):
-        for heading in ("Running models", "Installed models", "Browse HuggingFace"):
-            self.assertIn(heading, BROWSER, heading)
+    def test_console_replaces_information_heavy_sections(self):
+        self.assertIn("<ModelConsole/>", BROWSER)
+        for dead in ("Running models", "Installed models", "Browse HuggingFace",
+                     "Evo does not download arbitrary HuggingFace models"):
+            self.assertNotIn(dead, BROWSER, dead)
         # The two M2 acquisition chains survive inside one collapsed
         # disclosure; the page identity is no longer Qwen4-centric.
         self.assertIn("Evo-managed acquisition", BROWSER)
         self.assertIn("NativeModelCard", BROWSER)
         self.assertIn("GgufModelCard", BROWSER)
+        self.assertIn("<details className=\"model-browser acquisition-disclosure\">", BROWSER)
 
-    def test_machine_endpoints_are_wired(self):
-        for endpoint in ("/hardware/model-inventory", "/hardware/hf-search",
-                         "/hardware/local-model-servers", "/hardware/managed-runtimes",
-                         "/hardware/profiles"):
-            self.assertIn(endpoint, BROWSER, endpoint)
-        self.assertIn("/stop", BROWSER)
+    def test_console_surface_is_minimal(self):
+        for label in ("MODEL CONSOLE", "RUN", "STOP", "console-tile", "console-running"):
+            self.assertIn(label, CONSOLE, label)
+        self.assertIn("console-hero", CONSOLE)
+        self.assertIn("contextSize", CONSOLE)
+        self.assertIn("262144", CONSOLE)
 
-    def test_ownership_split_is_stated_honestly(self):
-        # Foreign servers are visible but untouchable; that boundary is copy,
-        # not a code comment (user-accepted split, 2026-12-08).
-        self.assertIn("will not signal processes it does not own", BROWSER)
-        self.assertIn("not Evo-managed", BROWSER)
+    def test_console_endpoints_are_wired(self):
+        for endpoint in ("/hardware/model-inventory", "/hardware/local-model-servers",
+                         "/hardware/managed-runtimes", "/hardware/model-console/backends",
+                         "/hardware/model-console/preview", "/hardware/model-console/launch",
+                         "/hardware/model-console/stop"):
+            self.assertIn(endpoint, CONSOLE, endpoint)
 
-    def test_load_guidance_is_honest_without_profiles(self):
-        self.assertIn("No runtime profile launches this model", BROWSER)
-        # The Load gate is a real approval: proposal preview before confirm.
-        self.assertIn("Approve launch", BROWSER)
-        self.assertIn("confirmLaunch", BROWSER)
+    def test_run_is_approval_gated_and_stop_is_narrow(self):
+        self.assertIn("approved:true", CONSOLE)
+        self.assertIn("fingerprint:plan.fingerprint", CONSOLE)
+        self.assertIn("window.confirm", CONSOLE)
+        self.assertIn("SIGTERM to that one process only", CONSOLE)
+        self.assertIn("runtime_id:entry.runtimeId||undefined", CONSOLE)
 
-    def test_hf_browser_copy_is_honest(self):
-        self.assertIn("Evo does not download arbitrary HuggingFace models", BROWSER)
-        self.assertIn("Open on HuggingFace", BROWSER)
-        # Fit estimates are labeled estimates: weights only.
-        self.assertIn("weights only", BROWSER)
-        self.assertIn("fit_estimate", BROWSER)
-        self.assertIn("params_total", BROWSER)
-
-    def test_inventory_reports_scan_scope(self):
-        self.assertIn("scan_policy", BROWSER)
-        self.assertIn("scanned_roots", BROWSER)
-        self.assertIn("locations scanned", BROWSER)
+    def test_inventory_feeds_the_pickers(self):
+        self.assertIn("model-inventory", CONSOLE)
+        self.assertIn("backend?.available", CONSOLE)
+        self.assertIn("console-tiles", CONSOLE)
 
     def test_card_info_comes_from_real_api_fields(self):
         # Quantization strip: real discovered sets, never fabricated topics.
@@ -247,8 +251,8 @@ class DesktopModelsContractTests(unittest.TestCase):
         self.assertIn("var(--evo-", rules_with(".models-tabbar"))
 
     def test_machine_sections_on_tokens(self):
-        for prefix in (".machine-section", ".inventory-row", ".browse-row",
-                       ".running-row", ".acquisition-disclosure"):
+        for prefix in (".console-hero", ".console-picker", ".console-tile",
+                       ".console-running", ".acquisition-disclosure"):
             self.assertIn("var(--evo-", rules_with(prefix), prefix)
 
     def test_policy_note_on_muted_token(self):

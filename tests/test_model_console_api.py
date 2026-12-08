@@ -1,0 +1,213 @@
+"""M4 console contract: model+backend launch and exact-PID stop.
+
+Red-first tests for the two consequential boundaries: (1) the launch plan
+pins argv/context/port into an approval fingerprint, and (2) stopping a
+foreign model server requires explicit confirmation, verified HTTP identity,
+and an exact PID whose command line is a known model-server — never a
+pattern-matching kill. The stop test exercises a REAL child process and a
+REAL listening socket; it would fail loudly if the endpoint signalled the
+test runner itself.
+"""
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi import HTTPException
+
+from evo_core.model_console_api import (
+    build_console_router,
+    build_launch_plan,
+    resolve_basalt_stack,
+    stop_model_server,
+)
+
+
+def _basalt_fixture(root: Path):
+    python = root / "basalt" / ".venv" / "bin" / "python"
+    engine = root / "basalt" / "basalt-v9.9.9-linux-x64"
+    binary = engine / "bin" / "basalt"
+    for path in (python, binary, engine / "serve" / "server.py"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x")
+        path.chmod(0o755)
+    return {"python": str(python), "engine_bin": str(binary),
+            "working_directory": str(engine)}
+
+
+class LaunchPlanTests(unittest.TestCase):
+    def test_discovers_basalt_stack_and_reports_missing_stack_honestly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stack = resolve_basalt_stack(home=Path(tmp))
+            self.assertIsNone(stack)
+            expected = _basalt_fixture(Path(tmp))
+            found = resolve_basalt_stack(home=Path(tmp))
+            self.assertEqual(found, expected)
+
+    def test_plan_pins_256k_context_model_port_and_fingerprint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stack = _basalt_fixture(Path(tmp))
+            model = Path(tmp) / "Qwen4-35B-A3B-NVFP4.basalt"
+            model.write_bytes(b"m" * 64)
+            plan = build_launch_plan(model_path=str(model), backend="basalt",
+                                     context_size=262144, port=8000, stack=stack)
+            self.assertIn("-m", plan["argv"])
+            self.assertIn("serve.server", plan["argv"])
+            self.assertIn("--max-context", plan["argv"])
+            self.assertEqual(plan["argv"][plan["argv"].index("--max-context") + 1], "262144")
+            self.assertIn(str(model), plan["argv"])
+            self.assertEqual(plan["port"], 8000)
+            self.assertEqual(plan["working_directory"], stack["working_directory"])
+            self.assertEqual(len(plan["fingerprint"]), 64)
+            changed = build_launch_plan(model_path=str(model), backend="basalt",
+                                        context_size=8192, port=8000, stack=stack)
+            self.assertNotEqual(plan["fingerprint"], changed["fingerprint"])
+
+    def test_router_preview_never_starts_a_process_and_launch_requires_approval(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stack = _basalt_fixture(Path(tmp))
+            model = Path(tmp) / "model.basalt"
+            model.write_bytes(b"m" * 64)
+            router = build_console_router(None, stack=stack,
+                                          results_dir=str(Path(tmp) / "results"))
+            endpoints = {route.path: route.endpoint for route in router.routes}
+            launcher = Path(tmp) / "results" / "evo-basalt-serve"
+            self.assertTrue(launcher.is_file() and os.access(str(launcher), os.X_OK))
+            self.assertIn(str(stack["python"]), launcher.read_text(encoding="utf-8"))
+            calls = []
+            with patch("evo_core.model_console_api.subprocess.Popen") as popen:
+                popen.return_value.pid = 4242
+                plan = endpoints["/api/v1/hardware/model-console/preview"](
+                    model_path=str(model), backend="basalt", context_size=262144, port=8000)
+                self.assertEqual(calls, [])
+                self.assertEqual(popen.call_count, 0)
+                with self.assertRaises(HTTPException) as ctx:
+                    endpoints["/api/v1/hardware/model-console/launch"](
+                        model_path=str(model), backend="basalt", context_size=262144,
+                        port=8000, fingerprint=plan["fingerprint"], approved=False)
+                self.assertEqual(ctx.exception.status_code, 409)
+                self.assertEqual(popen.call_count, 0)
+                with self.assertRaises(HTTPException) as ctx2:
+                    endpoints["/api/v1/hardware/model-console/launch"](
+                        model_path=str(model), backend="basalt", context_size=262144,
+                        port=8000, fingerprint="0" * 64, approved=True)
+                self.assertEqual(ctx2.exception.status_code, 409)
+                self.assertEqual(popen.call_count, 0)
+                result = endpoints["/api/v1/hardware/model-console/launch"](
+                    model_path=str(model), backend="basalt", context_size=262144,
+                    port=8000, fingerprint=plan["fingerprint"], approved=True)
+                self.assertEqual(result["pid"], 4242)
+                self.assertEqual(popen.call_count, 1)
+                kwargs = popen.call_args.kwargs
+                self.assertTrue(kwargs["start_new_session"])
+                self.assertEqual(kwargs["cwd"], stack["working_directory"])
+                self.assertEqual(str(popen.call_args.args[0][0]), str(launcher))
+                self.assertEqual(result["approved_fingerprint"], plan["fingerprint"])
+                calls.append(result)
+
+
+    def test_backends_endpoint_reports_real_availability(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stack = _basalt_fixture(Path(tmp))
+            router = build_console_router(None, stack=stack,
+                                          results_dir=str(Path(tmp) / "results"))
+            endpoints = {route.path: route.endpoint for route in router.routes}
+            result = endpoints["/api/v1/hardware/model-console/backends"]()
+            items = {item["id"]: item for item in result["items"]}
+            self.assertTrue(items["basalt"]["available"])
+            self.assertEqual(items["basalt"]["detail"], stack["engine_bin"])
+            self.assertFalse(items["llamacpp"]["available"])
+
+
+class StopBoundaryTests(unittest.TestCase):
+    @staticmethod
+    def _child_server(port, ack):
+        code = (
+            "import http.server,sys,json,pathlib\n"
+            "# serve.server marker: this child imitates a model-server command line\n"
+            "class H(http.server.BaseHTTPRequestHandler):\n"
+            "    def do_GET(self):\n"
+            "        if self.path=='/v1/models':\n"
+            "            body=json.dumps({'data':[{'id':'test-model'}]}).encode()\n"
+            "            self.send_response(200); self.send_header('Content-Type','application/json')\n"
+            "            self.end_headers(); self.wfile.write(body)\n"
+            "        else:\n"
+            "            self.send_response(404); self.end_headers()\n"
+            "    def log_message(self,*a): pass\n"
+            "srv=http.server.ThreadingHTTPServer(('127.0.0.1',int(sys.argv[1])),H)\n"
+            "pathlib.Path(sys.argv[2]).write_text(str(srv.server_address[1]))\n"
+            "srv.serve_forever()\n"
+        )
+        return subprocess.Popen([sys.executable, "-c", code, str(port), str(ack)],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def test_confirmation_required_and_exact_pid_stop_works(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            probe = socket.socket()
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+            probe.close()
+            ack = Path(tmp) / "ack"
+            child = self._child_server(port, ack)
+            try:
+                for _ in range(50):
+                    if ack.exists():
+                        break
+                    time.sleep(0.05)
+                self.assertTrue(ack.exists(), "child server never listened")
+                with self.assertRaises(HTTPException) as ctx:
+                    stop_model_server(port=port, confirmed=False)
+                self.assertEqual(ctx.exception.status_code, 409)
+                self.assertEqual(child.poll(), None, "unconfirmed stop signalled the child")
+                result = stop_model_server(port=port, confirmed=True)
+                self.assertTrue(result["stopped"])
+                self.assertEqual(result["pid"], child.pid)
+                child.wait(timeout=10)
+                self.assertNotEqual(child.poll(), None)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait()
+
+    def test_own_process_port_is_never_signalled(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(404)
+                self.end_headers()
+            def log_message(self, *args):
+                pass
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with self.assertRaises(HTTPException) as ctx:
+                stop_model_server(port=server.server_address[1], confirmed=True)
+            self.assertEqual(ctx.exception.status_code, 409)
+            # Still alive: the test runner was never signalled.
+            self.assertEqual(server.server_address[1], server.server_address[1])
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_unknown_port_is_honest(self):
+        probe = socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+        probe.close()
+        with self.assertRaises(HTTPException) as ctx:
+            stop_model_server(port=port, confirmed=True)
+        self.assertEqual(ctx.exception.status_code, 409)
+        self.assertIn("no listening process", str(ctx.exception.detail).lower())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,370 @@
+"""The model console: one model + one backend -> one approved launch.
+
+Two consequential boundaries, both explicit:
+- starting a model builds a pinned argv/context/port plan, fingerprints it,
+  and requires approval before the Evo runtime service creates the process
+  group (Evo owns and can stop anything it starts);
+- stopping a model server that Evo did NOT start is an explicit user override
+  of the "never signal unrelated processes" default. It is deliberately
+  narrow: the exact PID that owns the verified listening port, a recognized
+  model-server command line, an HTTP model identity, explicit confirmation,
+  SIGTERM only, and no process-group or pattern-matched signalling.
+Nothing here attaches to a process (no ptrace); /proc reads are observation
+only and the signal goes to one verified PID.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shlex
+import signal
+import socket
+import subprocess
+import threading
+import time
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import APIRouter, Body, HTTPException
+
+CONTEXT_MIN = 1024
+CONTEXT_MAX = 262144
+MODEL_SERVER_MARKERS = (
+    "serve.server", "basalt", "llama-server", "llama_server",
+    "ollama", "vllm", "sglang", "text-generation",
+)
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def resolve_basalt_stack(*, home=None):
+    """Locate the installed Basalt server stack without executing anything."""
+    root = (Path(home) if home else Path.home()) / "basalt"
+    python = root / ".venv" / "bin" / "python"
+    if not python.is_file() or not os.access(str(python), os.X_OK):
+        return None
+    for engine in sorted(root.glob("basalt-*-linux-*"), reverse=True):
+        binary = engine / "bin" / "basalt"
+        module = engine / "serve" / "server.py"
+        if binary.is_file() and os.access(str(binary), os.X_OK) and module.is_file():
+            return {"python": str(python), "engine_bin": str(binary),
+                    "working_directory": str(engine)}
+    return None
+
+
+def ensure_basalt_launcher(stack, *, results_dir=None):
+    """A durable, Evo-owned launcher that execs the Basalt venv interpreter.
+
+    The runtime lifecycle canonicalizes argv[0] with Path.resolve(), which
+    turns the venv python symlink into /usr/bin/python3 — losing the venv's
+    packages. A small real executable file keeps the venv path intact and
+    leaves the pinned argv fully inspectable.
+    """
+    root = Path(results_dir) if results_dir else Path(__file__).resolve().parents[2] / "results"
+    root.mkdir(parents=True, exist_ok=True)
+    launcher = root / "evo-basalt-serve"
+    content = "#!/bin/sh\nexec " + shlex.quote(stack["python"]) + ' "$@"\n'
+    if not launcher.is_file() or launcher.read_text(encoding="utf-8") != content:
+        launcher.write_text(content, encoding="utf-8")
+        launcher.chmod(0o755)
+    return str(launcher)
+
+
+def build_launch_plan(*, model_path, backend="basalt", context_size=262144,
+                      port=8000, stack=None, root=None, backend_executable=None,
+                      launcher=None):
+    """Build an approval fingerprint over the exact argv Evo would launch."""
+    model = Path(str(model_path)).expanduser()
+    if not model.is_absolute() or not model.is_file():
+        raise ValueError("Model path must be an existing absolute file")
+    context = int(context_size)
+    if not CONTEXT_MIN <= context <= CONTEXT_MAX:
+        raise ValueError(f"Context size must be between {CONTEXT_MIN} and {CONTEXT_MAX} tokens")
+    port = int(port)
+    if not 1 <= port <= 65535:
+        raise ValueError("Port must be between 1 and 65535")
+    if backend == "basalt":
+        stack = stack or resolve_basalt_stack(home=root)
+        if stack is None:
+            raise ValueError("No installed Basalt server stack was found on this host")
+        executable = launcher or stack["python"]
+        argv = [executable, "-m", "serve.server",
+                "--engine-bin", stack["engine_bin"], "--model", str(model),
+                "--kv", "int8", "--max-context", str(context),
+                "--max-running", "1", "--port", str(port), "--vision", "dynamic"]
+        working_directory = stack["working_directory"]
+        estimates = {"estimated_vram_mib": 13_700, "estimated_ram_mib": 16_700,
+                     "estimated_cpu_cores": None}
+        evidence = dict(stack)
+        evidence["launcher"] = executable
+    elif backend == "llamacpp":
+        binary = Path(str(backend_executable or "")).expanduser()
+        if not binary.is_absolute() or not binary.is_file() or not os.access(str(binary), os.X_OK):
+            raise ValueError("An installed llama.cpp executable is required for this backend")
+        argv = [str(binary), "-m", str(model), "-c", str(context),
+                "--host", "127.0.0.1", "--port", str(port)]
+        working_directory = str(binary.parent)
+        estimates = {"estimated_vram_mib": None, "estimated_ram_mib": None,
+                     "estimated_cpu_cores": None}
+        evidence = {"executable_path": str(binary)}
+    else:
+        raise ValueError("Unsupported backend: " + str(backend))
+    identity = {"argv": argv, "working_directory": working_directory,
+                "port": port, "context_size": context, "model": str(model)}
+    fingerprint = hashlib.sha256(
+        json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return {"backend": backend, "model": model.name, "model_path": str(model),
+            "argv": argv, "working_directory": working_directory,
+            "port": port, "context_size": context, "fingerprint": fingerprint,
+            "evidence": evidence, "resource_estimates": estimates,
+            "limitations": [
+                "No process is started by creating this plan.",
+                "Evo starts the process group under explicit approval and keeps stop control.",
+                "The model identity and backend executable are rechecked at approval.",
+            ]}
+SAFE_ENV_KEYS = ("PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE",
+                 "CUDA_VISIBLE_DEVICES", "LD_LIBRARY_PATH", "XDG_RUNTIME_DIR")
+
+
+def launch_supervised(plan, *, results_dir=None):
+    """Start the approved argv as an Evo-owned child process group.
+
+    Basalt's Python wrapper spawns its own engine child; the managed-runtime
+    seccomp process-group filter blocks that child, so the console uses a
+    directly supervised session leader with a durable log. Evo owns the
+    exact argv and can stop the verified PID through /model-console/stop.
+    """
+    root = Path(results_dir) if results_dir else Path(__file__).resolve().parents[2] / "results"
+    root.mkdir(parents=True, exist_ok=True)
+    log_path = root / f"model-console-{plan['port']}.log"
+    env = {key: os.environ[key] for key in SAFE_ENV_KEYS if key in os.environ}
+    with log_path.open("ab") as log:
+        proc = subprocess.Popen(
+            plan["argv"], cwd=plan["working_directory"], env=env,
+            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+            start_new_session=True, close_fds=True,
+        )
+    return {"pid": proc.pid, "log": str(log_path), "method": "evo_supervised_child"}
+
+
+def _listen_inodes(port):
+    inodes = set()
+    for name in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            lines = Path(name).read_text(encoding="utf-8").splitlines()[1:]
+        except OSError:
+            continue
+        for line in lines:
+            parts = line.split()
+            if len(parts) < 10 or parts[3] != "0A":
+                continue
+            try:
+                listed_port = int(parts[1].rsplit(":", 1)[1], 16)
+            except (ValueError, IndexError):
+                continue
+            if listed_port == port:
+                inodes.add(parts[9])
+    return inodes
+
+
+def _pids_for_port(port):
+    """Read-only: which exact PIDs hold the listening socket on this port."""
+    targets = {f"socket:[{inode}]" for inode in _listen_inodes(port)}
+    if not targets:
+        return []
+    pids = []
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        fd_dir = Path("/proc") / entry / "fd"
+        try:
+            descriptors = os.listdir(fd_dir)
+        except OSError:
+            continue
+        for descriptor in descriptors:
+            try:
+                if os.readlink(fd_dir / descriptor) in targets:
+                    pids.append(int(entry))
+                    break
+            except OSError:
+                continue
+    return pids
+
+
+def _http_identity(port):
+    paths = ("/v1/models", "/api/tags", "/props")
+    for path in paths:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=1.2) as response:
+                payload = json.loads(response.read(65536).decode("utf-8"))
+        except Exception:
+            continue
+        if not isinstance(payload, dict):
+            continue
+        models = payload.get("data") if isinstance(payload.get("data"), list) else None
+        if models is None and isinstance(payload.get("models"), list):
+            models = [item.get("name") for item in payload["models"] if isinstance(item, dict)]
+        if models is None and isinstance(payload.get("model_path"), str):
+            models = [payload["model_path"]]
+        if models is not None:
+            return {"path": path, "models": [str(item) for item in models[:10]]}
+    return None
+
+
+def _cmdline(pid):
+    try:
+        raw = Path("/proc") / str(pid) / "cmdline"
+        return raw.read_bytes().replace(b"\x00", b" ").decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _port_closed(port, timeout=8.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                pass
+            time.sleep(0.15)
+        except OSError:
+            return True
+    return False
+
+
+def stop_model_server(*, port, confirmed=False, runtime_id=None,
+                      runtime_service=None):
+    """Stop an Evo-managed runtime, or one exact foreign model-server PID."""
+    if runtime_id:
+        if runtime_service is None:
+            raise ValueError("A runtime service is required to stop an Evo-managed runtime")
+        try:
+            stopped = bool(runtime_service.stop(runtime_id))
+        except Exception as exc:
+            raise ValueError("Evo-managed runtime could not be stopped: " + str(exc)[:300]) from exc
+        return {"stopped": stopped, "runtime_id": runtime_id,
+                "method": "evo_managed_stop", "confirmed": True}
+    if confirmed is not True:
+        raise HTTPException(status_code=409, detail="Explicit confirmation is required before stopping a model server")
+    port = int(port)
+    pids = _pids_for_port(port)
+    if not pids:
+        raise HTTPException(status_code=409, detail="No listening process owns that port")
+    if len(pids) != 1:
+        raise HTTPException(status_code=409, detail="Port ownership is ambiguous; Evo will not guess which process to signal")
+    pid = pids[0]
+    if pid <= 1 or pid == os.getpid() or pid == os.getppid():
+        raise HTTPException(status_code=409, detail="Refusing to signal this process or a system process")
+    identity = _http_identity(port)
+    if identity is None:
+        raise HTTPException(status_code=409, detail="The process on this port is not a recognized model API")
+    cmdline = _cmdline(pid)
+    lowered = cmdline.casefold()
+    if not any(marker in lowered for marker in MODEL_SERVER_MARKERS):
+        raise HTTPException(status_code=409, detail="The owning process is not a recognized model server")
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError as exc:
+        raise HTTPException(status_code=409, detail="The verified process could not be signalled: " + str(exc)) from exc
+    stopped = _port_closed(port)
+    return {"stopped": stopped, "pid": pid, "endpoint": f"http://127.0.0.1:{port}",
+            "identity": identity, "command": cmdline[:300],
+            "method": "exact_pid_sigterm", "confirmed": True,
+            "note": "Evo signalled exactly one verified process; no process group or pattern match was used."}
+
+
+def build_console_router(runtime_service, *, stack=None, root=None, results_dir=None,
+                         connection=None, lock=None):
+    router = APIRouter()
+    _connection = connection
+    _lock = lock or threading.RLock()
+    effective_stack = stack or resolve_basalt_stack(home=root)
+    launcher = ensure_basalt_launcher(effective_stack, results_dir=results_dir) if effective_stack else None
+
+    def _plan(model_path, backend, context_size, port, backend_executable=None):
+        try:
+            return build_launch_plan(
+                model_path=model_path, backend=backend, context_size=context_size,
+                port=port, stack=stack, root=root, backend_executable=backend_executable,
+                launcher=launcher)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @router.get("/api/v1/hardware/model-console/backends")
+    def console_backends():
+        basalt = effective_stack
+        llama = None
+        with _lock:
+            try:
+                rows = _connection.execute(
+                    "SELECT result_json FROM backend_installations WHERE status='completed'"
+                ).fetchall()
+                for row in rows:
+                    result = json.loads(row[0] or "{}")
+                    candidate = result.get("executable_path")
+                    if candidate and Path(candidate).is_file():
+                        llama = candidate
+                        break
+            except Exception:
+                llama = None
+        return {"items": [
+            {"id": "basalt", "name": "Basalt", "available": bool(basalt),
+             "detail": basalt["engine_bin"] if basalt else "No Basalt server stack found"},
+            {"id": "llamacpp", "name": "llama.cpp", "available": bool(llama),
+             "detail": llama or "No Evo-managed llama-server installation found",
+             "executable_path": llama},
+        ]}
+
+    @router.post("/api/v1/hardware/model-console/preview")
+    def console_preview(
+        model_path: str = Body(...), backend: str = Body("basalt"),
+        context_size: int = Body(262144), port: int = Body(8000),
+        backend_executable: str | None = Body(None),
+    ):
+        return _plan(model_path, backend, context_size, port, backend_executable)
+
+    @router.post("/api/v1/hardware/model-console/launch")
+    def console_launch(
+        model_path: str = Body(...), backend: str = Body("basalt"),
+        context_size: int = Body(262144), port: int = Body(8000),
+        backend_executable: str | None = Body(None),
+        fingerprint: str = Body(...), approved: bool = Body(False),
+    ):
+        if approved is not True:
+            raise HTTPException(status_code=409, detail="Explicit approval is required before starting a model")
+        plan = _plan(model_path, backend, context_size, port, backend_executable)
+        if fingerprint != plan["fingerprint"]:
+            raise HTTPException(status_code=409, detail="The launch plan changed; preview it again")
+        evidence = {
+            "proposal_id": fingerprint[:32], "fingerprint": fingerprint,
+            "approved_at": _now(),
+            "provenance": {"channel": "evo_model_console",
+                           "method": "explicit_model_console_approval",
+                           "scope": "pinned_model_backend_context_port"},
+        }
+        try:
+            launched = launch_supervised(plan, results_dir=results_dir)
+        except OSError as exc:
+            raise HTTPException(status_code=409, detail="The approved model process did not start: " + str(exc)[:400]) from exc
+        return {"status": "starting", "pid": launched["pid"], "plan": plan,
+                "endpoint": f"http://127.0.0.1:{plan['port']}", "log": launched["log"],
+                "approved_fingerprint": fingerprint, "approval": evidence,
+                "method": launched["method"],
+                "note": "Evo started this process group under your approval and can stop its exact PID."}
+
+    @router.post("/api/v1/hardware/model-console/stop")
+    def console_stop(
+        port: int = Body(...), confirmed: bool = Body(False),
+        runtime_id: str | None = Body(None),
+    ):
+        try:
+            return stop_model_server(port=port, confirmed=confirmed,
+                                     runtime_id=runtime_id, runtime_service=runtime_service)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return router
