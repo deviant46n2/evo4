@@ -1,7 +1,7 @@
 # Autonomous UI/UX Recovery — Progress
 
 **Status:** Documentation prepared; implementation not yet started.  
-**Implementation branch:** `experiment/qwen-autonomous-ui-recovery` (to be created from the current accepted base).  
+**Implementation branch:** `experiment/qwen-autonomous-ui-recovery` (to be created from `experiment/qwen-autonomous-ui-recovery-docs`, which is based on `main`).  
 **Last updated:** 2026-12-08
 
 ## Mission
