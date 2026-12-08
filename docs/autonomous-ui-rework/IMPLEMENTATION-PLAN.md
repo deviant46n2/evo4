@@ -85,3 +85,37 @@ Accessibility sweep (focus order, dialog traps already present, aria-live correc
 ## 7. Contract gaps
 
 None blocking found. `/system/select-directory` exists (`api.py:334`); demo seed/clear exist; all six duplicated API clients hit the same documented base URL pattern. If B2-B7 surface a genuine gap, it is recorded here with evidence before any backend touch (D-006).
+---
+
+# Functional-phase plan (F batches, 2026-12-08)
+
+Authority: `10-INTERACTIVE-PRODUCT-IMPLEMENTATION.md`, D-022..D-025, audit §C above. The B1–B8 sequence above is complete and merged; this plan replaces the "Recommended order" for the functional phase. Every batch keeps the app runnable on the harness and validates **real browser interactions** (Playwright journeys + committed `check-f*.mjs` scripts), not screenshots alone.
+
+## F1 — Memory three-level explorer (first, explicitly approved)
+
+- L1 universe: collection cards (category × high-level signals: counts, recent activity, confidence, retrieval volume; archived/superseded counts; pending candidates), scope shown as page-level context. No graph rendering.
+- L2 topic exploration: open a collection → records grouped by tag (+ untagged), search/filter, status views, honest "latest 200" cap note.
+- L3 inspector: full content, provenance (source, category, tags, timestamps, access), confidence, freshness signals, lineage card (keep B6 "View prior record"), supported operations only: Correct/replace (supersede — history preserved), Archive. Explicit note that direct in-place editing is not supported by the backend.
+- Keep recall preview + duplicate scan + add form + candidates review as secondary panels ( journeys still work).
+- Keyboard/ARIA: level navigation is button-driven, focus moves with level changes, back path always visible.
+- Validation: `check-f1-memory.mjs` — seed → L1 counts → drill into collection → tag groups → open record → supersede via UI → lineage card → search filters results → back navigation. No backend change expected.
+
+## F2 — Orchestration visual workflow editor (two slices)
+
+- F2a (frontend): plan surfaces become a workflow view — linear node canvas (plan → ordered steps), node inspector (title, description, expected outcome, verification commands, status/verification state), global (plan) vs per-node (step) values distinguished, execution/runtime state honest, linear list mode + keyboard access, approve/execute flows unchanged. Explicit limitation banner: sequential execution model; canvas is not arbitrary graph execution.
+- F2b (backend, D-006 justified by G2): additive client-authored plan creation — `POST /agents/plans` accepts an optional bounded `steps` array (same fields as proposals, validated: count cap, required fields, no shell beyond policy); proposal path unchanged when steps absent. Tests: validation boundaries, persistence, approve/execute unaffected, security (command policy still enforced at execution). Then the editor's "author new workflow" persists through the real API.
+
+## F3 — Models + Hardware coherence
+
+- Stage-honesty labeling for acquisition (discovered/previewed/approved/downloading/installed/configured/active/validated) using only states the APIs actually report.
+- Hardware: live/cached/stale/estimated labels at point of use, timestamps + source, headroom framing without guarantees; read-only boundary untouched.
+- Shared design-system pass on both pages (tokens, surfaces, type owners from the B batches).
+
+## F4 — Settings coherence + orientation
+
+- Settings: search, purpose groups, basic/advanced views, inherited-vs-override display where data exists, restart/revalidation flags, honest unavailable states. No UI-only controls.
+- Orientation (G5 decision): chat home stays the primary surface; light polish only, no metrics dashboard.
+
+## Cross-cutting
+
+- Chat + sidebar untouched (D-023). Backend changes only per D-006 with tests. `bash scripts/evo-validate.sh` at each integration boundary. Delivery to the user's running instance only at authorized update points.
