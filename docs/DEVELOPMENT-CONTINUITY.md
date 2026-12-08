@@ -117,3 +117,16 @@ The hardening implementation stack is integrated; post-merge CI and owner-side b
 The initial architecture-audit count discrepancy is resolved: the original 35-edge/48-statement method was reproduced on the exact PR #32 commit; the scope-aware checker reports 121 eager edges, 162 total edges, 213 statements (118 eager/95 lazy), and 392 imported-name references because it resolves more relative imports and includes lazy imports for boundary analysis. Both methods agree on zero eager cycles and zero reverse package dependencies. See `docs/ARCHITECTURE-HEALTH-BASELINE.md` on the architecture-baseline branch for the detailed reconciliation and review scope.
 
 PRs #26, #28, #30, #31, and #32 were integrated into `main` on 2026-12-04. The post-integration CI run `47416587737` passed all three jobs (Python 3.11, Python 3.14, and desktop build). Main-branch protection remains an owner-side action and must not be reported as active until repository settings visibly confirm PR-required integration, required CI checks, and force-push/deletion safeguards. The remaining hardening governance follow-ups are the owner decision on branch protection and the steering meeting; neither blocks the active Qwen4 Phase 6 capability work.
+
+## CI whitespace regression at the experiment merge (2026-12-08)
+
+Merging `experiment/qwen-autonomous-ui-recovery` (merge a235c628) turned CI red
+on `main`: `docs/autonomous-ui-rework/00-MISSION.md` and `09-DECISIONS.md`
+carried Markdown hard-break trailing whitespace. The base-anchored
+`git diff --check` gate only sees this in CI (`EVO_DIFF_BASE` is set for push
+events; a local run on a clean tree checks nothing). The Python suite (1744
+tests) and the desktop build passed in CI; only the whitespace gate failed.
+Fixed forward by converting hard breaks to paragraph breaks and stripping
+trailing whitespace in both files; no application code changed, so the running
+build is unaffected. Lesson: for documentation-heavy branches, reproduce the
+CI gate locally before merging (`EVO_DIFF_BASE=<target> bash scripts/evo-validate.sh`).
