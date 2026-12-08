@@ -194,7 +194,10 @@ fi
 
 echo "fetching origin/main"
 git fetch origin --quiet
-[[ -z "$(git status --porcelain)" ]] || fail "delivery worktree is dirty; resolve it before updating the build"
+# The script's own build-info file is an expected untracked artifact; it
+# must not make the worktree look dirty to subsequent runs.
+DIRTY="$(git status --porcelain | grep -v '^?? \.evo-build-info$' || true)"
+[[ -z "$DIRTY" ]] || fail "delivery worktree is dirty; resolve it before updating the build"
 
 PREV_SHA="$(git rev-parse HEAD)"
 git checkout --quiet --detach origin/main
