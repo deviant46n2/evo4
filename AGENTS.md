@@ -153,3 +153,12 @@ A pull request being open, CI being green, or code being merged does not by itse
 - GPT-6 must not claim local tests or runtime checks that it has not executed or independently observed.
 - Escalate to the Vision Officer for genuine product-direction decisions, consequential risk/permission tradeoffs, or changes to agreed objectives—not routine engineering details.
 - This operating model is binding for current collaboration and may be changed only through an explicit user decision.
+
+
+## Scoped Qwen UI/UX recovery delegation (2026-12-08)
+
+For the isolated UI/UX recovery experiment documented in `docs/autonomous-ui-rework/`, the user has explicitly delegated primary implementation authority to Qwen4 35B A3B through OpenCode + Basalt. This is a temporary task-specific exception to the general GPT-6-primary-author workflow above; it does not change permanent collaboration roles or authorize unrelated implementation.
+
+For this task, Qwen is responsible for auditing, designing, implementing, testing, and documenting the UI/UX work on a dedicated feature branch. The user remains product owner and retains formal acceptance, merge, release, and deployment authority. Kilo and/or GPT-6 may independently review the exact implementation revision.
+
+All existing safety, architecture, data-preservation, build, validation, and evidence requirements in this file remain binding. Read `docs/autonomous-ui-rework/AGENTS.md` and the complete documentation set before beginning. Do not modify the running Evo instance or unrelated model/backend services.

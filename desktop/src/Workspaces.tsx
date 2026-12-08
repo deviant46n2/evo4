@@ -80,7 +80,10 @@ function DemoDataBanner() {
   </section>;
 }
 
-type Memory = { id: string; content: string; category: string; source: string; confidence: number; status: string; created_at: string; access_count: number };
+type Memory = { id: string; content: string; category: string; source: string; confidence: number; status: string; created_at: string; access_count: number; supersedes_memory_id?: string | null; supersession_reason?: string; supersedes_memory?: { id: string; content: string; status: string } | null };
+// B6 (F-09): the add form offers a constrained category control; the wording
+// mirrors the form's own placeholder, plus the categories in real use.
+const MEMORY_CATEGORIES = ["general", "fact", "preference", "project", "correction", "hardware", "models", "safety", "engineering"];
 type Candidate = { id: string; content: string; category: string; source: string; confidence: number; created_at: string };
 type RecallPreview = { query:string; count:number; retrieval:string; matches:Array<{id:string;content:string;category:string;source:string;confidence:number;score:number;coverage:number;matched_terms:string[];reason:string;method:string}> };
 type MemoryReview = {count:number;analyzed_records:number;method:string;mutates_memory:boolean;note:string;suggestions:Array<{left:{id:string;content:string;category:string;source:string;confidence:number};right:{id:string;content:string;category:string;source:string;confidence:number};similarity:number;jaccard:number;containment:number;shared_terms:string[];reason:string;method:string}>};
@@ -457,6 +460,9 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // B8 review correction: lineage navigation highlights the prior record once
+  // revealed; the highlight clears when the operator changes the status view.
+  const [highlightedMemoryId, setHighlightedMemoryId] = useState("");
   const scopeWorkspaceId = workspaceId;
   const scopeKey = `${projectId || "global"}:${scopeWorkspaceId || ""}`;
   const scopeKeyRef = useRef(scopeKey);
@@ -553,6 +559,18 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
     try { await api("/memory-candidates/" + encodeURIComponent(id) + "/review" + scopeSuffix(), json({ approved })); await refresh(); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }
+  // B8 review correction: lineage navigation. Switch to the status view that
+  // contains the prior record, clear the search so it is reachable, and mark
+  // the card for highlight + scroll.
+  function revealPriorRecord(id: string, priorStatus: string) {
+    setQuery("");
+    setStatus(priorStatus === "archived" || priorStatus === "superseded" ? priorStatus : "active");
+    setHighlightedMemoryId(id);
+  }
+  useEffect(() => {
+    if (!highlightedMemoryId) return;
+    document.getElementById("memory-" + highlightedMemoryId)?.scrollIntoView({ block: "center" });
+  }, [highlightedMemoryId, items]);
   return <div className="workspace-page">
     <DemoDataBanner/>
     <div className="workspace-heading"><div><div className="eyebrow">PERSISTENT KNOWLEDGE</div><h1>Memory</h1><p>Review what Evo has stored, where it came from, and what is still awaiting your approval.</p></div><span className="workspace-count">{items.length} records</span></div>
@@ -588,12 +606,12 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
       <h2>Add a memory</h2>
       <form className="memory-add" onSubmit={addMemory}>
         <textarea value={content} onChange={e => setContent(e.target.value)} placeholder="A fact, preference, project decision, or correction you want Evo to retain…" rows={3}/>
-        <div className="memory-add-footer"><input aria-label="Memory category" value={category} onChange={e => setCategory(e.target.value)} placeholder="Category"/><button disabled={busy || !content.trim()}>{busy ? "Saving…" : "Save memory"}</button></div>
+        <div className="memory-add-footer"><select aria-label="Memory category" value={category} onChange={e => setCategory(e.target.value)}>{MEMORY_CATEGORIES.map(value => <option key={value} value={value}>{value}</option>)}</select><button disabled={busy || !content.trim()}>{busy ? "Saving…" : "Save memory"}</button></div>
       </form>
     </section>
     <section className="workspace-panel">
-      <div className="panel-toolbar"><div><h2>Saved records</h2><p>Explicitly stored facts and user-approved candidates</p></div><div className="memory-filters"><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search memories…"/><select value={status} onChange={e => setStatus(e.target.value)}><option value="active">Active</option><option value="archived">Archived</option><option value="superseded">Superseded</option></select></div></div>
-      <div className="record-list">{items.map(item => <article className="record-card" key={item.id}><div className="record-top"><span className="record-category">{item.category}</span><span>{item.source}</span>{item.source==="demo-seed"&&<span className="demo-tag">SAMPLE</span>}<span>{Math.round(item.confidence * 100)}% confidence</span></div><p>{item.content}</p><div className="record-bottom"><small>Added {new Date(item.created_at).toLocaleString()} · Retrieved {item.access_count} times</small>{item.status === "active" && <div className="inline-actions"><button className="quiet-button" onClick={() => { setReplacing(replacing === item.id ? null : item.id); setReplacement(""); setReason(""); }}>Correct / replace</button><button className="quiet-button danger" onClick={() => void archive(item.id)}>Archive</button></div>}</div>{replacing === item.id && <div className="supersede-editor"><textarea value={replacement} onChange={e => setReplacement(e.target.value)} placeholder="Enter the corrected memory…" rows={2}/><input value={reason} onChange={e => setReason(e.target.value)} placeholder="Why is this replacing the old record? (optional)"/><div className="inline-actions"><button className="quiet-button" onClick={() => setReplacing(null)}>Cancel</button><button disabled={!replacement.trim()} onClick={() => void supersede(item.id)}>Save correction</button></div></div>}</article>)}{items.length === 0 && <div className="empty-state">No {status} memories match this view.</div>}</div>
+      <div className="panel-toolbar"><div><h2>Saved records</h2><p>Explicitly stored facts and user-approved candidates</p></div><div className="memory-filters"><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search memories…"/><select value={status} onChange={e => { setStatus(e.target.value); setHighlightedMemoryId(""); }}><option value="active">Active</option><option value="archived">Archived</option><option value="superseded">Superseded</option></select></div></div>
+      <div className="record-list">{items.map(item => <article className={"record-card" + (highlightedMemoryId === item.id ? " record-highlight" : "")} id={"memory-" + item.id} key={item.id}><div className="record-top"><span className="record-category">{item.category}</span><span>{item.source}</span>{item.source==="demo-seed"&&<span className="demo-tag">SAMPLE</span>}<span>{Math.round(item.confidence * 100)}% confidence</span>{item.status !== "active" && <span className={"record-status record-status-" + item.status}>{item.status}</span>}</div><p>{item.content}</p>{item.supersedes_memory ? <div className="record-lineage"><p className="policy-note">Corrects prior record{item.supersession_reason ? ": " + item.supersession_reason : ""}: “{item.supersedes_memory.content.length > 140 ? item.supersedes_memory.content.slice(0, 140).trimEnd() + "…" : item.supersedes_memory.content}”</p><button className="quiet-button" onClick={() => revealPriorRecord(item.supersedes_memory!.id, item.supersedes_memory!.status)}>View prior record</button></div> : item.supersedes_memory_id && <p className="policy-note">Corrects a prior record{item.supersession_reason ? ": " + item.supersession_reason : ""}.</p>}<div className="record-bottom"><small>Added {new Date(item.created_at).toLocaleString()} · Retrieved {item.access_count} times</small>{item.status === "active" && <div className="inline-actions"><button className="quiet-button" onClick={() => { setReplacing(replacing === item.id ? null : item.id); setReplacement(""); setReason(""); }}>Correct / replace</button><button className="quiet-button danger" onClick={() => void archive(item.id)}>Archive</button></div>}</div>{replacing === item.id && <div className="supersede-editor"><textarea value={replacement} onChange={e => setReplacement(e.target.value)} placeholder="Enter the corrected memory…" rows={2}/><input value={reason} onChange={e => setReason(e.target.value)} placeholder="Why is this replacing the old record? (optional)"/><div className="inline-actions"><button className="quiet-button" onClick={() => setReplacing(null)}>Cancel</button><button disabled={!replacement.trim()} onClick={() => void supersede(item.id)}>Save correction</button></div></div>}</article>)}{items.length === 0 && <div className="empty-state">No {status} memories match this view.</div>}</div>
     </section>
     <section className="workspace-panel">
       <div className="panel-toolbar"><div><h2>Awaiting review</h2><p>Heuristically detected candidates are not used as trusted memories until accepted.</p></div><span className="workspace-count">{candidates.length} pending</span></div>
@@ -2757,17 +2775,17 @@ function BasaltQwen4Panel() {
     </div>
     <div className="model-library-selection">
       <div className="model-library-section-heading"><strong>2 · Install the backend</strong><span>{backendJob?.status||"Not installed"}</span></div>
-      {backendJob?.status==="completed"?<p className="policy-note">Basalt 0.7.0 is already installed and recognized by Evo. Executable: {backendJob.result?.binary||"verified install record"}</p>:!backendPreview?<button type="button" className="primary-button" disabled={busy||!host?.eligible||backendJob?.status==="installing"} onClick={()=>void prepareBackend()}>Prepare Basalt 0.7.0 install</button>:<><p>Basalt 0.7.0 · Linux x86-64 · pinned release archive · SHA-256 verified</p><p className="policy-note">{backendPreview.manifest?.destination_root}</p><button type="button" className="primary-button" disabled={busy||backendJob?.status==="installing"||backendJob?.status==="completed"} onClick={()=>void installBackend()}>{busy?"Working…":"Approve and install Basalt"}</button></>}
+      {backendJob?.status==="completed"?<p className="policy-note">Basalt 0.7.0 is already installed and recognized by Evo. Executable: {backendJob.result?.binary||"verified install record"}</p>:!backendPreview?<button type="button" className="quiet-button" disabled={busy||!host?.eligible||backendJob?.status==="installing"} onClick={()=>void prepareBackend()}>Prepare Basalt 0.7.0 install</button>:<><p>Basalt 0.7.0 · Linux x86-64 · pinned release archive · SHA-256 verified</p><p className="policy-note">{backendPreview.manifest?.destination_root}</p><button type="button" className="primary-button" disabled={busy||backendJob?.status==="installing"||backendJob?.status==="completed"} onClick={()=>void installBackend()}>{busy?"Working…":"Approve and install Basalt"}</button></>}
       {backendJob&&<p className="policy-note">Backend status: {backendJob.status} · {backendJob.stage}{backendJob.error?" · "+backendJob.error:""}</p>}
     </div>
     <div className="model-library-selection">
       <div className="model-library-section-heading"><strong>3 · Acquire the model</strong><span>{modelJob?.status||"Not downloaded"}</span></div>
-      {modelJob?.status==="completed"?<p className="policy-note">Qwen4 is already acquired and SHA-256 verified. Model: {modelJob.result?.destination||modelJob.destination}</p>:!modelJob?<button type="button" className="primary-button" disabled={busy||!host?.eligible} onClick={()=>void prepareModel()}>Prepare Qwen4 model download</button>:<><p>{modelJob.manifest?.repository} · {modelJob.manifest?.revision} · {bytesLabel(modelJob.manifest?.total_size_bytes)}</p><p className="policy-note">Destination: {modelJob.destination}<br/>SHA-256: {modelJob.manifest?.artifacts?.[0]?.sha256}</p><button type="button" className="primary-button" disabled={busy||!["previewed","failed","interrupted","cancelled"].includes(modelJob.status)} onClick={()=>void downloadModel()}>{modelJob.status==="acquiring"?"Downloading…":"Approve and download Qwen4"}</button></>}
+      {modelJob?.status==="completed"?<p className="policy-note">Qwen4 is already acquired and SHA-256 verified. Model: {modelJob.result?.destination||modelJob.destination}</p>:!modelJob?<button type="button" className="quiet-button" disabled={busy||!host?.eligible} onClick={()=>void prepareModel()}>Prepare Qwen4 model download</button>:<><p>{modelJob.manifest?.repository} · {modelJob.manifest?.revision} · {bytesLabel(modelJob.manifest?.total_size_bytes)}</p><p className="policy-note">Destination: {modelJob.destination}<br/>SHA-256: {modelJob.manifest?.artifacts?.[0]?.sha256}</p><button type="button" className="primary-button" disabled={busy||!["previewed","failed","interrupted","cancelled"].includes(modelJob.status)} onClick={()=>void downloadModel()}>{modelJob.status==="acquiring"?"Downloading…":"Approve and download Qwen4"}</button></>}
       {modelJob&&<p className="policy-note">Model status: {modelJob.status} · {bytesLabel(modelJob.progress_bytes)} / {bytesLabel(modelJob.total_bytes)}{modelJob.error?" · "+modelJob.error:""}</p>}
     </div>
     <div className="model-library-selection">
       <div className="model-library-section-heading"><strong>4 · Review and launch</strong><span>{deployment?"Ready for approval":"Waiting for verified artifacts"}</span></div>
-      <button type="button" className="primary-button" disabled={busy||backendJob?.status!=="completed"||modelJob?.status!=="completed"} onClick={()=>void prepareDeployment()}>Prepare deployment preview</button>
+      <button type="button" className="quiet-button" disabled={busy||backendJob?.status!=="completed"||modelJob?.status!=="completed"} onClick={()=>void prepareDeployment()}>Prepare deployment preview</button>
       {deployment&&<><p className="policy-note">Configuration: 8K context · one request · int8 KV · PLE direct from SSD · dynamic vision · 2 GiB RAM reserve</p><p className="policy-note">Resource gate: {JSON.stringify(deployment.resource_gate)}</p><button type="button" className="primary-button" disabled={busy} onClick={()=>void launchModel()}>Approve launch and test Qwen4</button></>}
       {launch&&<p className="policy-note">Launch result: {launch.status} · {launch.model_id||""} · {launch.base_url||""}</p>}
     </div>
@@ -2818,7 +2836,7 @@ export function ModelManagementWorkspace() {
     <nav className="model-workflow-nav" aria-label="Model workflow">
       {tabs.map((item,index)=><button type="button" key={item.id} className={"model-workflow-step "+(tab===item.id?"active":"")} aria-current={tab===item.id?"step":undefined} onClick={()=>setTab(item.id)}><span className="model-workflow-number">{index+1}</span><span><strong>{item.label}</strong><small>{item.description}</small></span></button>)}
     </nav>
-    <div className="model-workflow-intro"><div><span className="eyebrow">WORKSPACE</span><h2>{active.label}</h2><p>{active.description}</p></div><div className="model-workflow-actions">{tab!=="models"&&<button type="button" className="quiet-button" onClick={()=>setTab(tab==="runtime"?"backends":"models")}>Back to {tab==="runtime"?"Backends":"Models"}</button>}{tab!=="runtime"&&<button type="button" className="primary-button" onClick={()=>setTab(tab==="models"?"backends":"runtime")}>Open {tab==="models"?"Backends":"Runtime"} →</button>}</div></div>
+    <div className="model-workflow-intro"><div><span className="eyebrow">WORKSPACE</span><h2>{active.label}</h2><p>{active.description}</p></div><div className="model-workflow-actions">{tab!=="models"&&<button type="button" className="quiet-button" onClick={()=>setTab(tab==="runtime"?"backends":"models")}>Back to {tab==="runtime"?"Backends":"Models"}</button>}{tab!=="runtime"&&<button type="button" className="quiet-button" onClick={()=>setTab(tab==="models"?"backends":"runtime")}>Open {tab==="models"?"Backends":"Runtime"} →</button>}</div></div>
     {tab==="models"?<><BasaltQwen4Panel/><details className="runtime-advanced-tools"><summary>Other model acquisition tools</summary><ModelAcquisitionPanel/></details></>:tab==="backends"?<><BasaltBackendStatusCard/><BackendInstallPanel/></>:<div className="model-runtime-stack">
       <nav className="runtime-workflow-nav" aria-label="Runtime tools">{runtimeTabs.slice(0,2).map(item=><button type="button" key={item.id} className={runtimeTab===item.id?"active":""} aria-pressed={runtimeTab===item.id} onClick={()=>setRuntimeTab(item.id)}>{item.label}</button>)}</nav>
       <details className="runtime-advanced-tools" open={runtimeTabs.slice(2).some(item=>item.id===runtimeTab)}>

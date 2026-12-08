@@ -1,0 +1,129 @@
+# Autonomous UI/UX Recovery — Decision Log
+
+This log records decisions specific to this redesign. General product priorities and implementation acceptance remain governed by `ROADMAP.md`.
+
+## D-001 — ChatGPT simplicity is the primary UX reference
+
+**Date:** 2026-12-08  
+**Decision:** Use ChatGPT's clean conversational interface and simplicity as the main quality reference. Do not clone its exact appearance or limit Evo to its feature set.  
+**Rationale:** Familiarity and low friction matter, but Evo's differentiating value is local model/backend management, configurable AI infrastructure, and persistent memory.
+
+## D-002 — Power features must remain available through progressive disclosure
+
+**Date:** 2026-12-08  
+**Decision:** Every meaningful supported setting should be tweakable, but advanced settings must not overwhelm the default experience.  
+**Rationale:** The product must serve both everyday use and deep technical control.
+
+## D-003 — Local model acquisition and backend lifecycle are first-class product capabilities
+
+**Date:** 2026-12-08  
+**Decision:** Model discovery/acquisition and backend discovery/compatibility/installation/configuration/validation must be treated as core Evo workflows, not hidden developer utilities.  
+**Rationale:** These are key ways Evo should exceed ChatGPT.
+
+## D-004 — Memory is a core continuity system
+
+**Date:** 2026-12-08  
+**Decision:** Design memory as layered, scope-aware, provenance-preserving knowledge retrieval and working-state reconstruction. Do not equate memory with transcript history or a vector database alone.  
+**Rationale:** The user wants continuity that reduces repeated explanations and makes large context windows more effective.
+
+## D-005 — Qwen receives scoped autonomous implementation authority
+
+**Date:** 2026-12-08  
+**Decision:** Qwen4 35B A3B through OpenCode + Basalt is authorized as the primary implementer for this isolated UI/UX recovery experiment. This is a task-specific delegation and does not permanently replace the repository's general collaboration roles.  
+**Rationale:** The user wants a substantial autonomous implementation pass with minimal supervision, followed by evidence-based review.
+
+## D-006 — Preserve backend and runtime behavior
+
+**Date:** 2026-12-08  
+**Decision:** Keep the experiment frontend-focused. Change backend/API contracts only where a demonstrated gap blocks a critical user workflow, with appropriate tests and review.  
+**Rationale:** The objective is UI/UX recovery, not an unbounded rewrite of Evo's runtime and safety architecture.
+
+## D-007 — Isolated runtime harness instead of the running instance
+
+**Date:** 2026-12-08  
+**Decision:** Validate against an isolated harness: worktree-source backend on `127.0.0.1:8766` with the worktree's gitignored `results/` store, Vite dev frontend on `:5173` pointed at it via `VITE_EVO_API_BASE`, demo data seeded through the public API. The user's running instance (`:8765`/`:4173`) is never bound or modified.  
+**Rationale:** The mission requires exercising the real application, but the running instance holds user data and must stay untouched; port 5173/4174 origins are already inside the API's CSRF/CORS allowlist, so no guard is weakened.
+
+## D-008 — Consolidate the stylesheet generation-by-generation, not big-bang
+
+**Date:** 2026-12-08  
+**Decision:** Treat `style.css` as two stacked generations (original ~441 lines + appended override layer lines 442-1054 with a partial `--evo-*` token set). Each batch folds its screens' rules into one canonical token-based generation and deletes the superseded duplicates, instead of appending a third layer.  
+**Rationale:** The audit (F-01, F-02) showed equal-specificity later-wins collisions between generations cause the critical 621-850px defect; stacking another layer would repeat the failure.
+
+## D-009 — Three explicit responsive modes
+
+**Date:** 2026-12-08  
+**Decision:** Desktop full sidebar ≥900px; compact icon rail 761-899px with a visible expand toggle and rendered scope selects; off-canvas drawer ≤760px. The dead `.mobile-scope-controls` CSS becomes real JSX (or is deleted) — the band must not promise targeting it cannot deliver.  
+**Rationale:** The current overlapping media queries leave 621-850px with a wide unlabeled icon column and no expand affordance (F-01); one rule per mode removes the overlap.
+
+## D-010 — Band boundaries settled at 850/620, overlay reuses the drawer contract
+
+**Date:** 2026-12-08  
+**Decision:** D-009's mode names stand, but the numeric boundaries are settled at the values where the existing rules and contract assertions already live: full sidebar ≥851px, icon rail 621-850px, off-canvas drawer ≤620px. In the band, the hamburger toggle expands the rail to `min(310px,88vw)` as a fixed overlay reusing the drawer's exact contract (backdrop, Escape, focus return, restored labels), instead of inventing a second expansion mechanism or re-rendering scope selects. One canonical responsive media block in `style.css` owns every `.sidebar` width/state rule.  
+**Rationale:** Moving the boundaries would have required rewriting the ≤620 drawer mechanics and their contract tests for no user-visible gain; reusing the drawer contract keeps one overlay behavior to test and review. The audit defect was the cascade collision and missing affordance, not the exact pixel thresholds.
+
+## D-011 — Rail hides text-only sections; the overlay restores them
+
+**Date:** 2026-12-08  
+**Decision:** In the 621-850 icon rail, sections whose content is text and lists (conversations toolbar/history, More tools) are hidden rather than crushed into 44px; projects remain as icon affordances (pre-existing rail design). The overlay restoration rules un-hide exactly those selectors against the live DOM (`.conversation-history-toolbar`, `.projects-navigation-heading`, project names/chevrons, `.sidebar-more-tools`). The earlier orphaned band blocks named DOM classes that no longer exist (`.project-context`, `.new-chat`), which is why the band rendered empty gaps and crushed glyphs; they are deleted and folded into the canonical block.  
+**Rationale:** A 68px column cannot represent a searchable list honestly; hiding plus overlay keeps every capability reachable (B1 check B1-B6) while removing the dead-hybrid artifacts visible in the baseline.
+
+## D-012 — Navigation truthfulness: honest eyebrows, derived counts, scoped breadcrumbs
+
+**Date:** 2026-12-08  
+**Decision:** The empty SYSTEM nav eyebrow is deleted (LOCAL AI is the single honest group header for local-model views); the positional `nth-of-type` label hiding is deleted with it. The "More tools" badge is derived from `SIDEBAR_MORE_TOOLS.length` instead of a hardcoded "3". Breadcrumb project/workspace scope is rendered only for the scope-aware views (chat, agents, memory); other views show an unscoped crumb.  
+**Rationale:** Audit F-0x: an eyebrow that renders nothing while CSS hides siblings trains users to ignore eyebrows; a hardcoded count silently drifts; breadcrumbs that claim a project scope on views which do not consume it misrepresent state (check A1-A7).
+
+## D-013 — B2: one semantic banner pair, accent send affordance, type floors where they earn their keep
+
+**Date:** 2026-12-08
+**Decision:** Interruption surfaces (turn recovery, error banner, completion warnings, approval cards) share two semantic token pairs (`--evo-warning-*`, `--evo-danger-*`, border/bg/text) instead of per-rule amber/red hex values; the approval card adopts the warning pair, accepting a slight hue shift (#92784b→#8c7048, #29251d→#211d18) so one amber identity covers all approval/interruption surfaces. The send button moves from leftover blue to the accent token with dark ink and an explicit disabled state. Type floors: composer footer 9→10px, completion metadata 10→11px; message body stays 14px desktop / 13.5px mobile (already above floor post-B1, so the shadowed generations in the minified base line are left for the B8 fold rather than edited blind). `.workspace-error` keeps its own green-era tint — it is a workspace-panel variant, not a duplicate danger banner.
+**Rationale:** Four surfaces hand-rolled the same two semantics with four hex pairs; tokenizing makes future restyles one-line changes. Floors were set where real text sits below the readable scale, not uniformly — blanket bumps would have enlarged metadata that is deliberately secondary. The mobile turn-status fix targets a defect the B2 check caught: `display:none` on a live region also removes it from the accessibility tree, so hiding the footer's last span at mobile width silently disabled turn announcements.
+
+## D-014 — B3: dead `ProjectsWorkspace.tsx` recorded, deletion deferred to B8; checkout-management gap reported, not built
+
+**Date:** 2026-12-08  
+**Decision:** `desktop/src/ProjectsWorkspace.tsx` (1404 lines) has no importers in any live file and is tree-shaken out of the production bundle; it is a dead parallel implementation of a projects view, including the only checkout-management UI (edit metadata, unregister, refresh availability). Deleting the file plus its CSS block (`.projects-page`, `.project-checkout*`, `.checkout-availability*`, `.project-overview-*`, `.project-list-*`, `.project-task-readiness` — note `.project-fields` and `.checkout-search*` are LIVE via the workspace registry and must survive the fold) is deferred to the B8 dead-generation sweep with owner visibility, because removing an entire view implementation is a product-visible decision, not a routine cleanup. The live gap it exposes — checkout registration exists (project wizard, project `···` menu) but management does not — is recorded here and in 08-PROGRESS; B3 does not build new management UI, since a recovery batch restores and unifies existing surfaces rather than adding features. B3 instead fixed the truthful-disclosure defect in the live registry surface (see 08-PROGRESS B3 entry).  
+**Rationale:** The scoped mandate is UI/UX recovery under preserved functionality; inventing a checkout-management view would expand scope into product design that belongs to the owner. Deleting dead code mid-recovery would also mix a large irreversible removal into a visual batch; B8 already owns "delete leftover duplicate CSS generations", and the file deletion rides with it.
+
+## D-015 — B3: quiet buttons win inside inline actions; base blue generation excluded from that slot
+
+**Date:** 2026-12-08  
+**Decision:** The base-generation rule `.memory-add button,.agent-launch button,.inline-actions button,.approval-card button{…background:#345678…}` now reads `.inline-actions button:not(.quiet-button)` for the inline-actions slot, so quiet buttons inside inline-actions containers fall through to the canonical quiet-button token language (green `#1b2922` surface) instead of being painted dead blue by a higher-specificity base rule. The canonical `.quiet-button` rule (specificity 0,1,0) could never win against the base `.inline-actions button` (0,1,1), and the canonical inline-actions green rule excludes quiet buttons by design — the exclusion in the base rule is the minimal fix that makes both intents true at once.  
+**Rationale:** Found by the B3 workspace-registry capture (screenshot showed steel-blue submit/cancel beside green sibling quiet buttons; computed-style probe confirmed `rgb(52,86,120)` vs `rgb(27,41,34)` for the same class in the same view). The collision is in the shared button layer and affects every view with quiet buttons inside inline actions, so it is fixed once here rather than re-discovered per batch; the cross-view impact is acknowledged and pinned by `test_desktop_projects_contract.py`. Red/green was demonstrated against the pre-fix revision (the shadowing selector exists at HEAD, absent after the fix).
+
+## D-016 — B4: one owner per settings rule; dirty state as single source; notice banner kept as-is
+
+**Date:** 2026-12-08
+**Decision:** The B1-era canonical block carried partial settings colour overrides (`.settings-group/.settings-history/.settings-chat-hint` borders, hint label, row borders, copy colours) layered on top of the still-blue base generation. B4 rebases the base settings generation onto the unified language directly and folds those canonical overrides into it, so every settings rule has exactly one owner; the same rebasing applies to the configurations generation, which the canonical block never covered. Input border/surface/focus ownership stays with the canonical workspace-input rule for both views; base rules keep geometry only, with a fold comment naming the owner. Dirty-state clarity is a single derived `dirty` value in `SettingsWorkspace` driving both the new "Unsaved" chip and the Save button's disabled state; the quiet-button layer gained its missing `:disabled` state. `.configuration-notice` keeps its live green hex pair instead of gaining a `--evo-success-*` token: it is one live rule shared by three live views, already inside the green family, and creating a token pair for a single rule is speculative — revisit if a third semantic banner ever needs it. Type floors (D-013) extend to both surfaces: 8px/9px metadata → 10px.
+**Rationale:** The canonical block was written as a consolidation point, but B1-B3 shipped feature generations that re-derived the same colours; two owners per rule is how the approval-card token collision (D-013/B3) happened. One owner per rule makes future restyles single-line changes and keeps fold comments honest. The dirty chip exists because a disabled Save button with no disabled styling left clean and dirty states visually identical — the check's A3 measured opacity 1.0 on a disabled button before the fix. The notice-banner decision records a deliberate YAGNI boundary rather than an oversight.
+
+## D-017 — B5: primary reserved for approval gates; stage structure where none existed
+
+**Date:** 2026-12-08
+**Decision:** On the model workflow, `primary-button` is reserved for the three approval gates (approve-and-install, approve-and-download, approve-launch); the four side-effect-free "Prepare …" steps and the two stage-nav shortcuts move to `quiet-button`, and `.primary-button` gains a `:disabled` state it never had. The green primary therefore always denotes the action that demands explicit user approval — the plan's "destructive/approval gates visually unmistakable" — reinforced by the existing preview-gated rendering (approve buttons only exist after a preview) and the native confirm dialogs that carry the manifest payload (size, SHA-256, destination, fingerprint). Scope boundary: B5 covers the workflow shell, the Basalt approval chain, and the backend-tab chrome; the runtime sub-panels and hardware telemetry stay B7 as the plan assigns them. The acquisition stage sections (`.model-library-*`) had no CSS rules at all and are structured on tokens in this batch. The stage intro leaves the workspace-panel gradient selector list — it is a header, not a panel — and the canonical block's duplicate workflow/runtime-nav colour rules fold into the base generation (one owner per rule, as B4 established). `policy-note` and its task-prerequisite variant move to `var(--evo-muted)`.
+**Rationale:** Before this batch a stage carried up to two primary buttons (prepare + approve), so the green affordance did not distinguish "safe review" from "commit"; after the split exactly one primary per stage is always the gate. The acquisition sections rendered as unstyled divs between styled panels — visible evidence the page was half-recovered. The 409 status the server returns for ineligible-host previews is pinned as observed in the check rather than changed: an API status-code change is a contract change, not UI recovery.
+
+## D-018 — B6: lineage exposed additively; category constrained in the UI, not the server
+
+**Date:** 2026-12-08
+**Decision:** The plan requires supersession history to be *presented*, but `GET /memories` dropped the lineage the store already preserves (`metadata_json.supersedes_memory_id`, `supersession_reason`, and the `memory_relations` rows). B6 exposes the first two as additive keys on each row — a read-side projection, not a contract change: existing fields keep their meaning, old clients ignore unknown keys, and no write path changes. Red/green was proven by stashing the backend change (both lineage tests error without it). The add form's category becomes a constrained `<select>` whose options mirror the form's own placeholder wording ("A fact, preference, project decision, or correction…") plus the categories in real use (demo seed + observed records); the server deliberately stays permissive (`max_length=80`), because inventing a server-side enum would be a backend contract change beyond UI recovery, and legacy records with arbitrary categories must keep rendering verbatim. Non-active records carry a status chip; superseded takes the warning family because supersession interrupts trust in a record. The shared metadata type-floor bump (9→10px) also touches run-row/event-card small text — accepted as one metadata family rather than special-casing the memory view.
+**Rationale:** Presenting supersession history without exposing it would mean rendering a story the data cannot tell; exposing it additively is the smallest change that makes the plan's acceptance criterion true without touching write paths. The category constraint is placed where F-09 put it — the control — so the fix is visible in the UI while the API contract (and any future taxonomy migration) stays untouched. The harness-backend restart lesson (Python does not hot-reload; a check run can silently exercise stale server code) is recorded in 08-PROGRESS so future batches restart :8766 after Python changes.
+
+## D-019 — B7: card-surface family grows; type owners stay single; dead-surface CSS rebased but not deleted
+
+**Date:** 2026-12-08
+**Decision:** B7 rebased the secondary generations (hardware telemetry, scheduler, experiments, workspace registry, task workspace browser) onto the unified language with three structural choices. (1) The canonical card-surface rule grew: `.history-chart`, `.aggregate-card`, and `.reconciliation-card` joined `.workspace-panel/.metric-card/.record-card/.event-card` so every card family shares one surface, border, radius, and shadow owner; the base generations keep geometry only. The canonical `.metric-card`/`.metric-track` partial overrides folded into the base generation (one owner per rule, as B4/B5 established). (2) Semantic families replace ad-hoc hex: pressure warnings take warning/danger/neutral-info tokens, healthy state and the LIVE chip take the accent family, failed experiment notes and command errors take danger, task-review warnings and unavailable states take warning, and the task-review focus outline takes the canonical accent instead of its leftover blue. (3) Type ownership stays single: the task-review "evidence-dense" readability block remains the sole owner of summary/small/body sizes, so the dead 9px declarations it superseded were folded out of the base generation rather than duplicated; every other rebased generation gets the 10px floor in place. Scheduler and registry inputs/focus now come from the canonical workspace-input rule with geometry kept in the base generation. Two scheduler classes that had no rules at all (`.execution-measurements`, `.scheduler-decision-history`) are structured on tokens, as B5 did for the acquisition stages. Scope boundaries: chat-shell chrome (activity container, dialogs, task launcher, project context) is deferred to B8's cross-cutting sweep; the `.project-checkout`/`.checkout-availability` row and chip classes belong to the dead `ProjectsWorkspace` surface (D-014) — their CSS is rebased and contract-pinned now, and deletion of the dead component plus its now-orphan rules lands with B8.
+**Rationale:** Rebasing the generations in place keeps every surface honest about one language without inventing a parallel stylesheet; growing the shared card rule avoids seven copies of the same gradient. Folding the evidence-dense type block's superseded declarations prevents two owners arguing over the same rule. Leaving the dead surface's CSS rebased (rather than deleting mid-batch) keeps the stylesheet coherent until B8 removes the component and its rules together, and the contract tests pin its token state so B8's deletion is a reviewable diff rather than a guess. The check script's two races (response waits registered after the fetch already landed; a crashed run's stale checkout registration) were fixed in the test harness, not the product, and the pre-clean makes repeat runs idempotent.
+
+## D-020 — B8: dead surface deleted end to end; type floor enforced at runtime; duplicate generations folded; remaining hex scoped out
+
+**Date:** 2026-12-08
+**Decision:** B8 closed the recovery with four structural choices. (1) The dead `ProjectsWorkspace` surface was deleted end to end in one commit — component, the 22 contract methods pinning its source strings (21 navigation + 1 secondary), and its orphan CSS generations — realizing the deferral recorded in D-014; live shared classes (`.checkout-search`, `.project-fields`, `.search-clear`, configuration-family rules) were computed from a dead-only vs live-only class diff before deleting, so only exclusively-dead rules went. (2) The 10px type floor is now enforced at RUNTIME, not just in the stylesheet: `check-b8-final.mjs` scans every visible element owning a direct text node at 1440/800/620 and fails on any computed size in (0,10)px; `font-size:0` icon-only states (rail nav-items, collapsed sidebar chrome — accessible names carried by aria-label/title) are excluded as intentional hiding rather than violations. The last 35 sub-10px declarations were bumped in place first. (3) Leftover duplicate generations were folded per the D-008 pattern: the chat-first sidebar/topbar generation's declarations fully shadowed by the conversation-first generation were deleted in place (sole owners kept: search margin, row hover, nav-icon size, `.main`), the chat generation's activity-card colour overrides folded (geometry stays), and the run-status chip's shadowed running/completed states folded out with failed→danger and cancelled→muted kept on the semantic families. Chat-shell chrome (activity card, launcher, dialog, danger button) rebased on tokens; the danger button's `!important` was removed once no competing generation remained. (4) Scope boundary: the remaining raw hex values are approximate token-family colours in older generations (sidebar/nav chrome, base button/input generations, wizard); a full token rebase of those is outside B8's plan scope and is recorded as the natural follow-up batch rather than squeezed into the closing milestone.
+**Rationale:** Deleting the dead surface in one commit keeps the removal reviewable as a single diff (component + its pins + its rules), and the class-diff computation is what makes "only exclusively-dead rules went" verifiable rather than hopeful. Runtime floor enforcement converts the D-013 promise from a stylesheet convention into a checkable property; the 0px exclusion mirrors the established icon-rail pattern rather than weakening the floor. Folding shadowed duplicates removes the two-language ambiguity without any rendering change (the later rule already won), and every fold was validated by re-running all seven batch check scripts plus the B8 capture scan. The accessibility sweep found no gaps to fix: the dialog trap was already complete, focus-visible is global, and the token-pair contrast audit clears WCAG AA for normal text with margin (lowest pair 6.1).
+
+## D-021 — Review corrections: lineage must name the record, evidence must show the result
+
+**Date:** 2026-12-08
+**Decision:** GPT-6's review of head `1809ad8a` produced four corrections, applied without touching API contracts, safety gates, or lifecycle semantics. (1) Supersession lineage now identifies the specific prior record: `GET /memories` gained one strictly additive field, `supersedes_memory: {id, content, status} | null`, resolved inside the same scope filter as the listing (an out-of-scope reference resolves to null and the UI keeps its reason-only narrative fallback — a lineage reference never leaks a record across scopes). The card shows the prior content as a 140-char snippet and a "View prior record" control that switches the status view to the prior record's status, clears the search, highlights the card on the accent family, and scrolls it into view; the highlight clears when the operator changes the view manually. (2) The B5 backends capture waits for the discovery responses (registered before the stage click — the B7 race lesson), then asserts the settled outcome: a real release catalog and installed section on success, an explicit UI error on failure, and never the busy state; the screenshot is full-page so the catalog result is visible. (3) The B6 lineage screenshot is taken on the active view before any filter switch, and the superseded-view chip evidence moved to its own capture reached through the lineage navigation itself — the check now exercises the new control instead of switching filters by hand. (4) The plan's responsive bands were restated at the settled D-010 boundaries and the type-scale entry notes the D-013 refinement, so the documents match the implementation and the decision record.
+**Rationale:** A lineage that names only "a prior record" forces the operator to remember which record was corrected; naming it and navigating to it is what makes continuity traceable, and resolving in-scope keeps the additive field scope-safe. Waiting for the responses and branching on success/error is the honest way to capture a discovery result — a loading-state screenshot proves nothing. Capturing before the filter switch keeps each screenshot to one claim.

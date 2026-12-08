@@ -393,9 +393,9 @@ export function WorkspaceRegistryWorkspace() {
             new Set(result.items.map(item => (item as Checkout).checkout_id)).size !== result.items.length) {
           throw new Error("Checkout list returned invalid project ownership or identities.");
         }
-        setCheckouts(
-          (result.items as Checkout[]).filter(item => item.availability_status === "available"),
-        );
+        // B3: keep every checkout the API returned; the form offers only the
+        // available ones and discloses how many were withheld (see below).
+        setCheckouts(result.items as Checkout[]);
       })
       .catch(e => {
         if (alive && token === checkoutGeneration.current) {
@@ -703,6 +703,12 @@ export function WorkspaceRegistryWorkspace() {
     }
   }
 
+  // B3: checkout availability disclosure — the registry loads every checkout
+  // for the selected project, offers only available ones, and states how many
+  // were withheld instead of hiding them silently.
+  const availableCheckouts = checkouts.filter(item => item.availability_status === "available");
+  const hiddenCheckoutCount = checkouts.length - availableCheckouts.length;
+
   return (
     <div className="workspace-page configuration-page">
       <div className="workspace-heading">
@@ -822,13 +828,13 @@ export function WorkspaceRegistryWorkspace() {
                   disabled={!projectId || saving}
                 >
                   <option value="">No checkout</option>
-                  {checkouts.map(item => (
+                  {availableCheckouts.map(item => (
                     <option key={item.checkout_id} value={item.checkout_id}>
                       {item.canonical_path}{item.branch_or_ref ? ` · ${item.branch_or_ref}` : ""}
                     </option>
                   ))}
                 </select>
-                <small className="policy-copy">Only checkouts currently reported as available are offered.</small>
+                <small className="policy-copy">{hiddenCheckoutCount > 0 ? `${hiddenCheckoutCount} registered ${hiddenCheckoutCount === 1 ? "checkout is" : "checkouts are"} not offered because ${hiddenCheckoutCount === 1 ? "it is" : "they are"} not currently available.` : "Only checkouts currently reported as available are offered."}</small>
               </label>
 
               <label>

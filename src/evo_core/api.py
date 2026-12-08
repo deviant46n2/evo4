@@ -1595,13 +1595,48 @@ def create_app(config_path="config.toml", provider_name=None):
             sql += " ORDER BY updated_at DESC LIMIT ?"
             params.append(bounded)
             rows = store.db.execute(sql, params).fetchall()
-        return [{
-            "id": row["id"], "content": row["content"], "category": row["category"],
-            "tags": json.loads(row["tags_json"] or "[]"), "source": row["source"],
-            "confidence": row["confidence"], "status": row["status"],
-            "created_at": row["created_at"], "updated_at": row["updated_at"],
-            "access_count": row["access_count"],
-        } for row in rows]
+            # B6: supersession lineage is preserved in metadata_json; expose it
+            # additively so the UI can present continuity, not just rows.
+            def lineage(row):
+                try:
+                    metadata = json.loads(row["metadata_json"] or "{}")
+                except (TypeError, ValueError):
+                    metadata = {}
+                if not isinstance(metadata, dict):
+                    metadata = {}
+                return metadata.get("supersedes_memory_id"), metadata.get("supersession_reason", "")
+            lineages = [lineage(row) for row in rows]
+            # B8 review correction: resolve each lineage reference to the
+            # specific prior record so the UI can show and navigate to which
+            # memory was superseded, not merely the narrative reason. Strictly
+            # additive; the prior record may live outside the current status
+            # filter, so referenced ids are queried directly.
+            referenced = sorted({sid for sid, _ in lineages if sid})
+            priors: dict[str, dict] = {}
+            if referenced:
+                placeholders = ",".join("?" for _ in referenced)
+                # Same scope filter as the listing: a lineage reference never
+                # pulls a record from outside the caller's scope; unresolved
+                # references simply present as reason-only narrative in the UI.
+                prior_rows = store.db.execute(
+                    "SELECT id, content, status FROM memories WHERE id IN (" + placeholders + ") AND " + scope_sql,
+                    referenced + list(scope_params),
+                ).fetchall()
+                priors = {prow["id"]: {"id": prow["id"], "content": prow["content"],
+                                       "status": prow["status"]} for prow in prior_rows}
+        records = []
+        for row, (supersedes_id, supersedes_reason) in zip(rows, lineages):
+            records.append({
+                "id": row["id"], "content": row["content"], "category": row["category"],
+                "tags": json.loads(row["tags_json"] or "[]"), "source": row["source"],
+                "confidence": row["confidence"], "status": row["status"],
+                "created_at": row["created_at"], "updated_at": row["updated_at"],
+                "access_count": row["access_count"],
+                "supersedes_memory_id": supersedes_id,
+                "supersession_reason": supersedes_reason,
+                "supersedes_memory": priors.get(supersedes_id) if supersedes_id else None,
+            })
+        return records
 
     @app.get("/api/v1/memories/review")
     def memory_review(limit: int = 20, project_id: str | None = None, workspace_id: str | None = None):

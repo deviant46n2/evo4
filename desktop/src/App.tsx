@@ -157,6 +157,8 @@ const TURN_RECOVERY_RETENTION_MS = 24 * 60 * 60 * 1000;
 
 const TURN_RECOVERY_MAX_ENTRIES = 50;
 
+const SIDEBAR_MORE_TOOLS = ["experiments", "configurations", "workspaces"];
+
 function loadInterruptedTurns(): Record<string, number> {
   try {
     const raw = localStorage.getItem(TURN_RECOVERY_STORAGE_KEY);
@@ -2061,8 +2063,11 @@ export default function App() {
     }
   }
 
-  const headerProjectId = view === "chat" && active ? activeConversationScope?.projectId ?? null : scopeProjectId;
-  const headerWorkspaceId = view === "chat" && active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId;
+  // Breadcrumb scope honesty: only chat, agents, and memory consume project or
+  // workspace scope (see the view wiring below); other views must not claim one.
+  const headerScopeAware = view === "chat" || view === "agents" || view === "memory";
+  const headerProjectId = view === "chat" && active ? activeConversationScope?.projectId ?? null : headerScopeAware ? scopeProjectId : null;
+  const headerWorkspaceId = view === "chat" && active ? activeConversationScope?.workspaceId ?? null : headerScopeAware ? scopeWorkspaceId : null;
   const headerIsGlobal = view === "chat" && (active ? activeConversationScope !== null && !activeConversationScope.projectId : !scopeProjectId);
   const headerWorkspaceName = headerWorkspaceId ? workspaceNames[headerWorkspaceId] || workspaces.find(workspace => workspace.workspace_id === headerWorkspaceId)?.name || "Workspace" : null;
   // One sidebar history follows the selected project. Typing a search switches
@@ -2256,12 +2261,11 @@ export default function App() {
       <div className="nav-label">CAPABILITIES</div>
       <button className={"nav-item " + (view === "agents" ? "selected" : "")} title="Agents" aria-label="Agents and activity" aria-current={view === "agents" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Activity {view === "agents" && <span className="nav-current">OPEN</span>}</button>
       <button className={"nav-item " + (view === "memory" ? "selected" : "")} title="Memory" aria-label="Memory" aria-current={view === "memory" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("memory"); }}><span className="nav-icon">◈</span> Memory {view === "memory" && <span className="nav-current">OPEN</span>}</button>
-      <div className="nav-label">SYSTEM</div>
       <div className="nav-label">LOCAL AI</div>
       <button className={"nav-item " + (view === "models" ? "selected" : "")} title="Models" aria-label="Models" aria-current={view === "models" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("models"); }}><span className="nav-icon">◉</span> Models {view === "models" && <span className="nav-current">OPEN</span>}</button>
       <button className={"nav-item " + (view === "hardware" ? "selected" : "")} title="Hardware" aria-label="Hardware" aria-current={view === "hardware" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("hardware"); }}><span className="nav-icon">▥</span> Hardware {view === "hardware" && <span className="nav-current">OPEN</span>}</button>
-      <details className="sidebar-more-tools" open={["experiments","configurations","workspaces"].includes(view)}>
-        <summary><span className="sidebar-more-chevron">›</span><span>More tools</span><span className="sidebar-more-hint">3</span></summary>
+      <details className="sidebar-more-tools" open={SIDEBAR_MORE_TOOLS.includes(view)}>
+        <summary><span className="sidebar-more-chevron">›</span><span>More tools</span><span className="sidebar-more-hint">{SIDEBAR_MORE_TOOLS.length}</span></summary>
         <div className="sidebar-more-items">
           <button className={"nav-item " + (view === "experiments" ? "selected" : "")} title="Experiments" aria-label="Experiments" aria-current={view === "experiments" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("experiments"); }}><span className="nav-icon">⌁</span> Experiments {view === "experiments" && <span className="nav-current">OPEN</span>}</button>
           <button className={"nav-item " + (view === "configurations" ? "selected" : "")} title="AI Configurations" aria-label="AI Configurations" aria-current={view === "configurations" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("configurations"); }}><span className="nav-icon">⧉</span> AI workflows {view === "configurations" && <span className="nav-current">OPEN</span>}</button>

@@ -1,0 +1,24 @@
+{
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failedRequests": [],
+  "screenshots": [
+    "/tmp/opencode/evo-ui-harness/shots/b1/01-welcome-global-1440.png",
+    "/tmp/opencode/evo-ui-harness/shots/b1/02-conversation-open-1440.png",
+    "/tmp/opencode/evo-ui-harness/shots/b1/03-conversation-menu-1440.png",
+    "/tmp/opencode/evo-ui-harness/shots/b1/04-project-expanded-1440.png",
+    "/tmp/opencode/evo-ui-harness/shots/b1/05-project-wizard-1440.png",
+    "/tmp/opencode/evo-ui-harness/shots/b1/06-activity-1440.png",
+    "/tmp/opencode/evo-ui-harness/shots/b1/07-memory-1440.png",
+    "/tmp/opencode/evo-ui-harness/shots/b1/08-models-1440.png",
+    "/tmp/opencode/evo-ui-harness/shots/b1/09-hardware-1440.png",
+    "/tmp/opencode/evo-ui-harness/shots/b1/10-experiments-1440.png",
+    "/tmp/opencode/evo-ui-harness/shots/b1/11-configurations-1440.png",
+    "/tmp/opencode/evo-ui-harness/shots/b1/12-workspaces-1440.png",
+    "/tmp/opencode/evo-ui-harness/shots/b1/13-settings-1440.png",
+    "/tmp/opencode/evo-ui-harness/shots/b1/14-conversation-1280.png",
+    "/tmp/opencode/evo-ui-harness/shots/b1/15-welcome-1024.png",
+    "/tmp/opencode/evo-ui-harness/shots/b1/16-welcome-820.png",
+    "/tmp/opencode/evo-ui-harness/shots/b1/17-mobile-nav-820.png"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "consoleErrors": [],
+  "screenshots": [
+    "01-settings-dirty-1440.png",
+    "02-settings-saved-1440.png",
+    "03-settings-history-1440.png",
+    "04-configurations-revision-1-1440.png",
+    "05-configurations-two-revisions-1440.png",
+    "06-configurations-restored-1440.png",
+    "07-settings-620.png",
+    "08-configurations-620.png"
+  ],
+  "failures": 0
+}
