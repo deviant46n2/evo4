@@ -225,9 +225,16 @@ start_frontend() {
     fi
     ensure_frontend_build
     cd "$PROJECT_ROOT/desktop" || fail "Cannot enter desktop directory"
+    # Launch vite directly instead of via `npm run preview`: npm rewrites its
+    # process title, which collapses /proc/<pid>/cmdline into a single
+    # concatenated element, so the stop-side command identity check (exact
+    # argv element match) could never confirm the process it started. With
+    # the direct binary the tracked pid is the actual port listener.
+    local vite_bin="$PROJECT_ROOT/desktop/node_modules/.bin/vite"
+    [[ -x "$vite_bin" ]] || fail "vite executable not found: $vite_bin (install desktop dependencies with npm ci)"
     local token pid
     token="$(python3 -c 'import secrets; print(secrets.token_hex(16))')" || fail "Cannot create launcher ownership token"
-    EVO_LAUNCH_INSTANCE="$token" nohup "$NPM" run preview -- --host 127.0.0.1 --port 4173 >>"$LOG" 2>&1 &
+    EVO_LAUNCH_INSTANCE="$token" nohup "$vite_bin" preview --host 127.0.0.1 --port 4173 >>"$LOG" 2>&1 &
     pid=$!
     if write_pid_record "$pid" "$LOG_DIR/frontend.pid" "$token"; then
         log "Starting frontend preview (pid $pid)"
