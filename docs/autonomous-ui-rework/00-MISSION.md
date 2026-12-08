@@ -1,7 +1,7 @@
 # Autonomous UI/UX Recovery — Mission
 
 **Target:** Evo 4 desktop application  
-**Execution branch:** `experiment/qwen-autonomous-ui-recovery` (create from the current accepted base; do not use this documentation branch for implementation)  
+**Execution branch:** `experiment/qwen-autonomous-ui-recovery` (create it from `experiment/qwen-autonomous-ui-recovery-docs` so the implementation branch inherits this instruction set; that documentation branch itself is based on `main`).  
 **Product owner:** User / CEO / Vision Officer  
 **Autonomous implementer:** Qwen4 35B A3B through OpenCode + Basalt  
 **Independent reviewer:** Kilo and/or GPT-6  
