@@ -50,6 +50,31 @@ class DesktopMemoryContractTests(unittest.TestCase):
         self.assertIn("item.supersedes_memory_id", WORKSPACES)
         self.assertIn("item.supersession_reason", WORKSPACES)
 
+    def test_lineage_identifies_the_specific_prior_record(self):
+        # B8 review correction: the lineage must show WHICH prior memory was
+        # superseded (its content) and offer navigation to that record, not
+        # just the narrative reason.
+        self.assertIn("item.supersedes_memory.content", WORKSPACES)
+        self.assertIn("View prior record", WORKSPACES)
+        self.assertIn("revealPriorRecord", WORKSPACES)
+        # Reason-only narrative remains as the honest fallback when the
+        # reference is unresolved (out of scope or missing).
+        self.assertIn("Corrects a prior record", WORKSPACES)
+
+    def test_lineage_navigation_highlights_the_prior_card(self):
+        self.assertIn("highlightedMemoryId", WORKSPACES)
+        self.assertIn("record-highlight", WORKSPACES)
+        highlight = rules_with(".record-highlight")
+        self.assertIn("var(--evo-accent)", highlight)
+
+    def test_lineage_api_resolves_the_prior_record_additively(self):
+        api_src = (ROOT / "src" / "evo_core" / "api.py").read_text(encoding="utf-8")
+        # The additive resolution keeps the original fields untouched.
+        self.assertIn('"supersedes_memory_id": supersedes_id,', api_src)
+        self.assertIn('"supersedes_memory": priors.get(supersedes_id) if supersedes_id else None,', api_src)
+        # The prior lookup stays inside the caller's scope.
+        self.assertIn("SELECT id, content, status FROM memories WHERE id IN (", api_src)
+
     def test_non_active_status_is_honest_on_cards(self):
         self.assertIn('className={"record-status record-status-" + item.status}', WORKSPACES)
 

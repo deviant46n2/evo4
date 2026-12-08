@@ -1,7 +1,7 @@
 # Implementation Plan — Evo Desktop UI/UX Recovery
 
 **Date:** 2026-12-08
-**Branch:** `experiment/qwen-autonomous-ui-recovery` @ `317114b9`
+**Branch:** `experiment/qwen-autonomous-ui-recovery` (branched from `experiment/qwen-autonomous-ui-recovery-docs` @ `317114b9`). The head moves with each batch; `08-PROGRESS.md` records the exact batch heads. Batches B1–B8 are implemented and validated; the B8 review corrections follow the B8 closing head.
 **Inputs:** `IMPLEMENTATION-AUDIT.md` (findings F-01…F-10), `01-PRODUCT-VISION.md`, `03-DESIGN-PRINCIPLES.md`, `docs/UI-UX-INTERACTION-SPEC.md`, `docs/PRODUCT-REDESIGN-PLAN.md`.
 **Constraints:** frontend-focused per decision D-006; every API contract, safety gate (CSRF, origin allowlist, approval flows, compare-and-swap revisions), and truthful-state pattern preserved; no merge/deploy; running instance untouched.
 
@@ -21,17 +21,17 @@ Chat-first shell, ChatGPT-simple at the surface, Evo-deep underneath:
 Canonical tokens declared once at the top of `style.css` (extending the existing partial set at `style.css:443-453`):
 
 - **Color primitives → semantic:** `--evo-bg`, `--evo-surface`, `--evo-surface-raised`, `--evo-surface-sunken`, `--evo-border`, `--evo-border-strong`, `--evo-text`, `--evo-text-muted`, `--evo-text-faint`, `--evo-accent`, `--evo-accent-strong`, `--evo-success`, `--evo-warning`, `--evo-danger` (+ soft variants for banners/cards). All component rules consume semantics; raw hexes removed screen-by-screen.
-- **Type scale:** 11 (meta only), 12, 13 (body/UI default), 14, 16, 18, 22, 28, 34. Functional labels floor at 12px; 8-10px reserved for decorative eyebrows/badges that are never the sole carrier of meaning. Weights: 400/500/600/700.
+- **Type scale:** 11 (meta only), 12, 13 (body/UI default), 14, 16, 18, 22, 28, 34. Functional labels floor at 12px; 8-10px reserved for decorative eyebrows/badges that are never the sole carrier of meaning. Weights: 400/500/600/700. *(Implementation refinement, D-013: a single 10px floor was adopted for all rendered type — eyebrows included — and is enforced at runtime by `check-b8-final.mjs`; the decorative carve-out was not kept.)*
 - **Space scale:** 4/8/12/16/20/24/32. **Radius:** 6/8/12/16/pill. **Elevation:** two shadows (rest, overlay). **Motion:** 120-180ms, disabled under `prefers-reduced-motion` (existing rule preserved).
 - **Contrast target:** body text and all interactive labels ≥ 4.5:1 on their surface; muted meta ≥ 3:1 for ≥16px or bold, otherwise raised to body contrast.
 
 ## 3. Responsive strategy (fixes F-01)
 
-Three explicit modes, one rule per mode, no overlapping generations:
+Three explicit modes, one rule per mode, no overlapping generations. The audit proposed 900/760 boundaries; implementation settled the numbers at the boundaries where the existing rules and contract assertions actually live (decision D-010 supersedes D-009's proposed values):
 
-- **≥900px — desktop:** full sidebar (286px), collapse toggle in topbar.
-- **761–899px — compact rail:** icon rail (68px) that **wins the cascade** (single generation), with a visible expand toggle and rendered scope selects (the dead `.mobile-scope-controls` markup finally implemented in JSX, or the dead CSS deleted — decision: implement the selects, they restore project targeting the band promised).
-- **≤760px — drawer:** off-canvas sidebar + hamburger + backdrop (existing ≤620px drawer rules extended to 760px).
+- **≥851px — desktop:** full sidebar (292px canonical generation), collapse toggle in topbar.
+- **621–850px — compact rail:** icon rail (68px) that **wins the cascade** (single generation), with a visible expand toggle whose overlay reuses the drawer contract; text-only sections (conversations toolbar/history, More tools) stay hidden per D-012, and scope targeting lives in the projects navigation.
+- **≤620px — drawer:** off-canvas sidebar + hamburger + backdrop.
 
 ## 4. Batch sequence (outcome-oriented, each independently verifiable)
 

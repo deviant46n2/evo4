@@ -108,19 +108,27 @@ const css = async (page, selector, prop) =>
   await editor.locator("button", { hasText: "Save correction" }).click();
   const correctedCard = page.locator(".record-card", { hasText: CORRECTED });
   await correctedCard.waitFor({ timeout: 15000 });
-  const lineage = await correctedCard.locator(".policy-note").textContent();
-  check("A5 supersession lineage renders as narrative",
-    lineage.includes("Corrects a prior record: User refined the fixture."), lineage.slice(0, 70));
-
-  // lifecycle honesty on the superseded record
-  await page.locator(".memory-filters select").selectOption("superseded");
-  // Prior runs leave earlier superseded fixtures behind; the chip assertion
-  // is true of any of them, so take the first.
-  const oldCard = page.locator(".record-card", { hasText: ORIGINAL }).first();
-  await oldCard.waitFor({ timeout: 15000 });
-  const chipBg = await css(page, ".record-status-superseded", "backgroundColor");
-  check("A6 superseded chip on the warning family", chipBg === "rgb(33, 29, 24)", chipBg);
+  // B8 review correction: the lineage must identify the SPECIFIC prior record
+  // (its content) and offer navigation — not just the narrative reason.
+  const lineage = await correctedCard.locator(".record-lineage").textContent();
+  check("A5 lineage names the specific prior record",
+    lineage.includes(ORIGINAL) && lineage.includes("User refined the fixture"),
+    lineage.slice(0, 140));
+  check("A5b lineage capture shows the corrected record before any filter switch",
+    (await correctedCard.locator(".record-lineage button", { hasText: "View prior record" }).count()) === 1);
   await shot(page, "02-memory-lineage-1440.png");
+
+  // Navigate through the lineage control itself: the view must switch to the
+  // prior record's status and highlight exactly that card.
+  await correctedCard.locator(".record-lineage button", { hasText: "View prior record" }).click();
+  const filterValue = await page.locator(".memory-filters select").inputValue();
+  check("A6 lineage navigation switches to the prior record's view", filterValue === "superseded", filterValue);
+  const oldCard = page.locator(".record-card.record-highlight", { hasText: ORIGINAL });
+  await oldCard.waitFor({ timeout: 15000 });
+  const chipBg = await oldCard.locator(".record-status-superseded").evaluate(el => getComputedStyle(el).backgroundColor);
+  check("A6b superseded chip on the warning family (within the lineage target)",
+    chipBg === "rgb(33, 29, 24)", chipBg);
+  await shot(page, "04-memory-superseded-lifecycle-1440.png");
 
   // review: read-only duplicate scan over the seeded pair
   await page.locator(".memory-filters select").selectOption("active");

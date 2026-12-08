@@ -99,6 +99,12 @@ const css = async (page, selector, prop) =>
   await shot(page, "01-models-stages-1440.png");
 
   // C — stage navigation keeps progression quiet; only gates are primary.
+  // B8 review correction: discovery must reach a stable, meaningful result
+  // before the capture. Response waits are registered BEFORE the stage click
+  // (the B7 race lesson); then assert success (catalog UI) or an explicit
+  // error — never capture the loading state as if it were completion.
+  const releasesPromise = page.waitForResponse(r => r.url().includes("/hardware/backend-releases"), { timeout: 60000 });
+  const inventoryPromise = page.waitForResponse(r => r.url().includes("/hardware/backend-installations"), { timeout: 60000 });
   await page.locator(".model-workflow-step", { hasText: "Backends" }).click();
   await page.waitForSelector(".configuration-page, .workspace-page", { timeout: 15000 });
   await page.locator(".basalt-qwen4-panel, .workspace-panel").first().waitFor({ timeout: 15000 });
@@ -107,7 +113,33 @@ const css = async (page, selector, prop) =>
   check("C2 stage navigation carries no primary button",
     (await page.locator(".model-workflow-actions .primary-button").count()) === 0 &&
     (await page.locator(".model-workflow-actions .quiet-button", { hasText: "Open" }).count()) === 1);
-  await shot(page, "02-backends-1440.png");
+  const [releasesRes, inventoryRes] = await Promise.all([releasesPromise, inventoryPromise]);
+  await page.waitForTimeout(300); // React state flush after the responses land
+  check("C2b discovery requests completed",
+    releasesRes.status() < 500 && inventoryRes.status() < 500,
+    `releases:${releasesRes.status()} installations:${inventoryRes.status()}`);
+  // The BackendInstallPanel is the last workspace panel in the backends tab;
+  // its own error box is the discovery signal.
+  const backendPanel = page.locator(".workspace-panel").last();
+  const discoveryError = backendPanel.locator(".workspace-error").first();
+  const errored = !releasesRes.ok() || (await discoveryError.count()) > 0;
+  if (errored) {
+    check("C2c discovery failure is explicit in the UI",
+      (await discoveryError.count()) > 0 && (await discoveryError.textContent()).trim().length > 0,
+      (await discoveryError.count()) > 0 ? (await discoveryError.textContent()).slice(0, 80) : `HTTP ${releasesRes.status()}`);
+  } else {
+    const releaseOptions = await page.locator('select[aria-label="Backend release"] option').count();
+    const installedState = await page.locator(".workflow-details, .empty-state", { hasText: /installation|No completed/ }).count();
+    check("C2c discovery settled on a real catalog result",
+      releaseOptions > 0 && installedState > 0,
+      `${releaseOptions} releases · installed section:${installedState > 0 ? "rendered" : "missing"}`);
+  }
+  check("C2d capture is not the loading state",
+    (await page.locator("button", { hasText: "Working…" }).count()) === 0);
+  // Full-page capture so the settled discovery result (release catalog,
+  // installed section) is visible in the evidence, not just the stage header.
+  await page.screenshot({ path: path.join(EVIDENCE, "02-backends-1440.png"), fullPage: true });
+  shots.push("02-backends-1440.png");
 
   await page.locator(".model-workflow-step", { hasText: "Runtime" }).click();
   await page.waitForSelector(".runtime-workflow-nav", { timeout: 15000 });

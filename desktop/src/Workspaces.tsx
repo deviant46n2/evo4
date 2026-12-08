@@ -80,7 +80,7 @@ function DemoDataBanner() {
   </section>;
 }
 
-type Memory = { id: string; content: string; category: string; source: string; confidence: number; status: string; created_at: string; access_count: number; supersedes_memory_id?: string | null; supersession_reason?: string };
+type Memory = { id: string; content: string; category: string; source: string; confidence: number; status: string; created_at: string; access_count: number; supersedes_memory_id?: string | null; supersession_reason?: string; supersedes_memory?: { id: string; content: string; status: string } | null };
 // B6 (F-09): the add form offers a constrained category control; the wording
 // mirrors the form's own placeholder, plus the categories in real use.
 const MEMORY_CATEGORIES = ["general", "fact", "preference", "project", "correction", "hardware", "models", "safety", "engineering"];
@@ -460,6 +460,9 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // B8 review correction: lineage navigation highlights the prior record once
+  // revealed; the highlight clears when the operator changes the status view.
+  const [highlightedMemoryId, setHighlightedMemoryId] = useState("");
   const scopeWorkspaceId = workspaceId;
   const scopeKey = `${projectId || "global"}:${scopeWorkspaceId || ""}`;
   const scopeKeyRef = useRef(scopeKey);
@@ -556,6 +559,18 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
     try { await api("/memory-candidates/" + encodeURIComponent(id) + "/review" + scopeSuffix(), json({ approved })); await refresh(); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }
+  // B8 review correction: lineage navigation. Switch to the status view that
+  // contains the prior record, clear the search so it is reachable, and mark
+  // the card for highlight + scroll.
+  function revealPriorRecord(id: string, priorStatus: string) {
+    setQuery("");
+    setStatus(priorStatus === "archived" || priorStatus === "superseded" ? priorStatus : "active");
+    setHighlightedMemoryId(id);
+  }
+  useEffect(() => {
+    if (!highlightedMemoryId) return;
+    document.getElementById("memory-" + highlightedMemoryId)?.scrollIntoView({ block: "center" });
+  }, [highlightedMemoryId, items]);
   return <div className="workspace-page">
     <DemoDataBanner/>
     <div className="workspace-heading"><div><div className="eyebrow">PERSISTENT KNOWLEDGE</div><h1>Memory</h1><p>Review what Evo has stored, where it came from, and what is still awaiting your approval.</p></div><span className="workspace-count">{items.length} records</span></div>
@@ -595,8 +610,8 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
       </form>
     </section>
     <section className="workspace-panel">
-      <div className="panel-toolbar"><div><h2>Saved records</h2><p>Explicitly stored facts and user-approved candidates</p></div><div className="memory-filters"><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search memories…"/><select value={status} onChange={e => setStatus(e.target.value)}><option value="active">Active</option><option value="archived">Archived</option><option value="superseded">Superseded</option></select></div></div>
-      <div className="record-list">{items.map(item => <article className="record-card" key={item.id}><div className="record-top"><span className="record-category">{item.category}</span><span>{item.source}</span>{item.source==="demo-seed"&&<span className="demo-tag">SAMPLE</span>}<span>{Math.round(item.confidence * 100)}% confidence</span>{item.status !== "active" && <span className={"record-status record-status-" + item.status}>{item.status}</span>}</div><p>{item.content}</p>{item.supersedes_memory_id && <p className="policy-note">Corrects a prior record{item.supersession_reason ? ": " + item.supersession_reason : ""}.</p>}<div className="record-bottom"><small>Added {new Date(item.created_at).toLocaleString()} · Retrieved {item.access_count} times</small>{item.status === "active" && <div className="inline-actions"><button className="quiet-button" onClick={() => { setReplacing(replacing === item.id ? null : item.id); setReplacement(""); setReason(""); }}>Correct / replace</button><button className="quiet-button danger" onClick={() => void archive(item.id)}>Archive</button></div>}</div>{replacing === item.id && <div className="supersede-editor"><textarea value={replacement} onChange={e => setReplacement(e.target.value)} placeholder="Enter the corrected memory…" rows={2}/><input value={reason} onChange={e => setReason(e.target.value)} placeholder="Why is this replacing the old record? (optional)"/><div className="inline-actions"><button className="quiet-button" onClick={() => setReplacing(null)}>Cancel</button><button disabled={!replacement.trim()} onClick={() => void supersede(item.id)}>Save correction</button></div></div>}</article>)}{items.length === 0 && <div className="empty-state">No {status} memories match this view.</div>}</div>
+      <div className="panel-toolbar"><div><h2>Saved records</h2><p>Explicitly stored facts and user-approved candidates</p></div><div className="memory-filters"><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search memories…"/><select value={status} onChange={e => { setStatus(e.target.value); setHighlightedMemoryId(""); }}><option value="active">Active</option><option value="archived">Archived</option><option value="superseded">Superseded</option></select></div></div>
+      <div className="record-list">{items.map(item => <article className={"record-card" + (highlightedMemoryId === item.id ? " record-highlight" : "")} id={"memory-" + item.id} key={item.id}><div className="record-top"><span className="record-category">{item.category}</span><span>{item.source}</span>{item.source==="demo-seed"&&<span className="demo-tag">SAMPLE</span>}<span>{Math.round(item.confidence * 100)}% confidence</span>{item.status !== "active" && <span className={"record-status record-status-" + item.status}>{item.status}</span>}</div><p>{item.content}</p>{item.supersedes_memory ? <div className="record-lineage"><p className="policy-note">Corrects prior record{item.supersession_reason ? ": " + item.supersession_reason : ""}: “{item.supersedes_memory.content.length > 140 ? item.supersedes_memory.content.slice(0, 140).trimEnd() + "…" : item.supersedes_memory.content}”</p><button className="quiet-button" onClick={() => revealPriorRecord(item.supersedes_memory!.id, item.supersedes_memory!.status)}>View prior record</button></div> : item.supersedes_memory_id && <p className="policy-note">Corrects a prior record{item.supersession_reason ? ": " + item.supersession_reason : ""}.</p>}<div className="record-bottom"><small>Added {new Date(item.created_at).toLocaleString()} · Retrieved {item.access_count} times</small>{item.status === "active" && <div className="inline-actions"><button className="quiet-button" onClick={() => { setReplacing(replacing === item.id ? null : item.id); setReplacement(""); setReason(""); }}>Correct / replace</button><button className="quiet-button danger" onClick={() => void archive(item.id)}>Archive</button></div>}</div>{replacing === item.id && <div className="supersede-editor"><textarea value={replacement} onChange={e => setReplacement(e.target.value)} placeholder="Enter the corrected memory…" rows={2}/><input value={reason} onChange={e => setReason(e.target.value)} placeholder="Why is this replacing the old record? (optional)"/><div className="inline-actions"><button className="quiet-button" onClick={() => setReplacing(null)}>Cancel</button><button disabled={!replacement.trim()} onClick={() => void supersede(item.id)}>Save correction</button></div></div>}</article>)}{items.length === 0 && <div className="empty-state">No {status} memories match this view.</div>}</div>
     </section>
     <section className="workspace-panel">
       <div className="panel-toolbar"><div><h2>Awaiting review</h2><p>Heuristically detected candidates are not used as trusted memories until accepted.</p></div><span className="workspace-count">{candidates.length} pending</span></div>

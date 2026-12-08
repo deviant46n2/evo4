@@ -1,6 +1,6 @@
 # Autonomous UI/UX Recovery — Progress
 
-**Status:** Audit complete; baseline captured; batches B1–B8 implemented and validated; independent review next.
+**Status:** Audit complete; baseline captured; batches B1–B8 implemented and validated; GPT-6 review corrections applied; independent re-review next.
 **Implementation branch:** `experiment/qwen-autonomous-ui-recovery` @ `317114b9` (from `experiment/qwen-autonomous-ui-recovery-docs`).
 **Last updated:** 2026-12-08
 
@@ -86,9 +86,18 @@ Deliver a substantial, cohesive recovery of Evo's desktop UI/UX. See `00-MISSION
   - Evidence: `docs/autonomous-ui-rework/tools/check-b8-final.mjs` — 11/11 checks PASS at 1440/800/620, twice consecutively; 7 final-capture screenshots at `docs/autonomous-ui-rework/evidence/b8/` (chat shell, workspace, drawer at each width) with 0 console/page errors; captures visually reviewed. Full regression: all seven batch check scripts (B1–B7) re-run green after the CSS surgery. `bash scripts/evo-validate.sh` EXIT 0 (unittest 1738/1738, compile, shell syntax, desktop production build, whitespace).
   - Limitations (recorded, not defects): remaining raw hex values are approximate token-family colours in older generations (sidebar eyebrow/nav chrome, base button/input generations, wizard) — a full token rebase of those was outside B8's plan scope and is the natural candidate for a follow-up polish batch; the task-workspace browser still cannot be exercised at runtime without an agent run (contract-pinned, B7 limitation stands).
 
+- **GPT-6 review corrections applied** (against head `1809ad8a`):
+  - **Memory lineage now identifies the specific prior record.** `GET /memories` gained a strictly additive `supersedes_memory: {id, content, status} | null` field resolved in-scope (a lineage reference never pulls a record from outside the caller's scope; unresolved references keep the reason-only narrative fallback). The record card renders the lineage row: the prior record's content (140-char snippet) plus a "View prior record" control that switches to the prior record's status view, clears the search, highlights the card (accent family), and scrolls it into view. Existing fields (`supersedes_memory_id`, `supersession_reason`) and lifecycle semantics untouched.
+  - **B5 discovery evidence.** `check-b5-models.mjs` now registers the discovery response waits before the stage click, waits for both to land, then asserts the settled result: success path requires a real release catalog + installed section; failure path requires an explicit UI error; a "not the loading state" check guards the capture. `02-backends-1440.png` is a full-page capture so the catalog result is visible in the evidence.
+  - **B6 lineage capture order.** `02-memory-lineage-1440.png` is captured on the active view showing the corrected record and its lineage row BEFORE any filter switch; lineage navigation itself (via the new control) provides the superseded-view transition, and the lifecycle chip evidence moved to a separate `04-memory-superseded-lifecycle-1440.png` (highlight-targeted chip assertion).
+  - **Acceptance tests extended to the real relationship.** `test_desktop_memory_contract.py` gained three tests (red-first: the two frontend pins failed before implementation): the lineage names the specific prior record and navigates, the highlight is on the accent family, and the API resolution is additive + scope-bound. The runtime check verifies the actual seeded prior content appears in the lineage and that navigation lands on the highlighted card.
+  - **Documentation reconciled.** `IMPLEMENTATION-PLAN.md`: branch head statement updated (head moves per batch; `08-PROGRESS.md` owns exact heads); responsive bands restated at the settled D-010 boundaries (≥851 / 621–850 / ≤620) with the D-009→D-010 supersession noted; the type-scale entry notes the D-013 10px-floor refinement.
+  - Evidence: focused B5 + B6 checks green (B5 exit 0 with C2b/C2c/C2d passing on a 12-release catalog; B6 exit 0 with the lineage/navigation checks passing); captures inspected. Full `evo-validate.sh` re-run at the corrections commit.
+  - Limitations: none new. The B8 recorded limitations stand (older-generation hex rebase is the optional follow-up; task browser still contract-pinned).
+
 ## Not yet done
 
-- Independent review pass.
+- Independent re-review of the corrections (GPT-6) and final-candidate validation (Kilo).
 - Optional follow-up: token rebase of the remaining older-generation hex (sidebar/nav chrome, base button/input generations).
 
 ## Current blockers

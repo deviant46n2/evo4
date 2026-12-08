@@ -33,6 +33,12 @@
    trust in the record, so it takes the warning family. */
 .record-status{border:1px solid var(--evo-border-deep);background:var(--evo-surface-deep);color:var(--evo-muted);border-radius:4px;padding:3px 6px;font-size:10px}
 .record-status-superseded{border-color:var(--evo-warning-border);background:var(--evo-warning-bg);color:var(--evo-warning-text)}
+/* B8 review: the lineage row names the specific prior record and navigates
+   to it; the revealed card takes the accent family until the view changes. */
+.record-lineage{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px}
+.record-lineage .policy-note{margin:0;flex:1 1 260px}
+.record-lineage .quiet-button{flex:0 0 auto}
+.record-card.record-highlight{border-color:var(--evo-accent);box-shadow:0 0 0 1px var(--evo-accent-deep)}
 .quiet-button{border:1px solid #3a4858;background:#202b37;color:#aebdcd;border-radius:5px;padding:6px 10px;font-size:10px}
 .quiet-button.danger{color:#e1a9a3;border-color:#694541;background:#302321}
 .inline-actions{display:flex;gap:7px}
