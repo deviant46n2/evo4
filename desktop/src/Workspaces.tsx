@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactElement } from "react";
 
 const API = (import.meta.env.VITE_EVO_API_BASE || "http://127.0.0.1:8765/api/v1").replace(/\/$/, "");
 function formatApiErrorDetail(value: unknown): string {
@@ -1836,12 +1836,27 @@ type HardwareHistory = {id:number;experiment_id:number;is_demo?:boolean;sampled_
 type ExperimentRun = {id:number;is_demo?:boolean;started_at:string;finished_at:string|null;task_id:string;category:string;repetition:number;model:string;run_label:string|null;status:string;error:string|null;elapsed_seconds:number|null;time_to_first_token_seconds:number|null;prompt_tokens:number|null;completion_tokens:number|null;tokens_per_second:number|null;evaluation_status:string|null;evaluation_passed:number|null;evaluation_total:number|null};
 type ExperimentAggregate = {configuration:string;is_demo?:boolean;model:string;category:string;runs:number;completed:number;failed:number;avg_tokens_per_second:number|null;avg_ttft_seconds:number|null;peak_vram_mib:number|null;peak_ram_mib:number|null};
 
-function Metric({label,value,detail,percent}:{label:string;value:string;detail?:string;percent?:number|null}) {
+function Metric({label,value,detail,percent,source}:{label:string;value:string;detail?:string;percent?:number|null;source?:string}) {
   const width = percent == null || !Number.isFinite(percent) ? 0 : Math.max(0,Math.min(100,percent));
-  return <article className="metric-card"><span>{label}</span><strong>{value}</strong>{percent != null && <div className="metric-track"><i style={{width:width+"%"}}/></div>}{detail && <small>{detail}</small>}</article>;
+  return <article className="metric-card"><span>{label}</span><strong>{value}</strong>{percent != null && <div className="metric-track"><i style={{width:width+"%"}}/></div>}{detail && <small>{detail}</small>}{source && <small className="metric-source">{source}</small>}</article>;
 }
 function fmt(value:number|null|undefined,digits=1) { return value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits); }
 function mib(value:number|null|undefined) { return value == null ? "—" : value >= 1024 ? (value/1024).toFixed(1)+" GiB" : Math.round(value)+" MiB"; }
+// F3: freshness is the age of the sample actually on screen. The view keeps the
+// last successful probe, so a failed refresh ages the displayed sample rather
+// than pretending to be live; the label states exactly that.
+function sampleAgeSeconds(sampledAt:string|null|undefined,now:number):number|null {
+  if (!sampledAt) return null;
+  const t = Date.parse(sampledAt);
+  if (!Number.isFinite(t)) return null;
+  return Math.max(0, Math.round((now - t) / 1000));
+}
+function freshness(ageSeconds:number|null):{text:string;state:"live"|"recent"|"stale"|"unknown"} {
+  if (ageSeconds == null) return {text:"NO SAMPLE YET",state:"unknown"};
+  if (ageSeconds <= 10) return {text:"LIVE · "+ageSeconds+"s ago",state:"live"};
+  if (ageSeconds <= 45) return {text:"RECENT · "+ageSeconds+"s ago",state:"recent"};
+  return {text:"STALE · last probe "+ageSeconds+"s ago",state:"stale"};
+}
 function HistoryLine({samples,field,label}:{samples:HardwareHistory[];field:"gpu_utilization_percent"|"gpu_memory_used_mib"|"gpu_temperature_c"|"ram_used_mib"|"cpu_utilization_percent"|"cpu_frequency_avg_mhz"|"cpu_frequency_max_mhz"|"memory_psi_some_10"|"memory_psi_full_10"|"swap_used_mib"|"swap_used_percent"|"swap_in_mib_per_second"|"swap_out_mib_per_second"|"gpu_graphics_clock_mhz"|"gpu_sm_clock_mhz"|"gpu_memory_clock_mhz"|"gpu_power_limit_w"|"gpu_memory_controller_utilization_percent"|"gpu_fan_speed_percent";label:string}) {
   const values=samples.map(item=>item[field]).filter((value):value is number=>value!=null&&Number.isFinite(value));
   const max=Math.max(1,...values);
@@ -2527,6 +2542,37 @@ type ModelDiscoveryReport = {
   backends:Array<{path:string;sha256:string|null;hash_status:string;size_bytes:number;capabilities?:Record<string,{status:string}>}>;
 };
 const bytesLabel=(value:number|null|undefined)=>value==null?"Unknown":value>=1024**3?(value/1024**3).toFixed(2)+" GiB":(value/1024**2).toFixed(0)+" MiB";
+// F3: stage-honesty labeling for acquisition. Only the states the job API
+// actually reports are mapped (previewed / acquiring / completed / failed /
+// cancelled / interrupted); downstream configure-activate-validate are NOT
+// part of this workflow and are stated as such rather than implied.
+type AcqStageState = "done" | "active" | "pending" | "failed" | "cancelled" | "interrupted";
+function acquisitionStages(job:ModelAcquisitionJob):Array<{id:string;label:string;hint:string;state:AcqStageState}>{
+  const s=job.status;
+  const approved=s!=="previewed";
+  const download:AcqStageState=s==="acquiring"?"active":s==="completed"?"done":s==="failed"?"failed":s==="cancelled"?"cancelled":s==="interrupted"?"interrupted":"pending";
+  return [
+    {id:"preview",label:"Preview",hint:"Pinned manifest stored; nothing downloaded and the destination is not created",state:"done"},
+    {id:"approve",label:"Approval",hint:approved?"You authorized this exact manifest and destination":"You authorize the exact manifest and destination",state:approved?"done":"active"},
+    {id:"download",label:"Download & verify",hint:"Transfer runs; each artifact is SHA-256 verified",state:download},
+    {id:"verified",label:"Verified at destination",hint:"Files verified on disk; activation is a separate workflow",state:s==="completed"?"done":"pending"},
+  ];
+}
+function AcquisitionStageTrack({job}:{job:ModelAcquisitionJob}){
+  const stages=acquisitionStages(job);
+  const nodes:Array<ReactElement>=[];
+  stages.forEach((stage,i)=>{
+    if(i>0)nodes.push(<span className="acq-connector" key={"c"+i} aria-hidden="true">→</span>);
+    nodes.push(<span className={"acq-stage "+stage.state} key={stage.id} title={stage.hint}>
+      <span className="acq-stage-dot" aria-hidden="true">{stage.state==="done"?"✓":stage.state==="active"?"●":"○"}</span>
+      <strong>{stage.label}</strong>
+    </span>);
+  });
+  return <div className="acq-stages">
+    <div className="acq-stage-track" aria-label="Acquisition workflow stages">{nodes}</div>
+    <p className="policy-note">API workflow status: <code>{job.status}</code>. Configuring a model, activating a runtime, and validating it are separate workflows — acquisition verifies files at the destination and stops; it never activates or launches the model.</p>
+  </div>;
+}
 function ModelAcquisitionPanel() {
   const [destination,setDestination]=useState("/mnt/evo-ssd/evo/models");
   const [quantization,setQuantization]=useState("Q4_K_M");
@@ -2609,7 +2655,7 @@ function ModelAcquisitionPanel() {
       </div>
     </details>}
     {job&&<div className="policy-note">
-      <strong>Preview {job.status}</strong>
+      <AcquisitionStageTrack job={job}/>
       <p>{job.manifest.repository} · {job.manifest.revision} · {job.manifest.quantization}</p>
       <p>{job.manifest.artifact_count} artifacts · {bytesLabel(job.manifest.total_size_bytes)} · destination {job.destination}</p>
       <p>Manifest SHA-256: <code>{job.manifest_sha256}</code></p>
@@ -2622,7 +2668,6 @@ function ModelAcquisitionPanel() {
       </details>
       {job.status==="acquiring"&&<><p>Progress: {job.total_bytes>0?Math.min(100,job.progress_bytes/job.total_bytes*100).toFixed(1):"0.0"}% · {bytesLabel(job.progress_bytes)} of {bytesLabel(job.total_bytes)}</p><p>Current artifact: {job.current_artifact||"Preparing transfer"}{job.cancel_requested?" · cancellation requested":""}</p><div className="inline-actions"><button className="quiet-button" disabled={busy||job.cancel_requested} onClick={()=>void cancel()}>Cancel download</button></div></>}
       {["previewed","failed","interrupted","cancelled"].includes(job.status)&&<div className="inline-actions"><button className="quiet-button" disabled={busy} onClick={()=>void approve()}>{job.status==="previewed"?"Approve download and verify":"Retry with approval"}</button></div>}
-      {job.status!=="previewed"&&job.status!=="acquiring"&&<p>Workflow status: {job.status}. No runtime activation was performed.</p>}
     </div>}
     <p className="policy-note">Backend releases shown here are discovery candidates, not installable compatibility decisions. Release assets without a verified digest are not treated as trusted binaries. Transfer progress is recorded per artifact and cooperative cancellation preserves resumable partial files.</p>
   </section>;
@@ -3164,6 +3209,7 @@ export function HardwareWorkspace() {
   const [history,setHistory]=useState<HardwareHistory[]>([]);
   const [error,setError]=useState("");
   const [historyError,setHistoryError]=useState("");
+  const [now,setNow]=useState(()=>Date.now());
   const refreshing=useRef(false);
   const refresh=useCallback(async()=>{
     if(refreshing.current)return;
@@ -3180,34 +3226,40 @@ export function HardwareWorkspace() {
     } finally {refreshing.current=false;}
   },[]);
   useEffect(()=>{void refresh();const changed=()=>void refresh();window.addEventListener("evo-demo-data-changed",changed);const id=window.setInterval(()=>void refresh(),3000);return()=>{window.clearInterval(id);window.removeEventListener("evo-demo-data-changed",changed);};},[refresh]);
+  // F3: a 1s ticker keeps the displayed sample's age honest even when a refresh
+  // fails and `data` stops changing; freshness is derived from this clock.
+  useEffect(()=>{const id=window.setInterval(()=>setNow(Date.now()),1000);return()=>window.clearInterval(id);},[]);
   const s=data?.sample;
+  const ageSeconds=sampleAgeSeconds(s?.sampled_at,now);
+  const fresh=freshness(ageSeconds);
+  const sampledLabel=s?.sampled_at&&Number.isFinite(Date.parse(s.sampled_at))?new Date(s.sampled_at).toLocaleTimeString():"—";
   return <div className="workspace-page telemetry-page">
     <DemoDataBanner/>
-    <div className="workspace-heading"><div><div className="eyebrow">LIVE SYSTEM OBSERVABILITY</div><h1>Hardware</h1><p>Live resource telemetry, GPU workloads, and conservative pressure warnings.</p></div><div className="telemetry-heading-right">{data?<span className="live-indicator">LIVE · 3s</span>:<span className="workspace-count">{error?"API OFFLINE":"CONNECTING"}</span>}<button className="quiet-button" onClick={()=>void refresh()}>Refresh</button></div></div>
+    <div className="workspace-heading"><div><div className="eyebrow">LIVE SYSTEM OBSERVABILITY</div><h1>Hardware</h1><p>Live resource telemetry, GPU workloads, and conservative pressure warnings.</p></div><div className="telemetry-heading-right"><span className={"live-indicator freshness-"+fresh.state} title={"Last successful probe sampled at "+sampledLabel}>{fresh.text}</span><span className="telemetry-sampled">sampled {sampledLabel}</span><button className="quiet-button" onClick={()=>void refresh()}>Refresh</button></div></div>
     {error&&<div className="workspace-error" role="alert">Hardware API request failed: {error}. Check that the backend serving this page is the current Evo build and is listening on 127.0.0.1:8765.</div>}
     {historyError&&<div className="workspace-error" role="alert">Historical telemetry is unavailable: {historyError}. Live hardware metrics can still be used.</div>}
     {data?.telemetry_error&&<div className="workspace-error" role="alert">A hardware probe failed: {data.telemetry_error}. Other available metrics are still shown.</div>}
     {!data&&!error&&<div className="empty-state">Connecting to Evo local hardware API…</div>}
     <div className="telemetry-grid">
-      <Metric label="GPU utilization" value={s?.gpu_utilization_percent==null?"—":fmt(s.gpu_utilization_percent,0)+"%"} detail={s?.gpu_name||"NVIDIA telemetry unavailable"} percent={s?.gpu_utilization_percent}/>
-      <Metric label="VRAM in use" value={s?.gpu_memory_used_mib==null?"—":mib(s.gpu_memory_used_mib)} detail={s?.gpu_memory_total_mib==null?"No GPU detected":mib(s.gpu_memory_total_mib)+" total"} percent={s?.gpu_memory_used_percent}/>
-      <Metric label="GPU temperature" value={s?.gpu_temperature_c==null?"—":fmt(s.gpu_temperature_c,0)+"°C"} detail={s?.gpu_power_w==null?"Power unavailable":fmt(s.gpu_power_w,0)+" W board draw"}/>
-      <Metric label="GPU clocks" value={s?.gpu_graphics_clock_mhz==null?"—":fmt(s.gpu_graphics_clock_mhz,0)+" MHz"} detail={"SM "+(s?.gpu_sm_clock_mhz==null?"—":fmt(s.gpu_sm_clock_mhz,0)+" MHz")+" · memory "+(s?.gpu_memory_clock_mhz==null?"—":fmt(s.gpu_memory_clock_mhz,0)+" MHz")}/>
-      <Metric label="GPU power limit" value={s?.gpu_power_limit_w==null?"—":fmt(s.gpu_power_limit_w,0)+" W"} detail={s?.gpu_clock_event_reasons||"No clock event reported"}/>
-      <Metric label="GPU fan speed" value={s?.gpu_fan_speed_percent==null?"—":fmt(s.gpu_fan_speed_percent,0)+"%"} detail="Reported fan duty cycle; unavailable on passively cooled GPUs" percent={s?.gpu_fan_speed_percent}/>
-      <Metric label="GPU memory activity" value={s?.gpu_memory_controller_utilization_percent==null?"—":fmt(s.gpu_memory_controller_utilization_percent,0)+"%"} detail="Time global memory was read or written" percent={s?.gpu_memory_controller_utilization_percent}/>
-      <Metric label="CPU utilization" value={s?.cpu_utilization_percent==null?"Sampling…":fmt(s.cpu_utilization_percent,0)+"%"} detail={(s?.cpu_logical_cores??"—")+" logical cores"}/>
-      <Metric label="CPU frequency" value={s?.cpu_frequency_avg_mhz==null?"—":fmt(s.cpu_frequency_avg_mhz,0)+" MHz"} detail={s?.cpu_frequency_max_mhz==null?"Current policy frequency unavailable":"Policy max observed "+fmt(s.cpu_frequency_max_mhz,0)+" MHz"}/>
-      <Metric label="System RAM" value={s?.ram_used_mib==null?"—":mib(s.ram_used_mib)} detail={s?.ram_used_percent==null?"Memory unavailable":fmt(s.ram_used_percent,0)+"% used"} percent={s?.ram_used_percent}/>
-      <Metric label="Swap in use" value={s?.swap_used_mib==null?"—":mib(s.swap_used_mib)} detail={s?.swap_total_bytes==null?"Swap telemetry unavailable":mib(s.swap_total_bytes/1048576)+" total · "+(s.swap_available_bytes==null?"available unknown":mib(s.swap_available_bytes/1048576)+" available")} percent={s?.swap_used_percent}/>
-      <Metric label="Swap activity" value={s?.swap_in_mib_per_second==null&&s?.swap_out_mib_per_second==null?"—":"↑ "+fmt(s?.swap_in_mib_per_second,2)+" / ↓ "+fmt(s?.swap_out_mib_per_second,2)+" MiB/s"} detail="Swap-in / swap-out rates; first sample establishes baseline"/>
-      <Metric label="Memory stall (10s)" value={s?.memory_psi_some_10==null?"—":fmt(s.memory_psi_some_10,2)+"%"} detail={s?.memory_psi_full_10==null?"Full stall unavailable":"Full stall "+fmt(s.memory_psi_full_10,2)+"% · 60s some "+fmt(s.memory_psi_some_60,2)+"%"}/>
-      <Metric label="Load average" value={fmt(s?.load_average_1m,2)} detail={"5m "+fmt(s?.load_average_5m,2)+" · 15m "+fmt(s?.load_average_15m,2)}/>
-      <Metric label="Probe duration" value={s?.collection_duration_seconds==null?"—":fmt(s.collection_duration_seconds*1000,0)+" ms"} detail="Complete hardware snapshot collection time"/>
+      <Metric label="GPU utilization" value={s?.gpu_utilization_percent==null?"—":fmt(s.gpu_utilization_percent,0)+"%"} detail={s?.gpu_name||"NVIDIA telemetry unavailable"} percent={s?.gpu_utilization_percent} source="nvidia-smi"/>
+      <Metric label="VRAM in use" value={s?.gpu_memory_used_mib==null?"—":mib(s.gpu_memory_used_mib)} detail={s?.gpu_memory_total_mib==null?"No GPU detected":mib(s.gpu_memory_total_mib)+" total"} percent={s?.gpu_memory_used_percent} source="nvidia-smi"/>
+      <Metric label="GPU temperature" value={s?.gpu_temperature_c==null?"—":fmt(s.gpu_temperature_c,0)+"°C"} detail={s?.gpu_power_w==null?"Power unavailable":fmt(s.gpu_power_w,0)+" W board draw"} source="nvidia-smi"/>
+      <Metric label="GPU clocks" value={s?.gpu_graphics_clock_mhz==null?"—":fmt(s.gpu_graphics_clock_mhz,0)+" MHz"} detail={"SM "+(s?.gpu_sm_clock_mhz==null?"—":fmt(s.gpu_sm_clock_mhz,0)+" MHz")+" · memory "+(s?.gpu_memory_clock_mhz==null?"—":fmt(s.gpu_memory_clock_mhz,0)+" MHz")} source="nvidia-smi"/>
+      <Metric label="GPU power limit" value={s?.gpu_power_limit_w==null?"—":fmt(s.gpu_power_limit_w,0)+" W"} detail={s?.gpu_clock_event_reasons||"No clock event reported"} source="nvidia-smi"/>
+      <Metric label="GPU fan speed" value={s?.gpu_fan_speed_percent==null?"—":fmt(s.gpu_fan_speed_percent,0)+"%"} detail="Reported fan duty cycle; unavailable on passively cooled GPUs" percent={s?.gpu_fan_speed_percent} source="nvidia-smi"/>
+      <Metric label="GPU memory activity" value={s?.gpu_memory_controller_utilization_percent==null?"—":fmt(s.gpu_memory_controller_utilization_percent,0)+"%"} detail="Time global memory was read or written" percent={s?.gpu_memory_controller_utilization_percent} source="nvidia-smi"/>
+      <Metric label="CPU utilization" value={s?.cpu_utilization_percent==null?"Sampling…":fmt(s.cpu_utilization_percent,0)+"%"} detail={(s?.cpu_logical_cores??"—")+" logical cores · sampled delta"} source="/proc/stat"/>
+      <Metric label="CPU frequency" value={s?.cpu_frequency_avg_mhz==null?"—":fmt(s.cpu_frequency_avg_mhz,0)+" MHz"} detail={s?.cpu_frequency_max_mhz==null?"Current policy frequency unavailable":"Policy max observed "+fmt(s.cpu_frequency_max_mhz,0)+" MHz"} source="sysfs cpufreq"/>
+      <Metric label="System RAM" value={s?.ram_used_mib==null?"—":mib(s.ram_used_mib)} detail={s?.ram_used_percent==null?"Memory unavailable":fmt(s.ram_used_percent,0)+"% used"} percent={s?.ram_used_percent} source="/proc/meminfo"/>
+      <Metric label="Swap in use" value={s?.swap_used_mib==null?"—":mib(s.swap_used_mib)} detail={s?.swap_total_bytes==null?"Swap telemetry unavailable":mib(s.swap_total_bytes/1048576)+" total · "+(s.swap_available_bytes==null?"available unknown":mib(s.swap_available_bytes/1048576)+" available")} percent={s?.swap_used_percent} source="/proc/meminfo"/>
+      <Metric label="Swap activity" value={s?.swap_in_mib_per_second==null&&s?.swap_out_mib_per_second==null?"—":"↑ "+fmt(s?.swap_in_mib_per_second,2)+" / ↓ "+fmt(s?.swap_out_mib_per_second,2)+" MiB/s"} detail="Estimated rate between probes; first sample establishes baseline" source="/proc/vmstat · derived"/>
+      <Metric label="Memory stall (10s)" value={s?.memory_psi_some_10==null?"—":fmt(s.memory_psi_some_10,2)+"%"} detail={s?.memory_psi_full_10==null?"Full stall unavailable":"Full stall "+fmt(s.memory_psi_full_10,2)+"% · 60s some "+fmt(s.memory_psi_some_60,2)+"%"} source="PSI /proc/pressure"/>
+      <Metric label="Load average" value={fmt(s?.load_average_1m,2)} detail={"5m "+fmt(s?.load_average_5m,2)+" · 15m "+fmt(s?.load_average_15m,2)} source="/proc/loadavg"/>
+      <Metric label="Probe duration" value={s?.collection_duration_seconds==null?"—":fmt(s.collection_duration_seconds*1000,0)+" ms"} detail="Complete hardware snapshot collection time" source="sampler timing"/>
     </div>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Active inference runtime</h2><p>Provider identity from Evo configuration; endpoint shown without credentials.</p></div><span className="workspace-count">{data?.runtime.provider||"—"}</span></div><div className="runtime-details"><div><small>MODEL</small><strong>{data?.runtime.model||"—"}</strong></div><div><small>ENDPOINT</small><strong>{data?.runtime.endpoint||"—"}</strong></div></div></section>
-    <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Resource policy</h2><p>Observe-first guardrails. No process control is enabled in this milestone.</p></div><span className="run-status">ADVISORY ONLY</span></div><p className="policy-copy">{data?.policy.description||"Waiting for telemetry…"}</p><div className="budget-recommendation"><strong>{data?.budget.background_work==="defer"?"Defer background work":"Limited background work"}</strong><span>{data?.budget.reason||"Waiting for telemetry…"}</span><small>Free VRAM: {mib(data?.budget.vram_free_mib)} · Available RAM: {mib(data?.budget.ram_free_mib)}</small></div>{data?.warnings.length?<div className="warning-list">{data.warnings.map(w=><div className={"resource-warning "+w.level} key={w.code}><strong>{w.level.toUpperCase()}</strong><span>{w.message}</span></div>)}</div>:<div className="healthy-state">No resource pressure thresholds currently triggered.</div>}</section>
-\n    <div className="history-grid"><HistoryLine samples={history} field="gpu_utilization_percent" label="GPU utilization"/><HistoryLine samples={history} field="gpu_memory_used_mib" label="VRAM allocation"/><HistoryLine samples={history} field="ram_used_mib" label="System RAM"/><HistoryLine samples={history} field="cpu_utilization_percent" label="CPU utilization"/><HistoryLine samples={history} field="cpu_frequency_avg_mhz" label="CPU frequency average"/><HistoryLine samples={history} field="cpu_frequency_max_mhz" label="CPU frequency maximum"/><HistoryLine samples={history} field="gpu_temperature_c" label="GPU temperature"/><HistoryLine samples={history} field="memory_psi_some_10" label="Memory stall · some (10s)"/><HistoryLine samples={history} field="memory_psi_full_10" label="Memory stall · full (10s)"/><HistoryLine samples={history} field="swap_used_mib" label="Swap in use"/><HistoryLine samples={history} field="swap_in_mib_per_second" label="Swap-in rate"/><HistoryLine samples={history} field="swap_out_mib_per_second" label="Swap-out rate"/><HistoryLine samples={history} field="gpu_graphics_clock_mhz" label="GPU graphics clock"/><HistoryLine samples={history} field="gpu_sm_clock_mhz" label="GPU SM clock"/><HistoryLine samples={history} field="gpu_memory_clock_mhz" label="GPU memory clock"/><HistoryLine samples={history} field="gpu_memory_controller_utilization_percent" label="GPU memory activity"/><HistoryLine samples={history} field="gpu_fan_speed_percent" label="GPU fan speed"/></div>
+    <section className="workspace-panel"><div className="panel-toolbar"><div><h2>Resource policy</h2><p>Observe-first guardrails. No process control is enabled in this milestone.</p></div><span className="run-status">ADVISORY ONLY</span></div><p className="policy-copy">{data?.policy.description||"Waiting for telemetry…"}</p><div className="budget-recommendation"><strong>{data?.budget.background_work==="defer"?"Defer background work":"Limited background work"}</strong><span>{data?.budget.reason||"Waiting for telemetry…"}</span><small>Free VRAM: {mib(data?.budget.vram_free_mib)} · Available RAM: {mib(data?.budget.ram_free_mib)} — a point-in-time estimate from the last probe, not a reservation or guarantee.</small></div>{data?.warnings.length?<div className="warning-list">{data.warnings.map(w=><div className={"resource-warning "+w.level} key={w.code}><strong>{w.level.toUpperCase()}</strong><span>{w.message}</span></div>)}</div>:<div className="healthy-state">No resource pressure thresholds currently triggered.</div>}</section>
+    <div className="history-grid"><HistoryLine samples={history} field="gpu_utilization_percent" label="GPU utilization"/><HistoryLine samples={history} field="gpu_memory_used_mib" label="VRAM allocation"/><HistoryLine samples={history} field="ram_used_mib" label="System RAM"/><HistoryLine samples={history} field="cpu_utilization_percent" label="CPU utilization"/><HistoryLine samples={history} field="cpu_frequency_avg_mhz" label="CPU frequency average"/><HistoryLine samples={history} field="cpu_frequency_max_mhz" label="CPU frequency maximum"/><HistoryLine samples={history} field="gpu_temperature_c" label="GPU temperature"/><HistoryLine samples={history} field="memory_psi_some_10" label="Memory stall · some (10s)"/><HistoryLine samples={history} field="memory_psi_full_10" label="Memory stall · full (10s)"/><HistoryLine samples={history} field="swap_used_mib" label="Swap in use"/><HistoryLine samples={history} field="swap_in_mib_per_second" label="Swap-in rate"/><HistoryLine samples={history} field="swap_out_mib_per_second" label="Swap-out rate"/><HistoryLine samples={history} field="gpu_graphics_clock_mhz" label="GPU graphics clock"/><HistoryLine samples={history} field="gpu_sm_clock_mhz" label="GPU SM clock"/><HistoryLine samples={history} field="gpu_memory_clock_mhz" label="GPU memory clock"/><HistoryLine samples={history} field="gpu_memory_controller_utilization_percent" label="GPU memory activity"/><HistoryLine samples={history} field="gpu_fan_speed_percent" label="GPU fan speed"/></div>
     <section className="workspace-panel"><div className="panel-toolbar"><div><h2>GPU compute processes</h2><p>Process identity, PID, and VRAM reported by NVIDIA's driver. Command-line arguments are intentionally hidden.</p></div><span className="workspace-count">{s?.gpu_processes_available?`${s.gpu_processes.length} processes`:"Process count unknown"}</span></div><div className="process-table"><div className="process-row process-header"><span>Process</span><span>PID</span><span>VRAM</span></div>{s?.gpu_processes.map(p=><div className="process-row" key={p.pid}><strong>{p.process_name}</strong><span>{p.pid}</span><span>{mib(p.memory_used_mib)}</span></div>)}{s?.gpu_processes.length===0&&<div className="empty-state">{!s?.gpu_available?"NVIDIA telemetry unavailable; install/use nvidia-smi to expose GPU processes.":s?.gpu_processes_available?"No compute processes reported.":"GPU process telemetry unavailable; the process count is unknown."}</div>}</div></section>
     <div className="policy-note">Live metrics come from this machine. Historical charts may include clearly labeled sample experiment data until you run your own Evo Lab experiments.</div>
   </div>;

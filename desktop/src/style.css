@@ -1098,3 +1098,30 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .wf-command-row textarea{flex:1;resize:vertical;min-height:44px}
 .wf-author-actions{margin-top:12px;justify-content:space-between}
 @media(max-width:900px){.wf-layout{grid-template-columns:1fr}}
+
+/* F3: hardware point-of-use honesty — sample freshness, per-metric source,
+   derived-rate framing, and headroom-without-guarantees. Read-only boundary
+   untouched; these only label what the existing telemetry already reports. */
+.metric-card>small.metric-source{font-size:10px;letter-spacing:.2px;color:var(--evo-muted);opacity:.82}
+.telemetry-sampled{font-size:10px;color:var(--evo-muted);white-space:nowrap}
+.live-indicator.freshness-live{color:var(--evo-accent);border-color:var(--evo-accent-deep);background:var(--evo-accent-soft)}
+.live-indicator.freshness-recent{color:var(--evo-text);border-color:var(--evo-border);background:var(--evo-surface-raised)}
+.live-indicator.freshness-stale{color:var(--evo-warning-text);border-color:var(--evo-warning-border);background:var(--evo-warning-bg)}
+.live-indicator.freshness-unknown{color:var(--evo-muted);border-color:var(--evo-border-deep);background:var(--evo-surface-deep)}
+@media(max-width:620px){.telemetry-heading-right .telemetry-sampled{display:none}}
+
+/* F3: acquisition stage-honesty track. Maps only the job-API states the
+   backend actually reports (previewed/acquiring/completed/failed/cancelled/
+   interrupted); configure-activate-validate are stated as separate workflows. */
+.acq-stages{display:flex;flex-direction:column;gap:8px;margin:2px 0 10px}
+.acq-stage-track{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.acq-stage{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--evo-border);background:var(--evo-surface-deep);color:var(--evo-muted);border-radius:16px;padding:5px 10px;font-size:10px}
+.acq-stage strong{font-weight:600;font-size:10px;color:inherit}
+.acq-stage-dot{line-height:1}
+.acq-stage.done{border-color:var(--evo-accent-deep);background:var(--evo-accent-soft);color:var(--evo-accent)}
+.acq-stage.active{border-color:var(--evo-accent);background:var(--evo-surface-active);color:var(--evo-text)}
+.acq-stage.failed{border-color:var(--evo-danger-border);background:var(--evo-danger-bg);color:var(--evo-danger-text)}
+.acq-stage.cancelled{border-color:var(--evo-border-deep);background:var(--evo-surface-deep);color:var(--evo-muted)}
+.acq-stage.interrupted{border-color:var(--evo-warning-border);background:var(--evo-warning-bg);color:var(--evo-warning-text)}
+.acq-connector{color:var(--evo-muted);font-size:11px}
+.acq-stages .policy-note{margin:0}
