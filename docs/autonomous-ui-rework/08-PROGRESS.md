@@ -1,6 +1,6 @@
 # Autonomous UI/UX Recovery — Progress
 
-**Status:** Audit complete; baseline captured; batches B1–B3 implemented and validated; B4 next.
+**Status:** Audit complete; baseline captured; batches B1–B4 implemented and validated; B5 next.
 **Implementation branch:** `experiment/qwen-autonomous-ui-recovery` @ `317114b9` (from `experiment/qwen-autonomous-ui-recovery-docs`).
 **Last updated:** 2026-12-08
 
@@ -42,9 +42,18 @@ Deliver a substantial, cohesive recovery of Evo's desktop UI/UX. See `00-MISSION
   - Evidence: `docs/autonomous-ui-rework/tools/check-b3-projects.mjs` — 25/25 runtime checks PASS at 1440/620 (wizard validation states incl. whitespace-triggered errors, create→expand→chat-in-project flow, project menu, real-FS checkout disclosure via register→vanish→refresh, drawer label restoration, mobile wizard fit); 8 screenshots at `docs/autonomous-ui-rework/evidence/b3/` with 0 console/page errors; wizard, scoped sidebar, menu, disclosure, and mobile shots visually reviewed. `tests/test_desktop_projects_contract.py` 11/11; combined frontend contracts 145/145; `cd desktop && npm run build` succeeded. Fixture handling is idempotent (previous B3 fixture projects archived, checkout rows unregistered, fixture directories reset) and was proven by a second consecutive green run.
   - Limitations and deferred findings: `desktop/src/ProjectsWorkspace.tsx` (1404 lines) has no importers and is tree-shaken out of the bundle — a dead parallel implementation whose checkout-management UI (edit metadata, unregister, refresh availability) is not reachable in the live app; deleting it plus its CSS block is deferred to B8 with owner visibility (D-014). The live checkout gap (registration exists via the wizard/project menu; management does not) is recorded, not newly built. Menu keyboard navigation (focus management, arrow keys) is not implemented — B8 accessibility sweep. The `.new-chat` dead-CSS generation is sidebar chrome and folds with the B8 sweep. Configuration filter chips and the remaining registry form chrome stay blue-generation until B4/B7.
 
+- **Batch B4 implemented and validated** (settings, AI configurations; milestone boundary):
+  - Settings and configurations generations rebased on the unified token language (D-016): panels on `--evo-surface`/`--evo-border`, list/filter/revision states on the accent and border-strong families, JSON editor and meta chips on deep surfaces, muted text on `--evo-muted`. The canonical block's partial settings overrides folded into the base generation (one owner per rule); input border/surface/focus ownership stays with the canonical workspace-input rule while base rules keep geometry only.
+  - Dirty/save clarity: one derived `dirty` value in `SettingsWorkspace` drives both the new "Unsaved" chip (accent-soft surface, accent text) and the Save button's disabled state, so the two cannot drift; the quiet-button layer gained its missing `:disabled` state (opacity/cursor) — a cross-view gap where a clean-state Save looked identical to an enabled one.
+  - Revision honesty preserved and exercised: PATCH and restore both send `expected_revision`; rows display the stored revision; the history disclosure and restore notices ("history was preserved", "Previous revisions remain intact.") unchanged contractually.
+  - Type floors: 8px/9px metadata bumped to 10px on both surfaces (D-013 floor applied where real text sits); JSON editor 10→11px.
+  - Evidence: `docs/autonomous-ui-rework/tools/check-b4-settings.mjs` — 22/22 runtime checks PASS at 1440/620, twice consecutively (idempotent fixtures: prior B4 configs archived via the public PATCH contract; settings flow value-relative); 8 screenshots at `docs/autonomous-ui-rework/evidence/b4/` with 0 console/page errors; dirty-state and restored-revision shots visually reviewed. `tests/test_desktop_settings_contract.py` 13/13; combined frontend contracts 158/158; milestone `bash scripts/evo-validate.sh` green (Python suite 1722/1722, compilation, shell syntax, desktop build, whitespace).
+  - Observations recorded, not changed: the configurations editor placeholder says "JSON object" while the backend contract requires `schema_version`/`components` (minimal valid schema-1 form `{"schema_version": 1, "components": {}}`); the UI surfaces the 422 honestly via `.workspace-error`. Editor guidance redesign is product design, out of recovery scope — noted for the owner.
+  - Limitations: configurations keyboard navigation and the `window.prompt`/`window.confirm` restore/archive flows are existing behavior, kept untouched by mandate; a modal-based replacement would be new product design (owner decision). Settings history ordering relies on the API's `change_id DESC`; the check pins newest-first via the summary string.
+
 ## Not yet done
 
-- Batches B4–B8.
+- Batches B5–B8.
 - Independent review pass.
 
 ## Current blockers
@@ -56,6 +65,6 @@ None. Local runtime and browser automation availability are resolved (isolated h
 1. Read root `AGENTS.md`, this directory's `AGENTS.md`, `IMPLEMENTATION-AUDIT.md`, `IMPLEMENTATION-PLAN.md`, `09-DECISIONS.md`.
 2. Harness for runtime work (recreate if `/tmp` was cleared): backend `python /tmp/opencode/evo-ui-harness/serve.py` (worktree source, port 8766, cwd = worktree root); frontend `cd desktop && VITE_EVO_API_BASE=http://127.0.0.1:8766/api/v1 npm run dev -- --port 5173 --strictPort`. Never bind 8765/4173 (running instance).
 3. Capture/compare with `docs/autonomous-ui-rework/tools/capture-ui-baseline.js` (Playwright installed at `/tmp/opencode/evo-ui-harness`).
-4. Next action: implement batch B4 per `IMPLEMENTATION-PLAN.md` §4, validate per §5, update this file and `09-DECISIONS.md`, commit. Acceptance scripts (expect the harness on :8766/:5173): B1 `docs/autonomous-ui-rework/tools/check-b1-shell.mjs`, B2 `check-b2-chat.mjs` (seeds its own fixture), B3 `check-b3-projects.mjs` (seeds/resets its own fixtures; all `NODE_PATH=/tmp/opencode/evo-ui-harness/node_modules node …`).
+4. Next action: implement batch B5 per `IMPLEMENTATION-PLAN.md` §4, validate per §5, update this file and `09-DECISIONS.md`, commit. Acceptance scripts (expect the harness on :8766/:5173): B1 `docs/autonomous-ui-rework/tools/check-b1-shell.mjs`, B2 `check-b2-chat.mjs` (seeds its own fixture), B3 `check-b3-projects.mjs` (seeds/resets its own fixtures), B4 `check-b4-settings.mjs` (seeds/resets its own fixtures; all `NODE_PATH=/tmp/opencode/evo-ui-harness/node_modules node …`).
 
 Do not treat documentation or audit as implementation or acceptance.

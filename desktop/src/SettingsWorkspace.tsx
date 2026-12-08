@@ -212,42 +212,46 @@ export function SettingsWorkspace() {
               <div className="settings-group-heading">
                 <div><h2>{category}</h2><p>Changes are validated and saved in Evo's local database.</p></div>
               </div>
-              {settings.map(item => (
-                <div className="settings-row" key={item.key}>
-                  <div className="settings-copy">
-                    <label htmlFor={"setting-" + item.key}>{item.label}</label>
-                    <p>{item.description}</p>
-                    <small>Default: {displayValue(item.default)}{item.unit ? " " + item.unit : ""} · Revision {item.revision}</small>
+              {settings.map(item => {
+                const dirty = String(item.value) !== (drafts[item.key] ?? String(item.value));
+                return (
+                  <div className="settings-row" key={item.key}>
+                    <div className="settings-copy">
+                      <label htmlFor={"setting-" + item.key}>{item.label}</label>
+                      <p>{item.description}</p>
+                      <small>Default: {displayValue(item.default)}{item.unit ? " " + item.unit : ""} · Revision {item.revision}</small>
+                    </div>
+                    <div className="settings-control">
+                      {item.type === "text" ? (
+                        <textarea
+                          id={"setting-" + item.key}
+                          value={drafts[item.key] ?? String(item.value)}
+                          maxLength={Number(item.maximum) || 12000}
+                          rows={5}
+                          onChange={event => setDrafts(current => ({ ...current, [item.key]: event.target.value }))}
+                          disabled={saving !== null}
+                        />
+                      ) : (
+                        <input
+                          id={"setting-" + item.key}
+                          type="number"
+                          min={item.minimum ?? undefined}
+                          max={item.maximum ?? undefined}
+                          step={item.step ?? (item.type === "integer" ? 1 : 0.05)}
+                          value={drafts[item.key] ?? String(item.value)}
+                          onChange={event => setDrafts(current => ({ ...current, [item.key]: event.target.value }))}
+                          disabled={saving !== null}
+                        />
+                      )}
+                      {dirty && <span className="settings-dirty">Unsaved</span>}
+                      <button type="button" className="quiet-button" onClick={() => void save(item)}
+                        disabled={saving !== null || !dirty}>
+                        {saving === item.key ? "Saving…" : "Save"}
+                      </button>
+                    </div>
                   </div>
-                  <div className="settings-control">
-                    {item.type === "text" ? (
-                      <textarea
-                        id={"setting-" + item.key}
-                        value={drafts[item.key] ?? String(item.value)}
-                        maxLength={Number(item.maximum) || 12000}
-                        rows={5}
-                        onChange={event => setDrafts(current => ({ ...current, [item.key]: event.target.value }))}
-                        disabled={saving !== null}
-                      />
-                    ) : (
-                      <input
-                        id={"setting-" + item.key}
-                        type="number"
-                        min={item.minimum ?? undefined}
-                        max={item.maximum ?? undefined}
-                        step={item.step ?? (item.type === "integer" ? 1 : 0.05)}
-                        value={drafts[item.key] ?? String(item.value)}
-                        onChange={event => setDrafts(current => ({ ...current, [item.key]: event.target.value }))}
-                        disabled={saving !== null}
-                      />
-                    )}
-                    <button type="button" className="quiet-button" onClick={() => void save(item)}
-                      disabled={saving !== null || String(item.value) === (drafts[item.key] ?? String(item.value))}>
-                      {saving === item.key ? "Saving…" : "Save"}
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </section>
           ))}
         </div>

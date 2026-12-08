@@ -116,44 +116,47 @@
 
 .configuration-page{max-width:1500px;margin:0 auto;width:100%}
 .configuration-layout{display:grid;grid-template-columns:minmax(230px,300px) minmax(0,1fr);gap:14px;max-width:1400px;margin:0 auto;min-height:420px}
-.configuration-list-panel,.configuration-detail{min-width:0;border:1px solid #2b3948;background:#171f29;border-radius:8px;padding:13px}
+/* B4: the configurations generation is rebased on the unified language. */
+.configuration-list-panel,.configuration-detail{min-width:0;border:1px solid var(--evo-border);background:var(--evo-surface);border-radius:12px;padding:13px}
 .configuration-list-panel{display:flex;flex-direction:column;gap:7px;align-self:start;max-height:calc(100vh - 150px);overflow:auto}
-.configuration-list-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;color:#8192a6;font-size:9px}
+.configuration-list-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;color:var(--evo-muted);font-size:10px}
 .configuration-filters{display:flex;gap:5px}
-.configuration-filters button{border:1px solid #344252;background:#141c25;color:#91a2b5;border-radius:5px;padding:6px 10px;font-size:9px}
-.configuration-filters button.selected{background:#293d52;border-color:#496582;color:#e0ebf7}
-.configuration-list-item{display:flex;flex-direction:column;gap:5px;text-align:left;width:100%;min-width:0;border:1px solid transparent;background:#141c25;color:#dce5ef;border-radius:6px;padding:10px}
-.configuration-list-item:hover,.configuration-list-item.selected{border-color:#496582;background:#202d3a}
+.configuration-filters button{border:1px solid var(--evo-border-deep);background:var(--evo-surface-deep);color:var(--evo-muted);border-radius:6px;padding:6px 10px;font-size:10px}
+.configuration-filters button.selected{background:var(--evo-accent-soft);border-color:#587a61;color:var(--evo-accent-strong)}
+.configuration-list-item{display:flex;flex-direction:column;gap:5px;text-align:left;width:100%;min-width:0;border:1px solid transparent;background:var(--evo-surface-deep);color:var(--evo-text);border-radius:8px;padding:10px}
+.configuration-list-item:hover{border-color:var(--evo-border);background:var(--evo-surface-raised)}
+.configuration-list-item.selected{border-color:var(--evo-border-strong);background:var(--evo-surface-active)}
 .configuration-list-item strong{font-size:11px;overflow-wrap:anywhere}
-.configuration-list-item small{font-size:9px;color:#8293a7;overflow-wrap:anywhere}
+.configuration-list-item small{font-size:10px;color:var(--evo-muted);overflow-wrap:anywhere}
 .configuration-refresh{margin-top:5px}
 .configuration-detail{min-height:420px}
 .configuration-detail>.panel-toolbar{align-items:flex-start}
 .configuration-meta{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
-.configuration-meta span{display:flex;gap:5px;align-items:center;border:1px solid #2d3b49;background:#141c25;border-radius:5px;padding:7px 9px;font-size:9px;color:#8395a9}
-.configuration-meta strong{color:#dce6f0;font-weight:600;overflow-wrap:anywhere}
+.configuration-meta span{display:flex;gap:5px;align-items:center;border:1px solid var(--evo-border-deep);background:var(--evo-surface-deep);border-radius:6px;padding:7px 9px;font-size:10px;color:var(--evo-muted)}
+.configuration-meta strong{color:var(--evo-text);font-weight:600;overflow-wrap:anywhere}
 .configuration-actions{margin:12px 0 18px}
-.configuration-section{border-top:1px solid #2b3948;padding-top:14px;margin-top:15px}
-.configuration-section h3{font-size:12px;color:#dce6ef;margin:0}
-.configuration-json{max-height:420px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#0e151d;border:1px solid #2b3948;border-radius:6px;padding:13px;color:#c9d8e7;font:10px/1.6 "JetBrains Mono",ui-monospace,monospace}
+.configuration-section{border-top:1px solid var(--evo-border);padding-top:14px;margin-top:15px}
+.configuration-section h3{font-size:12px;color:var(--evo-text);margin:0}
+.configuration-json{max-height:420px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--evo-surface-deep);border:1px solid var(--evo-border);border-radius:6px;padding:13px;color:var(--evo-text);font:11px/1.6 "JetBrains Mono",ui-monospace,monospace}
 .configuration-editor{display:flex;flex-direction:column;gap:12px}
-.configuration-editor label{display:flex;flex-direction:column;gap:6px;color:#91a2b5;font-size:10px}
-.configuration-editor input,.configuration-editor textarea{width:100%;min-width:0;border:1px solid #344252;background:#101720;color:#dce6f0;border-radius:5px;padding:9px;font:inherit;font-size:11px;outline:none}
-.configuration-editor input:focus,.configuration-editor textarea:focus{border-color:#638db7}
+.configuration-editor label{display:flex;flex-direction:column;gap:6px;color:var(--evo-muted);font-size:11px}
+/* B4: input border/surface/focus are owned by the canonical workspace-input
+   rule; geometry stays here. */
+.configuration-editor input,.configuration-editor textarea{width:100%;min-width:0;border:1px solid;padding:9px;font:inherit;font-size:11px;outline:none}
 .configuration-editor .configuration-json-editor{font:11px/1.6 "JetBrains Mono",ui-monospace,monospace;resize:vertical;tab-size:2}
 .configuration-editor .inline-actions{justify-content:flex-end}
 .configuration-revisions{display:flex;flex-direction:column;gap:7px}
-.configuration-revision{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px;border:1px solid #2b3948;background:#141c25;border-radius:6px}
-.configuration-revision.selected{border-color:#587da6}
-.configuration-revision-main{display:flex;flex:1;min-width:0;flex-direction:column;gap:5px;text-align:left;border:0;background:transparent;color:#dce5ef}
-.configuration-revision-main strong{font-size:10px}
-.configuration-revision-main small{font-size:9px;color:#8798ab;overflow-wrap:anywhere}
-.revision-current{font-size:8px;color:#9fc5a9;letter-spacing:.8px}
-.configuration-provenance{font-size:10px;color:#9aabbd}
+.configuration-revision{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px;border:1px solid var(--evo-border);background:var(--evo-surface-deep);border-radius:8px}
+.configuration-revision.selected{border-color:var(--evo-border-strong);background:var(--evo-surface-active)}
+.configuration-revision-main{display:flex;flex:1;min-width:0;flex-direction:column;gap:5px;text-align:left;border:0;background:transparent;color:var(--evo-text)}
+.configuration-revision-main strong{font-size:11px}
+.configuration-revision-main small{font-size:10px;color:var(--evo-muted);overflow-wrap:anywhere}
+.revision-current{font-size:10px;color:#9fc5a9;letter-spacing:.8px}
+.configuration-provenance{font-size:10px;color:var(--evo-muted)}
 .configuration-provenance summary{cursor:pointer;padding:8px 0}
 .configuration-empty{min-height:380px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
-.configuration-empty h2{font-size:18px;color:#e3ebf4;margin:0 0 8px}
-.configuration-empty p{font-size:11px;color:#8999ac;margin:0 0 17px}
+.configuration-empty h2{font-size:18px;color:var(--evo-text);margin:0 0 8px}
+.configuration-empty p{font-size:11px;color:var(--evo-muted);margin:0 0 17px}
 .configuration-notice{max-width:1400px;margin:0 auto 12px;padding:9px 12px;border:1px solid #355744;background:#1b2b23;border-radius:6px;color:#a9d0b5;font-size:10px}
 @media(max-width:850px){.configuration-layout{grid-template-columns:1fr}.configuration-list-panel{max-height:280px}.configuration-revision{align-items:flex-start;flex-direction:column}.configuration-revision .inline-actions{width:100%;justify-content:flex-end}}
 
@@ -664,37 +667,39 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 @media(max-width:520px){.project-wizard{padding:18px}.project-wizard-sources{grid-template-columns:1fr}}
 
 
+/* B4: the settings generation is rebased on the unified language; the
+   canonical block's partial settings overrides fold into these rules. */
 .settings-page{max-width:1180px}
-.settings-chat-hint{display:flex;align-items:center;justify-content:space-between;gap:20px;margin:0 0 22px;padding:18px 20px;border:1px solid #34475c;border-radius:10px;background:linear-gradient(120deg,#1b2a3a,#19232f)}
-.settings-hint-label{display:block;margin-bottom:7px;color:#8daecc;font-size:9px;font-weight:750;letter-spacing:1.35px}
-.settings-chat-hint strong{display:block;color:#e8f0f8;font-size:14px;font-weight:650}
-.settings-chat-hint p{margin:6px 0 0;color:#93a4b8;font-size:11px;line-height:1.6}
-.settings-hint-mark{color:#91b5da;font-size:26px;padding:0 8px}
+.settings-chat-hint{display:flex;align-items:center;justify-content:space-between;gap:20px;margin:0 0 22px;padding:18px 20px;border:1px solid #314c37;border-radius:12px;background:#17251c}
+.settings-hint-label{display:block;margin-bottom:7px;color:#9bc5a3;font-size:10px;font-weight:750;letter-spacing:1.35px}
+.settings-chat-hint strong{display:block;color:var(--evo-text);font-size:14px;font-weight:650}
+.settings-chat-hint p{margin:6px 0 0;color:var(--evo-muted);font-size:11px;line-height:1.6}
+.settings-hint-mark{color:#9bc5a3;font-size:26px;padding:0 8px}
 .settings-groups{display:grid;gap:16px}
-.settings-group{border:1px solid #2c3948;border-radius:10px;background:#171f29;overflow:hidden}
-.settings-group-heading{display:flex;justify-content:space-between;align-items:center;padding:17px 19px;border-bottom:1px solid #2a3542}
-.settings-group-heading h2{margin:0;color:#e2eaf3;font-size:14px;font-weight:650}
-.settings-group-heading p{margin:5px 0 0;color:#8292a6;font-size:10px;line-height:1.5}
-.settings-row{display:grid;grid-template-columns:minmax(220px,1fr) minmax(240px,390px);gap:24px;align-items:center;padding:17px 19px;border-bottom:1px solid #26313e}
+.settings-group{border:1px solid var(--evo-border);border-radius:12px;background:var(--evo-surface);overflow:hidden}
+.settings-group-heading{display:flex;justify-content:space-between;align-items:center;padding:17px 19px;border-bottom:1px solid var(--evo-border)}
+.settings-group-heading h2{margin:0;color:#e2ece5;font-size:14px;font-weight:650}
+.settings-group-heading p{margin:5px 0 0;color:#91a197;font-size:10px;line-height:1.5}
+.settings-row{display:grid;grid-template-columns:minmax(220px,1fr) minmax(240px,390px);gap:24px;align-items:center;padding:17px 19px;border-bottom:1px solid #293a31}
 .settings-row:last-child{border-bottom:0}
-.settings-copy label{display:block;color:#dfe8f2;font-size:12px;font-weight:650}
-.settings-copy p{margin:5px 0;color:#91a0b2;font-size:10px;line-height:1.55}
-.settings-copy small{color:#6f8094;font-size:9px}
+.settings-copy label{display:block;color:#e0ebe2;font-size:12px;font-weight:650}
+.settings-copy p{margin:5px 0;color:#93a499;font-size:10px;line-height:1.55}
+.settings-copy small{color:#93a499;font-size:10px}
 .settings-control{display:flex;align-items:flex-start;gap:9px}
-.settings-control input,.settings-control textarea{width:100%;min-width:0;border:1px solid #354354;border-radius:6px;background:#111820;color:#e0e8f1;padding:9px 10px;font-size:11px;outline:none}
+/* B4: border colour, surface, and focus for these controls are owned by the
+   canonical workspace-input rule further down; geometry stays here. */
+.settings-control input,.settings-control textarea{width:100%;min-width:0;border:1px solid;padding:9px 10px;font-size:11px;outline:none}
 .settings-control textarea{resize:vertical;line-height:1.55}
-/* B3 fold: this blue settings-control focus border was fully shadowed by the
-   canonical green focus rule later in the file; B4 will re-base settings on
-   tokens anyway. */
 .settings-control .quiet-button{flex:0 0 auto;min-width:65px}
+.settings-dirty{flex:0 0 auto;align-self:center;border:1px solid var(--evo-border-strong);border-radius:5px;background:var(--evo-accent-soft);color:var(--evo-accent);padding:4px 8px;font-size:10px;font-weight:600}
 .settings-history{margin-top:20px}
-.settings-history-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 19px;border-bottom:1px solid #26313e}
+.settings-history-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 19px;border-bottom:1px solid #293a31}
 .settings-history-row:last-child{border-bottom:0}
-.settings-history-row strong{color:#dce6f0;font-size:11px}
-.settings-history-row p{margin:4px 0;color:#a7b7c9;font-size:10px}
-.settings-history-row p span{padding:0 5px;color:#72859a}
-.settings-history-row small{color:#718196;font-size:9px;line-height:1.5}
-.settings-footnote{margin:15px 2px 0;color:#78899d;font-size:10px;line-height:1.65}
+.settings-history-row strong{color:var(--evo-text);font-size:11px}
+.settings-history-row p{margin:4px 0;color:#a9bcae;font-size:10px}
+.settings-history-row p span{padding:0 5px;color:#93a499}
+.settings-history-row small{color:#93a499;font-size:10px;line-height:1.5}
+.settings-footnote{margin:15px 2px 0;color:#91a197;font-size:10px;line-height:1.65}
 @media(max-width:760px){.settings-row{grid-template-columns:1fr;gap:12px}.settings-control{max-width:100%}.settings-history-row{align-items:flex-start}}
 @media(max-width:520px){.settings-chat-hint{padding:14px}.settings-history-row{flex-direction:column}.settings-control{flex-wrap:wrap}.settings-control .quiet-button{margin-left:auto}}
 
@@ -911,6 +916,8 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 }
 .quiet-button{border-color:#34483d;background:#1b2922;color:#c0d2c4;padding:7px 11px}
 .quiet-button:hover:not(:disabled){border-color:#587a61;background:#22352a;color:#eff7f0}
+/* B4: a disabled quiet button must look disabled (clean-state Save, guards). */
+.quiet-button:disabled{opacity:.5;cursor:not-allowed}
 .primary-button,.memory-add button,.agent-launch button,.inline-actions button:not(.quiet-button){
   border-color:#456b50;background:#2b4934;color:#e7f3e9;
 }
@@ -956,13 +963,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .runtime-workflow-nav button{border-color:#34483b;background:#17231b;color:#a8b9ac;border-radius:8px}
 .runtime-workflow-nav button:hover{border-color:#5a7b61;color:#e3eee5}
 .runtime-workflow-nav button.active{border-color:#63896b;background:#243c2a;color:#edf7ef}
-.settings-group,.settings-history,.settings-chat-hint{border-color:var(--evo-border)}
-.settings-chat-hint{background:#17251c;border-color:#314c37;border-radius:12px}
-.settings-hint-label{color:#9bc5a3}
-.settings-row{border-color:#293a31}
-.settings-copy label{color:#e0ebe2}
-.settings-copy p,.settings-copy small{color:#93a499}
-.settings-history-row{border-color:#293a31}
+/* B4 fold: these partial settings colour overrides moved into the base
+   settings generation; one owner per rule now. */
 @media(max-width:900px){.workspace-page{padding-top:24px}}
 @media(max-width:620px){.workspace-page{padding-top:19px}.workspace-panel{padding:15px 13px}}
 
