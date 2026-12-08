@@ -93,3 +93,8 @@ The objective is not to claim that a memory system literally replaces a 256K con
 ## Product tone
 
 The product should feel capable, calm, precise, modern, and trustworthy. Avoid both sterile enterprise-dashboard density and playful decoration that competes with the work. Prefer clear language over internal engineering terminology; advanced terminology can appear in advanced views with explanations.
+
+
+## Implementation medium and design iteration
+
+The target is a working, interactive redesign of Evo's existing React/Vite desktop application. Static mockups and Figma designs may support exploration, but they are not the deliverable. The user wants to navigate and operate the redesigned application in a browser, then continue refining it through hands-on feedback. Keep the application runnable at coherent milestones. Do not wait for MagicPath or Figma to be available. The existing conversation sidebar and chat experience are the preservation baseline; redesign the supporting workspaces as one coherent system. The approved three-level Memory explorer and the functional expectations are specified in `10-INTERACTIVE-PRODUCT-IMPLEMENTATION.md`.
