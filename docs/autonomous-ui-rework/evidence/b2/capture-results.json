@@ -1,0 +1,14 @@
+{
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failedRequests": [],
+  "screenshots": [
+    "01-chat-transcript-1440.png",
+    "02-composer-focus-1440.png",
+    "03-composer-draft-1440.png",
+    "04-error-banner-1440.png",
+    "05-drawer-620.png",
+    "06-chat-620.png",
+    "07-mobile-send-state-620.png"
+  ]
+}

@@ -25,11 +25,18 @@ Deliver a substantial, cohesive recovery of Evo's desktop UI/UX. See `00-MISSION
   - First token fold: dead chat-first `:root` deleted; shell chrome (sidebar, topbar, brand, selected rows, drawer shadow, backdrop) references the unified `:root` tokens; nav item/label type bumped to the conversation-first scale.
   - Contract tests updated where they asserted dead CSS or removed DOM (`.mobile-scope-controls`, SYSTEM eyebrow, band rail selectors) — assertions rewritten to the shipped contract, not weakened.
   - Evidence: `docs/autonomous-ui-rework/tools/check-b1-shell.mjs` (Playwright, real browser, fixture conversation via public API) — 19/19 checks PASS at 1440/820/600; `tests/test_desktop_navigation_contract.py` 129/129 OK; `cd desktop && npm run build` succeeded; capture run at 1440/1280/1024/820 produced 17 screenshots with 0 console/page/network errors; 820 rail, 820 overlay and 1440 desktop shots visually reviewed.
+- **Batch B2 implemented and validated** (chat, transcript, composer):
+  - Semantic banner tokens: one warning/danger border/bg/text pair in `:root` shared by turn recovery, the error banner, completion warnings, and approval cards; the approval card shifts slightly toward the unified amber so all interruption surfaces share one identity — D-013.
+  - Composer hierarchy: send affordance on the accent token with dark ink and an explicit disabled state (was leftover blue, no disabled styling); composer footer type 9→10px; completion metadata 10→11px; message-body floor re-confirmed live (14px desktop, 13.5px mobile).
+  - Live-region fix: the dead ≤620 generation hid the last composer-footer span — the turn-status live region when idle — with `display:none`, which also drops it from the accessibility tree; an equal-specificity later rule in the canonical block restores it. Verified by source contract plus a live cascade probe at 620px (content-bearing span computes `display:block`).
+  - Check-script honesty fix: the first A4/A6 color assertions `parseFloat`-ed rgb strings, making A4 a false green (`NaN !== NaN`); replaced with raw computed-style reads before shipping any claim.
+  - Evidence: `docs/autonomous-ui-rework/tools/check-b2-chat.mjs` + `tools/seed-b2-transcript.py` — 19/19 runtime checks PASS at 1440/620 (100→120 pagination, clipboard copy, focus ring, send disabled/enabled bounds, honest transport-failure banner + dismiss, markdown export download with file-content assertion); `tests/test_desktop_chat_contract.py` 5/5 OK; 7 screenshots at `docs/autonomous-ui-rework/evidence/b2/` with 0 console/page errors; desktop transcript, error banner, and mobile pair visually reviewed.
+  - Milestone validation at B2 closure: `bash scripts/evo-validate.sh` completed successfully (Python 1698/1698 under the canonical `PYTHONPATH=src` invocation, compilation, shell syntax, desktop production build, git whitespace).
+  - Limitations: the harness backend rejects sends in <200ms, so React batches the sending render with the error render and a non-empty turn status never paints at any width; the cascade fix is therefore proven by probe + contract, not by a sending-state screenshot. Welcome starters (plan: optional, non-blocking) deliberately skipped. Shadowed `.message-content` generations inside the minified base line left in place (full line-1 fold is a B8 polish candidate).
 
 ## Not yet done
 
-- Batches B2–B8.
-- Full `scripts/evo-validate.sh` milestone runs (first at end of B2).
+- Batches B3–B8.
 - Independent review pass.
 
 ## Current blockers
@@ -41,6 +48,6 @@ None. Local runtime and browser automation availability are resolved (isolated h
 1. Read root `AGENTS.md`, this directory's `AGENTS.md`, `IMPLEMENTATION-AUDIT.md`, `IMPLEMENTATION-PLAN.md`, `09-DECISIONS.md`.
 2. Harness for runtime work (recreate if `/tmp` was cleared): backend `python /tmp/opencode/evo-ui-harness/serve.py` (worktree source, port 8766, cwd = worktree root); frontend `cd desktop && VITE_EVO_API_BASE=http://127.0.0.1:8766/api/v1 npm run dev -- --port 5173 --strictPort`. Never bind 8765/4173 (running instance).
 3. Capture/compare with `docs/autonomous-ui-rework/tools/capture-ui-baseline.js` (Playwright installed at `/tmp/opencode/evo-ui-harness`).
-4. Next action: implement batch B2 per `IMPLEMENTATION-PLAN.md` §4, validate per §5, update this file and `09-DECISIONS.md`, commit. B1 acceptance script: `NODE_PATH=/tmp/opencode/evo-ui-harness/node_modules node docs/autonomous-ui-rework/tools/check-b1-shell.mjs` (expects the harness on :8766/:5173).
+4. Next action: implement batch B3 per `IMPLEMENTATION-PLAN.md` §4, validate per §5, update this file and `09-DECISIONS.md`, commit. B1 acceptance: `NODE_PATH=/tmp/opencode/evo-ui-harness/node_modules node docs/autonomous-ui-rework/tools/check-b1-shell.mjs`. B2 acceptance: `NODE_PATH=/tmp/opencode/evo-ui-harness/node_modules node docs/autonomous-ui-rework/tools/check-b2-chat.mjs` (both expect the harness on :8766/:5173; B2 seeds its own fixture).
 
 Do not treat documentation or audit as implementation or acceptance.
