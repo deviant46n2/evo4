@@ -118,15 +118,15 @@ async function shot(page, name) {
   await context.close();
 }
 
-// B — models page coherence (acquisition panel intact; stage track needs a job).
+// B — models page coherence (browser cards intact; stage track needs a job).
 {
   const { context, page } = await open(1440, 900);
   await page.locator(".nav-item[title='Models']").click();
-  await page.waitForSelector(".model-workflow-nav", { timeout: 15000 });
-  check("B1 models workflow shows three stages",
-    (await page.locator(".model-workflow-step").count()) === 3);
-  check("B2 acquisition panel is present",
-    (await page.locator(".workspace-panel", { hasText: "Qwen4 model acquisition" }).count()) >= 1);
+  await page.waitForSelector(".models-tabbar", { timeout: 15000 });
+  check("B1 models tabbar shows three tabs",
+    (await page.locator(".models-tab").count()) === 3);
+  check("B2 browser plots the GGUF card",
+    (await page.locator('[data-format="gguf"]').count()) === 1);
   // the stage track only mounts with a job; confirm it is absent (honest) with
   // no preview, and that no fake stage chips are rendered.
   check("B3 no acquisition stage track without a preview job",

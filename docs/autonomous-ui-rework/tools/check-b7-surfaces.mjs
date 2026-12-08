@@ -257,8 +257,8 @@ if (registeredCheckout && seedProjectId) {
 {
   const { context, page } = await open(1440, 900);
   await nav(page, "Models");
-  await page.waitForSelector(".model-workflow-nav", { timeout: 15000 });
-  await page.locator(".model-workflow-step", { hasText: "Runtime" }).click();
+  await page.waitForSelector(".models-tabbar", { timeout: 15000 });
+  await page.locator(".models-tab", { hasText: "Runtime" }).click();
   await page.waitForSelector(".runtime-workflow-nav", { timeout: 15000 });
   const advanced = page.locator("details.runtime-advanced-tools");
   check("E1 advanced tuning hides behind a disclosure", (await advanced.count()) === 1);

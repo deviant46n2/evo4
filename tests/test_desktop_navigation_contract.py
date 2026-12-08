@@ -8,6 +8,10 @@ API = (ROOT / "src" / "evo_core" / "api.py").read_text(encoding="utf-8")
 CONFIGURATIONS = (ROOT / "desktop" / "src" / "ConfigurationsWorkspace.tsx").read_text(encoding="utf-8")
 WORKSPACES = (ROOT / "desktop" / "src" / "WorkspaceRegistryWorkspace.tsx").read_text(encoding="utf-8")
 AGENT_WORKSPACES = (ROOT / "desktop" / "src" / "Workspaces.tsx").read_text(encoding="utf-8")
+# M2: the backend-install and model-acquisition UI moved into the models
+# browser file; the pins follow the code (same coordinated-move pattern as
+# the B5/D-033 check updates).
+MODELS_BROWSER = (ROOT / "desktop" / "src" / "ModelsBrowser.tsx").read_text(encoding="utf-8")
 BACKEND_INSTALL_API = (ROOT / "src" / "evo_core" / "backend_install_api.py").read_text(encoding="utf-8")
 MANAGED_RUNTIME_API = (ROOT / "src" / "evo_core" / "managed_runtime_api.py").read_text(encoding="utf-8")
 STORE = (ROOT / "src" / "evo_core" / "store.py").read_text(encoding="utf-8")
@@ -1326,8 +1330,8 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('@router.get("/api/v1/hardware/backend-installations")', BACKEND_INSTALL_API)
         self.assertIn("WHERE status='completed' ORDER BY updated_at DESC LIMIT 100", BACKEND_INSTALL_API)
         self.assertIn('api<{items:InstalledBackend[]}>("/hardware/backend-installations")', AGENT_WORKSPACES)
-        self.assertIn("Installed Evo-managed backends", AGENT_WORKSPACES)
-        self.assertIn("Listing a backend does not execute or activate it.", AGENT_WORKSPACES)
+        self.assertIn("Installed Evo-managed backends", MODELS_BROWSER)
+        self.assertIn("Listing a backend does not execute or activate it.", MODELS_BROWSER)
 
     def test_deployment_evidence_snapshots_can_be_opened_for_reproduction(self):
         self.assertIn('/hardware/deployment-profiles/"+encodeURIComponent(id)', AGENT_WORKSPACES)
@@ -1341,14 +1345,14 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('def _install_backend_job(', BACKEND_INSTALL_API)
         self.assertIn('backend_install_executor = ThreadPoolExecutor', API)
         self.assertIn('build_backend_install_router(lab_db.connection, lab_db.lock, backend_install_executor)', API)
-        self.assertIn('job.status!=="installing"', AGENT_WORKSPACES)
-        self.assertIn('/hardware/backend-installations/"+encodeURIComponent(job.id)', AGENT_WORKSPACES)
+        self.assertIn('job.status!=="installing"', MODELS_BROWSER)
+        self.assertIn('/hardware/backend-installations/"+encodeURIComponent(job.id)', MODELS_BROWSER)
         self.assertIn('def backend_install_cancel(job_id: str):', BACKEND_INSTALL_API)
         self.assertIn('progress_bytes', BACKEND_INSTALL_API)
         self.assertIn('promotion_marker_sha256', BACKEND_INSTALL_API)
-        self.assertIn('Request cancellation', AGENT_WORKSPACES)
-        self.assertIn('job.current_stage', AGENT_WORKSPACES)
-        self.assertIn('<progress', AGENT_WORKSPACES)
+        self.assertIn('Request cancellation', MODELS_BROWSER)
+        self.assertIn('job.current_stage', MODELS_BROWSER)
+        self.assertIn('<progress', MODELS_BROWSER)
         self.assertIn('_verify_promoted_installation', BACKEND_INSTALL_API)
 
     def test_ready_managed_runtime_exposes_exact_model_api_identity_discovery(self):
