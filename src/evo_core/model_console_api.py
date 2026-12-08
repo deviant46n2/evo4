@@ -26,8 +26,12 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import APIRouter, Body, HTTPException
+
+from .model_browser_api import probe_local_model_servers
+from .provider import OpenAICompatibleProvider
 
 CONTEXT_MIN = 1024
 CONTEXT_MAX = 262144
@@ -366,5 +370,85 @@ def build_console_router(runtime_service, *, stack=None, root=None, results_dir=
                                      runtime_id=runtime_id, runtime_service=runtime_service)
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return router
+
+
+def build_connection_router(config, assistant):
+    """Connect Evo chat to a running loopback model server, or list candidates.
+
+    Session-scoped by design: nothing is written to config.toml, and a backend
+    restart restores the configured provider. Only loopback /v1 endpoints
+    whose own /v1/models confirms the requested model are accepted.
+    """
+    router = APIRouter()
+
+    def _active():
+        parsed = urlsplit(config.base_url)
+        host = parsed.hostname or ""
+        if ":" in host and not host.startswith("["):
+            host = "[" + host + "]"
+        if parsed.port:
+            host += ":" + str(parsed.port)
+        return {"provider": config.provider_name, "model": config.model,
+                "endpoint": urlunsplit((parsed.scheme, host, parsed.path, "", ""))}
+
+    @router.get("/api/v1/hardware/model-connections")
+    def model_connections():
+        probe = probe_local_model_servers()
+        candidates = []
+        for server in probe.get("servers", []):
+            if server.get("kind") != "openai_compatible":
+                continue
+            for model_id in server.get("model_ids", []):
+                candidates.append({
+                    "endpoint": server["endpoint"] + "/v1", "model_id": model_id,
+                    "label": model_id, "source": server["endpoint"],
+                    "owned": server.get("owned", False), "kind": server["kind"],
+                    "note": server.get("note", ""),
+                })
+        return {"active": _active(), "candidates": candidates,
+                "scope": "session_only", "probed_at": probe.get("probed_at"),
+                "note": "Running model APIs found read-only on loopback; connecting changes this backend session only."}
+
+    @router.post("/api/v1/hardware/model-connections/connect")
+    def connect(
+        endpoint: str = Body(...), model_id: str = Body(...),
+        confirmed: bool = Body(False),
+    ):
+        if confirmed is not True:
+            raise HTTPException(status_code=409, detail="Explicit confirmation is required before changing the active model")
+        url = endpoint.strip()
+        parsed = urlsplit(url)
+        if (parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost")
+                or not isinstance(parsed.port, int) or not parsed.port
+                or parsed.path.rstrip("/") != "/v1" or parsed.username or parsed.password):
+            raise HTTPException(status_code=422, detail="Only a loopback OpenAI-compatible /v1 endpoint can be connected")
+        # The legacy urllib provider appends "/v1/chat/completions" itself, so
+        # the stored base is the server root; the /v1 URL is only used for the
+        # read-only identity check and displayed as the candidate endpoint.
+        base = f"http://127.0.0.1:{parsed.port}"
+        try:
+            with urllib.request.urlopen(base + "/v1/models", timeout=3) as response:
+                payload = json.loads(response.read(65536).decode("utf-8"))
+            ids = [str(item.get("id")) for item in payload.get("data", [])
+                   if isinstance(item, dict) and item.get("id")]
+        except Exception as exc:
+            raise HTTPException(status_code=409, detail="The selected server did not confirm a model identity: " + str(exc)[:200]) from exc
+        if model_id not in ids:
+            raise HTTPException(status_code=409, detail="That model is not exposed by the selected server")
+        previous = _active()
+        # EvoConfig is frozen by design: this is an explicit, session-scoped
+        # override (object.__setattr__ is the only bounded way to rebind the
+        # shared config the live assistant and health endpoint read). Nothing
+        # is written to config.toml; a backend restart restores it.
+        object.__setattr__(config, "base_url", base)
+        object.__setattr__(config, "model", model_id)
+        object.__setattr__(config, "provider_name", "openai_compatible")
+        assistant.provider = OpenAICompatibleProvider(
+            config.base_url, config.api_key, config.model, config.timeout_seconds)
+        return {"active": _active(), "previous": previous, "verified_model_ids": ids,
+                "scope": "session_only",
+                "note": "Evo chat now uses this running server. A backend restart restores the configured provider."}
 
     return router

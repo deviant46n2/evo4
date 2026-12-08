@@ -25,6 +25,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 from evo_core.model_console_api import (
+    build_connection_router,
     build_console_router,
     build_launch_plan,
     resolve_basalt_stack,
@@ -126,6 +127,64 @@ class LaunchPlanTests(unittest.TestCase):
             self.assertTrue(items["basalt"]["available"])
             self.assertEqual(items["basalt"]["detail"], stack["engine_bin"])
             self.assertFalse(items["llamacpp"]["available"])
+
+
+class ConnectionTests(unittest.TestCase):
+    def test_connect_is_confirmed_loopback_only_and_rebinds_the_live_provider(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/v1/models":
+                    body = json.dumps({"data": [{"id": "Qwen4-35B-A3B"}]}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+            def log_message(self, *args):
+                pass
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            from dataclasses import dataclass
+            @dataclass(frozen=True)
+            class Config:
+                base_url: str = "http://127.0.0.1:8765/api/v1"
+                model: str = "local-model"
+                provider_name: str = "local"
+                api_key: str = "no-key"
+                timeout_seconds: int = 30
+            config = Config()
+            assistant = type("Assistant", (), {"provider": "OLD"})()
+            endpoints = {route.path: route.endpoint for route in
+                         build_connection_router(config, assistant).routes}
+            endpoint = "http://127.0.0.1:" + str(server.server_address[1]) + "/v1"
+            with self.assertRaises(HTTPException) as ctx:
+                endpoints["/api/v1/hardware/model-connections/connect"](
+                    endpoint=endpoint, model_id="Qwen4-35B-A3B", confirmed=False)
+            self.assertEqual(ctx.exception.status_code, 409)
+            self.assertEqual(assistant.provider, "OLD")
+            with self.assertRaises(HTTPException) as ctx2:
+                endpoints["/api/v1/hardware/model-connections/connect"](
+                    endpoint="http://example.com/v1", model_id="Qwen4-35B-A3B", confirmed=True)
+            self.assertEqual(ctx2.exception.status_code, 422)
+            with self.assertRaises(HTTPException) as ctx3:
+                endpoints["/api/v1/hardware/model-connections/connect"](
+                    endpoint=endpoint, model_id="not-on-this-server", confirmed=True)
+            self.assertEqual(ctx3.exception.status_code, 409)
+            result = endpoints["/api/v1/hardware/model-connections/connect"](
+                endpoint=endpoint, model_id="Qwen4-35B-A3B", confirmed=True)
+            self.assertEqual(config.base_url, endpoint.rsplit("/v1", 1)[0])
+            self.assertEqual(config.model, "Qwen4-35B-A3B")
+            self.assertEqual(result["active"]["model"], "Qwen4-35B-A3B")
+            self.assertNotEqual(assistant.provider, "OLD")
+            self.assertEqual(result["previous"]["model"], "local-model")
+            self.assertIn("session", result["scope"].lower())
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
 class StopBoundaryTests(unittest.TestCase):

@@ -20,6 +20,7 @@ function messageKey(message: Message, index: number): string {
 }
 type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string | null; summary?: string | null; metadata: Record<string, unknown>; pending_approval?: { id: string; tool_name: string; arguments: Record<string, unknown> } | null; background_task?: { status: string; cancel_requested: boolean } | null; events?: Array<{ id: number; tool_name: string; output: string | null; status: string; created_at: string }>; background_events?: Array<{ id: number; type: string; payload: Record<string, unknown>; created_at: string }>; background_events_omitted?: number };
 type Health = { status: string; provider: string; model: string; endpoint: string; backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null; build?: { backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null } };
+type ModelConnections = {active:{provider:string;model:string;endpoint:string};candidates:Array<{endpoint:string;model_id:string;label:string;source:string;owned:boolean;kind:string;note:string}>;scope:string;note:string};
 type StreamEvent = { event: string; data: unknown };
 
 function validateCreatedConversation(conversation: Conversation, scope: ConversationScope): Conversation {
@@ -584,9 +585,13 @@ export default function App() {
       // Recovery remains available in memory when local storage is unavailable.
     }
   }, [turnRecoveryConversationIds]);
+
   const [creatingConversation, setCreatingConversation] = useState(false);
   const [status, setStatus] = useState<"connecting" | "connected" | "offline">("connecting");
   const [health, setHealth] = useState<Health | null>(null);
+  const [connections, setConnections] = useState<ModelConnections | null>(null);
+  const [connectionBusy, setConnectionBusy] = useState(false);
+  const [connectionError, setConnectionError] = useState("");
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [hasMoreConversations, setHasMoreConversations] = useState(false);
@@ -1452,6 +1457,32 @@ export default function App() {
       healthInFlight.current = false;
     }
   }, []);
+
+  const refreshConnections = useCallback(async () => {
+    try {
+      setConnections(await request<ModelConnections>("/hardware/model-connections"));
+      setConnectionError("");
+    } catch (e) {
+      setConnectionError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+  const connectModel = useCallback(async (endpoint: string, modelId: string) => {
+    if (!window.confirm("Connect Evo chat to " + modelId + "?\n\nEndpoint: " + endpoint +
+      "\n\nThis changes the active model for this backend session only; restarting the backend restores its configured provider.")) return;
+    setConnectionBusy(true);setConnectionError("");
+    try {
+      await request("/hardware/model-connections/connect", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint, model_id: modelId, confirmed: true }),
+      });
+      await refreshHealth();
+      await refreshConnections();
+    } catch (e) {
+      setConnectionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setConnectionBusy(false);
+    }
+  }, [refreshHealth, refreshConnections]);
 
   useEffect(() => {
     void refreshHealth();
@@ -2394,7 +2425,7 @@ export default function App() {
           {view === "chat" && active && activeConversation && <button type="button" className="quiet-button" onClick={() => void setConversationArchived(activeConversation, !activeConversation.archived_at)} disabled={conversationActionBusy || busy || exportingConversation} aria-label={activeConversation.archived_at ? "Restore active conversation" : "Archive active conversation"}>{activeConversation.archived_at ? "Restore chat" : "Archive chat"}</button>}
           {view === "chat" && active && <button type="button" className="quiet-button" onClick={() => void exportActiveConversation()} disabled={exportingConversation || busy} aria-busy={exportingConversation}>{exportingConversation ? "Exporting…" : "Export chat"}</button>}
           <span className="privacy-label"><span/> LOCAL API</span>
-          <details className="model-status">
+          <details className="model-status" onToggle={event => { if (event.currentTarget.open) void refreshConnections(); }}>
             <summary className="model-pill" aria-label="Active model details">{health?.model || "Model unavailable"}</summary>
             <div className="model-status-panel" role="group" aria-label="Active model connection details">
               <div className="model-status-panel-heading"><strong>Active model</strong><span className={status === "connected" ? "status-dot" : "status-dot offline"}/></div>
@@ -2404,7 +2435,20 @@ export default function App() {
                 <div><dt>Connection</dt><dd>{status === "connected" ? "Connected" : status === "offline" ? "API unavailable" : "Connecting"}</dd></div>
                 <div><dt>API endpoint</dt><dd>{health?.endpoint || "Unavailable"}</dd></div>
               </dl>
-              <p>This panel reports the active connection; it does not change model or provider settings.</p>
+              <div className="model-connections">
+                <div className="model-connections-head"><strong>Running models</strong><button type="button" className="quiet-button" disabled={connectionBusy} onClick={() => void refreshConnections()}>{connectionBusy ? "Scanning…" : "Refresh"}</button></div>
+                {(connections?.candidates || []).map(candidate => {
+                  const active = connections?.active.model === candidate.model_id && connections?.active.endpoint === candidate.source;
+                  return <div className="model-connection-row" key={candidate.endpoint + candidate.model_id}>
+                    <div className="model-connection-id"><strong>{candidate.label}</strong><small>{candidate.endpoint}{candidate.owned ? " · Evo-owned" : " · not started by Evo"}</small></div>
+                    {active ? <span className="model-connection-active">Connected</span> :
+                      <button type="button" className="quiet-button" disabled={connectionBusy} onClick={() => void connectModel(candidate.endpoint, candidate.model_id)}>Connect</button>}
+                  </div>;
+                })}
+                {connections && connections.candidates.length === 0 && <p className="model-connections-empty">No running model API was found on this machine.</p>}
+              </div>
+              {connectionError && <div className="workspace-error" role="alert">{connectionError}</div>}
+              <p>Connecting changes Evo chat for this backend session only; restarting the backend restores its configured provider.</p>
             </div>
           </details></div>
       </header>

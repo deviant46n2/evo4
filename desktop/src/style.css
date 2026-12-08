@@ -1169,6 +1169,17 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .model-status-panel dt{color:#8292a5;font-size:10px}
 .model-status-panel dd{margin:0;color:#d5e0ec;font-size:10px;overflow-wrap:anywhere}
 .model-status-panel p{margin:12px 0 0;padding-top:10px;border-top:1px solid #303d4b;color:#8494a7;font-size:10px;line-height:1.5}
+/* M5: running model servers are selectable connections, not read-only text. */
+.model-connections{margin-top:12px;border-top:1px solid #303d4b;padding-top:10px}
+.model-connections-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.model-connections-head strong{font-size:10px;color:#e8eff7;letter-spacing:.4px}
+.model-connection-row{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid #283440}
+.model-connection-row:first-of-type{border-top:0}
+.model-connection-id{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.model-connection-id strong{font-size:11px;color:#e3ebf4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.model-connection-id small{font-size:9px;color:#8494a7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.model-connection-active{font-size:9px;letter-spacing:.5px;text-transform:uppercase;color:var(--evo-accent-strong);border:1px solid var(--evo-border-strong);border-radius:20px;padding:4px 7px}
+.model-connections-empty{margin:0!important;padding:0!important;border:0!important}
 @media(max-width:620px){.model-status-panel{right:-5px}.model-status-panel dl>div{grid-template-columns:72px minmax(0,1fr)}}
 
 /* F1: three-level memory explorer — universe collections, tag groups, record inspector. */
