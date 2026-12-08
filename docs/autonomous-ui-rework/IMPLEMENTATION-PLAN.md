@@ -1,0 +1,87 @@
+# Implementation Plan — Evo Desktop UI/UX Recovery
+
+**Date:** 2026-12-08
+**Branch:** `experiment/qwen-autonomous-ui-recovery` @ `317114b9`
+**Inputs:** `IMPLEMENTATION-AUDIT.md` (findings F-01…F-10), `01-PRODUCT-VISION.md`, `03-DESIGN-PRINCIPLES.md`, `docs/UI-UX-INTERACTION-SPEC.md`, `docs/PRODUCT-REDESIGN-PLAN.md`.
+**Constraints:** frontend-focused per decision D-006; every API contract, safety gate (CSRF, origin allowlist, approval flows, compare-and-swap revisions), and truthful-state pattern preserved; no merge/deploy; running instance untouched.
+
+---
+
+## 1. Target experience
+
+Chat-first shell, ChatGPT-simple at the surface, Evo-deep underneath:
+
+- **Chat is home.** Opening the app lands on the conversation list/chat with a calm composer. Workspaces are rooms, not competing destinations.
+- **Two navigation groups stay:** PROJECTS (scope + its conversations) and CONVERSATIONS (global). Power surfaces (Activity, Memory, Models, Hardware, Experiments, AI workflows, Workspaces registry) live behind clear group labels and a derived-count "More tools"; Settings stays anchored at the bottom.
+- **Truthful context:** breadcrumbs name only scopes that actually apply to the view; no dead labels; no hardcoded counts; demo data always labelled and clearable.
+- **One visual language:** a single token layer drives color, type, space, radius, elevation on every screen; the appended override generation is folded in and deleted, not stacked upon.
+
+## 2. Design system (consolidated, token-first)
+
+Canonical tokens declared once at the top of `style.css` (extending the existing partial set at `style.css:443-453`):
+
+- **Color primitives → semantic:** `--evo-bg`, `--evo-surface`, `--evo-surface-raised`, `--evo-surface-sunken`, `--evo-border`, `--evo-border-strong`, `--evo-text`, `--evo-text-muted`, `--evo-text-faint`, `--evo-accent`, `--evo-accent-strong`, `--evo-success`, `--evo-warning`, `--evo-danger` (+ soft variants for banners/cards). All component rules consume semantics; raw hexes removed screen-by-screen.
+- **Type scale:** 11 (meta only), 12, 13 (body/UI default), 14, 16, 18, 22, 28, 34. Functional labels floor at 12px; 8-10px reserved for decorative eyebrows/badges that are never the sole carrier of meaning. Weights: 400/500/600/700.
+- **Space scale:** 4/8/12/16/20/24/32. **Radius:** 6/8/12/16/pill. **Elevation:** two shadows (rest, overlay). **Motion:** 120-180ms, disabled under `prefers-reduced-motion` (existing rule preserved).
+- **Contrast target:** body text and all interactive labels ≥ 4.5:1 on their surface; muted meta ≥ 3:1 for ≥16px or bold, otherwise raised to body contrast.
+
+## 3. Responsive strategy (fixes F-01)
+
+Three explicit modes, one rule per mode, no overlapping generations:
+
+- **≥900px — desktop:** full sidebar (286px), collapse toggle in topbar.
+- **761–899px — compact rail:** icon rail (68px) that **wins the cascade** (single generation), with a visible expand toggle and rendered scope selects (the dead `.mobile-scope-controls` markup finally implemented in JSX, or the dead CSS deleted — decision: implement the selects, they restore project targeting the band promised).
+- **≤760px — drawer:** off-canvas sidebar + hamburger + backdrop (existing ≤620px drawer rules extended to 760px).
+
+## 4. Batch sequence (outcome-oriented, each independently verifiable)
+
+**B1 — Shell, tokens, navigation truthfulness (F-01…F-05).**
+Token layer canonical; append-generation duplicates for shell/sidebar/topbar/nav folded in and deleted; responsive modes per §3; scope-aware breadcrumbs (global views never show project scope; Memory/Agents keep intentional scope); remove empty SYSTEM label; derive More-tools badge.
+*Acceptance:* captures at 1440/1280/1024/820/620 show coherent shells; rail band expandable; breadcrumbs honest on all 9 views; 0 console errors.
+
+**B2 — Chat, transcript, composer.**
+Readable type floor in messages/composer; composer hierarchy (focus ring, send affordance); welcome starters (optional, non-blocking); activity/approval cards restyled on tokens; turn-recovery and error banners on semantic warning/danger tokens; preserve SSE, recovery, drafts, pagination, live regions exactly.
+*Acceptance:* runtime send against harness (provider unreachable → honest error/turn-recovery capture); copy/export/pagination still work; live regions intact.
+
+**B3 — Projects and project-scoped conversations.**
+Project rows/wizard/menus on tokens; project conversation scoping in sidebar clear at a glance; checkout availability states truthful.
+*Acceptance:* create→expand→chat-in-project flow captured; wizard validation states captured.
+
+**B4 — Settings and AI configurations.**
+Settings rows on tokens with clear dirty/save states and revision honesty; history disclosure; configurations revisions/restore untouched contractually.
+*Acceptance:* PATCH save captured with revision bump; restore captured.
+
+**B5 — Model catalog and backend management.**
+Staged model workflow and hardware install/acquire approval chains restyled; preview→approve→evidence ordering kept; destructive/approval gates visually unmistakable.
+*Acceptance:* approval-chain captures with preview payloads; no gate bypassed.
+
+**B6 — Memory and continuity.**
+Recall preview, candidates review, add form (constrained category control per F-09), provenance and supersession history presented as a continuity story, not a table dump.
+*Acceptance:* add→list→review→supersede captured; provenance visible.
+
+**B7 — Hardware, workflows, diagnostics, secondary areas.**
+Metric cards, scheduler, managed runtimes, experiments, workspaces registry, task-workspace browser on the unified language; progressive disclosure for secondary tuning.
+*Acceptance:* each secondary view captured at desktop + drawer widths.
+
+**B8 — Cross-cutting polish and regression.**
+Accessibility sweep (focus order, dialog traps already present, aria-live correctness, contrast audit of token pairs); typography floor enforcement; responsive sweep; delete leftover duplicate CSS generations; final capture set + full validation.
+*Acceptance:* `bash scripts/evo-validate.sh` green; contrast spot-checks; 0 console errors at all widths.
+
+## 5. Validation loop (every batch)
+
+1. Focused checks for changed behavior (repo conventions; frontend gains its first executable checks in B1 where the refactor touches shared shell markup — e.g. a small Node/DOM assertion script or the repo's existing harness style, kept proportionate).
+2. `cd desktop && npm run build` (type-check + prod bundle).
+3. Runtime capture with the committed Playwright script (parameterized: baseline vs current) at 1440/1280/1024/820; inspect screenshots; fix defects before commit.
+4. Console/network error budget: zero.
+5. Milestone boundaries (after B2, B4, B6, B8): full `bash scripts/evo-validate.sh`.
+
+## 6. Risks and mitigations
+
+- **Cascade regression during consolidation:** fold generation-by-generation per batch, re-capture all views each time; keep `style.css` sections ordered tokens → base → shell → chat → workspaces → dialogs → responsive.
+- **A11y regression:** aria attributes are load-bearing (audit F-10); refactor preserves every aria/role/live attribute; B8 verifies.
+- **Scope-leak fix overcorrection:** Memory/Agents intentionally scope; breadcrumb logic keys off view identity, not scope presence.
+- **Contract drift:** no endpoint, header, revision field, or approval gate changes; D-006 gate respected.
+
+## 7. Contract gaps
+
+None blocking found. `/system/select-directory` exists (`api.py:334`); demo seed/clear exist; all six duplicated API clients hit the same documented base URL pattern. If B2-B7 surface a genuine gap, it is recorded here with evidence before any backend touch (D-006).
