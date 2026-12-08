@@ -107,6 +107,11 @@ build_frontend() {
     local npm
     npm="$(command -v npm || true)"
     [[ -n "$npm" ]] || fail "npm executable not found on PATH"
+    if [[ ! -d desktop/node_modules ]]; then
+        echo "desktop dependencies missing; running npm ci"
+        (cd desktop && npm ci --ignore-scripts --no-audit --no-fund >/dev/null 2>&1) \
+            || fail "npm ci failed"
+    fi
     (cd desktop && "$npm" run build -- --outDir dist-staged >/dev/null 2>&1) \
         || fail "frontend build failed; the previously staged dist was left untouched"
     if [[ -d desktop/dist ]]; then
