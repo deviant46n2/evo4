@@ -261,10 +261,26 @@ class TaskWorkspaceFileApply(BaseModel):
     approved: bool = False
 
 
+class ClientPlanStep(BaseModel):
+    """F2b: one user-authored sequential step. Field bounds and the command
+    allowlist are enforced by orchestration.create_plan, which validates the
+    same proposal shape the LLM path produces — no second source of truth."""
+    title: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    expected_outcome: str = Field(min_length=1)
+    verification: str = Field(min_length=1)
+    verification_commands: list[list[str]] = Field(default_factory=list)
+
+
 class AgentPlanCreate(BaseModel):
     request: str = Field(min_length=1, max_length=12000)
     workspace_id: str = Field(min_length=1, max_length=128)
     conversation_id: str | None = Field(default=None, min_length=1, max_length=128)
+    # F2b: client-authored sequential plans. When steps are supplied, title
+    # and summary are required and the LLM proposal path is skipped.
+    title: str | None = Field(default=None, max_length=200)
+    summary: str | None = Field(default=None, max_length=4000)
+    steps: list[ClientPlanStep] | None = None
 
 class ModelAcquisitionPreviewInput(BaseModel):
     destination: str = Field(default="/mnt/evo-ssd/evo/models", min_length=1, max_length=4096)
@@ -1921,11 +1937,34 @@ def create_app(config_path="config.toml", provider_name=None):
         except CommandPolicyError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         invocation = _record_workspace_invocation(runtime, "plan_proposal")
-        _require_workspace_dispatch(runtime)
+        authored = bool(payload.steps)
+        # F2b: an authored plan persists the user's own sequential steps and
+        # dispatches no provider work, so the dispatch gate (which admits
+        # provider/execution work) does not apply at creation. Execution
+        # remains gated at approve/execute time, and create_plan still
+        # enforces every bound and the command allowlist identically.
+        if not authored:
+            _require_workspace_dispatch(runtime)
         try:
-            proposal = orchestration.propose_with_model(
-                runtime.assistant.provider, payload.request, str(workspace), max_tokens=min(runtime.assistant.config.max_tokens, 3000),
-                allowed_commands=effective_allowed_commands)
+            if authored:
+                title = (payload.title or "").strip()
+                summary = (payload.summary or "").strip()
+                if not title or not summary:
+                    raise ValueError("An authored plan requires a title and summary")
+                proposal = {
+                    "title": title,
+                    "summary": summary,
+                    "steps": [
+                        {"title": step.title, "description": step.description,
+                         "expected_outcome": step.expected_outcome, "verification": step.verification,
+                         "verification_commands": step.verification_commands}
+                        for step in payload.steps
+                    ],
+                }
+            else:
+                proposal = orchestration.propose_with_model(
+                    runtime.assistant.provider, payload.request, str(workspace), max_tokens=min(runtime.assistant.config.max_tokens, 3000),
+                    allowed_commands=effective_allowed_commands)
             with lab_db.lock:
                 plan = orchestration.create_plan(
                     lab_db.connection, payload.request, workspace_id, str(workspace), proposal,

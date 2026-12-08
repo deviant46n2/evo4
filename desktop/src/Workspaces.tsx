@@ -1130,6 +1130,152 @@ export function ConversationTaskLauncher({ projectId, workspaceId: conversationW
   </section>;
 }
 
+// F2a: visual workflow editor surface. The backend execution model is a
+// bounded sequential plan (orchestration.py): steps run one after another
+// and a failed step stops the plan. The canvas is a view and authoring
+// surface over that real contract — not arbitrary graph execution — and
+// proposed plans are immutable; changing steps means authoring a new plan.
+function PlanWorkflowView({ plan }: { plan: AgentPlan }) {
+  const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<"canvas" | "list">("canvas");
+  useEffect(() => {
+    if (!plan.steps.some(step => step.id === selectedStepId)) {
+      setSelectedStepId(plan.steps[0]?.id ?? null);
+    }
+  }, [plan, selectedStepId]);
+  const selectedStep = plan.steps.find(step => step.id === selectedStepId) ?? null;
+  return <div className="wf-surface">
+    <div className="wf-toolbar">
+      <div className="wf-view-toggle" role="group" aria-label="Workflow view">
+        <button type="button" className={"quiet-button" + (viewMode === "canvas" ? " wf-active" : "")} aria-pressed={viewMode === "canvas"} onClick={() => setViewMode("canvas")}>Canvas</button>
+        <button type="button" className={"quiet-button" + (viewMode === "list" ? " wf-active" : "")} aria-pressed={viewMode === "list"} onClick={() => setViewMode("list")}>List</button>
+      </div>
+      <p className="policy-note wf-limitation">Sequential execution model: steps run one after another; a failed step stops the plan. The canvas is not arbitrary graph execution, and proposed plans are immutable — author a new plan to change steps.</p>
+    </div>
+    {viewMode === "canvas" ? <div className="wf-layout">
+      <div className="wf-canvas" aria-label="Workflow steps">
+        {plan.steps.map((step, index) => <div className="wf-node-wrap" key={step.id}>
+          {index > 0 && <div className="wf-connector" aria-hidden="true"><span>↓</span><small>then</small></div>}
+          <button type="button" className={"wf-node" + (selectedStepId === step.id ? " selected" : "")} aria-pressed={selectedStepId === step.id} onClick={() => setSelectedStepId(step.id)}>
+            <span className="wf-node-position">{index + 1}</span>
+            <span className="wf-node-body"><strong>{step.title}</strong><small>{step.expected_outcome}</small></span>
+            <span className={"run-status " + step.status}>{step.status}</span>
+          </button>
+        </div>)}
+      </div>
+      <aside className="wf-inspector" aria-label="Step inspector">
+        {selectedStep ? <>
+          <div className="record-top"><strong>Step {selectedStep.position + 1} — {selectedStep.title}</strong><span className={"run-status " + selectedStep.status}>{selectedStep.status}</span><span>verification: {selectedStep.verification_status || "not recorded"}</span></div>
+          <p><strong>Description.</strong> {selectedStep.description}</p>
+          <p><strong>Expected outcome.</strong> {selectedStep.expected_outcome}</p>
+          <p><strong>Verification.</strong> {selectedStep.verification}</p>
+          {(selectedStep.verification_commands || []).length > 0 && <p><strong>Verification commands.</strong> {(selectedStep.verification_commands || []).map((command: any) => JSON.stringify(command)).join(" | ")}</p>}
+          {(selectedStep.verification_checks || []).length > 0 && <pre>{(selectedStep.verification_checks || []).map((check: any) => `$ ${Array.isArray(check.command) ? JSON.stringify(check.command) : ""}\nexit ${check.exit_code}\n${check.stdout || ""}${check.stderr ? `\n${check.stderr}` : ""}`).join("\n---\n")}</pre>}
+          {selectedStep.result && <pre>{selectedStep.result}</pre>}
+        </> : <div className="empty-state">Select a step to inspect its configuration and recorded evidence.</div>}
+      </aside>
+    </div> : <div className="event-list">{plan.steps.map(step => <article className="event-card" key={step.id}><div className="event-head"><strong>{step.position + 1}. {step.title}</strong><span className={"run-status " + step.status}>{step.status}</span></div><p>{step.description}</p><small>Expected: {step.expected_outcome}</small><small>Verify: {step.verification}</small><small>Verification status: {step.verification_status || "unknown"}</small>{(step.verification_commands || []).length > 0 && <small>Verification commands: {(step.verification_commands || []).map((command: any) => JSON.stringify(command)).join(" | ")}</small>}{(step.verification_checks || []).length > 0 && <pre>{(step.verification_checks || []).map((check: any) => `$ ${Array.isArray(check.command) ? JSON.stringify(check.command) : ""}\nexit ${check.exit_code}\n${check.stdout || ""}${check.stderr ? `\n${check.stderr}` : ""}`).join("\n---\n")}</pre>}{step.result && <pre>{step.result}</pre>}</article>)}</div>}
+  </div>;
+}
+
+type AuthorStep = { title: string; description: string; expectedOutcome: string; verification: string; commands: string[] };
+
+function emptyAuthorStep(): AuthorStep {
+  return { title: "", description: "", expectedOutcome: "", verification: "", commands: [] };
+}
+
+// F2b wiring: client-authored sequential plans persist through
+// POST /agents/plans with an explicit steps array. Bounds and the command
+// allowlist are enforced server-side by the same gates the LLM path uses;
+// API errors surface here verbatim.
+function AuthorWorkflowForm({ workspaceId, conversationId, request, onCreated }: {
+  workspaceId: string;
+  conversationId?: string | null;
+  request: string;
+  onCreated: (plan: AgentPlan) => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [summary, setSummary] = useState("");
+  const [steps, setSteps] = useState<AuthorStep[]>([emptyAuthorStep()]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  function updateStep(index: number, patch: Partial<AuthorStep>) {
+    setSteps(current => current.map((step, i) => i === index ? { ...step, ...patch } : step));
+  }
+  function moveStep(index: number, delta: number) {
+    setSteps(current => {
+      const target = index + delta;
+      if (target < 0 || target >= current.length) return current;
+      const next = [...current];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  }
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !title.trim() || !summary.trim() || !workspaceId) return;
+    setBusy(true); setError("");
+    try {
+      const result = await api<unknown>("/agents/plans", json({
+        request: (request.trim() || title.trim()).slice(0, 12000),
+        workspace_id: workspaceId,
+        ...(conversationId ? { conversation_id: conversationId } : {}),
+        title: title.trim(), summary: summary.trim(),
+        steps: steps.map(step => ({
+          title: step.title.trim(), description: step.description.trim(),
+          expected_outcome: step.expectedOutcome.trim(), verification: step.verification.trim(),
+          // one argv part per line; empty lines are dropped
+          verification_commands: step.commands
+            .map(command => command.split("\n").map(part => part.trim()).filter(Boolean))
+            .filter(parts => parts.length > 0),
+        })),
+      }));
+      if (!isTaskWorkspaceRecord(result) || typeof result.id !== "string" || !isAgentPlanDetail(result, result.id)) {
+        throw new Error("Authored plan returned invalid lifecycle or step evidence.");
+      }
+      onCreated(result);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }
+  return <form className="wf-author" onSubmit={submit}>
+    <h3>Author a workflow</h3>
+    <p className="policy-note">Steps persist as a proposed plan through the real API. Every step needs at least one verification command matching the workspace command allowlist; execution still requires your approval.</p>
+    <div className="wf-author-fields">
+      <label><strong>Plan title</strong><input value={title} maxLength={160} onChange={e => setTitle(e.target.value)} placeholder="What this workflow accomplishes" aria-label="Plan title"/></label>
+      <label><strong>Summary</strong><textarea value={summary} maxLength={3000} rows={2} onChange={e => setSummary(e.target.value)} placeholder="Why this sequence of steps" aria-label="Plan summary"/></label>
+    </div>
+    <div className="wf-author-steps">
+      {steps.map((step, index) => <div className="wf-author-step" key={index}>
+        <div className="wf-author-step-head"><strong>Step {index + 1}</strong>
+          <div className="inline-actions">
+            <button type="button" className="quiet-button" disabled={index === 0} onClick={() => moveStep(index, -1)} aria-label={`Move step ${index + 1} earlier`}>↑</button>
+            <button type="button" className="quiet-button" disabled={index === steps.length - 1} onClick={() => moveStep(index, 1)} aria-label={`Move step ${index + 1} later`}>↓</button>
+            <button type="button" className="quiet-button danger" disabled={steps.length === 1} onClick={() => setSteps(current => current.filter((_, i) => i !== index))} aria-label={`Remove step ${index + 1}`}>Remove</button>
+          </div>
+        </div>
+        <input value={step.title} maxLength={160} onChange={e => updateStep(index, { title: e.target.value })} placeholder="Step title" aria-label={`Step ${index + 1} title`}/>
+        <textarea value={step.description} maxLength={3000} rows={2} onChange={e => updateStep(index, { description: e.target.value })} placeholder="What the step does" aria-label={`Step ${index + 1} description`}/>
+        <input value={step.expectedOutcome} maxLength={1000} onChange={e => updateStep(index, { expectedOutcome: e.target.value })} placeholder="Expected outcome" aria-label={`Step ${index + 1} expected outcome`}/>
+        <input value={step.verification} maxLength={1000} onChange={e => updateStep(index, { verification: e.target.value })} placeholder="How success is verified" aria-label={`Step ${index + 1} verification`}/>
+        <div className="wf-author-commands">
+          <small>Verification commands — one argv part per line; must match the workspace allowlist</small>
+          {step.commands.map((command, ci) => <div className="wf-command-row" key={ci}>
+            <textarea value={command} rows={2} onChange={e => updateStep(index, { commands: step.commands.map((c, i2) => i2 === ci ? e.target.value : c) })} aria-label={`Step ${index + 1} command ${ci + 1}`} placeholder={"python\n-c\nprint('ok')"} />
+            <button type="button" className="quiet-button danger" onClick={() => updateStep(index, { commands: step.commands.filter((_, i2) => i2 !== ci) })} aria-label={`Remove command ${ci + 1} of step ${index + 1}`}>×</button>
+          </div>)}
+          <button type="button" className="quiet-button" onClick={() => updateStep(index, { commands: [...step.commands, ""] })}>Add command</button>
+        </div>
+      </div>)}
+    </div>
+    <div className="inline-actions wf-author-actions">
+      <button type="button" className="quiet-button" disabled={steps.length >= 12} onClick={() => setSteps(current => [...current, emptyAuthorStep()])}>Add step</button>
+      <button type="submit" disabled={busy || !title.trim() || !summary.trim() || !workspaceId}>{busy ? "Saving…" : "Save workflow as proposed plan"}</button>
+    </div>
+    {error && <div className="workspace-error" role="alert">{error}</div>}
+    {!workspaceId && <p className="policy-note">Select an executable workspace above first — authored plans are stored against that workspace.</p>}
+  </form>;
+}
+
 export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conversationId, focusRunId, onScopeChange, onOpenConversation }: {
   projectId: string | null;
   workspaceId: string | null;
@@ -1202,6 +1348,8 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
   const [plans, setPlans] = useState<AgentPlanSummary[]>([]);
   const [plan, setPlan] = useState<AgentPlan | null>(null);
   const [planning, setPlanning] = useState(false);
+  // F2a: manual authoring surface for client-authored sequential plans.
+  const [authoring, setAuthoring] = useState(false);
   const refresh = useCallback(async () => {
     const requestId = ++runsGeneration.current;
     const requestedScope = scopeKey;
@@ -1238,7 +1386,12 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
     const requestId = ++plansGeneration.current;
     const requestedScope = scopeKey;
     try {
-      const rows = await api<unknown>("/agents/plans?limit=30" + scopeSuffix());
+      // F2 fix: build ONE query string. Concatenating scopeSuffix() onto
+      // "?limit=30" produced "limit=30?project_id=..." — a 422 int_parsing
+      // error that silently emptied the scoped plan list.
+      const params = new URLSearchParams({ limit: "30" });
+      scopeParams().forEach((value, key) => params.set(key, value));
+      const rows = await api<unknown>("/agents/plans?" + params.toString());
       if (requestId === plansGeneration.current && scopeKeyRef.current === requestedScope) {
         if (!isAgentPlanSummaryList(rows)) throw new Error("Agent plan list returned invalid or duplicate records.");
         setPlans(rows);
@@ -1248,7 +1401,7 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
         setError(e instanceof Error ? e.message : String(e));
       }
     }
-  }, [scopeSuffix, scopeKey]);
+  }, [scopeParams, scopeKey]);
   const loadPlan = useCallback(async (id: string) => {
     const token = ++planDetailGeneration.current;
     try {
@@ -1608,12 +1761,13 @@ export function AgentsWorkspace({ projectId, workspaceId: scopeWorkspaceId, conv
       <div className="policy-note">Read-only inspection runs automatically. File writes and allowlisted commands require explicit approval. Execution is bounded. Cancellation is cooperative: an active model request or tool action may finish or time out before Evo reaches a safe stop point. Interrupted tasks are recorded, not automatically resumed.</div>
     </section>
     <section className="workspace-panel">
-      <div className="panel-toolbar"><div><h2>Plan first</h2><p>Generate a structured proposal, inspect each step, then explicitly approve execution.</p></div><span className="run-status">HUMAN APPROVAL</span></div>
-      <div className="inline-actions"><button className="quiet-button" type="button" disabled={planning||busy||!request.trim()} onClick={()=>void proposePlan()}>{planning?"Planning…":"Generate plan for this request"}</button></div>
+      <div className="panel-toolbar"><div><h2>Plan first</h2><p>Generate a structured proposal or author the steps yourself, inspect each step on the workflow canvas, then explicitly approve execution.</p></div><span className="run-status">HUMAN APPROVAL</span></div>
+      <div className="inline-actions"><button className="quiet-button" type="button" disabled={planning||busy||!request.trim()} onClick={()=>void proposePlan()}>{planning?"Planning…":"Generate plan for this request"}</button><button className="quiet-button" type="button" disabled={busy} onClick={()=>setAuthoring(value=>!value)}>{authoring?"Close authoring":"Author workflow manually"}</button></div>
+      {authoring&&<AuthorWorkflowForm workspaceId={workspaceId} conversationId={conversationId} request={request} onCreated={(created)=>{setAuthoring(false);planDetailGeneration.current+=1;setPlan(created);void refreshPlans();}}/>}
       <div className="policy-note">The model's plan is untrusted until reviewed. Approval authorizes the listed sequence only; each file write and command still requires its existing per-action approval. Steps run sequentially. Failed steps stop the plan; interrupted plans are not replayed.</div>
       {plans.length>0&&<div className="run-list">{plans.map(item=><button key={item.id} className={"run-row "+(plan?.id===item.id?"selected":"")} onClick={()=>void loadPlan(item.id)}><span className={"run-status "+item.status}>{item.status}</span><strong>{item.title}</strong><small>{new Date(item.created_at).toLocaleString()}</small></button>)}</div>}
       {plan&&<div className="run-summary"><div className="record-top"><strong>{plan.title}</strong><span className={"run-status "+plan.status}>{plan.status}</span></div><p>{plan.summary}</p>
-        <div className="event-list">{plan.steps.map(step=><article className="event-card" key={step.id}><div className="event-head"><strong>{step.position+1}. {step.title}</strong><span className={"run-status "+step.status}>{step.status}</span></div><p>{step.description}</p><small>Expected: {step.expected_outcome}</small><small>Verify: {step.verification}</small><small>Verification status: {step.verification_status||"unknown"}</small>{(step.verification_commands||[]).length>0&&<small>Verification commands: {(step.verification_commands||[]).map((command:any)=>JSON.stringify(command)).join(" | ")}</small>}{(step.verification_checks||[]).length>0&&<pre>{(step.verification_checks||[]).map((check:any)=>`$ ${Array.isArray(check.command)?JSON.stringify(check.command):""}\nexit ${check.exit_code}\n${check.stdout||""}${check.stderr?`\n${check.stderr}`:""}`).join("\n---\n")}</pre>}{step.result&&<pre>{step.result}</pre>}</article>)}</div>
+        <PlanWorkflowView plan={plan}/>
         <h3>Plan event history</h3><div className="event-list">{plan.events.map(event=><article className="event-card" key={event.id}><div className="event-head"><strong>{event.type.replaceAll("_"," ")}</strong><small>{new Date(event.created_at).toLocaleString()}</small></div>{Object.keys(event.payload).length>0&&<pre>{JSON.stringify(event.payload,null,2)}</pre>}</article>)}</div>
         {plan.error&&<p className="failed-note">{plan.error}</p>}
         {["proposed","approved"].includes(plan.status)&&<button disabled={busy||planning} onClick={()=>void approveAndExecutePlan()}>{plan.status==="proposed"?"Approve plan and execute":"Execute approved plan"}</button>}
