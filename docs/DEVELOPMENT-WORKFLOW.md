@@ -60,7 +60,7 @@ without pushing or merging.
 - The ability to return to the last known-good build is preserved:
   - `git -C <delivery-worktree> log` records every merged state;
   - `scripts/evo-update-build.sh` keeps one previous frontend generation
-    (`desktop/dist.prev`) for a quick frontend rollback;
+    (`~/.local/share/evo/dist.prev`) for a quick frontend rollback;
   - significant regressions and their resolutions are recorded in
     `docs/DEVELOPMENT-CONTINUITY.md` (or a dedicated incident note).
 - A failed change is never concealed or silently discarded.
@@ -78,9 +78,11 @@ The user tests the newest merged build without manual Git or build steps.
   - refreshes the Python environment when `pyproject.toml` changed and npm deps when
     `package-lock.json` changed,
   - builds the frontend into a staged directory and swaps it in without a 404 window,
-  - records the served/staged commit in `.evo-build-info` at the worktree root,
-  - `--restart` stops and relaunches through the launcher's identity-verified
-    `--stop` (the established safe procedure); without it, a running instance is
+  - records the served/staged commit in `~/.local/share/evo/build-info`
+    (instance state lives outside the worktree, keeping the checkout clean),
+  - `--restart` stops the delivery instance's own processes with identity
+    verification (port discovery + cwd/command checks), then relaunches
+    through the launcher; without it, a running instance is
     never interrupted — the script reports that a restart is pending,
   - `--status` reports running vs staged commits and whether the running build
     predates the latest staged update.
@@ -91,7 +93,7 @@ The user tests the newest merged build without manual Git or build steps.
   `--restart`) after merges; the desktop icon then serves the merged `main`.
 - The commit corresponding to the running build is answerable via
   `evo-update-build.sh --status` (process start time vs staged update time) and
-  `.evo-build-info`.
+  the build-info record.
 
 ## 6. Safety boundaries (never automatic)
 
