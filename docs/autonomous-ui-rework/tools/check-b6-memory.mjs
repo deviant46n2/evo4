@@ -83,6 +83,9 @@ const css = async (page, selector, prop) =>
 {
   const { context, page } = await open(1440, 900);
   await page.locator(".nav-item[title='Memory']").click();
+  // M1 coordination: the plotted graph is now the default Memory surface;
+  // the accepted list-explorer journey switches to List first.
+  await page.locator('.mem-view-toggle button:has-text("List")').click();
   await page.waitForSelector(".workspace-heading h1", { timeout: 15000 });
   check("A1 heading scopes the view", (await page.locator(".workspace-heading h1").textContent()) === "Memory");
 
@@ -185,6 +188,9 @@ const css = async (page, selector, prop) =>
   await page.locator(".mobile-nav-toggle").click();
   await page.waitForSelector(".sidebar.mobile-open");
   await page.locator(".nav-item[title='Memory']").click();
+  // M1 coordination: the plotted graph is now the default Memory surface;
+  // the accepted list-explorer journey switches to List first.
+  await page.locator('.mem-view-toggle button:has-text("List")').click();
   await page.waitForSelector(".workspace-heading h1", { timeout: 15000 });
   const footerDirection = await css(page, ".memory-add-footer", "flexDirection");
   check("B1 add form stacks at mobile", footerDirection === "column", footerDirection);

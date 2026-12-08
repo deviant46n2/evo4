@@ -1148,3 +1148,38 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .project-delete-note{margin:2px 0 0;color:var(--evo-muted);font-size:11px;line-height:1.5}
 .project-delete-also{display:flex;align-items:flex-start;gap:8px;color:var(--evo-text);font-size:11px;line-height:1.5;cursor:pointer}
 .project-delete-also input{margin-top:2px;accent-color:var(--evo-accent)}
+
+/* M1: memory graph — nested-bubble semantic zoom (user directive
+   2026-12-08). Violet-family lightness ramp carries category identity
+   (D-030 design language); SVG label sizes are counter-scaled inside the
+   component to hold on-screen readability, CSS text keeps the D-013
+   floor. Hand-rolled SVG — no graph dependency. */
+.mem-view-toggle{display:flex;gap:4px;align-items:center}
+.mem-view-toggle button{min-height:30px;padding:5px 12px;border:1px solid var(--evo-border);border-radius:6px;background:var(--evo-surface);color:var(--evo-muted);font-size:11px;cursor:pointer}
+.mem-view-toggle button:hover{color:var(--evo-text);border-color:var(--evo-border-strong)}
+.mem-view-toggle button.current{background:var(--evo-accent-soft);border-color:var(--evo-accent);color:var(--evo-accent-strong)}
+.memory-graph-shell{display:flex;flex-direction:column;gap:8px}
+.memory-graph-canvas-wrap{position:relative;min-width:0}
+.memory-graph-canvas{display:block;width:100%;border:1px solid var(--evo-border);border-radius:8px;background:var(--evo-surface-deep);cursor:grab;touch-action:none}
+.memory-graph-canvas.panning{cursor:grabbing}
+.memory-graph-controls{position:absolute;bottom:10px;right:10px;display:flex;flex-direction:column;gap:6px}
+.memory-graph-controls button{width:32px;height:32px;padding:0;font-size:14px;line-height:1}
+.memory-graph-node{cursor:pointer;animation:memory-graph-fade .25s ease}
+.memory-graph-node:focus{outline:none}
+.memory-graph-node:focus-visible circle{stroke:var(--evo-accent-strong);stroke-width:3}
+.memory-graph-category-label{fill:var(--evo-text);font-weight:600;pointer-events:none}
+.memory-graph-tag-label{fill:var(--evo-muted);pointer-events:none}
+.memory-graph-tag-circle{fill:var(--evo-accent-soft);fill-opacity:.5;stroke:var(--evo-accent);stroke-opacity:.65}
+.memory-graph-tag-circle.unsorted{stroke-dasharray:5 4;stroke-opacity:.5}
+.memory-graph-memory-dot{fill:var(--evo-accent-strong);stroke:var(--evo-surface-deep);stroke-width:1.5}
+.memory-graph-memory-dot.selected{stroke:var(--evo-accent-strong);stroke-width:2.5}
+.memory-graph-ghost{fill:var(--evo-muted);fill-opacity:.4;stroke:none}
+.memory-graph-edge{stroke:var(--evo-accent);stroke-width:1.5;stroke-dasharray:4 3;opacity:.7}
+.memory-graph-panel{position:absolute;top:10px;right:10px;width:min(320px,calc(100% - 20px));max-height:calc(100% - 150px);display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid var(--evo-border);border-radius:8px;background:var(--evo-surface-raised);overflow-y:auto;box-shadow:var(--evo-shadow-overlay);z-index:5}
+.memory-graph-panel-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.memory-graph-panel h3{margin:0;font-size:13px;line-height:1.4;word-break:break-word}
+.memory-graph-panel-content{margin:0;font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+.memory-graph-excerpts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.memory-graph-excerpts li{display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:1.5;color:var(--evo-muted)}
+.memory-graph-empty{padding:28px 16px;border:1px dashed var(--evo-border);border-radius:8px;color:var(--evo-muted);font-size:12px;text-align:center}
+@keyframes memory-graph-fade{from{opacity:0}to{opacity:1}}

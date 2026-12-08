@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MemoryGraph } from "./MemoryGraph";
 import type { FormEvent, ReactElement } from "react";
 
 const API = (import.meta.env.VITE_EVO_API_BASE || "http://127.0.0.1:8765/api/v1").replace(/\/$/, "");
@@ -446,6 +447,9 @@ function isTaskWorkspaceFileChanges(value: unknown, operationId: string): value 
 export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string | null; workspaceId: string | null }) {
   // F1: three-level explorer state. Universe → collection → record.
   const [level, setLevel] = useState<"universe" | "collection" | "record">("universe");
+  // M1 (user directive 2026-12-08): the plotted graph is the primary Memory
+  // surface; the accepted B6/F1 list explorer stays intact behind the toggle.
+  const [graphMode, setGraphMode] = useState(true);
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [activeMemoryId, setActiveMemoryId] = useState<string | null>(null);
   const [byStatus, setByStatus] = useState<Record<string, Memory[]>>({ active: [], archived: [], superseded: [] });
@@ -674,15 +678,22 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
   }
   return <div className="workspace-page">
     <DemoDataBanner/>
-    <div className="workspace-heading"><div><div className="eyebrow">PERSISTENT KNOWLEDGE</div><h1>Memory</h1><p>Explore what Evo retains — collections, topics, and individual records with full provenance.</p></div><span className="workspace-count">{(byStatus.active ?? []).length} active records</span></div>
+    <div className="workspace-heading"><div><div className="eyebrow">PERSISTENT KNOWLEDGE</div><h1>Memory</h1><p>Explore what Evo retains — collections, topics, and individual records with full provenance.</p></div><span className="workspace-count">{(byStatus.active ?? []).length} active records</span>
+      <div className="mem-view-toggle" role="group" aria-label="Memory view mode"><button type="button" className={graphMode ? "current" : ""} aria-pressed={graphMode} onClick={() => setGraphMode(true)}>Graph</button><button type="button" className={graphMode ? "" : "current"} aria-pressed={!graphMode} onClick={() => setGraphMode(false)}>List</button></div></div>
     {error && <div className="workspace-error" role="alert">{error}</div>}
-    <nav className="mem-level-nav" aria-label="Memory levels">
+    {graphMode && <section className="workspace-panel memory-graph-section" aria-label="Memory graph">
+      <div className="panel-toolbar"><div><h2>Memory graph</h2><p>Plotted view of what Evo retains — categories, subjects, and individual records. Zoom with the scroll wheel or the controls; click a circle for details; drag to pan.</p></div>
+        <div className="memory-filters"><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search memories…" aria-label="Search memories"/><select value={status} onChange={e => { setStatus(e.target.value); setHighlightedMemoryId(""); }} aria-label="Record status"><option value="active">Active</option><option value="archived">Archived</option><option value="superseded">Superseded</option></select></div></div>
+      <MemoryGraph memories={items} status={status} />
+    </section>}
+    {!graphMode && <nav className="mem-level-nav" aria-label="Memory levels">
       <button className={"mem-level-link" + (level === "universe" ? " current" : "")} onClick={backToUniverse} disabled={level === "universe"} aria-current={level === "universe" ? "page" : undefined}>Universe</button>
       {level !== "universe" && <><span className="mem-level-sep" aria-hidden="true">/</span>
         <button className={"mem-level-link" + (level === "collection" ? " current" : "")} onClick={backToCollection} disabled={level === "collection"} aria-current={level === "collection" ? "page" : undefined}>{activeCategory ?? "Collection"}</button></>}
       {level === "record" && <><span className="mem-level-sep" aria-hidden="true">/</span><span className="mem-level-current" aria-current="page">Record</span></>}
-    </nav>
+    </nav>}
     <p className="policy-note mem-scope-note">Scope: global memory plus records scoped to the current project/workspace selection. This is page-level context — individual records do not expose their scope.</p>
+    {!graphMode && <>
     {level === "universe" && <section className="workspace-panel" aria-label="Memory collections">
       <div className="panel-toolbar"><div><h2 ref={levelHeadingRef} tabIndex={-1}>Memory universe</h2><p>Collections group what Evo retains. Open a collection to explore its topics and records.</p></div>
         <span className="workspace-count">{(byStatus.archived ?? []).length} archived · {(byStatus.superseded ?? []).length} superseded · {candidates.length} pending review</span></div>
@@ -734,6 +745,7 @@ export function MemoryWorkspace({ projectId, workspaceId }: { projectId: string 
         {replacing === activeMemory.id && <div className="supersede-editor"><textarea value={replacement} onChange={e => setReplacement(e.target.value)} placeholder="Enter the corrected memory…" rows={2}/><input value={reason} onChange={e => setReason(e.target.value)} placeholder="Why is this replacing the old record? (optional)"/><div className="inline-actions"><button className="quiet-button" onClick={() => setReplacing(null)}>Cancel</button><button disabled={!replacement.trim()} onClick={() => void supersede(activeMemory.id)}>Save correction</button></div></div>}
       </> : <div className="empty-state">This record is not in the loaded views (the status filter or search may exclude it). <button className="quiet-button" onClick={backToCollection}>Back to collection</button></div>}
     </section>}
+    </>}
     <section className="workspace-panel">
       <h2>Test memory recall</h2>
       <p>Preview the records Evo would retrieve for a prompt, including why each result matched.</p>

@@ -86,6 +86,9 @@ async function shot(page, name) {
 {
   const { context, page } = await open(1440, 900);
   await page.locator(".nav-item[title='Memory']").click();
+  // M1 coordination: the plotted graph is now the default Memory surface;
+  // the accepted list-explorer journey switches to List first.
+  await page.locator('.mem-view-toggle button:has-text("List")').click();
   await page.waitForSelector(".workspace-heading h1", { timeout: 15000 });
   check("A1 heading scopes the view", (await page.locator(".workspace-heading h1").textContent()) === "Memory");
   check("A2 universe is the current level",
@@ -167,7 +170,11 @@ async function shot(page, name) {
   check("C8 back returns to the collection", (await page.locator(".mem-level-nav button", { hasText: "engineering" }).getAttribute("aria-current")) === "page");
   await page.locator(".mem-level-nav button", { hasText: "Universe" }).click();
   await page.waitForSelector(".mem-collections", { timeout: 15000 });
-  const generalCard = page.locator(".mem-collection-card", { hasText: "general" });
+  // M1 coordination: exact-name match — archived fixtures from other checks
+  // accumulate honestly in the harness store, and a substring "general" would
+  // also match their category names (e.g. "M1 general <run>").
+  const generalCard = page.locator(".mem-collection-card")
+    .filter({ has: page.locator(".mem-collection-name", { hasText: /^general$/ }) });
   check("C9 universe lists the other collection too", (await generalCard.count()) === 1);
   await context.close();
 }
@@ -178,6 +185,9 @@ async function shot(page, name) {
   await page.locator(".mobile-nav-toggle").click();
   await page.waitForSelector(".sidebar.mobile-open");
   await page.locator(".nav-item[title='Memory']").click();
+  // M1 coordination: the plotted graph is now the default Memory surface;
+  // the accepted list-explorer journey switches to List first.
+  await page.locator('.mem-view-toggle button:has-text("List")').click();
   await page.waitForSelector(".mem-collections", { timeout: 15000 });
   const columns = await page.locator(".mem-collections").evaluate(el => getComputedStyle(el).gridTemplateColumns);
   check("D1 collections stack at mobile", columns.split(" ").length === 1, columns);
