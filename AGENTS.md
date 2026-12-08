@@ -18,7 +18,7 @@ A code change is not complete merely because tests pass. Rebuild the affected ru
 - Preserve user data, local configuration, uncommitted changes, and existing worktrees.
 - Never use destructive Git commands such as reset --hard or clean -fd.
 - Do not deploy or modify the currently running Evo instance during an ordinary code pass.
-- Implement and validate changes in an isolated feature branch/worktree. The running instance remains untouched until the user chooses to update it.
+- Implement and validate changes in an isolated feature branch/worktree. Merges to `main` never touch the running instance; build delivery happens only at the predictable update point documented in `docs/DEVELOPMENT-WORKFLOW.md` (`scripts/evo-update-build.sh`), never by silently replacing an active session.
 - Kilo validation must independently verify branch/HEAD, tests, compilation, production build, and changed behavior.
 - Never claim tests, builds, live-model checks, or browser checks were run unless output was observed.
 - Never weaken tests or assertions to obtain a green result.
@@ -55,7 +55,7 @@ This repository follows a human-directed, GPT-6-authored development workflow. T
 **User — Vision Officer**
 - Sets product direction, objectives, and priorities.
 - Makes consequential product, risk, autonomy, and permission decisions.
-- Retains ultimate authority and formal phase acceptance.
+- Retains ultimate authority and formal phase acceptance. Routine push/merge/build-delivery authority is delegated per `docs/DEVELOPMENT-WORKFLOW.md`; escalation authority (product direction, safety, data) is retained.
 
 **GPT-6 — Technical Lead and Primary Code Author**
 - Owns technical coherence, architecture, sequencing, implementation strategy, and engineering acceptance.
