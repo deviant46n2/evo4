@@ -91,9 +91,9 @@ const css = async (page, selector, prop) =>
   check("A6 no approve button exists before a preview",
     (await page.locator("button", { hasText: /^Approve/ }).count()) === 0);
   const activeBg = await css(page, ".model-workflow-step.active", "backgroundColor");
-  check("A7 active stage on the unified surface", activeBg === "rgb(29, 48, 35)", activeBg);
+  check("A7 active stage on the unified surface", activeBg === "rgb(31, 23, 54)", activeBg);
   const noteColor = await css(page, ".model-management-page .policy-note", "color");
-  check("A8 policy notes on the muted token", noteColor === "rgb(145, 163, 152)", noteColor);
+  check("A8 policy notes on the muted token", noteColor === "rgb(148, 143, 165)", noteColor);
   const stageBg = await css(page, ".model-library-selection", "backgroundColor");
   check("A9 acquisition stages structured on deep surface", stageBg === "rgb(17, 25, 35)", stageBg);
   await shot(page, "01-models-stages-1440.png");
@@ -144,7 +144,7 @@ const css = async (page, selector, prop) =>
   await page.locator(".model-workflow-step", { hasText: "Runtime" }).click();
   await page.waitForSelector(".runtime-workflow-nav", { timeout: 15000 });
   const navActive = await css(page, ".runtime-workflow-nav button.active", "backgroundColor");
-  check("C3 runtime nav active on the unified family", navActive === "rgb(36, 60, 42)", navActive);
+  check("C3 runtime nav active on the unified family", navActive === "rgb(38, 29, 67)", navActive);
   await shot(page, "03-runtime-1440.png");
   await context.close();
 }

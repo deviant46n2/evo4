@@ -198,6 +198,11 @@ const STEP2 = "Run the unittest suite";
   check("C1 list mode renders every step", (await listCards.count()) === 2);
   await page.locator(".wf-view-toggle button", { hasText: "Canvas" }).click();
   await canvas.waitFor({ timeout: 15000 });
+  // The plan list re-renders asynchronously after the view toggle; give the
+  // row a moment to appear before counting (the count assertion is unchanged —
+  // a genuinely missing row still fails).
+  await page.locator(".run-row", { hasText: PLAN_TITLE }).first()
+    .waitFor({ timeout: 15000 }).catch(() => {});
   check("C2 plan list row exists", (await page.locator(".run-row", { hasText: PLAN_TITLE }).count()) === 1);
   check("C3 approve control present without being exercised",
     (await page.locator("button", { hasText: "Approve plan and execute" }).count()) === 1);

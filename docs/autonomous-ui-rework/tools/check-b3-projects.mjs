@@ -118,15 +118,15 @@ const css = async (page, selector, prop) =>
   const submitBg = await css(page, ".project-wizard-submit", "backgroundColor");
   const submitColor = await css(page, ".project-wizard-submit", "color");
   check("A7 submit on accent token with dark ink",
-    submitBg === "rgb(145, 199, 160)" && submitColor === "rgb(13, 19, 26)",
+    submitBg === "rgb(150, 129, 215)" && submitColor === "rgb(13, 19, 26)",
     `${submitBg} / ${submitColor}`);
   await page.locator(".project-wizard-submit").hover();
   const submitHover = await css(page, ".project-wizard-submit", "backgroundColor");
-  check("A7b submit hover on accent-strong", submitHover === "rgb(177, 217, 186)", submitHover);
+  check("A7b submit hover on accent-strong", submitHover === "rgb(181, 165, 229)", submitHover);
   await page.mouse.move(10, 10);
   await nameInput.focus();
   const inputFocus = await nameInput.evaluate(el => getComputedStyle(el).borderTopColor);
-  check("A8 wizard input focus on shipped green", inputFocus === "rgb(115, 154, 126)", inputFocus);
+  check("A8 wizard input focus on shipped violet", inputFocus === "rgb(119, 103, 166)", inputFocus);
   const eyebrowSize = await css(page, ".project-wizard-eyebrow", "fontSize");
   const sourceSmall = await css(page, ".project-wizard-sources small", "fontSize");
   check("A9 wizard type floors", eyebrowSize === "10px" && parseFloat(sourceSmall) >= 10,
@@ -166,7 +166,7 @@ const css = async (page, selector, prop) =>
   check("C2 menu popover on raised token surface", menuBg === "rgb(25, 38, 48)", menuBg);
   await menuItems.first().hover();
   const itemHover = await css(page, ".project-action-menu-floating button", "backgroundColor");
-  check("C3 menu item hover on quiet language", itemHover === "rgb(34, 53, 42)", itemHover);
+  check("C3 menu item hover on quiet language", itemHover === "rgb(36, 28, 59)", itemHover);
   await shot(page, "05-project-menu-1440.png");
   await row.locator(".project-action-menu-trigger").click(); // toggle closed
   await context.close();

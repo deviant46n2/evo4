@@ -102,7 +102,7 @@ async function nav(page, title) {
   const headerColor = await css(page, ".process-header", "color");
   const headerSize = await css(page, ".process-header", "fontSize");
   check("A5 process header on muted token at the type floor",
-    headerColor === "rgb(145, 163, 152)" && headerSize === "10px", `${headerColor} ${headerSize}`);
+    headerColor === "rgb(148, 143, 165)" && headerSize === "10px", `${headerColor} ${headerSize}`);
   // Policy panel: warnings or the honest healthy state — never neither.
   const warnings = await page.locator(".resource-warning").count();
   const healthy = await page.locator(".healthy-state").count();
@@ -162,7 +162,7 @@ for (const [width, name] of [[1440, "03-experiments-1440.png"], [620, "04-experi
   if (rows > 0) {
     const strongColor = await css(page, ".experiment-main>strong", "color");
     check(`C${width === 1440 ? 3 : 4} experiment titles on the text token`,
-      strongColor === "rgb(226, 235, 229)", strongColor);
+      strongColor === "rgb(227, 223, 238)", strongColor);
     const failed = await page.locator(".failed-note").count();
     if (failed > 0) {
       const failedColor = await css(page, ".failed-note", "color");
@@ -238,7 +238,7 @@ for (const [width, name] of [[1440, "05-registry-1440.png"], [620, "06-registry-
   const searchLabel = await css(page, ".checkout-search span", "color");
   const searchLabelSize = await css(page, ".checkout-search span", "fontSize");
   check(`D${width === 1440 ? 4 : 5} checkout search label on muted token at the floor`,
-    searchLabel === "rgb(145, 163, 152)" && searchLabelSize === "10px",
+    searchLabel === "rgb(148, 143, 165)" && searchLabelSize === "10px",
     `${searchLabel} ${searchLabelSize}`);
   await shot(page, name);
   await context.close();
