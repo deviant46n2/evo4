@@ -32,7 +32,7 @@
 .candidate-card{border-left:2px solid #947d54}
 .empty-state{padding:24px 12px;text-align:center;color:#75869a;font-size:11px}
 .workspace-error{max-width:1240px;margin:0 auto 15px;border:1px solid #744542;background:#342321;color:#f0c0bb;padding:10px 12px;border-radius:7px;font-size:11px}
-.policy-note{font-size:10px;color:#8393a6;margin-top:11px;line-height:1.5}
+.policy-note{font-size:10px;color:var(--evo-muted);margin-top:11px;line-height:1.5}
 .agent-layout{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:minmax(230px,.78fr) minmax(0,1.6fr);gap:16px;align-items:start}
 .agent-layout .workspace-panel{width:100%;margin:0;min-width:0}
 .run-list{display:flex;flex-direction:column;gap:5px;max-height:620px;overflow:auto}
@@ -333,7 +333,7 @@
 
 .project-overview-row-summary{margin:2px 0 0;color:#9aabbd;font-size:9px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
 
-.conversation-task-prerequisite .policy-note{flex:1 1 300px;line-height:1.55;color:#aabbd0}.conversation-task-prerequisite .quiet-button{flex:0 0 auto}
+.conversation-task-prerequisite .policy-note{flex:1 1 300px;line-height:1.55;color:var(--evo-muted)}.conversation-task-prerequisite .quiet-button{flex:0 0 auto}
 
 /* Task review is evidence-dense; keep its controls and details readable at normal zoom. */
 .conversation-task-review>summary,.conversation-task-review-write-history>summary,.conversation-task-review-commands>summary,.conversation-task-review-command>summary,.conversation-task-review-patch>summary{font-size:11px;line-height:1.5;overflow-wrap:anywhere;padding:4px 0}
@@ -706,30 +706,37 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 /* Model workflow: clear stages without hiding the existing reviewed controls. */
 .model-management-page .workspace-heading{margin-bottom:20px}
 .model-workflow-nav{max-width:1240px;margin:0 auto 22px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
-.model-workflow-step{display:flex;align-items:flex-start;gap:12px;text-align:left;min-width:0;padding:14px;border:1px solid #2d3947;border-radius:9px;background:#151d26;color:#aab8c8;cursor:pointer;transition:border-color .15s,background .15s}
-.model-workflow-step:hover{border-color:#4a617a;background:#1a2632}
-.model-workflow-step.active{border-color:#587da6;background:#202f40;color:#edf4fc;box-shadow:inset 0 0 0 1px #587da633}
-.model-workflow-number{display:grid;place-items:center;flex:0 0 25px;height:25px;border-radius:50%;border:1px solid #405267;background:#1c2835;color:#a9c6e5;font-size:11px;font-weight:700}
-.model-workflow-step.active .model-workflow-number{background:#345678;border-color:#6689b0;color:#fff}
+.model-workflow-step{display:flex;align-items:flex-start;gap:12px;text-align:left;min-width:0;padding:14px;border:1px solid #2c4035;border-radius:11px;background:#151f1a;color:#aebeb2;cursor:pointer;transition:border-color .15s,background .15s}
+.model-workflow-step:hover{border-color:#52745a;background:#1a2920}
+.model-workflow-step.active{border-color:#63896b;background:#1d3023;color:#e5f0e7;box-shadow:inset 0 0 0 1px #8ebc9828}
+.model-workflow-number{display:grid;place-items:center;flex:0 0 25px;height:25px;border-radius:50%;border:1px solid #3e5944;background:#1b2b20;color:#b4d4ba;font-size:11px;font-weight:700}
+.model-workflow-step.active .model-workflow-number{background:#34583c;border-color:#6e9a76;color:#f1f8f2}
 .model-workflow-step strong,.model-workflow-step small{display:block}
 .model-workflow-step strong{font-size:12px;margin:1px 0 5px}
-.model-workflow-step small{font-size:10px;line-height:1.5;color:#8495a9}
-.model-workflow-intro{max-width:1240px;margin:0 auto 14px;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:17px 19px;border:1px solid #2b3744;border-radius:9px;background:#141c25}
-.model-workflow-intro h2{font-size:17px;margin:5px 0;color:#e7eef7}
-.model-workflow-intro p{font-size:11px;color:#8c9caf;margin:0;line-height:1.5}
+.model-workflow-step small{font-size:10px;line-height:1.5;color:#95a69a}
+.model-workflow-intro{max-width:1240px;margin:0 auto 14px;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:17px 19px;border:1px solid #2c4035;border-radius:11px;background:#151f1a}
+.model-workflow-intro h2{font-size:17px;margin:5px 0;color:#e4eee6}
+.model-workflow-intro p{font-size:11px;color:#95a69a;margin:0;line-height:1.5}
 .model-workflow-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
-.primary-button{border:1px solid #557da6;background:#345678;color:#f1f6fc;border-radius:6px;padding:8px 13px;font-size:10px;font-weight:650}
-.primary-button:hover{background:#3d668d}
+/* B5: geometry only; the canonical button layer owns primary colour. */
+.primary-button{border:1px solid;padding:8px 13px;font-size:10px;font-weight:650}
 .model-runtime-stack{max-width:1240px;margin:0 auto}
 .model-runtime-stack>.workspace-panel{max-width:none}
 .model-management-page>.workspace-panel{max-width:1240px}
 @media(max-width:760px){.model-workflow-nav{grid-template-columns:1fr}.model-workflow-step{padding:11px}.model-workflow-intro{align-items:flex-start;flex-direction:column}.model-workflow-actions{width:100%;justify-content:space-between}}
+/* B5: the acquisition stages had no rules at all; structure them on tokens. */
+.model-library-selection{margin:0 0 14px;padding:13px 14px;border:1px solid var(--evo-border);border-radius:9px;background:var(--evo-surface-deep)}
+.model-library-section-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}
+.model-library-section-heading strong{font-size:12px;color:var(--evo-text)}
+.model-library-section-heading span{font-size:10px;color:var(--evo-muted)}
+.model-library-meta{display:flex;flex-wrap:wrap;gap:7px}
+.model-library-meta span{border:1px solid var(--evo-border-deep);background:var(--evo-surface);border-radius:5px;padding:5px 8px;font-size:10px;color:var(--evo-muted)}
 
 .runtime-workflow-nav{display:flex;gap:6px;flex-wrap:wrap;margin:0 auto 9px;max-width:1240px}
-.runtime-workflow-nav button{border:1px solid #344252;background:#18222d;color:#9eafc2;border-radius:6px;padding:8px 11px;font-size:10px}
-.runtime-workflow-nav button:hover{border-color:#526b85;color:#dce8f5}
-.runtime-workflow-nav button.active{border-color:#587da6;background:#263b52;color:#f0f6fc}
-.runtime-workflow-description{max-width:1240px;margin:0 auto 12px;color:#8092a7;font-size:10px;line-height:1.5}
+.runtime-workflow-nav button{border:1px solid #34483b;background:#17231b;color:#a8b9ac;border-radius:8px;padding:8px 11px;font-size:10px}
+.runtime-workflow-nav button:hover{border-color:#5a7b61;color:#e3eee5}
+.runtime-workflow-nav button.active{border-color:#63896b;background:#243c2a;color:#edf7ef}
+.runtime-workflow-description{max-width:1240px;margin:0 auto 12px;color:var(--evo-muted);font-size:10px;line-height:1.5}
 
 
 /* Conversation-first shell: reduce navigation competition and keep advanced tools discoverable. */
@@ -898,7 +905,7 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .workspace-heading .eyebrow{color:#8fb99a;letter-spacing:1.35px}
 .workspace-heading h1{font-size:28px;letter-spacing:-.75px;font-weight:650}
 .workspace-heading p{max-width:680px;color:#96a69c;font-size:12px}
-.workspace-panel,.metric-card,.model-workflow-intro,.record-card,.event-card{
+.workspace-panel,.metric-card,.record-card,.event-card{
   border-color:var(--evo-border);
   background:linear-gradient(180deg,#19252e 0%,#151f28 100%);
   border-radius:12px;
@@ -924,6 +931,8 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .primary-button:hover,.memory-add button:hover:not(:disabled),.agent-launch button:hover:not(:disabled),.inline-actions button:not(.quiet-button):hover{
   background:#365a40;border-color:#63866a;
 }
+/* B5: a gated primary button that is closed must look closed. */
+.primary-button:disabled{opacity:.5;cursor:not-allowed}
 button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,[tabindex]:focus-visible{
   outline:2px solid #91c7a0;
   outline-offset:2px;
@@ -952,17 +961,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .candidate-card{border-left-color:#8ebc98}
 /* B3: the .approval-card hex override here cancelled the D-013 warning tokens
    (later same-specificity rule won); the base token rule is the last word. */
-.model-workflow-step{border-color:#2c4035;background:#151f1a;color:#aebeb2;border-radius:11px}
-.model-workflow-step:hover{border-color:#52745a;background:#1a2920}
-.model-workflow-step.active{border-color:#63896b;background:#1d3023;color:#e5f0e7;box-shadow:inset 0 0 0 1px #8ebc9828}
-.model-workflow-number{border-color:#3e5944;background:#1b2b20;color:#b4d4ba}
-.model-workflow-step.active .model-workflow-number{background:#34583c;border-color:#6e9a76;color:#f1f8f2}
-.model-workflow-intro{border-color:#2c4035;background:#151f1a;border-radius:11px}
-.model-workflow-intro h2{color:#e4eee6}
-.model-workflow-intro p{color:#95a69a}
-.runtime-workflow-nav button{border-color:#34483b;background:#17231b;color:#a8b9ac;border-radius:8px}
-.runtime-workflow-nav button:hover{border-color:#5a7b61;color:#e3eee5}
-.runtime-workflow-nav button.active{border-color:#63896b;background:#243c2a;color:#edf7ef}
+/* B5 fold: the model-workflow and runtime-nav colour language moved into the
+   base generations above; one owner per rule now. The intro also left the
+   workspace-panel gradient list — it is a stage header, not a panel. */
 /* B4 fold: these partial settings colour overrides moved into the base
    settings generation; one owner per rule now. */
 @media(max-width:900px){.workspace-page{padding-top:24px}}

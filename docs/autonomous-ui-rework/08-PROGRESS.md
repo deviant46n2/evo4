@@ -1,6 +1,6 @@
 # Autonomous UI/UX Recovery — Progress
 
-**Status:** Audit complete; baseline captured; batches B1–B4 implemented and validated; B5 next.
+**Status:** Audit complete; baseline captured; batches B1–B5 implemented and validated; B6 next.
 **Implementation branch:** `experiment/qwen-autonomous-ui-recovery` @ `317114b9` (from `experiment/qwen-autonomous-ui-recovery-docs`).
 **Last updated:** 2026-12-08
 
@@ -51,9 +51,18 @@ Deliver a substantial, cohesive recovery of Evo's desktop UI/UX. See `00-MISSION
   - Observations recorded, not changed: the configurations editor placeholder says "JSON object" while the backend contract requires `schema_version`/`components` (minimal valid schema-1 form `{"schema_version": 1, "components": {}}`); the UI surfaces the 422 honestly via `.workspace-error`. Editor guidance redesign is product design, out of recovery scope — noted for the owner.
   - Limitations: configurations keyboard navigation and the `window.prompt`/`window.confirm` restore/archive flows are existing behavior, kept untouched by mandate; a modal-based replacement would be new product design (owner decision). Settings history ordering relies on the API's `change_id DESC`; the check pins newest-first via the summary string.
 
+- **Batch B5 implemented and validated** (model workflow shell, approval-chain gates, backend tab chrome):
+  - Workflow generation rebased on the unified language and folded one-owner-per-rule: stage cards, numbered circles, intro header, runtime nav all on tokens; the canonical block's duplicate workflow/runtime-nav colour rules folded into the base generation; the stage intro left the workspace-panel gradient list (it is a stage header, not a panel).
+  - Affordance split (D-017): `primary-button` is now reserved for the three approval gates (install / download / launch); the four safe "Prepare …" steps and the stage-nav shortcuts moved to `quiet-button`, and `.primary-button` gained its missing disabled state. The green primary is therefore always the action that demands explicit approval — unmistakable next to the preview-gated rendering and the confirm dialogs that carry the manifest payload.
+  - The acquisition stages (hardware compatibility → install → acquire → review/launch) had no CSS rules at all; they now render as structured token cards with evidence chips.
+  - `policy-note` (and the task-prerequisite variant) moved to `var(--evo-muted)` — one shared micro-class, one-line unification across all current users.
+  - Evidence: `docs/autonomous-ui-rework/tools/check-b5-models.mjs` — 16/16 runtime checks PASS at 1440/620, twice consecutively; 4 screenshots at `docs/autonomous-ui-rework/evidence/b5/` with 0 console/page errors; stage capture visually reviewed. `tests/test_desktop_models_contract.py` 9/9; combined frontend contracts 167/167; `cd desktop && npm run build` succeeded.
+  - Gate honesty (this host): the Basalt eligibility gate fails for real here (free VRAM ~1.2 GiB, RAM below the 18.5 GiB floor), so the check proves enforcement instead of exercising an unreachable approve flow: prepare buttons disabled, no approve button before a preview, and the server rejects the read-only preview at the API boundary (409, "Basalt host requirements are not met") — no gate bypassed. A full approve→evidence UI capture requires an eligible operator host; reproduce with the same script there.
+  - Limitations: runtime sub-panels (fit/launch, managed runtime, profiles, benchmarks, workload, evidence) and hardware telemetry remain B7 per the plan; `window.confirm` gates are native and unstyleable by mandate (they carry the payload and are kept). The server's 409 for ineligible-host previews is pinned as observed — changing an API status code is a contract change, out of recovery scope.
+
 ## Not yet done
 
-- Batches B5–B8.
+- Batches B6–B8.
 - Independent review pass.
 
 ## Current blockers
@@ -65,6 +74,6 @@ None. Local runtime and browser automation availability are resolved (isolated h
 1. Read root `AGENTS.md`, this directory's `AGENTS.md`, `IMPLEMENTATION-AUDIT.md`, `IMPLEMENTATION-PLAN.md`, `09-DECISIONS.md`.
 2. Harness for runtime work (recreate if `/tmp` was cleared): backend `python /tmp/opencode/evo-ui-harness/serve.py` (worktree source, port 8766, cwd = worktree root); frontend `cd desktop && VITE_EVO_API_BASE=http://127.0.0.1:8766/api/v1 npm run dev -- --port 5173 --strictPort`. Never bind 8765/4173 (running instance).
 3. Capture/compare with `docs/autonomous-ui-rework/tools/capture-ui-baseline.js` (Playwright installed at `/tmp/opencode/evo-ui-harness`).
-4. Next action: implement batch B5 per `IMPLEMENTATION-PLAN.md` §4, validate per §5, update this file and `09-DECISIONS.md`, commit. Acceptance scripts (expect the harness on :8766/:5173): B1 `docs/autonomous-ui-rework/tools/check-b1-shell.mjs`, B2 `check-b2-chat.mjs` (seeds its own fixture), B3 `check-b3-projects.mjs` (seeds/resets its own fixtures), B4 `check-b4-settings.mjs` (seeds/resets its own fixtures; all `NODE_PATH=/tmp/opencode/evo-ui-harness/node_modules node …`).
+4. Next action: implement batch B6 per `IMPLEMENTATION-PLAN.md` §4, validate per §5, update this file and `09-DECISIONS.md`, commit. B6 is a milestone boundary (full `bash scripts/evo-validate.sh`). Acceptance scripts (expect the harness on :8766/:5173): B1 `docs/autonomous-ui-rework/tools/check-b1-shell.mjs`, B2 `check-b2-chat.mjs` (seeds its own fixture), B3 `check-b3-projects.mjs`, B4 `check-b4-settings.mjs`, B5 `check-b5-models.mjs` (all `NODE_PATH=/tmp/opencode/evo-ui-harness/node_modules node …`).
 
 Do not treat documentation or audit as implementation or acceptance.
