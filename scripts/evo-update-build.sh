@@ -216,8 +216,10 @@ if instance_running && [[ "$MODE" != "restart" ]]; then
     write_build_info
     echo "instance is RUNNING and was left untouched."
     echo "the new build is staged; restart at the predictable point with:"
-    echo "  $DELIVERY/scripts/evo-launch.sh --stop && $DELIVERY/scripts/evo-launch.sh"
-    echo "or re-run this script with --restart (identity-verified stop + relaunch)."
+    echo "  scripts/evo-update-build.sh --restart"
+    echo "(identity-verified stop + relaunch; works whether or not the"
+    echo " processes are launcher-tracked. evo-launch.sh --stop only signals"
+    echo " launcher-tracked processes and cannot replace an untracked instance.)"
     exit 0
 fi
 
