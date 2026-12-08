@@ -82,6 +82,12 @@ function displayValue(value: unknown): string {
   return String(value);
 }
 
+// F4: which settings are everyday "Basic" versus "Advanced" context/memory
+// internals. A presentation split over the real registry — every setting stays
+// reachable in its view; nothing is hidden behind a mode that removes it and
+// nothing is fabricated. The split is a UX curation, not a capability claim.
+const BASIC_KEYS = new Set(["assistant.temperature", "assistant.max_tokens", "system.prompt"]);
+
 export function SettingsWorkspace() {
   const [items, setItems] = useState<Setting[]>([]);
   const [history, setHistory] = useState<SettingChange[]>([]);
@@ -91,6 +97,9 @@ export function SettingsWorkspace() {
   const [restoring, setRestoring] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // F4: search + basic/advanced views over the real settings registry.
+  const [search, setSearch] = useState("");
+  const [view, setView] = useState<"basic" | "advanced">("basic");
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -116,15 +125,25 @@ export function SettingsWorkspace() {
     void refresh();
   }, [refresh]);
 
+  const visibleItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter(item => {
+      const inView = view === "basic" ? BASIC_KEYS.has(item.key) : !BASIC_KEYS.has(item.key);
+      if (!inView) return false;
+      if (!q) return true;
+      return item.label.toLowerCase().includes(q) || item.description.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) || item.key.toLowerCase().includes(q);
+    });
+  }, [items, view, search]);
   const groups = useMemo(() => {
     const result = new Map<string, Setting[]>();
-    for (const item of items) {
+    for (const item of visibleItems) {
       const current = result.get(item.category) || [];
       current.push(item);
       result.set(item.category, current);
     }
     return [...result.entries()];
-  }, [items]);
+  }, [visibleItems]);
 
   async function save(item: Setting) {
     if (saving) return;
@@ -205,7 +224,25 @@ export function SettingsWorkspace() {
         <span className="settings-hint-mark">✳</span>
       </section>
 
-      {loading ? <div className="empty-state" role="status">Loading settings…</div> : (
+      <div className="settings-toolbar">
+        <div className="settings-search-wrap">
+          <input type="search" aria-label="Search settings" placeholder="Search settings…"
+            value={search} onChange={event => setSearch(event.target.value)} disabled={loading} />
+        </div>
+        <div className="settings-view-toggle" role="group" aria-label="Settings view">
+          <button type="button" className={"quiet-button" + (view === "basic" ? " settings-view-active" : "")}
+            aria-pressed={view === "basic"} onClick={() => setView("basic")}>Basic</button>
+          <button type="button" className={"quiet-button" + (view === "advanced" ? " settings-view-active" : "")}
+            aria-pressed={view === "advanced"} onClick={() => setView("advanced")}>Advanced</button>
+        </div>
+      </div>
+      <p className="settings-view-note">{view === "basic"
+        ? "Everyday controls: response style, length, and assistant instructions."
+        : "Context and memory internals: retrieval, history, and context budget. These do not resize the inference server."}</p>
+
+      {loading ? <div className="empty-state" role="status">Loading settings…</div> : groups.length === 0 ? (
+        <div className="empty-state" role="status">No settings match {search.trim() ? `"{search.trim()}"` : "this view"}.</div>
+      ) : (
         <div className="settings-groups">
           {groups.map(([category, settings]) => (
             <section className="settings-group" key={category}>
@@ -217,9 +254,12 @@ export function SettingsWorkspace() {
                 return (
                   <div className="settings-row" key={item.key}>
                     <div className="settings-copy">
-                      <label htmlFor={"setting-" + item.key}>{item.label}</label>
+                      <div className="settings-copy-head">
+                        <label htmlFor={"setting-" + item.key}>{item.label}</label>
+                        <span className={"settings-origin" + (item.revision > 0 ? " settings-origin-changed" : "")}>{item.revision > 0 ? "Changed" : "Default"}</span>
+                      </div>
                       <p>{item.description}</p>
-                      <small>Default: {displayValue(item.default)}{item.unit ? " " + item.unit : ""} · Revision {item.revision}</small>
+                      <small>{item.revision > 0 ? "Changed" : "Default"} · Default: {displayValue(item.default)}{item.unit ? " " + item.unit : ""} · Revision {item.revision} · {item.requires_restart ? "restart required" : "no restart"}</small>
                     </div>
                     <div className="settings-control">
                       {item.type === "text" ? (
