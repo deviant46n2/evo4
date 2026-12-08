@@ -75,6 +75,11 @@ async function shot(page, name) {
   check("A2 Models tab is active",
     (await page.locator(".models-tab.active", { hasText: "Models" }).count()) === 1);
   await discoveryPromise;
+  // M3: the acquisition cards live inside the collapsed disclosure; open it
+  // before visibility-dependent assertions. The M3 machine sections are
+  // covered by check-m3-machine-models.mjs.
+  await page.locator(".acquisition-disclosure > summary").click();
+  await page.waitForSelector(".acquisition-disclosure[open]", { timeout: 5000 });
   await page.waitForSelector(".model-browser-grid .browser-card", { timeout: 15000 });
   const grid = page.locator(".model-browser-grid");
   check("A3 browser plots the real model formats",
@@ -195,6 +200,9 @@ async function shot(page, name) {
   await page.locator(".mobile-nav-toggle").click();
   await page.waitForSelector(".sidebar.mobile-open");
   await page.locator(".nav-item[title='Models']").click();
+  await page.waitForSelector(".models-tabbar", { timeout: 15000 });
+  // M3: the acquisition cards live inside the collapsed disclosure.
+  await page.locator(".acquisition-disclosure > summary").click();
   await page.waitForSelector(".model-browser-grid", { timeout: 15000 });
   const cols = await page.locator(".model-browser-grid").first()
     .evaluate(el => getComputedStyle(el).gridTemplateColumns);

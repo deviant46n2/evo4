@@ -1,6 +1,6 @@
-"""M2 contract: the models page is a plotted browser, not a workflow wizard.
+"""M2+M3 contract: the models page is machine-first, not a workflow wizard.
 
-User directive 2026-12-08: "entirely redesign the models page... a visually
+User directive 2026-12-08 (M2): "entirely redesign the models page... a visually
 striking model browser and same with backends, with model icons and several
 bits of information on each model... don't really wanna keep any part of the
 models page as is." The Qwen-branded standalone deployment panel is gone;
@@ -8,13 +8,23 @@ its approval-gated chain survives INSIDE entity cards (Basalt backend card =
 compatibility + install; native model card = download + launch) because the
 approval gates are binding product safety, not decoration.
 
+User directive 2026-12-08 (M3): "show all of my installed models in different
+locations... the browser to just be a list of models my hardware i can load
+from huggingface... see when a model is running and be able to start and stop
+it." The Models tab is now three machine sections — Running (Evo-managed
+runtimes with Stop + foreign servers visible-but-untouchable), Installed
+(read-only scan of known locations + profile records), Browse HuggingFace
+(proxy + weight-only fit estimates + honest link-out) — with the two M2
+acquisition chains folded into one collapsed Evo-managed acquisition
+disclosure. The gates themselves are untouched.
+
 Two jobs here:
-1. Pin the new browser surface (tabbar, cards, hand-rolled SVG marks,
+1. Pin the browser/machine surface (tabbar, sections, hand-rolled SVG marks,
    honest API-sourced info, quantization strip, honest copy).
-2. Keep the B5-era safety pins green through the move: approval gates are
+2. Keep the B5-era safety pins green through the moves: approval gates are
    the only primary buttons, preview-before-approve ordering, confirm
-   payloads, disabled preconditions. The pinned JSX moved verbatim from
-   Workspaces.tsx to ModelsBrowser.tsx; the pins follow the code.
+   payloads, disabled preconditions. The pinned JSX lives in
+   ModelsBrowser.tsx; the pins follow the code.
 """
 import re
 import unittest
@@ -42,6 +52,11 @@ def rules_with(prefix: str) -> str:
 BROWSER_RULES = (
     rules_with(".models-tabbar")
     + rules_with(".model-browser")
+    + rules_with(".machine-section")
+    + rules_with(".running-")
+    + rules_with(".inventory-")
+    + rules_with(".browse-")
+    + rules_with(".acquisition-disclosure")
     + rules_with(".backend-browser")
     + rules_with(".primary-button")
     + rules_with(".runtime-workflow-")
@@ -124,10 +139,11 @@ class DesktopModelsContractTests(unittest.TestCase):
         )
 
     def test_no_primary_button_outside_approval_gates(self):
-        # Every line still carrying a primary button must be one of the three
+        # Every line still carrying a primary button must be one of the four
         # approval gates (the buttons are single-line JSX; attribute values
-        # contain `=>`, so per-line matching is the safe boundary).
-        gates = ("installBackend", "downloadModel", "launchModel")
+        # contain `=>`, so per-line matching is the safe boundary). M3 adds
+        # the runtime Load confirmation (confirmLaunch) to the gate family.
+        gates = ("installBackend", "downloadModel", "launchModel", "confirmLaunch")
         for source, name in ((WORKSPACES, "Workspaces"), (BROWSER, "Browser")):
             for number, line in enumerate(source.splitlines(), 1):
                 if 'className="primary-button"' in line:
@@ -156,10 +172,54 @@ class DesktopModelsContractTests(unittest.TestCase):
 
     def test_marks_are_hand_rolled_svgs_per_entity(self):
         # Model icons: one stroke glyph per entity kind, no icon library.
+        # M3 adds gguf (slab stack) and weights (cube) for installed formats.
         self.assertIn("BrowserMark", BROWSER)
-        for kind in ("qwen", "basalt", "engine", "disk"):
+        for kind in ("qwen", "basalt", "engine", "disk", "gguf", "weights"):
             self.assertIn(f'mark-{kind}', BROWSER + CSS_RULES, kind)
         self.assertIn("<svg", BROWSER)
+
+    # ---- M3: the models page is machine-first ----
+
+    def test_machine_sections_are_present(self):
+        for heading in ("Running models", "Installed models", "Browse HuggingFace"):
+            self.assertIn(heading, BROWSER, heading)
+        # The two M2 acquisition chains survive inside one collapsed
+        # disclosure; the page identity is no longer Qwen4-centric.
+        self.assertIn("Evo-managed acquisition", BROWSER)
+        self.assertIn("NativeModelCard", BROWSER)
+        self.assertIn("GgufModelCard", BROWSER)
+
+    def test_machine_endpoints_are_wired(self):
+        for endpoint in ("/hardware/model-inventory", "/hardware/hf-search",
+                         "/hardware/local-model-servers", "/hardware/managed-runtimes",
+                         "/hardware/profiles"):
+            self.assertIn(endpoint, BROWSER, endpoint)
+        self.assertIn("/stop", BROWSER)
+
+    def test_ownership_split_is_stated_honestly(self):
+        # Foreign servers are visible but untouchable; that boundary is copy,
+        # not a code comment (user-accepted split, 2026-12-08).
+        self.assertIn("will not signal processes it does not own", BROWSER)
+        self.assertIn("not Evo-managed", BROWSER)
+
+    def test_load_guidance_is_honest_without_profiles(self):
+        self.assertIn("No runtime profile launches this model", BROWSER)
+        # The Load gate is a real approval: proposal preview before confirm.
+        self.assertIn("Approve launch", BROWSER)
+        self.assertIn("confirmLaunch", BROWSER)
+
+    def test_hf_browser_copy_is_honest(self):
+        self.assertIn("Evo does not download arbitrary HuggingFace models", BROWSER)
+        self.assertIn("Open on HuggingFace", BROWSER)
+        # Fit estimates are labeled estimates: weights only.
+        self.assertIn("weights only", BROWSER)
+        self.assertIn("fit_estimate", BROWSER)
+        self.assertIn("params_total", BROWSER)
+
+    def test_inventory_reports_scan_scope(self):
+        self.assertIn("scan_policy", BROWSER)
+        self.assertIn("scanned_roots", BROWSER)
+        self.assertIn("locations scanned", BROWSER)
 
     def test_card_info_comes_from_real_api_fields(self):
         # Quantization strip: real discovered sets, never fabricated topics.
@@ -185,6 +245,11 @@ class DesktopModelsContractTests(unittest.TestCase):
         # The card/chip family is token-based (violet language, D-030).
         self.assertIn("var(--evo-", rules_with(".browser-card"))
         self.assertIn("var(--evo-", rules_with(".models-tabbar"))
+
+    def test_machine_sections_on_tokens(self):
+        for prefix in (".machine-section", ".inventory-row", ".browse-row",
+                       ".running-row", ".acquisition-disclosure"):
+            self.assertIn("var(--evo-", rules_with(prefix), prefix)
 
     def test_policy_note_on_muted_token(self):
         self.assertIn("var(--evo-muted)", POLICY_RULES)

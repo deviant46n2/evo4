@@ -1,0 +1,10 @@
+{
+  "failures": 0,
+  "shots": [
+    "01-running-installed-1440.png",
+    "02-browse-1440.png",
+    "03-disclosure-1440.png",
+    "04-mobile-620.png"
+  ],
+  "generated_at": "2026-12-08T22:21:40.166Z"
+}

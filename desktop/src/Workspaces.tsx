@@ -2756,7 +2756,7 @@ export function ModelManagementWorkspace() {
   ] as const;
   return <div className="workspace-page model-management-page">
     <DemoDataBanner/>
-    <div className="workspace-heading"><div><div className="eyebrow">DISCOVER · INSTALL · RUN</div><h1>Models</h1><p>Browse the model families and inference backends Evo can run. Discovery is read-only; every install, download, and launch keeps its review and approval gates.</p></div><span className="workspace-count">LOCAL-FIRST</span></div>
+    <div className="workspace-heading"><div><div className="eyebrow">DISCOVER · INSTALL · RUN</div><h1>Models</h1><p>See what is installed and running on this machine, browse HuggingFace for models your hardware can load, and manage Evo-owned runtimes. Scanning, probing, and browsing are read-only; every install, download, and launch keeps its review and approval gates.</p></div><span className="workspace-count">LOCAL-FIRST</span></div>
     <nav className="models-tabbar" aria-label="Model workspace">
       {tabs.map(item=><button type="button" key={item.id} className={"models-tab "+(tab===item.id?"active":"")} aria-current={tab===item.id?"page":undefined} onClick={()=>setTab(item.id)}>{item.label}</button>)}
     </nav>

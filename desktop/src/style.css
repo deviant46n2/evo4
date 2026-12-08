@@ -727,6 +727,8 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .mark-engine{color:var(--evo-accent-strong)}
 .mark-disk{flex-basis:34px;width:34px;height:34px;border-radius:9px;color:var(--evo-accent)}
 .mark-disk svg{width:19px;height:19px}
+.mark-gguf{color:var(--evo-accent)}
+.mark-weights{color:var(--evo-accent-strong)}
 .browser-card-title{flex:1 1 200px;min-width:0}
 .browser-badge{display:inline-block;border:1px solid var(--evo-border-strong);background:var(--evo-surface-deep);color:var(--evo-accent-strong);border-radius:4px;padding:2px 7px;font-size:9px;font-weight:700;letter-spacing:.9px;margin-bottom:6px}
 .browser-card-title h3{font-size:16px;color:var(--evo-text);margin:0 0 4px;letter-spacing:-.2px}
@@ -766,6 +768,47 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .local-backend-id small{font-size:10px;color:var(--evo-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .local-backend-note{font-size:9px;color:var(--evo-muted);letter-spacing:.6px;text-transform:uppercase;white-space:nowrap}
 @media(max-width:760px){.model-browser-grid{grid-template-columns:1fr}.models-tabbar{display:flex;width:100%;justify-content:space-between}.models-tab{flex:1;text-align:center;padding:8px 6px}.browser-card-head{gap:10px}}
+
+/* M3 (D-035): machine-first models page — Running / Installed / Browse
+   sections on the same violet token family as the M2 browser cards. The
+   acquisition disclosure keeps the .model-browser card language intact. */
+.model-machine{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:15px}
+.machine-section{border:1px solid var(--evo-border);border-radius:12px;background:linear-gradient(160deg,rgba(150,129,215,.04),transparent 38%),var(--evo-surface-raised);padding:15px 17px;box-shadow:0 10px 30px rgba(0,0,0,.28)}
+.machine-section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:11px}
+.machine-section-head h2{font-size:15px;color:var(--evo-text);margin:0 0 4px;letter-spacing:-.2px}
+.machine-section-head p{font-size:11px;color:var(--evo-muted);margin:0;line-height:1.55}
+.running-list{display:flex;flex-direction:column;gap:7px;margin-bottom:10px}
+.running-row,.inventory-row,.browse-row{display:flex;align-items:center;gap:10px;border:1px solid var(--evo-border-deep);background:var(--evo-surface-deep);border-radius:9px;padding:9px 12px;flex-wrap:wrap}
+.running-row{margin-bottom:0}
+.inventory-row,.browse-row{margin-bottom:6px}
+.running-row .browser-mark,.inventory-row .browser-mark,.browse-row .browser-mark{flex-basis:34px;width:34px;height:34px;border-radius:9px}
+.running-row .browser-mark svg,.inventory-row .browser-mark svg,.browse-row .browser-mark svg{width:19px;height:19px}
+.running-id,.inventory-id,.browse-id{flex:1;min-width:190px;display:flex;flex-direction:column;gap:2px}
+.running-id strong,.inventory-id strong,.browse-id strong{font-size:12px;color:var(--evo-text)}
+.browse-id strong{word-break:break-all}
+.running-id small,.inventory-id small,.browse-id small{font-size:10px;color:var(--evo-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.inventory-note{font-style:italic}
+.owned-chip,.external-chip{font-size:9px;letter-spacing:.6px;text-transform:uppercase;white-space:nowrap;border-radius:20px;padding:4px 8px}
+.owned-chip{color:var(--evo-accent-strong);border:1px solid var(--evo-border-strong);background:var(--evo-surface-active)}
+.external-chip{color:var(--evo-muted);border:1px solid var(--evo-border-deep)}
+.inventory-group{margin:0 0 10px}
+.inventory-root{font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--evo-muted);margin:0 0 6px;padding-left:2px}
+.load-control{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:auto}
+.load-note{font-size:10px;color:var(--evo-muted);max-width:230px;line-height:1.45}
+.load-proposal{flex-direction:column;align-items:stretch;flex-basis:100%;border:1px solid var(--evo-border-strong);background:var(--evo-surface-active);border-radius:9px;padding:11px 13px;gap:6px;margin-left:0}
+.load-proposal strong{font-size:11px;color:var(--evo-text)}
+.load-proposal small{font-size:10px;color:var(--evo-muted);line-height:1.5;overflow-wrap:anywhere}
+.browse-search{display:flex;gap:8px;margin-bottom:9px}
+.browse-search input{flex:1;height:38px;border:1px solid var(--evo-border);background:var(--evo-surface-deep);color:var(--evo-text);border-radius:8px;padding:0 12px;font-size:12px;outline:none;min-width:0}
+.browse-search input:focus{border-color:var(--evo-accent)}
+.browse-suggestions{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:11px}
+.browse-link{text-decoration:none}
+.acquisition-disclosure{max-width:1240px;margin:0 auto;border:1px solid var(--evo-border);border-radius:12px;background:var(--evo-surface-raised);padding:13px 17px}
+.acquisition-disclosure>summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--evo-text);list-style:none}
+.acquisition-disclosure>summary::-webkit-details-marker{display:none}
+.acquisition-disclosure>summary span{margin-left:8px;font-size:10px;font-weight:400;color:var(--evo-muted)}
+.acquisition-disclosure[open]>summary{margin-bottom:4px}
+@media(max-width:760px){.machine-section{padding:12px}.running-row,.inventory-row,.browse-row{align-items:flex-start}.load-control{margin-left:0;flex-basis:100%}.browse-search{flex-direction:column}.acquisition-disclosure{padding:11px 13px}}
 
 .runtime-workflow-nav{display:flex;gap:6px;flex-wrap:wrap;margin:0 auto 9px;max-width:1240px}
 .runtime-workflow-nav button{border:1px solid #362e4e;background:#181327;color:#aaa3be;border-radius:8px;padding:8px 11px;font-size:10px}

@@ -171,6 +171,10 @@ const css = async (page, selector, prop) =>
   await page.locator(".mobile-nav-toggle").click();
   await page.waitForSelector(".sidebar.mobile-open");
   await page.locator(".nav-item[title='Models']").click();
+  await page.waitForSelector(".models-tabbar", { timeout: 15000 });
+  // M3: the acquisition cards live inside the collapsed disclosure; open it
+  // before any visibility-dependent assertion.
+  await page.locator(".acquisition-disclosure > summary").click();
   await page.waitForSelector(".model-browser-grid", { timeout: 15000 });
   const navCols = await css(page, ".model-browser-grid", "gridTemplateColumns");
   check("D1 browser cards stack at mobile", navCols.split(" ").length === 1, navCols);
