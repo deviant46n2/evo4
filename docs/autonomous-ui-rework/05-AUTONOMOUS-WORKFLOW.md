@@ -13,7 +13,7 @@ The user has delegated the product direction. Do not repeatedly ask for approval
 - Read this entire documentation set and root `AGENTS.md`.
 - Inspect git status, current branch, HEAD, remotes, and existing worktrees.
 - Preserve all existing local changes.
-- Create/use a dedicated implementation branch from the latest appropriate accepted base. Suggested name: `experiment/qwen-autonomous-ui-recovery`.
+- Create/use the dedicated implementation branch `experiment/qwen-autonomous-ui-recovery` from `experiment/qwen-autonomous-ui-recovery-docs`. The documentation branch is based on `main` and contains this task brief. Do not implement directly on `main` or on the documentation-preparation branch.
 - Do not implement on `main` or the documentation-preparation branch.
 
 ### 2. Audit before designing
