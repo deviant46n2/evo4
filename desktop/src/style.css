@@ -1139,3 +1139,12 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .settings-copy-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .settings-origin{flex:0 0 auto;border:1px solid var(--evo-border-deep);background:var(--evo-surface-deep);color:var(--evo-muted);border-radius:5px;padding:2px 7px;font-size:10px;font-weight:600}
 .settings-origin-changed{border-color:var(--evo-accent-deep);background:var(--evo-accent-soft);color:var(--evo-accent)}
+
+/* V2: project delete action — danger family mirrors the conversation delete
+   item (user directive 2026-12-08); confirmation dialog reuses the
+   conversation-dialog language. 11px floor per D-013. */
+.project-action-menu-floating .project-delete-action{color:#e69a9a}
+.project-action-menu-floating .project-delete-action:hover{background:#492d34;color:#ffd8d8}
+.project-delete-note{margin:2px 0 0;color:var(--evo-muted);font-size:11px;line-height:1.5}
+.project-delete-also{display:flex;align-items:flex-start;gap:8px;color:var(--evo-text);font-size:11px;line-height:1.5;cursor:pointer}
+.project-delete-also input{margin-top:2px;accent-color:var(--evo-accent)}

@@ -1,3 +1,4 @@
+import sqlite3
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, HTTPException
@@ -44,6 +45,20 @@ class ProjectReactivateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     expected_version: Annotated[int, Strict(), Field(gt=0)]
+
+
+class ProjectDeleteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: Annotated[int, Strict(), Field(gt=0)]
+    delete_conversations: bool = False
+
+
+class ProjectDeleteResponse(BaseModel):
+    deleted: bool
+    conversations_deleted: int
+    workspaces_deleted: int
+    checkouts_deleted: int
 
 
 class ProjectRecord(BaseModel):
@@ -227,6 +242,32 @@ def build_project_checkout_router(store):
         except Exception as exc:
             raise HTTPException(status_code=500, detail="internal error") from exc
         return _to_project(record)
+
+    @router.delete("/projects/{project_id}", response_model=ProjectDeleteResponse)
+    def delete_project_route(project_id: str, payload: ProjectDeleteRequest):
+        try:
+            result = project_checkouts.delete_project(
+                store,
+                project_id,
+                expected_version=payload.expected_version,
+                delete_conversations=payload.delete_conversations,
+            )
+        except project_checkouts.ProjectNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except project_checkouts.ProjectConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except project_checkouts.ProjectValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except sqlite3.IntegrityError as exc:
+            # Task-workspace state RESTRICTs the cascade; surface it honestly
+            # instead of a 500. The project and its data are untouched.
+            raise HTTPException(status_code=409, detail=(
+                "this project still has task workspace state that must be "
+                "resolved before it can be deleted"
+            )) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail="internal error") from exc
+        return ProjectDeleteResponse(**result)
 
     @router.get("/projects/{project_id}/checkouts", response_model=CheckoutListResponse)
     def list_checkouts_route(project_id: str):

@@ -464,6 +464,9 @@ export default function App() {
   const [projectWizardError, setProjectWizardError] = useState("");
   const [projectActionDialog, setProjectActionDialog] = useState<{projectId:string;projectName:string;kind:"folder"|"github";path:string;remote:string;busy:boolean;error:string}|null>(null);
   const [projectActionMenu, setProjectActionMenu] = useState<{projectId:string;top:number;left:number}|null>(null);
+  // V2 (user directive): delete-project confirmation. count is the best-effort
+  // conversation tally for honest copy; the server is the source of truth.
+  const [projectDeleteDialog, setProjectDeleteDialog] = useState<{project:Project;count:number|null;alsoDelete:boolean;busy:boolean;error:string}|null>(null);
   const projectActionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const projectActionMenuPopoverRef = useRef<HTMLDivElement | null>(null);
   const [conversationActionMenu, setConversationActionMenu] = useState<{conversationId:string;top:number;left:number;showProjects:boolean}|null>(null);
@@ -947,6 +950,66 @@ export default function App() {
 
   function openProjectAction(project: Project, kind: "folder" | "github") {
     setProjectActionDialog({ projectId: project.project_id, projectName: project.name, kind, path: "", remote: "", busy: false, error: "" });
+  }
+
+  function openProjectDeleteDialog(project: Project) {
+    setProjectDeleteDialog({ project, count: null, alsoDelete: false, busy: false, error: "" });
+    void (async () => {
+      try {
+        const result = await request<unknown[]>(
+          `/conversations?project_id=${encodeURIComponent(project.project_id)}&include_archived=true&limit=100`);
+        setProjectDeleteDialog(current => current && current.project.project_id === project.project_id
+          ? { ...current, count: Array.isArray(result) ? result.length : null }
+          : current);
+      } catch {
+        // The count stays unknown; the dialog remains usable and the DELETE
+        // gate reports the truth at submit time.
+      }
+    })();
+  }
+
+  async function submitProjectDeleteDialog() {
+    const dialog = projectDeleteDialog;
+    if (!dialog || dialog.busy) return;
+    setProjectDeleteDialog(current => current ? { ...current, busy: true, error: "" } : current);
+    try {
+      const record = await request<{ version?: unknown }>(`/projects/${encodeURIComponent(dialog.project.project_id)}`);
+      const expected = typeof record?.version === "number" ? record.version : 1;
+      await request(`/projects/${encodeURIComponent(dialog.project.project_id)}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ expected_version: expected, delete_conversations: dialog.alsoDelete }),
+      });
+      const deletedId = dialog.project.project_id;
+      setProjectDeleteDialog(null);
+      const refreshed = await request<{ items?: Project[] }>("/projects?status=active");
+      setProjects(Array.isArray(refreshed?.items) ? refreshed.items : []);
+      setProjectNames(previous => {
+        const next = { ...previous };
+        delete next[deletedId];
+        return next;
+      });
+      if (activeConversation && activeConversation.project_id === deletedId) {
+        // The open conversation was deleted with the project; clear its state.
+        markTurnRecovery(activeConversation.id, false);
+        activeRef.current = null;
+        conversationOpenRequestRef.current += 1;
+        setLoadingMessages(false);
+        setActiveConversation(null);
+        setActive(null);
+        setMessages([]);
+        setHasMoreMessages(false);
+        setLoadingOlderMessages(false);
+        setCopied(null);
+      }
+      if (scopeProjectId === deletedId) {
+        switchScope(null, null);
+        setExpandedProjectId(null);
+      }
+      await refreshConversations();
+    } catch (e) {
+      setProjectDeleteDialog(current => current ? { ...current, busy: false, error: e instanceof Error ? e.message : String(e) } : current);
+    }
   }
 
   async function browseProjectFolder() {
@@ -2129,7 +2192,7 @@ export default function App() {
                   const left = rect.right + 9 + menuWidth <= window.innerWidth
                     ? rect.right + 9
                     : Math.max(8, rect.left - menuWidth - 9);
-                  setProjectActionMenu({ projectId: project.project_id, top: Math.max(8, Math.min(rect.top - 4, window.innerHeight - 142)), left });
+                  setProjectActionMenu({ projectId: project.project_id, top: Math.max(8, Math.min(rect.top - 4, window.innerHeight - 178)), left });
                 }}
               >···</button>
               {projectActionMenu?.projectId === project.project_id && createPortal(
@@ -2137,6 +2200,8 @@ export default function App() {
                   <button type="button" role="menuitem" onClick={() => { setProjectActionMenu(null); openProjectAction(project, "folder"); }}>Connect local folder…</button>
                   <button type="button" role="menuitem" onClick={() => { setProjectActionMenu(null); openProjectAction(project, "github"); }}>Connect GitHub repository…</button>
                   <button type="button" role="menuitem" onClick={() => { setProjectActionMenu(null); window.open("https://github.com/new", "_blank", "noopener,noreferrer"); openProjectAction(project, "github"); }}>Create GitHub repository…</button>
+                  <div className="conversation-menu-divider" />
+                  <button type="button" role="menuitem" className="project-delete-action" onClick={() => { setProjectActionMenu(null); openProjectDeleteDialog(project); }}>Delete project…</button>
                 </div>,
                 document.body
               )}
@@ -2299,6 +2364,27 @@ export default function App() {
         </div>
       </form>
     </div>}
+      {projectDeleteDialog && <div className="conversation-dialog-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !projectDeleteDialog.busy) setProjectDeleteDialog(null); }}>
+        <form className="conversation-dialog" role="dialog" aria-modal="true" aria-labelledby="project-delete-dialog-title" aria-describedby="project-delete-dialog-description" onSubmit={event => { event.preventDefault(); void submitProjectDeleteDialog(); }}>
+          <div className="conversation-dialog-heading">
+            <h2 id="project-delete-dialog-title">Delete project?</h2>
+            <button type="button" className="dialog-close" aria-label="Close dialog" disabled={projectDeleteDialog.busy} onClick={() => setProjectDeleteDialog(null)}>×</button>
+          </div>
+          <p id="project-delete-dialog-description" className="conversation-dialog-warning">“{projectDeleteDialog.project.name}”, its folder connections, and its workspace bindings will be permanently deleted. Folders on disk are not touched. This cannot be undone.</p>
+          {projectDeleteDialog.count !== null && projectDeleteDialog.count > 0 && <>
+            <p className="project-delete-note">This project holds {projectDeleteDialog.count >= 100 ? "100+" : projectDeleteDialog.count} conversation{projectDeleteDialog.count === 1 ? "" : "s"}.</p>
+            <label className="project-delete-also">
+              <input type="checkbox" checked={projectDeleteDialog.alsoDelete} disabled={projectDeleteDialog.busy} onChange={event => setProjectDeleteDialog(current => current ? { ...current, alsoDelete: event.target.checked } : current)} />
+              Also delete {projectDeleteDialog.count >= 100 ? "these" : `these ${projectDeleteDialog.count}`} conversations and their messages
+            </label>
+          </>}
+          {projectDeleteDialog.error && <div className="project-wizard-error" role="alert">{projectDeleteDialog.error}</div>}
+          <div className="conversation-dialog-actions">
+            <button type="button" className="quiet-button" disabled={projectDeleteDialog.busy} onClick={() => setProjectDeleteDialog(null)}>Cancel</button>
+            <button type="submit" className="danger-button" disabled={projectDeleteDialog.busy}>{projectDeleteDialog.busy ? "Deleting…" : "Delete project"}</button>
+          </div>
+        </form>
+      </div>}
     <main className="main">
       <header className="topbar">
         <button type="button" className="desktop-sidebar-toggle" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-controls="primary-navigation" aria-expanded={!sidebarCollapsed} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setSidebarCollapsed(value => !value)}>{sidebarCollapsed ? "☰" : "⇤"}</button>

@@ -161,7 +161,9 @@ const css = async (page, selector, prop) =>
   await row.locator(".project-action-menu-trigger").click();
   await page.waitForSelector(".project-action-menu-floating[role='menu']", { timeout: 15000 });
   const menuItems = page.locator(".project-action-menu-floating button[role='menuitem']");
-  check("C1 menu offers the three connection actions", (await menuItems.count()) === 3);
+  // V2 (user directive): the menu gained a delete action; the three
+  // connection actions are unchanged.
+  check("C1 menu offers the three connection actions and delete", (await menuItems.count()) === 4);
   const menuBg = await css(page, ".project-action-menu-floating", "backgroundColor");
   check("C2 menu popover on raised token surface", menuBg === "rgb(25, 38, 48)", menuBg);
   await menuItems.first().hover();

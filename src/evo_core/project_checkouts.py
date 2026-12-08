@@ -259,6 +259,64 @@ def reactivate_project(store, project_id, *, expected_version):
     return _set_project_status(store, project_id, expected_version, "active")
 
 
+def delete_project(store, project_id, *, expected_version, delete_conversations=False):
+    """Hard-delete a project, its checkout registrations, and workspace bindings.
+
+    Data-preservation contract (D-031): conversations are user data and are
+    never removed implicitly — with conversations present and
+    ``delete_conversations`` false, raise ProjectConflictError naming the
+    count and the move/delete guidance. Checkout rows are path registrations;
+    the folders on disk are never touched. Workspace bindings are cascade-
+    deleted (meaningless without the project); configurations and revisions
+    survive. Task-workspace state RESTRICTs at the FK level and surfaces as
+    sqlite3.IntegrityError for the caller to map honestly.
+    """
+    expected_version = _expected_version(expected_version)
+    if not isinstance(delete_conversations, bool):
+        raise ProjectValidationError("delete_conversations must be a boolean")
+
+    def operation(db):
+        project = _project_row(db, project_id)
+        if project["version"] != expected_version:
+            raise ProjectConflictError("stale project version")
+        conversation_ids = [
+            row["id"] for row in db.execute(
+                "SELECT id FROM conversations WHERE project_id=?", (project_id,)).fetchall()
+        ]
+        if conversation_ids and not delete_conversations:
+            raise ProjectConflictError(
+                f"this project still has {len(conversation_ids)} conversation(s); "
+                "move or delete them first, or pass delete_conversations=true"
+            )
+        workspace_ids = [
+            row["workspace_id"] for row in db.execute(
+                "SELECT workspace_id FROM workspaces WHERE project_id=?", (project_id,)).fetchall()
+        ]
+        checkout_count = db.execute(
+            "SELECT COUNT(*) AS n FROM project_checkouts WHERE project_id=?", (project_id,)
+        ).fetchone()["n"]
+        for conversation_id in conversation_ids:
+            # messages cascade via the conversations FK (ON DELETE CASCADE).
+            db.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))
+        for workspace_id in workspace_ids:
+            db.execute("DELETE FROM workspaces WHERE workspace_id=?", (workspace_id,))
+        db.execute("DELETE FROM project_checkouts WHERE project_id=?", (project_id,))
+        cursor = db.execute(
+            "DELETE FROM software_projects WHERE project_id=? AND version=?",
+            (project_id, expected_version),
+        )
+        if cursor.rowcount != 1:
+            raise ProjectConflictError("stale project version")
+        return {
+            "deleted": True,
+            "conversations_deleted": len(conversation_ids),
+            "workspaces_deleted": len(workspace_ids),
+            "checkouts_deleted": checkout_count,
+        }
+
+    return _write(store, operation)
+
+
 def list_all_checkouts(store):
     def operation(db):
         rows = db.execute("SELECT * FROM project_checkouts ORDER BY created_at, checkout_id").fetchall()
