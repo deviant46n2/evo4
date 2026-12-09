@@ -52,13 +52,18 @@ CONSERVATIVE_FIT_NOTE = (
 # for MoE, wiring, note). Parameter counts are approximate model-card
 # figures, labeled as such on every entry; fit verdicts are weights-only
 # estimates against live hardware. Entries are candidates, not endorsements:
-# nothing here downloads by itself, and only the wired Qwen4 entries carry
-# Evo's approval-gated acquisition flows.
+# nothing here downloads by itself, and only wired entries carry Evo's
+# approval-gated acquisition flows (Qwen4 native + GGUF, Inkling GGUF).
 CATALOG_MODELS = (
     ("Qwen/Qwen4-35B-A3B", "Qwen4 35B-A3B", "Qwen4", 35e9, 3e9, "basalt_native",
      "Native .basalt pack; Evo-managed acquisition and verified launch."),
     ("ggml-org/Qwen4-35B-A3B-GGUF", "Qwen4 35B-A3B GGUF", "Qwen4", 35e9, 3e9, "gguf",
      "GGUF quantizations for llama.cpp-family runtimes."),
+    ("unsloth/Inkling-2-Mini-GGUF", "Inkling 2 Mini GGUF", "Inkling", 26.4e9, None, "gguf",
+     "GGUF quantizations for llama.cpp-family runtimes. Acquisition downloads "
+     "and verifies files; activation is a separate workflow."),
+    ("thinkingmachines/Inkling-2-Mini", "Inkling 2 Mini", "Inkling", 26.4e9, None, None,
+     "Official safetensors repository; no wired runtime yet — browse only."),
     ("Qwen/Qwen3-235B-A22B", "Qwen3 235B-A22B", "Qwen3", 235e9, 22e9, None, None),
     ("Qwen/Qwen3-30B-A3B", "Qwen3 30B-A3B", "Qwen3", 30.5e9, 3.3e9, None, None),
     ("Qwen/Qwen3-32B", "Qwen3 32B", "Qwen3", 32e9, None, None, None),

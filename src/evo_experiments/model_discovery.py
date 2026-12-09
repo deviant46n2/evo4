@@ -17,7 +17,13 @@ import urllib.parse
 import urllib.request
 
 HF_API = "https://huggingface.co/api/models/"
-DEFAULT_REPOSITORIES = ("Qwen/Qwen4-35B-A3B", "ggml-org/Qwen4-35B-A3B-GGUF")
+DEFAULT_REPOSITORIES = (
+    "Qwen/Qwen4-35B-A3B", "ggml-org/Qwen4-35B-A3B-GGUF",
+    # Evo-reviewed GGUF acquisition repository (user directive 2026-12-09):
+    # discovery covers it so acquisition cards can present its actual
+    # quantization sets instead of static guesses.
+    "unsloth/Inkling-2-Mini-GGUF",
+)
 DEFAULT_DESTINATION = "/mnt/evo-ssd/evo/models"
 DEFAULT_DISK_RESERVE_BYTES = 20 * 1024 ** 3
 MAX_METADATA_BYTES = 8 * 1024 * 1024

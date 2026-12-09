@@ -58,7 +58,10 @@ from evo_experiments.gguf import inspect_gguf
 from evo_experiments.model_discovery import build_discovery_report
 from evo_experiments.deployment_planner import build_deployment_plan
 from evo_experiments.deployment_experiments import build_configuration_candidates
-from evo_experiments.artifact_acquisition import AcquisitionError, build_acquisition_manifest
+from evo_experiments.artifact_acquisition import (
+    GGUF_ACQUISITION_REPOSITORIES, MODEL_REPOSITORY, AcquisitionError,
+    build_acquisition_manifest,
+)
 from evo_experiments.acquisition_workflow import (
     initialize_acquisition_store, create_acquisition_preview,
     get_acquisition_job, begin_acquisition, run_acquisition,
@@ -285,6 +288,10 @@ class AgentPlanCreate(BaseModel):
 class ModelAcquisitionPreviewInput(BaseModel):
     destination: str = Field(default="/mnt/evo-ssd/evo/models", min_length=1, max_length=4096)
     quantization: str = Field(default="Q4_K_M", min_length=1, max_length=32)
+    # Evo-reviewed GGUF acquisition repository (user directive 2026-12-09).
+    # None keeps the Qwen4 default flow; the allowlist in
+    # evo_experiments.artifact_acquisition is the server-side boundary.
+    repository: str | None = Field(default=None, min_length=1, max_length=256)
 
 
 class ModelAcquisitionApprovalInput(BaseModel):
@@ -1022,7 +1029,7 @@ def create_app(config_path="config.toml", provider_name=None):
 
     @app.get("/api/v1/hardware/model-discovery")
     def hardware_model_discovery(destination: str = "/mnt/evo-ssd/evo/models"):
-        """Read-only Qwen4 artifact, disk, hardware, and backend discovery."""
+        """Read-only artifact, disk, hardware, and backend discovery for Evo's pinned model families."""
         try:
             sample = sample_nvidia_smi()
         except Exception:
@@ -1051,17 +1058,24 @@ def create_app(config_path="config.toml", provider_name=None):
     @app.post("/api/v1/hardware/model-acquisitions/preview")
     def hardware_model_acquisition_preview(request: ModelAcquisitionPreviewInput):
         """Create a durable preview; this route never downloads or creates the destination."""
+        repository = request.repository
+        if repository is not None and repository not in GGUF_ACQUISITION_REPOSITORIES:
+            raise HTTPException(status_code=422,
+                                detail="Repository is not in the Evo-reviewed acquisition allowlist")
         try:
             sample = sample_nvidia_smi()
         except Exception:
             sample = {}
         try:
+            discovery_kwargs = {"repositories": (repository,)} if repository else {}
             report = build_discovery_report(
                 destination_path=request.destination,
                 hardware_sample=sample,
+                **discovery_kwargs,
             )
             manifest = build_acquisition_manifest(
                 report, quantization=request.quantization,
+                repository=repository or MODEL_REPOSITORY,
             )
             return create_acquisition_preview(
                 store.db, store.lock, manifest, request.destination,

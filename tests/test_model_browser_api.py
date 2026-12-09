@@ -233,11 +233,13 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertGreaterEqual(len(catalog["models"]), 25)
         self.assertEqual(catalog["estimate_basis"], "weights_only_approximate_params")
         by_id = {model["id"]: model for model in catalog["models"]}
-        # The Qwen4 entries are the wired acquisition entry points; no
-        # other catalog model may claim a wiring it does not have.
+        # The wired entries are Evo-reviewed acquisition flows (Qwen4 native
+        # + GGUF, and the Inkling-2-Mini GGUF added 2026-12-09); no other
+        # catalog model may claim a wiring it does not have.
         self.assertEqual(by_id["Qwen/Qwen4-35B-A3B"]["wiring"], "basalt_native")
         self.assertEqual(by_id["ggml-org/Qwen4-35B-A3B-GGUF"]["wiring"], "gguf")
-        self.assertEqual(sum(1 for model in catalog["models"] if model["wiring"]), 2)
+        self.assertEqual(by_id["unsloth/Inkling-2-Mini-GGUF"]["wiring"], "gguf")
+        self.assertEqual(sum(1 for model in catalog["models"] if model["wiring"]), 3)
         for model in catalog["models"]:
             self.assertTrue(model["approximate_params"])
             self.assertGreater(model["params_total"], 0)
@@ -259,6 +261,17 @@ class ModelCatalogTests(unittest.TestCase):
         # MoE entries publish their active count; dense entries do not.
         self.assertEqual(by_id["Qwen/Qwen3-30B-A3B"]["params_active"], 3.3e9)
         self.assertIsNone(by_id["Qwen/Qwen3-8B"]["params_active"])
+
+    def test_inkling_entries_are_catalogued_and_the_gguf_one_is_wired(self):
+        # User directive 2026-12-09: Inkling-2-Mini is the acquisition
+        # testing target. The GGUF repository carries the wired acquisition
+        # flow; the official safetensors repository stays browse-only until
+        # a runtime is wired for it — no wiring is claimed without one.
+        by_id = {model["id"]: model for model in self._catalog()["models"]}
+        self.assertEqual(by_id["unsloth/Inkling-2-Mini-GGUF"]["wiring"], "gguf")
+        self.assertIsNone(by_id["thinkingmachines/Inkling-2-Mini"]["wiring"])
+        self.assertGreater(by_id["unsloth/Inkling-2-Mini-GGUF"]["params_total"], 0)
+        self.assertGreater(by_id["thinkingmachines/Inkling-2-Mini"]["params_total"], 0)
 
     def test_missing_hardware_yields_unknown_verdicts_not_fabricated_ones(self):
         catalog = build_model_catalog(hardware={})
