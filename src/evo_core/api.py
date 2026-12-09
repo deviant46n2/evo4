@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .assistant import EvoAssistant
 from .runtime_binding import (
@@ -192,6 +192,28 @@ class ConversationCreate(BaseModel):
     workspace_id: str | None = None
 
 
+def _clean_memory_tags(value):
+    """F1: bounded, de-duplicated tags for the three-level memory explorer.
+
+    The store has always persisted tags_json (and lexical search matches
+    it), but the HTTP layer dropped tags entirely, so user-added records
+    could never carry topics. Bounds keep one record's topic list small
+    and legible; whitespace-only entries are dropped, duplicates folded.
+    """
+    if len(value) > 12:
+        raise ValueError("a memory carries at most 12 tags")
+    cleaned = []
+    for tag in value:
+        tag = tag.strip()
+        if not tag:
+            continue
+        if len(tag) > 80:
+            raise ValueError("each tag is at most 80 characters")
+        if tag not in cleaned:
+            cleaned.append(tag)
+    return cleaned
+
+
 class MemoryCreate(BaseModel):
     content: str = Field(min_length=1, max_length=12000)
     category: str = Field(default="general", max_length=80)
@@ -199,11 +221,26 @@ class MemoryCreate(BaseModel):
     confidence: float = Field(default=1.0, ge=0, le=1)
     project_id: str | None = None
     workspace_id: str | None = None
+    tags: list[str] = Field(default_factory=list)
+
+    @field_validator("tags")
+    @classmethod
+    def _validate_tags(cls, value):
+        return _clean_memory_tags(value)
 
 
 class MemorySupersede(BaseModel):
     content: str = Field(min_length=1, max_length=12000)
     reason: str = Field(default="", max_length=2000)
+    # F1 continuity: omitted tags inherit the prior record's topics; an
+    # explicit list replaces them. The store contract (None = no tags) is
+    # unchanged for CLI/other callers — inheritance is resolved here.
+    tags: list[str] | None = None
+
+    @field_validator("tags")
+    @classmethod
+    def _validate_tags(cls, value):
+        return None if value is None else _clean_memory_tags(value)
 
 
 class AgentCreate(BaseModel):
@@ -224,10 +261,26 @@ class TaskWorkspaceFileApply(BaseModel):
     approved: bool = False
 
 
+class ClientPlanStep(BaseModel):
+    """F2b: one user-authored sequential step. Field bounds and the command
+    allowlist are enforced by orchestration.create_plan, which validates the
+    same proposal shape the LLM path produces — no second source of truth."""
+    title: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    expected_outcome: str = Field(min_length=1)
+    verification: str = Field(min_length=1)
+    verification_commands: list[list[str]] = Field(default_factory=list)
+
+
 class AgentPlanCreate(BaseModel):
     request: str = Field(min_length=1, max_length=12000)
     workspace_id: str = Field(min_length=1, max_length=128)
     conversation_id: str | None = Field(default=None, min_length=1, max_length=128)
+    # F2b: client-authored sequential plans. When steps are supplied, title
+    # and summary are required and the LLM proposal path is skipped.
+    title: str | None = Field(default=None, max_length=200)
+    summary: str | None = Field(default=None, max_length=4000)
+    steps: list[ClientPlanStep] | None = None
 
 class ModelAcquisitionPreviewInput(BaseModel):
     destination: str = Field(default="/mnt/evo-ssd/evo/models", min_length=1, max_length=4096)
@@ -362,6 +415,8 @@ def create_app(config_path="config.toml", provider_name=None):
     from .managed_runtime_api import build_managed_runtime_router
     from .backend_install_api import build_backend_install_router
     from .basalt_deployment_api import build_basalt_deployment_router
+    from .model_browser_api import build_model_browser_api
+    from .model_console_api import build_console_router, build_connection_router
     from evo_experiments.runtime_lifecycle import ManagedRuntimeLifecycle
     managed_runtime_router = build_managed_runtime_router(lab_db.connection, lab_db.lock)
     basalt_runtime_service = ManagedRuntimeLifecycle(lab_db.connection, lab_db.lock)
@@ -372,6 +427,10 @@ def create_app(config_path="config.toml", provider_name=None):
     app.include_router(managed_runtime_router)
     app.include_router(basalt_deployment_router)
     app.include_router(build_backend_install_router(lab_db.connection, lab_db.lock, backend_install_executor))
+    app.include_router(build_model_browser_api(lab_db.connection, lab_db.lock))
+    app.include_router(build_console_router(basalt_runtime_service,
+                                           connection=lab_db.connection, lock=lab_db.lock))
+    app.include_router(build_connection_router(config, assistant))
     initialize_execution(lab_db.connection)
     background_agent.initialize(lab_db.connection)
     orchestration.initialize(lab_db.connection)
@@ -1688,7 +1747,8 @@ def create_app(config_path="config.toml", provider_name=None):
     def create_memory(payload: MemoryCreate):
         try:
             project_id, workspace_id = store.validate_scope(payload.project_id, payload.workspace_id)
-            memory_id = store.add_memory(payload.content, payload.category, source=payload.source,
+            memory_id = store.add_memory(payload.content, payload.category, tags=payload.tags,
+                                         source=payload.source,
                                          confidence=payload.confidence, project_id=project_id,
                                          workspace_id=workspace_id)
         except ValueError as exc:
@@ -1727,8 +1787,22 @@ def create_app(config_path="config.toml", provider_name=None):
                          project_id: str | None = None, workspace_id: str | None = None):
         try:
             project_id, workspace_id = store.validate_scope(project_id, workspace_id)
+            tags = payload.tags
+            if tags is None:
+                # F1 continuity: a correction inherits the prior record's
+                # topics unless the caller explicitly replaces them. The
+                # scope check inside supersede_memory still gates access;
+                # an out-of-scope id fails there with 404 regardless.
+                old_row = store.db.execute(
+                    "SELECT tags_json FROM memories WHERE id=?", (memory_id,)).fetchone()
+                if old_row is not None:
+                    try:
+                        tags = json.loads(old_row["tags_json"] or "[]")
+                    except (TypeError, ValueError):
+                        tags = []
             replacement_id = store.supersede_memory(
-                memory_id, payload.content, source="user", confidence=1.0,
+                memory_id, payload.content, tags=tags if tags is not None else [],
+                source="user", confidence=1.0,
                 reason=payload.reason, project_id=project_id, workspace_id=workspace_id)
         except ValueError as exc:
             message = str(exc)
@@ -1869,11 +1943,34 @@ def create_app(config_path="config.toml", provider_name=None):
         except CommandPolicyError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         invocation = _record_workspace_invocation(runtime, "plan_proposal")
-        _require_workspace_dispatch(runtime)
+        authored = bool(payload.steps)
+        # F2b: an authored plan persists the user's own sequential steps and
+        # dispatches no provider work, so the dispatch gate (which admits
+        # provider/execution work) does not apply at creation. Execution
+        # remains gated at approve/execute time, and create_plan still
+        # enforces every bound and the command allowlist identically.
+        if not authored:
+            _require_workspace_dispatch(runtime)
         try:
-            proposal = orchestration.propose_with_model(
-                runtime.assistant.provider, payload.request, str(workspace), max_tokens=min(runtime.assistant.config.max_tokens, 3000),
-                allowed_commands=effective_allowed_commands)
+            if authored:
+                title = (payload.title or "").strip()
+                summary = (payload.summary or "").strip()
+                if not title or not summary:
+                    raise ValueError("An authored plan requires a title and summary")
+                proposal = {
+                    "title": title,
+                    "summary": summary,
+                    "steps": [
+                        {"title": step.title, "description": step.description,
+                         "expected_outcome": step.expected_outcome, "verification": step.verification,
+                         "verification_commands": step.verification_commands}
+                        for step in payload.steps
+                    ],
+                }
+            else:
+                proposal = orchestration.propose_with_model(
+                    runtime.assistant.provider, payload.request, str(workspace), max_tokens=min(runtime.assistant.config.max_tokens, 3000),
+                    allowed_commands=effective_allowed_commands)
             with lab_db.lock:
                 plan = orchestration.create_plan(
                     lab_db.connection, payload.request, workspace_id, str(workspace), proposal,

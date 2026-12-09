@@ -75,7 +75,7 @@ const css = async (page, selector, prop) =>
   const footer = await px(page, ".composer-footer", "fontSize");
   check("A5 composer footer type floor", footer >= 10, `${footer}px`);
   const sendBg = await css(page, ".send-button", "backgroundColor");
-  check("A6 send affordance on accent token", sendBg === "rgb(145, 199, 160)", sendBg);
+  check("A6 send affordance on accent token", sendBg === "rgb(150, 129, 215)", sendBg);
   const sendBtn = page.locator(".send-button");
   check("A6a send disabled with empty draft", await sendBtn.isDisabled());
   // The sr-only task-status region renders only when the conversation has

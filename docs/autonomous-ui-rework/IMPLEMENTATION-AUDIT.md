@@ -120,3 +120,39 @@ Evidence: screenshot `07-memory-1440.png`; `Workspaces.tsx` MemoryWorkspace. Cat
 - The provider-unreachable chat error path behaves as the source suggests (error banner + turn recovery). *Source-traced, not runtime-exercised.*
 - The harness cannot affect the user's running instance (different ports, different SQLite file, loopback-only API). *Structural argument; observed ports confirm separation at capture time.*
 - The 610-color count overstates inconsistency (some repeats are legitimate state colors); the structural finding (F-02) stands on the duplicate declarations, not the count alone.
+---
+
+# Functional-phase audit (2026-12-08)
+
+**Branch:** `experiment/qwen-autonomous-ui-recovery` @ `91fce29b` (handoff docs merged, `main` @ `4ace6a6c` merged in).
+**Trigger:** `10-INTERACTIVE-PRODUCT-IMPLEMENTATION.md` + decisions D-022..D-025. The B-phase audit above (§1–§6) remains the historical record; findings F-01..F-09 were fixed in batches B1–B8 and merged. This section audits the codebase against the new interactive-product requirements.
+
+## A. Runtime state (observed)
+
+- Isolated harness UP: backend `:8766` (worktree source, `results/experiments.sqlite3`), Vite `:5173`, demo seed active (5 memories, 2 candidates, 3 agent runs, 3 experiments — `GET /demo/status`).
+- Playwright available at `/tmp/opencode/evo-ui-harness/node_modules`.
+- User's running instance (`:8765`/`:4173`) serves `main` @ `a235c628`+docs; untouched by this phase.
+
+## B. Current information architecture (facts)
+
+- Views (`App.tsx` nav): Activity (agents/runs/plans), Memory, Models, Hardware, Experiments, AI workflows (Configurations), Workspaces, Settings; chat is home. **No "Overview" view exists** — the chat welcome/home is the orientation surface (see gap G5).
+- `MemoryWorkspace` (`Workspaces.tsx:446-621`): flat record list + recall preview + duplicate scan + add form + candidates. B6 lineage card with "View prior record" present.
+- `AgentsWorkspace` (`Workspaces.tsx:978+`): runs list, plan list/detail, propose → approve → execute.
+- Memory API (`api.py:1577-1749`): list (q/status/limit≤200/project/workspace scope), search (recall preview w/ scores), review (lexical duplicate scan), add, candidates+review, supersede, archive. Response rows expose `tags` and lineage; **not** `last_accessed_at`, **not** per-row scope columns (`api.py:1629-1639`). `memory_relations` table exists (`store.py:61-68`, types supersedes/contradicts/supports) but **no API exposes relations other than supersession lineage**.
+- Orchestration (`orchestration.py`): approval-first **sequential** plans (`PLAN_STATES`, steps with position/verification commands/events). `POST /agents/plans` (`api.py:1845-1888`) accepts only `{request, workspace_id, conversation_id}` — steps are **LLM-generated only** (`orchestration.propose_with_model`). No endpoint edits or reorders plan steps; approve/execute/cancel exist.
+- Models/Hardware: rich existing panels — `ModelAcquisitionPanel` (`Workspaces.tsx:2221`), `BackendInstallPanel` (`:2326`), `DeploymentPlanPanel` (`:2477`), `RuntimeBenchmarkPanel` (`:2517`), `BasaltQwen4Panel` (`:2651`), `HardwareWorkspace` (`:2853`) w/ history, scheduler, profiles, managed runtimes. APIs: hardware (current/history/runtimes/profiles/discovery/deployment-plan/acquisitions preview→approve→cancel), backend-installations, platform registry, managed runtimes, basalt preflight/deployment/launch.
+- Settings: `SettingsWorkspace.tsx` (294 lines), 4 routes + history/restore, compare-and-swap revisions.
+- `ConfigurationsWorkspace` = named AI configurations with revisions — a distinct concept from agent plans; not the orchestration surface.
+
+## C. Gaps against `10-INTERACTIVE-PRODUCT-IMPLEMENTATION.md`
+
+- **G1 (Memory, high):** flat list only; no three-level explorer (approved D-024). All L1/L2 data already exposed (category, tags, counts, timestamps, confidence, access_count, lineage) → **frontend-only build, no backend gap**. Per-row scope and `last_accessed_at` are not exposed; the UI must present scope as page-level context and freshness as updated/access signals, not fabricate per-row scope.
+- **G2 (Orchestration, high):** a visual workflow editor cannot persist user-authored nodes/edges: plan creation is LLM-proposal-only and there is no step-edit endpoint. Doc §4 requires save to persist through a real supported API and forbids UI-only controls → a **bounded additive backend change** is required (client-authored sequential plan with the same step schema, validated + tested) per D-006's demonstrated-gap clause. Arbitrary graph execution remains out of scope: the backend model is sequential; the editor must say so.
+- **G3 (Memory relations, low):** contradicts/supports relations not exposed by any endpoint. Supersession lineage is. L3 presents lineage now; a relations endpoint is a later additive candidate, not a blocker.
+- **G4 (Settings, medium):** no search, no purpose grouping, no basic/advanced split. Frontend-only.
+- **G5 (Overview, decision):** no Overview view exists and doc §3 forbids turning home into a metrics dashboard. Decision: treat the chat home/welcome as the orientation surface; keep it calm; no new dashboard page. Recorded here so the omission is deliberate, not an oversight.
+- **G6 (Models/Hardware, medium):** functionality is broad but presentation predates the token/design system unification and lacks the stage-honesty labeling doc §4 asks for (download/verify/install/configure/activate/launch/readiness/validated; live/cached/stale/estimated). Coherence pass, mostly frontend.
+
+## D. Preservation constraints (carried)
+
+Chat + sidebar preserved (D-023). Read-only hardware observation, approval gates, workspace command policy, CSRF/scope guards untouched. SQLite remains source of truth; provenance/lineage guarantees (B6) must survive the Memory rework. Harness never binds 8765/4173.

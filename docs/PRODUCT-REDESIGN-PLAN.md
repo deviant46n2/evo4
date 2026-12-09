@@ -432,3 +432,16 @@ Relevant decisions and discoveries are incorporated into project memory and docu
 The user can return later, open the same conversation, and continue without reconstructing the history.
 
 **The defining experience is simple: talk to Evo, let it do the work, and retain the ability to understand and control what happens.**
+
+
+## 14. Interactive implementation target (2026-12-08)
+
+The approved redesign is to be delivered as a **working, interactive version of the existing Evo React/Vite desktop application**. A static Figma file, screenshot set, or nonfunctional mockup is not an acceptable implementation outcome. The user expects to navigate and use the screens, test controls, inspect and edit memory, and refine the design through hands-on browser feedback.
+
+Preserve the existing conversation interface and sidebar as the baseline. Focus the substantial redesign on the supporting workspaces, making Overview, Memory, Orchestration, Models, Hardware, and Settings feel like one coherent application. Conversation remains the primary control surface; do not turn Evo into a dashboard collection or introduce a separate task-launch product surface without a demonstrated need.
+
+The user explicitly approved a three-level Memory explorer: **memory universe → topic exploration → individual memory inspection/editing**. Collections and topic aggregation are the scalable overview; do not render every memory as a graph node. Individual records must expose scope, content, provenance/source, timestamps, confidence/verification, freshness/status, and relationships, with supported correction/edit/archive/supersession actions.
+
+Figma may be used for optional visual exploration. The current Figma file is only an early reconstruction of one Memory screen, not the canonical design, complete prototype, or implementation target. MagicPath availability is not a prerequisite. The running Evo application is the primary design-review surface.
+
+See `docs/autonomous-ui-rework/10-INTERACTIVE-PRODUCT-IMPLEMENTATION.md` for the screen-level product requirements, interaction expectations, and functional acceptance criteria.

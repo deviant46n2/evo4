@@ -37,10 +37,10 @@ class DesktopProjectsContractTests(unittest.TestCase):
         self.assertIn(".project-wizard-error{margin:0 0 14px;padding:9px 10px;border:1px solid var(--evo-danger-border);border-radius:7px;background:var(--evo-danger-bg);color:var(--evo-danger-text);font-size:11px;line-height:1.5}", CSS_RULES)
 
     def test_wizard_focus_and_selection_on_accent_language(self):
-        # B3: wizard input focus matches the shipped composer focus green;
+        # B3: wizard input focus matches the shipped composer focus violet;
         # the selected source card uses accent tokens, not leftover blue.
-        self.assertIn(".project-wizard-field input:focus{border-color:#739a7e;box-shadow:0 0 0 2px #739a7e22}", CSS_RULES)
-        self.assertIn(".project-wizard-sources button.selected{border-color:var(--evo-accent);background:var(--evo-accent-soft);box-shadow:inset 0 0 0 1px #91c7a044}", CSS_RULES)
+        self.assertIn(".project-wizard-field input:focus{border-color:#7767a6;box-shadow:0 0 0 2px #7767a622}", CSS_RULES)
+        self.assertIn(".project-wizard-sources button.selected{border-color:var(--evo-accent);background:var(--evo-accent-soft);box-shadow:inset 0 0 0 1px #9681d744}", CSS_RULES)
         for dead in ("#759ac1", "#7198c0", "#203247"):
             self.assertNotIn(dead, CSS_RULES)
 
@@ -59,7 +59,7 @@ class DesktopProjectsContractTests(unittest.TestCase):
         # focus-visible state uses the global accent outline (no outline:none,
         # no blue inset ring).
         self.assertIn("border:1px solid var(--evo-border);border-radius:8px;background:var(--evo-surface-raised);box-shadow:0 12px 30px #0008", CSS_RULES)
-        self.assertIn(".project-action-menu-floating button:focus-visible{background:#22352a;color:#eff7f0}", CSS_RULES)
+        self.assertIn(".project-action-menu-floating button:focus-visible{background:#241c3b;color:#f0edf9}", CSS_RULES)
         for dead in ("#26394d", "#668db7", "#83a9d255"):
             self.assertNotIn(dead, CSS_RULES)
 

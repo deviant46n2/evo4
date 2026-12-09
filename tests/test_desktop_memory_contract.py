@@ -4,6 +4,12 @@ Pins the B6 target state (constrained category control per F-09, recall input
 that does not truncate, supersession lineage and status honesty on cards) and
 guards the contractual behaviour the plan requires untouched (read-only
 duplicate scan, candidate gating copy, supersede editor payload).
+
+F1 adaptation: the flat record list became the three-level explorer; the
+lineage/status pins now reference the explorer's identifiers (recordRow uses
+`m.`, the record inspector uses `activeMemory.`). The contractual behaviour
+is unchanged and is proven end-to-end by check-b6-memory.mjs and
+check-f1-memory.mjs against the live harness.
 """
 import re
 import unittest
@@ -47,14 +53,18 @@ class DesktopMemoryContractTests(unittest.TestCase):
     # ---- continuity narrative ----
 
     def test_supersession_lineage_rendered_on_cards(self):
-        self.assertIn("item.supersedes_memory_id", WORKSPACES)
-        self.assertIn("item.supersession_reason", WORKSPACES)
+        # F1: the collection-level record row and the record inspector both
+        # carry the lineage fields (row: compact note; inspector: full card).
+        self.assertIn("m.supersedes_memory_id", WORKSPACES)
+        self.assertIn("m.supersession_reason", WORKSPACES)
+        self.assertIn("activeMemory.supersedes_memory_id", WORKSPACES)
+        self.assertIn("activeMemory.supersession_reason", WORKSPACES)
 
     def test_lineage_identifies_the_specific_prior_record(self):
         # B8 review correction: the lineage must show WHICH prior memory was
         # superseded (its content) and offer navigation to that record, not
-        # just the narrative reason.
-        self.assertIn("item.supersedes_memory.content", WORKSPACES)
+        # just the narrative reason. F1: rendered in the record inspector.
+        self.assertIn("activeMemory.supersedes_memory.content", WORKSPACES)
         self.assertIn("View prior record", WORKSPACES)
         self.assertIn("revealPriorRecord", WORKSPACES)
         # Reason-only narrative remains as the honest fallback when the
@@ -76,7 +86,8 @@ class DesktopMemoryContractTests(unittest.TestCase):
         self.assertIn("SELECT id, content, status FROM memories WHERE id IN (", api_src)
 
     def test_non_active_status_is_honest_on_cards(self):
-        self.assertIn('className={"record-status record-status-" + item.status}', WORKSPACES)
+        # F1: the collection-level record row keeps the lifecycle chip.
+        self.assertIn('className={"record-status record-status-" + m.status}', WORKSPACES)
 
     # ---- guards: contractual behaviour stays ----
 

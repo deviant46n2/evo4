@@ -102,7 +102,7 @@ const css = async (page, selector, prop) =>
   const chipBg = await css(page, ".settings-dirty", "backgroundColor");
   const chipColor = await css(page, ".settings-dirty", "color");
   check("A6 chip on accent token family",
-    chipBg === "rgb(27, 43, 34)" && chipColor === "rgb(145, 199, 160)",
+    chipBg === "rgb(29, 22, 48)" && chipColor === "rgb(150, 129, 215)",
     `${chipBg} / ${chipColor}`);
   const groupBg = await css(page, ".settings-group", "backgroundColor");
   check("A7 settings group on surface token", groupBg === "rgb(21, 31, 40)", groupBg);
@@ -173,7 +173,7 @@ const css = async (page, selector, prop) =>
     (await page.locator(".configuration-revision").count()) === 1 &&
     (await page.locator(".revision-current").textContent()) === "CURRENT");
   const chipSelected = await css(page, ".configuration-filters button.selected", "backgroundColor");
-  check("C4 selected filter chip on accent family", chipSelected === "rgb(27, 43, 34)", chipSelected);
+  check("C4 selected filter chip on accent family", chipSelected === "rgb(29, 22, 48)", chipSelected);
   await shot(page, "04-configurations-revision-1-1440.png");
 
   await page.locator(".inline-actions .quiet-button", { hasText: "New revision" }).click();

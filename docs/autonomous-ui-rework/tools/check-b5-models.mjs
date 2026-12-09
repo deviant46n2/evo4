@@ -71,18 +71,23 @@ async function shot(page, name) {
 const css = async (page, selector, prop) =>
   page.locator(selector).first().evaluate((el, p) => getComputedStyle(el)[p], prop);
 
-// A — models view: stages, honest gate, affordance split (1440).
+// A — models view: tabbar browser, honest gate, affordance split (1440).
 {
   const { context, page } = await open(1440, 900);
   await page.locator(".nav-item[title='Models']").click();
-  await page.waitForSelector(".model-workflow-nav", { timeout: 15000 });
-  check("A1 workflow shows three stages", (await page.locator(".model-workflow-step").count()) === 3);
-  check("A2 acquisition panel shows four stages",
-    (await page.locator(".model-library-selection").count()) === 4);
+  await page.waitForSelector(".models-tabbar", { timeout: 15000 });
+  check("A1 tabbar replaces the workflow stages",
+    (await page.locator(".models-tab").count()) === 3 &&
+    (await page.locator(".model-workflow-nav").count()) === 0);
+  check("A2 browser plots two model formats",
+    (await page.locator(".model-browser-grid .browser-card").count()) === 2);
   // Wait for the preflight to resolve before counting evidence chips.
-  const gateError = page.locator(".basalt-qwen4-panel .workspace-error").first();
+  const gateError = page.locator('[data-backend="basalt"] .workspace-error, .browser-card .workspace-error').first();
+  // The gate lives inside the backend card detail; open it first.
+  await page.locator(".models-tab", { hasText: "Backends" }).click();
+  await page.locator('[data-backend="basalt"] button', { hasText: "Compatibility & install" }).click();
   await gateError.waitFor({ timeout: 15000 });
-  check("A3 host evidence chips render", (await page.locator(".model-library-meta span").count()) >= 4);
+  check("A3 host evidence chips render", (await page.locator(".browser-evidence .browser-chip").count()) >= 4);
   const gateText = await gateError.textContent();
   check("A4 ineligibility reasons are shown, not hidden",
     gateText.includes("VRAM") && gateText.includes("RAM"), gateText.slice(0, 70));
@@ -90,49 +95,60 @@ const css = async (page, selector, prop) =>
   check("A5 prepare stays disabled while the gate is closed", await prepare.isDisabled());
   check("A6 no approve button exists before a preview",
     (await page.locator("button", { hasText: /^Approve/ }).count()) === 0);
-  const activeBg = await css(page, ".model-workflow-step.active", "backgroundColor");
-  check("A7 active stage on the unified surface", activeBg === "rgb(29, 48, 35)", activeBg);
+  await page.waitForTimeout(300); // let the tab transition settle before sampling
+  const activeBg = await css(page, ".models-tab.active", "backgroundColor");
+  check("A7 active tab on the unified surface", activeBg === "rgb(40, 31, 67)", activeBg);
   const noteColor = await css(page, ".model-management-page .policy-note", "color");
-  check("A8 policy notes on the muted token", noteColor === "rgb(145, 163, 152)", noteColor);
-  const stageBg = await css(page, ".model-library-selection", "backgroundColor");
-  check("A9 acquisition stages structured on deep surface", stageBg === "rgb(17, 25, 35)", stageBg);
-  await shot(page, "01-models-stages-1440.png");
+  check("A8 policy notes on the muted token", noteColor === "rgb(148, 143, 165)", noteColor);
+  const cardBg = await css(page, ".browser-card", "backgroundColor");
+  check("A9 browser cards structured on the raised surface", cardBg === "rgb(25, 38, 48)", cardBg);
+  await page.locator(".models-tab", { hasText: "Models" }).click();
+  await shot(page, "01-models-browser-1440.png");
+  await context.close();
+}
 
-  // C — stage navigation keeps progression quiet; only gates are primary.
-  // B8 review correction: discovery must reach a stable, meaningful result
-  // before the capture. Response waits are registered BEFORE the stage click
-  // (the B7 race lesson); then assert success (catalog UI) or an explicit
+// C — the tabbar keeps progression quiet; only gates are primary.
+// Fresh context: the A section's unmounted llama.cpp card can leave an
+// in-flight catalog request whose response would satisfy these waits
+// with stale data (the B7 race lesson, remount edition).
+{
+  const { context, page } = await open(1440, 900);
+  await page.locator(".nav-item[title='Models']").click();
+  await page.waitForSelector(".models-tabbar", { timeout: 15000 });
+  // B8 review correction: response waits are registered BEFORE the clicks
+  // that trigger them; then assert success (catalog UI) or an explicit
   // error — never capture the loading state as if it were completion.
   const releasesPromise = page.waitForResponse(r => r.url().includes("/hardware/backend-releases"), { timeout: 60000 });
   const inventoryPromise = page.waitForResponse(r => r.url().includes("/hardware/backend-installations"), { timeout: 60000 });
-  await page.locator(".model-workflow-step", { hasText: "Backends" }).click();
-  await page.waitForSelector(".configuration-page, .workspace-page", { timeout: 15000 });
-  await page.locator(".basalt-qwen4-panel, .workspace-panel").first().waitFor({ timeout: 15000 });
-  check("C1 backends stage renders its status card",
-    (await page.locator(".workspace-panel h2", { hasText: "Basalt inference backend" }).count()) === 1);
+  await page.locator(".models-tab", { hasText: "Backends" }).click();
+  await page.waitForSelector(".backend-browser", { timeout: 15000 });
+  check("C1 backends stage renders its engine cards",
+    (await page.locator('[data-backend="basalt"], [data-backend="llamacpp"]').count()) === 2);
   check("C2 stage navigation carries no primary button",
-    (await page.locator(".model-workflow-actions .primary-button").count()) === 0 &&
-    (await page.locator(".model-workflow-actions .quiet-button", { hasText: "Open" }).count()) === 1);
+    (await page.locator(".models-tabbar .primary-button").count()) === 0 &&
+    (await page.locator(".models-tabbar .quiet-button").count()) === 0);
   const [releasesRes, inventoryRes] = await Promise.all([releasesPromise, inventoryPromise]);
   await page.waitForTimeout(300); // React state flush after the responses land
   check("C2b discovery requests completed",
     releasesRes.status() < 500 && inventoryRes.status() < 500,
     `releases:${releasesRes.status()} installations:${inventoryRes.status()}`);
-  // The BackendInstallPanel is the last workspace panel in the backends tab;
-  // its own error box is the discovery signal.
-  const backendPanel = page.locator(".workspace-panel").last();
-  const discoveryError = backendPanel.locator(".workspace-error").first();
+  // The llama.cpp card's own error box is the discovery signal.
+  const llamacpp = page.locator('[data-backend="llamacpp"]');
+  const discoveryError = llamacpp.locator(".workspace-error").first();
   const errored = !releasesRes.ok() || (await discoveryError.count()) > 0;
   if (errored) {
     check("C2c discovery failure is explicit in the UI",
       (await discoveryError.count()) > 0 && (await discoveryError.textContent()).trim().length > 0,
       (await discoveryError.count()) > 0 ? (await discoveryError.textContent()).slice(0, 80) : `HTTP ${releasesRes.status()}`);
   } else {
+    // Open the install flow: the release select must settle with real options.
+    await llamacpp.locator("button", { hasText: "Browse & install" }).click();
+    await page.waitForSelector('[data-backend="llamacpp"] .browser-card-detail', { timeout: 5000 });
     const releaseOptions = await page.locator('select[aria-label="Backend release"] option').count();
-    const installedState = await page.locator(".workflow-details, .empty-state", { hasText: /installation|No completed/ }).count();
+    const installedState = await page.locator(".empty-state", { hasText: /No completed Evo-managed/ }).count();
     check("C2c discovery settled on a real catalog result",
-      releaseOptions > 0 && installedState > 0,
-      `${releaseOptions} releases · installed section:${installedState > 0 ? "rendered" : "missing"}`);
+      releaseOptions > 0 && installedState === 1,
+      `${releaseOptions} releases · installed section:${installedState === 1 ? "rendered" : "missing"}`);
   }
   check("C2d capture is not the loading state",
     (await page.locator("button", { hasText: "Working…" }).count()) === 0);
@@ -141,23 +157,27 @@ const css = async (page, selector, prop) =>
   await page.screenshot({ path: path.join(EVIDENCE, "02-backends-1440.png"), fullPage: true });
   shots.push("02-backends-1440.png");
 
-  await page.locator(".model-workflow-step", { hasText: "Runtime" }).click();
+  await page.locator(".models-tab", { hasText: "Runtime" }).click();
   await page.waitForSelector(".runtime-workflow-nav", { timeout: 15000 });
   const navActive = await css(page, ".runtime-workflow-nav button.active", "backgroundColor");
-  check("C3 runtime nav active on the unified family", navActive === "rgb(36, 60, 42)", navActive);
+  check("C3 runtime nav active on the unified family", navActive === "rgb(38, 29, 67)", navActive);
   await shot(page, "03-runtime-1440.png");
   await context.close();
 }
 
-// D — mobile 620: single-column workflow, stages stack.
+// D — mobile 620: single-column browser, cards stack.
 {
   const { context, page } = await open(620, 900);
   await page.locator(".mobile-nav-toggle").click();
   await page.waitForSelector(".sidebar.mobile-open");
   await page.locator(".nav-item[title='Models']").click();
-  await page.waitForSelector(".model-workflow-nav", { timeout: 15000 });
-  const navCols = await css(page, ".model-workflow-nav", "gridTemplateColumns");
-  check("D1 workflow stacks at mobile", navCols.split(" ").length === 1, navCols);
+  await page.waitForSelector(".models-tabbar", { timeout: 15000 });
+  // M3: the acquisition cards live inside the collapsed disclosure; open it
+  // before any visibility-dependent assertion.
+  await page.locator(".acquisition-disclosure > summary").click();
+  await page.waitForSelector(".model-browser-grid", { timeout: 15000 });
+  const navCols = await css(page, ".model-browser-grid", "gridTemplateColumns");
+  check("D1 browser cards stack at mobile", navCols.split(" ").length === 1, navCols);
   await shot(page, "04-models-620.png");
   await context.close();
 }

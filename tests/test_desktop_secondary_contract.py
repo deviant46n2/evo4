@@ -105,8 +105,8 @@ class DesktopSecondaryContractTests(unittest.TestCase):
         self.assertNotIn(".metric-track{background:#293a30}", CSS_RULES)
         base = rules_with(".metric-card")
         self.assertIn("padding:17px 18px", base)
-        self.assertIn("#96a99a", base)
-        self.assertIn("#83b68f", rules_with(".metric-track"))
+        self.assertIn("#9a94ab", base)
+        self.assertIn("#8874c5", rules_with(".metric-track"))
 
     # ---- scheduler generation ----
 
