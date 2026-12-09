@@ -140,10 +140,10 @@ class ModelAcquisitionApiTests(unittest.TestCase):
         self.assertFalse(Path(destination).exists())
 
     def test_preview_scopes_discovery_and_manifest_to_the_requested_repository(self):
-        # User directive 2026-12-09: the acquisition flow serves Evo-reviewed
-        # repositories beyond Qwen4 (Inkling-2-Mini GGUF is the testing
-        # target). An explicit repository scopes discovery to that repo and
-        # reaches the manifest builder; the allowlist is the server boundary.
+        # Owner decision 2026-12-09: acquisition serves any well-formed
+        # Hugging Face repository — this one is deliberately not on any
+        # reviewed shortlist. An explicit repository scopes discovery to
+        # that repo and reaches the manifest builder.
         manifest = _manifest()
         from evo_experiments.artifact_acquisition import manifest_digest
         manifest["manifest_sha256"] = manifest_digest(manifest)
@@ -166,21 +166,21 @@ class ModelAcquisitionApiTests(unittest.TestCase):
         ):
             result = self._route("/api/v1/hardware/model-acquisitions/preview", "POST")(
                 type("Request", (), {"destination": destination, "quantization": "Q4_K_M",
-                                     "repository": "unsloth/Inkling-2-Mini-GGUF"})()
+                                     "repository": "community/some-model-GGUF"})()
             )
         self.assertEqual(captured["discovery"].get("repositories"),
-                         ("unsloth/Inkling-2-Mini-GGUF",))
+                         ("community/some-model-GGUF",))
         self.assertEqual(captured["quantization"], "Q4_K_M")
-        self.assertEqual(captured["repository"], "unsloth/Inkling-2-Mini-GGUF")
+        self.assertEqual(captured["repository"], "community/some-model-GGUF")
         self.assertEqual(result["status"], "previewed")
         self.assertFalse(Path(destination).exists())
 
-    def test_preview_rejects_repositories_outside_the_allowlist_before_any_network_call(self):
+    def test_preview_rejects_malformed_repository_ids_before_any_network_call(self):
         from fastapi import HTTPException
         request = type("Request", (), {
             "destination": str(Path(self.temp.name) / "x"),
             "quantization": "Q4_K_M",
-            "repository": "someone/random-repo",
+            "repository": "not-a-valid-id",
         })()
         with (
             patch("evo_core.api.sample_nvidia_smi", return_value={}),
@@ -190,6 +190,32 @@ class ModelAcquisitionApiTests(unittest.TestCase):
                 self._route("/api/v1/hardware/model-acquisitions/preview", "POST")(request)
         self.assertEqual(ctx.exception.status_code, 422)
         discovery.assert_not_called()
+
+    def test_discovery_endpoint_scopes_to_a_requested_repository(self):
+        # Owner decision 2026-12-09: acquisition covers any well-formed
+        # Hugging Face repository. The discovery endpoint scopes to one
+        # repository on demand so acquisition cards can present a repo's
+        # own quantization sets without bloating shared discovery.
+        from fastapi import HTTPException
+        captured = {}
+
+        def fake_discovery(**kwargs):
+            captured["discovery"] = kwargs
+            return {"repositories": [], "quantization_sets": []}
+
+        with (
+            patch("evo_core.api.sample_nvidia_smi", return_value={}),
+            patch("evo_core.api.build_discovery_report", side_effect=fake_discovery),
+        ):
+            route = self._route("/api/v1/hardware/model-discovery", "GET")
+            result = route(destination="/mnt/evo-ssd/evo/models",
+                           repository="community/some-model-GGUF")
+        self.assertEqual(captured["discovery"].get("repositories"),
+                         ("community/some-model-GGUF",))
+        self.assertEqual(result["repositories"], [])
+        with self.assertRaises(HTTPException) as ctx:
+            route(destination="/mnt/evo-ssd/evo/models", repository="bad id")
+        self.assertEqual(ctx.exception.status_code, 422)
 
     def test_status_endpoint_returns_durable_preview(self):
         from evo_experiments.acquisition_workflow import create_acquisition_preview

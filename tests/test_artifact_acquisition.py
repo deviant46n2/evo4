@@ -112,11 +112,45 @@ class ArtifactAcquisitionTests(unittest.TestCase):
         self.assertEqual(manifest["artifact_count"], 2)
         self.assertTrue(validate_manifest(manifest))
 
-    def test_manifest_rejects_repositories_outside_the_allowlist(self):
-        report, _ = _report()
-        with self.assertRaises(AcquisitionError):
-            build_acquisition_manifest(report, quantization="Q4_K_M",
-                                       repository="someone/random-repo")
+    def test_manifest_accepts_any_valid_repository_and_rejects_malformed_ids(self):
+        # Owner decision 2026-12-09: acquisition covers any Hugging Face
+        # repository, not a reviewed shortlist. The boundary is now the
+        # owner/name id format plus the manifest's own verifiable-identity
+        # requirements — the explicit approval gate stays binding.
+        files = [
+            ("Some-Model-Q4_K_M-00001-of-00002.gguf", b"any-first"),
+            ("Some-Model-Q4_K_M-00002-of-00002.gguf", b"any-second"),
+        ]
+        report = {
+            "repositories": [{
+                "repository": "community/some-model-GGUF",
+                "revision": REVISION,
+                "artifacts": [
+                    {"path": name, "size_bytes": len(data),
+                     "lfs_sha256": "sha256:" + _sha(data)}
+                    for name, data in files
+                ],
+            }],
+            "quantization_sets": [{
+                "repository": "community/some-model-GGUF",
+                "revision": REVISION,
+                "quantization": "Q4_K_M",
+                "shard_paths": [name for name, _ in files],
+                "total_size_bytes": sum(len(data) for _, data in files),
+                "set_completeness": "unknown",
+                "disk_assessment": "disk_candidate",
+                "disk_reserve_bytes": 0,
+            }],
+        }
+        manifest = build_acquisition_manifest(
+            report, quantization="Q4_K_M", repository="community/some-model-GGUF")
+        self.assertEqual(manifest["repository"], "community/some-model-GGUF")
+        self.assertTrue(validate_manifest(manifest))
+        for malformed in ("no-slash", "a/b/c", "own er/name", "own/name?x", "own/../name"):
+            with self.subTest(repository=malformed):
+                with self.assertRaises(AcquisitionError):
+                    build_acquisition_manifest(report, quantization="Q4_K_M",
+                                               repository=malformed)
 
     def test_accepts_prefixed_and_bare_sha256_lfs_identifiers(self):
         report, _ = _report()
