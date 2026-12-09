@@ -798,7 +798,7 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .load-proposal{flex-direction:column;align-items:stretch;flex-basis:100%;border:1px solid var(--evo-border-strong);background:var(--evo-surface-active);border-radius:9px;padding:11px 13px;gap:6px;margin-left:0}
 .load-proposal strong{font-size:11px;color:var(--evo-text)}
 .load-proposal small{font-size:10px;color:var(--evo-muted);line-height:1.5;overflow-wrap:anywhere}
-.browse-search{display:flex;gap:8px;margin-bottom:9px}
+.browse-search{display:flex;gap:8px;margin-bottom:9px;align-items:center}
 .browse-search input{flex:1;height:38px;border:1px solid var(--evo-border);background:var(--evo-surface-deep);color:var(--evo-text);border-radius:8px;padding:0 12px;font-size:12px;outline:none;min-width:0}
 .browse-search input:focus{border-color:var(--evo-accent)}
 .browse-suggestions{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:11px}
@@ -808,6 +808,13 @@ body{background:var(--evo-bg);color:var(--evo-text)}
 .acquisition-disclosure>summary::-webkit-details-marker{display:none}
 .acquisition-disclosure>summary span{margin-left:8px;font-size:10px;font-weight:400;color:var(--evo-muted)}
 .acquisition-disclosure[open]>summary{margin-bottom:4px}
+.catalog-list{list-style:none;margin:10px 0 0;padding:0;max-height:430px;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+.catalog-entry{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--evo-border-deep);background:var(--evo-surface-deep);border-radius:8px;padding:8px 10px}
+.catalog-entry-id{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.catalog-entry-id strong{font-size:11px;color:var(--evo-text);font-weight:600}
+.catalog-entry-id small{font-size:10px;color:var(--evo-muted);overflow-wrap:anywhere}
+.catalog-browse-note{font-size:10px;color:var(--evo-muted)}
+.catalog-entry-detail{flex-basis:100%;margin-top:6px}
 @media(max-width:760px){.machine-section{padding:12px}.running-row,.inventory-row,.browse-row{align-items:flex-start}.load-control{margin-left:0;flex-basis:100%}.browse-search{flex-direction:column}.acquisition-disclosure{padding:11px 13px}}
 
 /* M4: the model console — one hero, two pickers, one action. Everything else
