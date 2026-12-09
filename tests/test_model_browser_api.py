@@ -9,6 +9,7 @@ from pathlib import Path
 from evo_core.model_browser_api import (
     DEFAULT_PROBE_PORTS,
     build_model_browser_api,
+    build_model_catalog,
     fetch_huggingface_search,
     probe_local_model_servers,
     scan_model_inventory,
@@ -189,6 +190,77 @@ class HfSearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fetch_huggingface_search("   ", request_json=_opener_factory(b"[]"),
                                      hardware=dict(self._HARDWARE))
+
+
+class ModelCatalogTests(unittest.TestCase):
+    """The curated acquisition catalog: offline, honest, and budget-aware.
+
+    Test budget: 20 GiB free VRAM + 32 GiB available RAM. Verdict margins
+    are chosen so small float differences cannot flip them.
+    """
+    _HARDWARE = {
+        "gpu_name": "Test GPU", "gpu_memory_total_mib": 24_000,
+        "gpu_memory_used_mib": 4_000, "ram_total_bytes": 64 << 30,
+        "ram_available_bytes": 32 << 30, "sampled_at": "2026-12-08T00:00:00+00:00",
+    }
+
+    def _catalog(self, hardware=None):
+        return build_model_catalog(hardware=dict(hardware if hardware is not None
+                                                 else self._HARDWARE))
+
+    def test_catalog_is_curated_offline_and_marks_its_wiring(self):
+        catalog = self._catalog()
+        self.assertGreaterEqual(len(catalog["models"]), 25)
+        self.assertEqual(catalog["estimate_basis"], "weights_only_approximate_params")
+        by_id = {model["id"]: model for model in catalog["models"]}
+        # The Qwen4 entries are the wired acquisition entry points; no
+        # other catalog model may claim a wiring it does not have.
+        self.assertEqual(by_id["Qwen/Qwen4-35B-A3B"]["wiring"], "basalt_native")
+        self.assertEqual(by_id["ggml-org/Qwen4-35B-A3B-GGUF"]["wiring"], "gguf")
+        self.assertEqual(sum(1 for model in catalog["models"] if model["wiring"]), 2)
+        for model in catalog["models"]:
+            self.assertTrue(model["approximate_params"])
+            self.assertGreater(model["params_total"], 0)
+            self.assertGreater(model["fit_estimate"]["q4_weight_bytes"], 0)
+
+    def test_verdicts_track_the_budget_and_too_large_stays_conservative(self):
+        by_id = {model["id"]: model for model in self._catalog()["models"]}
+        # 8B: Q4 ~4.8 GB fits the 20 GiB free VRAM outright.
+        self.assertEqual(by_id["Qwen/Qwen3-8B"]["fit_estimate"]["verdict"], "fits_vram")
+        # 70B: Q4 ~42 GB needs the RAM half of the budget.
+        self.assertEqual(by_id["meta-llama/Llama-3.3-70B-Instruct"]["fit_estimate"]["verdict"],
+                         "fits_with_offload")
+        # 235B: far beyond weights+RAM; the verdict must never read as
+        # final — SSD-streaming runtimes exceed it (Qwen4-35B-A3B runs on
+        # machines where a weights-only estimate would say otherwise).
+        large = by_id["Qwen/Qwen3-235B-A22B"]["fit_estimate"]
+        self.assertEqual(large["verdict"], "too_large")
+        self.assertIn("conservative", large["note"])
+        # MoE entries publish their active count; dense entries do not.
+        self.assertEqual(by_id["Qwen/Qwen3-30B-A3B"]["params_active"], 3.3e9)
+        self.assertIsNone(by_id["Qwen/Qwen3-8B"]["params_active"])
+
+    def test_missing_hardware_yields_unknown_verdicts_not_fabricated_ones(self):
+        catalog = build_model_catalog(hardware={})
+        for model in catalog["models"]:
+            self.assertEqual(model["fit_estimate"]["verdict"], "unknown")
+
+    def test_catalog_endpoint_is_registered_and_serves_the_catalog(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            connection = sqlite3.connect(":memory:")
+            connection.execute("CREATE TABLE runtime_profiles (id TEXT, model_file TEXT)")
+            lock = threading.RLock()
+            router = build_model_browser_api(
+                connection, lock, home=tmp,
+                default_destination=str(Path(tmp) / "dest"), probe_ports=[1])
+            endpoints = {route.path: route.endpoint for route in router.routes}
+            self.assertIn("/api/v1/hardware/model-catalog", endpoints)
+            payload = endpoints["/api/v1/hardware/model-catalog"]()
+            self.assertTrue(payload["models"])
+            self.assertIn("generated_at", payload)
+            connection.close()
+
+
 class LocalModelServerProbeTests(unittest.TestCase):
     @staticmethod
     def _serve(handler):
