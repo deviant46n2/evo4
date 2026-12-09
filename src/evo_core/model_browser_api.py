@@ -99,6 +99,13 @@ CATALOG_MODELS = (
     ("deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B", "DeepSeek-R1 Distill Qwen 1.5B",
      "DeepSeek R1 distill", 1.5e9, None, None, None),
 )
+# Single source of truth for acquisition wiring: the curated catalog table
+# above. Hugging Face search results carry the same wiring when a wired
+# repository surfaces, so the frontend never hardcodes a second list.
+_CATALOG_WIRING = {
+    repo_id: wiring for repo_id, _name, _family, _total, _active, wiring, _note
+    in CATALOG_MODELS if wiring
+}
 
 
 class HuggingFaceUnreachable(Exception):
@@ -427,6 +434,7 @@ def fetch_huggingface_search(query, *, limit=12, request_json=None, hardware=Non
             "tags": [str(tag) for tag in (row.get("tags") or [])[:6] if isinstance(tag, str)],
             "params_total": int(params_total) if isinstance(params_total, (int, float)) else None,
             "fit_estimate": _fit_estimate(params_total, row, budget),
+            "wiring": _CATALOG_WIRING.get(str(row["id"])),
         })
     return {"query": query, "limit": limit, "results": results,
             "hardware_budget": budget, "generated_at": _now()}
