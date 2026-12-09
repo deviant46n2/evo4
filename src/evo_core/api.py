@@ -416,7 +416,7 @@ def create_app(config_path="config.toml", provider_name=None):
     from .backend_install_api import build_backend_install_router
     from .basalt_deployment_api import build_basalt_deployment_router
     from .model_browser_api import build_model_browser_api
-    from .model_console_api import build_console_router, build_connection_router
+    from .model_console_api import build_console_router, build_connection_router, initialize_model_console_store
     from evo_experiments.runtime_lifecycle import ManagedRuntimeLifecycle
     managed_runtime_router = build_managed_runtime_router(lab_db.connection, lab_db.lock)
     basalt_runtime_service = ManagedRuntimeLifecycle(lab_db.connection, lab_db.lock)
@@ -434,6 +434,7 @@ def create_app(config_path="config.toml", provider_name=None):
     initialize_execution(lab_db.connection)
     background_agent.initialize(lab_db.connection)
     orchestration.initialize(lab_db.connection)
+    initialize_model_console_store(lab_db.connection, lab_db.lock)
     with lab_db.lock:
         recover_interrupted_executions(lab_db.connection)
     # Converge every lifecycle record onto one durable terminal decision. This is

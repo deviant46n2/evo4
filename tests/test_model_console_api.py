@@ -12,6 +12,7 @@ import json
 import os
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -266,6 +267,62 @@ class StopBoundaryTests(unittest.TestCase):
             stop_model_server(port=port, confirmed=True)
         self.assertEqual(ctx.exception.status_code, 409)
         self.assertIn("no listening process", str(ctx.exception.detail).lower())
+
+
+class DurableLaunchTrackingTests(unittest.TestCase):
+    """Batch 1 (D-039): a console launch is durably recorded so a backend
+    restart can never silently orphan it. Red-first; persistence is guarded by
+    connection availability so the pre-existing launch test stays valid."""
+
+    def test_console_launch_durably_records_the_started_server(self):
+        from evo_core.model_console_api import initialize_model_console_store
+        with tempfile.TemporaryDirectory() as tmp:
+            stack = _basalt_fixture(Path(tmp))
+            model = Path(tmp) / "Qwen4-35B-A3B-NVFP4.basalt"
+            model.write_bytes(b"m" * 64)
+            connection = sqlite3.connect(str(Path(tmp) / "lab.db"))
+            lock = threading.RLock()
+            initialize_model_console_store(connection, lock)
+            router = build_console_router(None, stack=stack,
+                                          results_dir=str(Path(tmp) / "results"),
+                                          connection=connection, lock=lock)
+            endpoints = {route.path: route.endpoint for route in router.routes}
+            with patch("evo_core.model_console_api.subprocess.Popen") as popen:
+                popen.return_value.pid = 4242
+                plan = endpoints["/api/v1/hardware/model-console/preview"](
+                    model_path=str(model), backend="basalt", context_size=262144, port=8000)
+                endpoints["/api/v1/hardware/model-console/launch"](
+                    model_path=str(model), backend="basalt", context_size=262144,
+                    port=8000, fingerprint=plan["fingerprint"], approved=True)
+            rows = connection.execute(
+                "SELECT port, pid, backend, model_path, context_size,"
+                " argv_fingerprint, approved_fingerprint, status"
+                " FROM model_server_launches"
+            ).fetchall()
+            connection.close()
+            self.assertEqual(rows, [(
+                8000, 4242, "basalt", str(model), 262144,
+                plan["fingerprint"], plan["fingerprint"], "starting",
+            )])
+
+    def test_launch_without_a_connection_still_starts_and_does_not_crash(self):
+        # The pre-existing console deployment has no durable store wired; a
+        # launch must still succeed (persistence is best-effort, never fatal).
+        with tempfile.TemporaryDirectory() as tmp:
+            stack = _basalt_fixture(Path(tmp))
+            model = Path(tmp) / "model.basalt"
+            model.write_bytes(b"m" * 64)
+            router = build_console_router(None, stack=stack,
+                                          results_dir=str(Path(tmp) / "results"))
+            endpoints = {route.path: route.endpoint for route in router.routes}
+            with patch("evo_core.model_console_api.subprocess.Popen") as popen:
+                popen.return_value.pid = 4343
+                plan = endpoints["/api/v1/hardware/model-console/preview"](
+                    model_path=str(model), backend="basalt", context_size=262144, port=8000)
+                result = endpoints["/api/v1/hardware/model-console/launch"](
+                    model_path=str(model), backend="basalt", context_size=262144,
+                    port=8000, fingerprint=plan["fingerprint"], approved=True)
+            self.assertEqual(result["pid"], 4343)
 
 
 if __name__ == "__main__":

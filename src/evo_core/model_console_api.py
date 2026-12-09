@@ -20,6 +20,7 @@ import os
 import shlex
 import signal
 import socket
+import sqlite3
 import subprocess
 import threading
 import time
@@ -43,6 +44,37 @@ MODEL_SERVER_MARKERS = (
 
 def _now():
     return datetime.now(timezone.utc).isoformat()
+
+
+def initialize_model_console_store(connection, lock):
+    """Durable record of every model server the console launches (D-039).
+
+    A console launch is otherwise fire-and-forget: the process outlives the
+    request, and a backend restart silently orphans it (the :8000 Qwen4 failure
+    mode). This table is the source of truth Evo reconciles against, so an
+    orphaned server is always reported honestly instead of forgotten. One row
+    per port: the endpoint is the server's identity, and a relaunch on the same
+    port replaces the prior record.
+    """
+    with lock:
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS model_server_launches (
+                port INTEGER PRIMARY KEY,
+                pid INTEGER NOT NULL,
+                pid_start_ticks INTEGER,
+                backend TEXT NOT NULL,
+                model_path TEXT NOT NULL,
+                model_name TEXT,
+                context_size INTEGER,
+                argv_fingerprint TEXT NOT NULL,
+                approved_fingerprint TEXT,
+                log_path TEXT,
+                status TEXT NOT NULL DEFAULT 'starting',
+                launched_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        connection.commit()
 
 
 def resolve_basalt_stack(*, home=None):
@@ -228,6 +260,62 @@ def _cmdline(pid):
         return ""
 
 
+def _proc_identity(pid):
+    """Read-only pid identity: start ticks (pid-reuse safety) and parent.
+
+    Mirrors the runtime_lifecycle proc-stat parsing without importing a private
+    name across the package boundary. ``start_ticks`` distinguishes the launched
+    process from a later pid reuse; ``ppid`` distinguishes a server this backend
+    is still parent to (supervised) from one reparented to init (orphaned by a
+    backend restart). Returns None when the pid is gone or unreadable.
+    """
+    try:
+        raw = (Path("/proc") / str(int(pid)) / "stat").read_text(encoding="ascii")
+    except (OSError, ValueError):
+        return None
+    close = raw.rfind(")")
+    if close < 0:
+        return None
+    fields = raw[close + 2:].split()
+    if len(fields) < 20:
+        return None
+    try:
+        return {"start_ticks": int(fields[19]), "ppid": int(fields[1]),
+                "session": int(fields[3]), "pgrp": int(fields[2])}
+    except ValueError:
+        return None
+
+
+def _record_launch(connection, lock, plan, launched, fingerprint):
+    """Best-effort durable record of a launched server; True when recorded.
+
+    Persistence never fails the launch: the process is already running, and
+    crashing the response would lose track of it entirely — the exact silent
+    orphan this batch removes. A False return is surfaced honestly in the
+    launch response so the caller knows durable tracking did not take.
+    """
+    if connection is None:
+        return False
+    identity = _proc_identity(launched["pid"])
+    try:
+        with lock:
+            connection.execute(
+                """INSERT OR REPLACE INTO model_server_launches
+                   (port, pid, pid_start_ticks, backend, model_path, model_name,
+                    context_size, argv_fingerprint, approved_fingerprint,
+                    log_path, status, launched_at, updated_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,'starting',?,?)""",
+                (int(plan["port"]), int(launched["pid"]),
+                 identity["start_ticks"] if identity else None,
+                 plan["backend"], plan["model_path"], plan["model"],
+                 plan["context_size"], fingerprint, fingerprint,
+                 launched["log"], _now(), _now()))
+            connection.commit()
+        return True
+    except sqlite3.Error:
+        return False
+
+
 def _port_closed(port, timeout=8.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -354,11 +442,15 @@ def build_console_router(runtime_service, *, stack=None, root=None, results_dir=
             launched = launch_supervised(plan, results_dir=results_dir)
         except OSError as exc:
             raise HTTPException(status_code=409, detail="The approved model process did not start: " + str(exc)[:400]) from exc
+        durable = _record_launch(_connection, _lock, plan, launched, fingerprint)
         return {"status": "starting", "pid": launched["pid"], "plan": plan,
                 "endpoint": f"http://127.0.0.1:{plan['port']}", "log": launched["log"],
                 "approved_fingerprint": fingerprint, "approval": evidence,
-                "method": launched["method"],
-                "note": "Evo started this process group under your approval and can stop its exact PID."}
+                "method": launched["method"], "durable_record": durable,
+                "note": ("Evo started this process group under your approval, recorded it "
+                         "durably, and can stop its exact PID." if durable else
+                         "Evo started this process group under your approval and can stop its "
+                         "exact PID, but could not durably record the launch.")}
 
     @router.post("/api/v1/hardware/model-console/stop")
     def console_stop(
