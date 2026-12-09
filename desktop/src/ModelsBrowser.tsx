@@ -119,6 +119,22 @@ type BasaltInstallState = {id:string;status:string;stage:string;manifest_sha256:
 type BasaltModelState = {id:string;status:string;manifest_sha256:string;destination:string;manifest:{repository:string;revision:string;quantization:string;total_size_bytes:number;artifacts:Array<{path:string;sha256:string;size_bytes:number}>};result?:{destination:string}|null;error?:string|null;progress_bytes:number;total_bytes:number};
 type BasaltDeploymentPreview = {status:string;proposal_id:string;fingerprint:string;expires_at:string;model:string;model_sha256:string;backend:string;configuration:Record<string,any>;host:Record<string,any>;resource_gate:Record<string,any>};
 type BasaltLaunchResult = {status:string;model_id?:string;base_url?:string;active_in_chat?:boolean;evidence?:Record<string,any>;runtime?:{id:string};};
+// Curated acquisition catalog (user directive 2026-12-09): a browsable,
+// searchable list of popular models with weights-only fit verdicts from
+// the backend catalog endpoint. Parameter counts are approximate and
+// labeled as such; verdicts are conservative — "Likely over budget" never
+// reads as final, because SSD-streaming runtimes exceed weights-only
+// estimates (Qwen4-35B-A3B runs on machines where they would say no).
+type CatalogFitEstimate = {basis:string;q4_weight_bytes:number|null;bf16_weight_bytes:number|null;verdict:string;note:string|null};
+type CatalogEntry = {id:string;name:string;family:string;params_total:number;params_active:number|null;approximate_params:boolean;fit_estimate:CatalogFitEstimate;wiring:string|null;note:string|null};
+type ModelCatalog = {generated_at:string;hardware_budget:Record<string,any>;estimate_basis:string;models:CatalogEntry[]};
+const FIT_CHIP:Record<string,{tone:"done"|"active"|"idle";label:string}> = {
+  fits_vram:{tone:"done",label:"Fits in VRAM"},
+  fits_with_offload:{tone:"active",label:"Fits with offload"},
+  too_large:{tone:"idle",label:"Likely over budget"},
+  unknown:{tone:"idle",label:"Fit unknown"},
+};
+const billions=(v:number)=>String(Math.round(v/1e8)/10);
 type MarkKind = "qwen" | "basalt" | "engine" | "disk" | "gguf" | "weights";
 function BrowserMark({kind}:{kind:MarkKind}) {
   // Hand-rolled stroke glyphs on a violet-gradient tile: qwen = ringed core
@@ -642,10 +658,33 @@ function LlamacppBackendCard() {
   </article>;
 }
 function AcquisitionDisclosure({discovery,discoveryError,discoveryBusy,onRefreshDiscovery,flow}:ModelsBrowserProps){
-  return <details className="model-browser acquisition-disclosure">
+  const [catalog,setCatalog]=useState<ModelCatalog|null>(null);
+  const [catalogError,setCatalogError]=useState("");
+  const [catalogBusy,setCatalogBusy]=useState(false);
+  const [search,setSearch]=useState("");
+  const [expanded,setExpanded]=useState<string|null>(null);
+  async function loadCatalog(){
+    setCatalogBusy(true);setCatalogError("");
+    try{
+      const result=await api<ModelCatalog>("/hardware/model-catalog");
+      if(!result||!Array.isArray(result.models)||!result.models.length||
+         result.models.some(m=>!m||typeof m.id!=="string"||typeof m.name!=="string"||
+           !m.fit_estimate||typeof m.fit_estimate.verdict!=="string")){
+        throw new Error("Model catalog returned an invalid snapshot.");
+      }
+      setCatalog(result);
+    }catch(e){setCatalogError(e instanceof Error?e.message:String(e));}
+    finally{setCatalogBusy(false);}
+  }
+  const query=search.trim().toLowerCase();
+  const visible=(catalog?.models||[]).filter(m=>!query||m.name.toLowerCase().includes(query)||
+    m.id.toLowerCase().includes(query)||m.family.toLowerCase().includes(query));
+  return <details className="model-browser acquisition-disclosure" onToggle={event=>{
+    if(event.currentTarget.open&&!catalog&&!catalogBusy)void loadCatalog();
+  }}>
     <summary>Evo-managed acquisition <span>approval-gated downloads and deployments</span></summary>
     <div className="browser-heading">
-      <div><p>Evo's discovery pins the Qwen4-35B-A3B family; additional model wiring appears here as it is added. Browsing is read-only; every acquisition and launch keeps its approval gates.</p></div>
+      <div><p>A curated catalog of popular models with weights-only fit estimates against your live hardware. Verdicts are conservative — runtimes that stream expert weights from SSD can run models they call too large. Browsing is read-only; every acquisition and launch keeps its approval gates.</p></div>
       <button type="button" className="quiet-button" disabled={discoveryBusy} onClick={onRefreshDiscovery}>{discoveryBusy?"Discovering…":"Refresh discovery"}</button>
     </div>
     {discovery&&<div className="browser-context" aria-label="Discovery context">
@@ -653,10 +692,37 @@ function AcquisitionDisclosure({discovery,discoveryError,discoveryBusy,onRefresh
       <InfoChip>Destination free {bytesLabel(discovery.destination.free_bytes)}</InfoChip>
       <InfoChip>Discovered {new Date(discovery.generated_at).toLocaleTimeString()}</InfoChip>
     </div>}
-    <div className="model-browser-grid">
-      <NativeModelCard flow={flow}/>
-      <GgufModelCard discovery={discovery} discoveryError={discoveryError}/>
+    <div className="browse-search">
+      <input aria-label="Search models" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search the catalog by name, family, or repository…"/>
+      {catalog&&<InfoChip>{visible.length} of {catalog.models.length} models</InfoChip>}
+      {catalog&&<button type="button" className="quiet-button" disabled={catalogBusy} onClick={()=>void loadCatalog()}>Re-check fits</button>}
     </div>
+    {catalogBusy&&<div className="empty-state" role="status">Loading the model catalog…</div>}
+    {catalogError&&<div className="workspace-error" role="alert">{catalogError}</div>}
+    {catalog&&<ul className="catalog-list" aria-label="Model catalog">
+      {visible.length===0&&<li className="empty-state" role="status">No catalog model matches “{search.trim()}”.</li>}
+      {visible.map(m=>{
+        const chip=FIT_CHIP[m.fit_estimate.verdict]||{tone:"idle" as const,label:"Fit unknown"};
+        const isOpen=expanded===m.id;
+        return <li className="catalog-entry" key={m.id}>
+          <BrowserMark kind={m.wiring==="gguf"?"gguf":"qwen"}/>
+          <div className="catalog-entry-id">
+            <strong>{m.name}</strong>
+            <small>{m.id} · ~{billions(m.params_total)}B{m.params_active!=null?" · ~"+billions(m.params_active)+"B active":""} · approximate · {m.family}</small>
+            {m.note&&<small>{m.note}</small>}
+          </div>
+          <InfoChip>{"~"+bytesLabel(m.fit_estimate.q4_weight_bytes)+" Q4 weights"}</InfoChip>
+          <span title={m.fit_estimate.note||undefined}><StatusChip tone={chip.tone}>{chip.label}</StatusChip></span>
+          {m.wiring?
+            <button type="button" className="quiet-button" aria-expanded={isOpen} onClick={()=>setExpanded(isOpen?null:m.id)}>{isOpen?"Close":"Acquire…"}</button>:
+            <small className="catalog-browse-note">Browse only — acquisition not wired yet</small>}
+          {m.wiring&&isOpen&&<div className="catalog-entry-detail">
+            {m.wiring==="basalt_native"?<NativeModelCard flow={flow}/>:m.wiring==="gguf"?<GgufModelCard discovery={discovery} discoveryError={discoveryError}/>:null}
+          </div>}
+        </li>;
+      })}
+    </ul>}
+    <p className="policy-note">Fit estimates cover model weights only, from approximate published parameter counts; KV cache, activations, and runtime overhead are not included. Only wired entries download — every acquisition stays preview-then-approve.</p>
   </details>;
 }
 

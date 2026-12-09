@@ -58,6 +58,7 @@ BROWSER_RULES = (
     + rules_with(".inventory-")
     + rules_with(".browse-")
     + rules_with(".acquisition-disclosure")
+    + rules_with(".catalog-")
     + rules_with(".console")
     + rules_with(".backend-browser")
     + rules_with(".primary-button")
@@ -197,7 +198,9 @@ class DesktopModelsContractTests(unittest.TestCase):
         self.assertIn("Evo-managed acquisition", BROWSER)
         self.assertIn("NativeModelCard", BROWSER)
         self.assertIn("GgufModelCard", BROWSER)
-        self.assertIn("<details className=\"model-browser acquisition-disclosure\">", BROWSER)
+        # The disclosure lazy-loads the curated catalog when opened, so
+        # the exact tag carries that onToggle handler.
+        self.assertIn('<details className="model-browser acquisition-disclosure" onToggle=', BROWSER)
 
     def test_console_surface_is_minimal(self):
         for label in ("MODEL CONSOLE", "RUN", "STOP", "console-tile", "console-running"):
@@ -238,7 +241,10 @@ class DesktopModelsContractTests(unittest.TestCase):
     def test_honest_copy_pinned(self):
         self.assertIn("Not downloaded", BROWSER)          # empty acquisition state
         self.assertIn("not Evo-managed", BROWSER)         # local candidate honesty
-        self.assertIn("pins the Qwen4", BROWSER)          # discovery scope note
+        # The Qwen4-pinned scope note was replaced by the curated-catalog
+        # copy (user directive 2026-12-09): the honest scope statement now
+        # names the catalog and its conservative weights-only verdicts.
+        self.assertIn("curated catalog of popular models", BROWSER)
         # Stage-honesty labeling survives the move (F3 contract).
         self.assertIn("acquisitionStages", BROWSER)
         self.assertIn("never activates or launches the model", BROWSER)

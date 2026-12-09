@@ -920,6 +920,23 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('<DeploymentPlanPanel/>', AGENT_WORKSPACES)
         self.assertIn('READ ONLY', AGENT_WORKSPACES)
 
+    def test_acquisition_area_is_a_searchable_curated_catalog_with_honest_fit_labels(self):
+        # The acquisition disclosure is a browsable catalog of curated
+        # models: weights-only fit verdicts labeled conservative (SSD-
+        # streaming runtimes exceed them — a weights-only estimate is not
+        # final), a search filter, and the wired Qwen4 entries keeping the
+        # approval-gated acquisition workflows reachable from their rows.
+        self.assertIn("/hardware/model-catalog", MODELS_BROWSER)
+        self.assertIn('aria-label="Search models"', MODELS_BROWSER)
+        self.assertIn("Fits in VRAM", MODELS_BROWSER)
+        self.assertIn("Fits with offload", MODELS_BROWSER)
+        self.assertIn("Likely over budget", MODELS_BROWSER)
+        self.assertIn("Browse only", MODELS_BROWSER)
+        self.assertIn("approximate", MODELS_BROWSER)
+        self.assertIn("<NativeModelCard flow={flow}/>", MODELS_BROWSER)
+        self.assertIn("<GgufModelCard discovery={discovery} discoveryError={discoveryError}/>", MODELS_BROWSER)
+        self.assertIn(".catalog-list{", CSS)
+
     def test_backend_installations_are_listed_as_verified_managed_inventory(self):
         self.assertIn('@router.get("/api/v1/hardware/backend-installations")', BACKEND_INSTALL_API)
         self.assertIn("WHERE status='completed' ORDER BY updated_at DESC LIMIT 100", BACKEND_INSTALL_API)

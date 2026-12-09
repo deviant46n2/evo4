@@ -43,6 +43,62 @@ OWNERSHIP_NOTE = (
     "Evo did not start this server and will not signal processes it does not own. "
     "Models started through Evo keep full start/stop control."
 )
+CONSERVATIVE_FIT_NOTE = (
+    "Weights-only verdicts are conservative: runtimes that stream expert "
+    "weights from SSD can run models this estimate calls too large."
+)
+# Curated popular-model catalog for the acquisition browser: (repository id,
+# display name, family, approximate total params, approximate active params
+# for MoE, wiring, note). Parameter counts are approximate model-card
+# figures, labeled as such on every entry; fit verdicts are weights-only
+# estimates against live hardware. Entries are candidates, not endorsements:
+# nothing here downloads by itself, and only the wired Qwen4 entries carry
+# Evo's approval-gated acquisition flows.
+CATALOG_MODELS = (
+    ("Qwen/Qwen4-35B-A3B", "Qwen4 35B-A3B", "Qwen4", 35e9, 3e9, "basalt_native",
+     "Native .basalt pack; Evo-managed acquisition and verified launch."),
+    ("ggml-org/Qwen4-35B-A3B-GGUF", "Qwen4 35B-A3B GGUF", "Qwen4", 35e9, 3e9, "gguf",
+     "GGUF quantizations for llama.cpp-family runtimes."),
+    ("Qwen/Qwen3-235B-A22B", "Qwen3 235B-A22B", "Qwen3", 235e9, 22e9, None, None),
+    ("Qwen/Qwen3-30B-A3B", "Qwen3 30B-A3B", "Qwen3", 30.5e9, 3.3e9, None, None),
+    ("Qwen/Qwen3-32B", "Qwen3 32B", "Qwen3", 32e9, None, None, None),
+    ("Qwen/Qwen3-14B", "Qwen3 14B", "Qwen3", 14e9, None, None, None),
+    ("Qwen/Qwen3-8B", "Qwen3 8B", "Qwen3", 8e9, None, None, None),
+    ("Qwen/Qwen3-4B", "Qwen3 4B", "Qwen3", 4e9, None, None, None),
+    ("Qwen/Qwen3-1.7B", "Qwen3 1.7B", "Qwen3", 1.7e9, None, None, None),
+    ("Qwen/Qwen3-0.6B", "Qwen3 0.6B", "Qwen3", 0.6e9, None, None, None),
+    ("meta-llama/Llama-3.3-70B-Instruct", "Llama 3.3 70B Instruct", "Llama 3",
+     70e9, None, None, None),
+    ("meta-llama/Llama-3.2-11B-Vision-Instruct", "Llama 3.2 11B Vision Instruct",
+     "Llama 3", 11e9, None, None, None),
+    ("meta-llama/Llama-3.1-8B-Instruct", "Llama 3.1 8B Instruct", "Llama 3",
+     8e9, None, None, None),
+    ("meta-llama/Llama-3.2-3B-Instruct", "Llama 3.2 3B Instruct", "Llama 3",
+     3e9, None, None, None),
+    ("meta-llama/Llama-3.2-1B-Instruct", "Llama 3.2 1B Instruct", "Llama 3",
+     1e9, None, None, None),
+    ("mistralai/Mixtral-8x7B-Instruct-v0.1", "Mixtral 8x7B Instruct", "Mistral",
+     46.7e9, 12.9e9, None, None),
+    ("mistralai/Mistral-Nemo-Instruct-2407", "Mistral Nemo Instruct", "Mistral",
+     12e9, None, None, None),
+    ("mistralai/Mistral-7B-Instruct-v0.3", "Mistral 7B Instruct v0.3", "Mistral",
+     7e9, None, None, None),
+    ("google/gemma-3-27b-it", "Gemma 3 27B IT", "Gemma 3", 27e9, None, None, None),
+    ("google/gemma-3-12b-it", "Gemma 3 12B IT", "Gemma 3", 12e9, None, None, None),
+    ("google/gemma-3-4b-it", "Gemma 3 4B IT", "Gemma 3", 4e9, None, None, None),
+    ("google/gemma-3-1b-it", "Gemma 3 1B IT", "Gemma 3", 1e9, None, None, None),
+    ("microsoft/Phi-4", "Phi-4", "Phi", 14e9, None, None, None),
+    ("microsoft/Phi-3.5-mini-instruct", "Phi-3.5 Mini Instruct", "Phi",
+     3.8e9, None, None, None),
+    ("deepseek-ai/DeepSeek-R1-Distill-Qwen-32B", "DeepSeek-R1 Distill Qwen 32B",
+     "DeepSeek R1 distill", 32e9, None, None, None),
+    ("deepseek-ai/DeepSeek-R1-Distill-Qwen-14B", "DeepSeek-R1 Distill Qwen 14B",
+     "DeepSeek R1 distill", 14e9, None, None, None),
+    ("deepseek-ai/DeepSeek-R1-Distill-Qwen-7B", "DeepSeek-R1 Distill Qwen 7B",
+     "DeepSeek R1 distill", 7e9, None, None, None),
+    ("deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B", "DeepSeek-R1 Distill Qwen 1.5B",
+     "DeepSeek R1 distill", 1.5e9, None, None, None),
+)
 
 
 class HuggingFaceUnreachable(Exception):
@@ -374,6 +430,38 @@ def fetch_huggingface_search(query, *, limit=12, request_json=None, hardware=Non
         })
     return {"query": query, "limit": limit, "results": results,
             "hardware_budget": budget, "generated_at": _now()}
+
+
+def build_model_catalog(*, hardware=None):
+    """The curated acquisition catalog with weights-only fit estimates.
+
+    Offline by design: no network call is made. Parameter counts are
+    approximate model-card figures (labeled on every entry) and verdicts
+    are conservative — a "too_large" verdict carries the SSD-streaming
+    caveat instead of reading as final.
+    """
+    if hardware is None:
+        from evo_experiments.monitor import sample_nvidia_smi
+        try:
+            hardware = sample_nvidia_smi()
+        except Exception:
+            hardware = {}
+    budget = _host_budget(hardware)
+    models = []
+    for repo_id, name, family, params_total, params_active, wiring, note in CATALOG_MODELS:
+        estimate = _fit_estimate(params_total, {"id": repo_id, "tags": []}, budget)
+        if estimate["verdict"] == "too_large":
+            estimate["note"] = (estimate["note"] + " " if estimate["note"] else "") \
+                + CONSERVATIVE_FIT_NOTE
+        models.append({
+            "id": repo_id, "name": name, "family": family,
+            "params_total": params_total, "params_active": params_active,
+            "approximate_params": True,
+            "fit_estimate": estimate, "wiring": wiring, "note": note,
+        })
+    return {"generated_at": _now(), "hardware_budget": budget,
+            "estimate_basis": "weights_only_approximate_params", "models": models}
+
 def _tcp_open(port):
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=0.3):
@@ -461,6 +549,10 @@ def build_model_browser_api(connection, lock, *, home=None,
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except HuggingFaceUnreachable as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    @router.get("/api/v1/hardware/model-catalog")
+    def model_catalog():
+        return build_model_catalog()
 
     @router.get("/api/v1/hardware/local-model-servers")
     def local_model_servers():
