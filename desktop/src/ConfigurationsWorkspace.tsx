@@ -129,6 +129,70 @@ function isRevisionResult(value: unknown): value is RevisionResult {
     isRevision(value.revision, value.configuration.configuration_id);
 }
 
+// D-039 batch 2: the backing-runtime strip. Status vocabulary mirrors the
+// backend resolver's honest states; labels disclose ownership the way the
+// model console does ("not started by Evo" next to unverified servers).
+type RuntimeServerState = "supervised" | "orphaned" | "external" | "stopped" | "not-running";
+type RuntimeServer = {
+  state: RuntimeServerState;
+  pid: number | null;
+  listening: boolean;
+  provided_models: string[] | null;
+  note: string;
+};
+type RuntimeLaunch = {
+  backend: string;
+  context_size: number;
+  model_file: string;
+  backend_executable: string | null;
+  plan: {
+    model_path: string;
+    argv: string[];
+    working_directory: string;
+    context_size: number;
+    port: number;
+    fingerprint: string;
+  };
+};
+type RuntimeBacking = {
+  component: string;
+  endpoint: string;
+  port: number;
+  model_name: string;
+  server: RuntimeServer;
+  launch: RuntimeLaunch | null;
+  not_launchable_reason: string | null;
+};
+type ConfigurationRuntime = {
+  configuration_id: string;
+  status: string;
+  checked_at: string;
+  backing: RuntimeBacking[];
+  note: string | null;
+};
+
+const RUNTIME_STATE_LABEL: Record<RuntimeServerState, string> = {
+  supervised: "running · supervised by Evo",
+  orphaned: "running · launching Evo session ended, not supervised",
+  external: "running · not started by Evo",
+  stopped: "stopped",
+  "not-running": "not running",
+};
+
+function isRuntimeBacking(value: unknown): value is RuntimeBacking {
+  if (!isRecord(value) || typeof value.component !== "string" ||
+      typeof value.endpoint !== "string" || typeof value.port !== "number" ||
+      typeof value.model_name !== "string" || !isRecord(value.server) ||
+      typeof value.server.state !== "string" ||
+      !(value.server.state in RUNTIME_STATE_LABEL) ||
+      typeof value.server.note !== "string" ||
+      !(value.launch === null || isRecord(value.launch)) ||
+      !(value.not_launchable_reason === null || typeof value.not_launchable_reason === "string")) {
+    return false;
+  }
+  return true;
+}
+
 export function ConfigurationsWorkspace() {
   const [filter, setFilter] = useState<"active" | "archived">("active");
   const [configurations, setConfigurations] = useState<Configuration[]>([]);
@@ -136,6 +200,9 @@ export function ConfigurationsWorkspace() {
   const [selected, setSelected] = useState<Configuration | null>(null);
   const [revisions, setRevisions] = useState<Revision[]>([]);
   const [selectedRevision, setSelectedRevision] = useState<Revision | null>(null);
+  const [runtime, setRuntime] = useState<ConfigurationRuntime | null>(null);
+  const [runtimeLoading, setRuntimeLoading] = useState(false);
+  const [runtimeBusy, setRuntimeBusy] = useState(false);
 
   const [definition, setDefinition] = useState("{}");
   const [name, setName] = useState("");
@@ -144,6 +211,7 @@ export function ConfigurationsWorkspace() {
   const [mode, setMode] = useState<"view" | "create" | "edit">("view");
   const detailGeneration = useRef(0);
   const revisionInspectGeneration = useRef(0);
+  const runtimeGeneration = useRef(0);
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -247,6 +315,37 @@ export function ConfigurationsWorkspace() {
   // Filter changes intentionally reload the list; selection is reconciled by ID.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filter]);
+
+  const refreshRuntime = useCallback(async (id: string) => {
+    const generation = ++runtimeGeneration.current;
+    setRuntimeLoading(true);
+    try {
+      const result = await api<unknown>(`/configurations/${encodeURIComponent(id)}/runtime`);
+      if (generation !== runtimeGeneration.current) return;
+      if (!isRecord(result) || !Array.isArray(result.backing) ||
+          result.backing.some(item => !isRuntimeBacking(item))) {
+        throw new Error("Configuration runtime returned an invalid backing-runtime snapshot.");
+      }
+      setRuntime(result as ConfigurationRuntime);
+    } catch (e) {
+      if (generation !== runtimeGeneration.current) return;
+      setRuntime(null);
+      setError(errorText(e));
+    } finally {
+      if (generation === runtimeGeneration.current) setRuntimeLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!selectedId) {
+      runtimeGeneration.current += 1;
+      setRuntime(null);
+      setRuntimeLoading(false);
+      return;
+    }
+    void refreshRuntime(selectedId);
+    return () => { runtimeGeneration.current += 1; };
+  }, [selectedId, refreshRuntime]);
 
   async function selectConfiguration(id: string) {
     const generation = ++detailGeneration.current;
@@ -515,6 +614,78 @@ export function ConfigurationsWorkspace() {
     }
   }
 
+  // D-039 batch 2: start/stop reuse the model console's exact safety
+  // contract — approval-pinned launch behind an explicit confirmation,
+  // confirmed exact-PID stop, and a start that reports "loading", never
+  // "ready": a process start is not verified inference.
+  async function startBacking(backing: RuntimeBacking) {
+    if (!selected || selected.status !== "active" || runtimeBusy || !backing.launch) return;
+    const launch = backing.launch;
+    const plan = launch.plan;
+    const ok = window.confirm(
+      "Start the runtime backing this configuration?\n\n" +
+      "Model file: " + plan.model_path + "\n" +
+      "Backend: " + launch.backend + "\n" +
+      "Context: " + plan.context_size + " tokens\n" +
+      "Endpoint: http://127.0.0.1:" + plan.port + "\n\n" +
+      "Command: " + plan.argv.join(" ") + "\n\n" +
+      "Evo starts this process group under your approval and keeps stop control."
+    );
+    if (!ok) return;
+    setRuntimeBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await api<{pid: number; endpoint: string}>(
+        "/hardware/model-console/launch",
+        json({
+          model_path: plan.model_path, backend: launch.backend,
+          context_size: launch.context_size, port: plan.port,
+          backend_executable: launch.backend_executable || undefined,
+          fingerprint: plan.fingerprint, approved: true,
+        }),
+      );
+      setNotice(`Started ${backing.model_name || "backing model"} · pid ${result.pid} · loading on ${result.endpoint}`);
+      await refreshRuntime(selected.configuration_id);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setRuntimeBusy(false);
+    }
+  }
+
+  async function stopBacking(backing: RuntimeBacking) {
+    if (!selected || selected.status !== "active" || runtimeBusy) return;
+    const external = backing.server.state === "external";
+    const ok = window.confirm(
+      "Stop the server backing this configuration?\n\n" +
+      (external
+        ? "Evo did not start this server. It will verify the exact PID owning " +
+          backing.endpoint + " and send SIGTERM to that one process only."
+        : "Evo will verify the exact PID owning " +
+          backing.endpoint + " and send SIGTERM to that one process only.") +
+      "\n\nThe configuration definition stays intact; only this local server stops."
+    );
+    if (!ok) return;
+    setRuntimeBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await api<{stopped: boolean; pid?: number}>(
+        "/hardware/model-console/stop",
+        json({port: backing.port, confirmed: true}),
+      );
+      setNotice(result.stopped
+        ? `Stopped the server on ${backing.endpoint}.`
+        : `Signal sent to the server on ${backing.endpoint} — verify before retrying.`);
+      await refreshRuntime(selected.configuration_id);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setRuntimeBusy(false);
+    }
+  }
+
   const currentRevision = revisions.find(
     item => item.revision_id === selected?.current_revision_id,
   );
@@ -626,6 +797,49 @@ export function ConfigurationsWorkspace() {
                 <button className="quiet-button" disabled={saving} onClick={() => void changeStatus()}>{selected.status === "active" ? "Archive" : "Reactivate"}</button>
                 <button className="quiet-button" disabled={loading || saving} onClick={() => void refresh()}>Reload from server</button>
               </div>
+
+              <section className="configuration-section" aria-label="Backing runtime" aria-busy={runtimeLoading}>
+                <div className="panel-toolbar">
+                  <div>
+                    <h3>Backing runtime</h3>
+                    <p>Local model servers this configuration points at. Start and stop reuse the model console's approval and confirmation gates.</p>
+                  </div>
+                  {runtime && <span className="workspace-count">{runtime.backing.length} local</span>}
+                </div>
+                {runtimeLoading && <div className="empty-state" role="status">Checking the backing runtime…</div>}
+                {!runtimeLoading && !runtime && (
+                  <div className="empty-state" role="status">No backing-runtime information. Use “Reload from server” to retry.</div>
+                )}
+                {!runtimeLoading && runtime && runtime.backing.length === 0 && (
+                  <div className="empty-state" role="status">{runtime.note || "This configuration has no local backing runtime."}</div>
+                )}
+                {!runtimeLoading && runtime && runtime.backing.map(backing => {
+                  const running = backing.server.state === "supervised" ||
+                    backing.server.state === "orphaned" || backing.server.state === "external";
+                  const owned = backing.server.state === "supervised" || backing.server.state === "orphaned";
+                  return (
+                    <article className="console-run-row" key={backing.component}>
+                      <span className={"console-run-dot" + (owned ? " owned" : "")} aria-hidden="true" />
+                      <div className="console-run-copy">
+                        <strong>{backing.model_name || backing.component}</strong>
+                        <small>
+                          {backing.endpoint} · {RUNTIME_STATE_LABEL[backing.server.state]}
+                          {backing.server.pid != null ? " · pid " + backing.server.pid : ""}
+                        </small>
+                        <small>{running ? backing.server.note : (backing.not_launchable_reason || backing.server.note)}</small>
+                      </div>
+                      {selected.status === "active" && running && (
+                        <button type="button" className="console-row-stop" disabled={runtimeBusy || saving}
+                          onClick={() => void stopBacking(backing)}>Stop</button>
+                      )}
+                      {selected.status === "active" && !running && backing.launch && (
+                        <button type="button" className="quiet-button" disabled={runtimeBusy || saving}
+                          onClick={() => void startBacking(backing)}>Start</button>
+                      )}
+                    </article>
+                  );
+                })}
+              </section>
 
               <section className="configuration-section">
                 <div className="panel-toolbar">

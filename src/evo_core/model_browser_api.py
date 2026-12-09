@@ -249,6 +249,33 @@ def scan_model_inventory(*, roots, profile_model_files=(), max_items=MAX_ITEMS):
             "generated_at": _now(), "scan_policy": SCAN_POLICY}
 
 
+def default_inventory_roots(home=None, destination=DEFAULT_DESTINATION):
+    """The standard inventory roots: acquisition destination, HF cache,
+    Ollama. Shared by the inventory endpoint and any other surface that
+    must see the same model files (e.g. configuration-runtime resolution)."""
+    base = Path(home).expanduser() if home else Path.home()
+    return [
+        {"path": str(Path(destination).expanduser()),
+         "label": "Evo acquisition destination"},
+        {"path": str(base / ".cache" / "huggingface" / "hub"),
+         "label": "Hugging Face cache"},
+        {"path": str(base / ".ollama" / "models"),
+         "label": "Ollama models"},
+    ]
+
+
+def runtime_profile_model_files(connection, lock):
+    """Model files recorded by runtime profiles; [] when unavailable."""
+    with lock:
+        try:
+            rows = connection.execute(
+                "SELECT model_file FROM runtime_profiles"
+                "WHERE model_file IS NOT NULL AND model_file != ''").fetchall()
+        except sqlite3.Error:
+            return []
+    return [str(row[0]) for row in rows]
+
+
 def _host_budget(hardware):
     sample = hardware if isinstance(hardware, dict) else {}
     vram_free_bytes = None
@@ -420,29 +447,11 @@ def build_model_browser_api(connection, lock, *, home=None,
     router = APIRouter()
     ports = tuple(probe_ports) if probe_ports else DEFAULT_PROBE_PORTS
 
-    def _profile_model_files():
-        with lock:
-            try:
-                rows = connection.execute(
-                    "SELECT model_file FROM runtime_profiles "
-                    "WHERE model_file IS NOT NULL AND model_file != ''").fetchall()
-            except sqlite3.Error:
-                return []
-        return [str(row[0]) for row in rows]
-
     @router.get("/api/v1/hardware/model-inventory")
     def model_inventory(destination: str = default_destination):
-        base = Path(home).expanduser() if home else Path.home()
-        roots = [
-            {"path": str(Path(destination).expanduser()),
-             "label": "Evo acquisition destination"},
-            {"path": str(base / ".cache" / "huggingface" / "hub"),
-             "label": "Hugging Face cache"},
-            {"path": str(base / ".ollama" / "models"),
-             "label": "Ollama models"},
-        ]
-        return scan_model_inventory(roots=roots,
-                                    profile_model_files=_profile_model_files())
+        return scan_model_inventory(
+            roots=default_inventory_roots(home=home, destination=destination),
+            profile_model_files=runtime_profile_model_files(connection, lock))
 
     @router.get("/api/v1/hardware/hf-search")
     def hf_search(q: str = "", limit: int = 12):
