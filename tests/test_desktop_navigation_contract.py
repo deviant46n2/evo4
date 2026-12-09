@@ -289,7 +289,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
         more_end = APP.index("const openConversation = useCallback", refresh_end)
         self.assertIn("assertConversationList(items, { projectId: scopeProjectId, workspaceId: scopeWorkspaceId }, true);", APP[refresh_end:more_end])
         project_start = APP.index("async function startProjectConversation")
-        project_end = APP.index("function openProjectRun", project_start)
+        project_end = APP.index("async function openProjectConversation", project_start)
         self.assertIn("assertConversationList(items, { projectId, workspaceId: null });", APP[project_start:project_end])
         open_start = APP.index("async function openProjectConversation")
         open_end = APP.index("const healthInFlight", open_start)
@@ -384,7 +384,7 @@ class DesktopNavigationContractTests(unittest.TestCase):
 
     def test_secondary_navigation_closes_the_mobile_drawer(self):
         nav_lines = [line for line in APP.splitlines() if 'className={"nav-item "' in line]
-        for destination in ("agents", "memory", "hardware", "experiments", "configurations", "workspaces"):
+        for destination in ("memory", "hardware", "experiments", "configurations", "workspaces"):
             line = next((item for item in nav_lines if f'view === "{destination}"' in item), "")
             self.assertTrue(line, destination)
             self.assertIn("setMobileNavOpen(false)", line)
@@ -550,11 +550,10 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('persistDrafts(draftsByKeyRef.current)', APP)
 
 
-
     def test_chat_header_identifies_the_open_conversation_and_secondary_navigation_exposes_current_page(self):
         self.assertIn('className="conversation-header-title" title={activeConversation?.title || "New conversation"}', APP)
         self.assertIn('{activeConversation?.title || "New conversation"}', APP)
-        for destination in ("agents", "memory", "hardware", "experiments", "configurations", "workspaces"):
+        for destination in ("memory", "hardware", "experiments", "configurations", "workspaces"):
             self.assertIn(f'aria-current={{view === "{destination}" ? "page" : undefined}}', APP)
 
 
@@ -608,23 +607,10 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('typeof conversation.title !== "string" || !conversation.title.trim()', APP)
         self.assertIn("function isTimestamp(value: unknown): value is string", APP)
         self.assertIn("!isTimestamp(message.created_at)", APP)
-        self.assertIn("!isTimestamp(run.started_at)", APP)
-        self.assertIn("!isTimestamp(event.created_at)", APP)
-        self.assertIn("Number.isInteger(event.id)", APP)
         self.assertIn("function assertProjectRegistry(value: unknown)", APP)
         self.assertIn('Project selector returned invalid or duplicate active projects.', APP)
         self.assertIn("function assertWorkspaceRegistry(value: unknown, projectId: string)", APP)
         self.assertIn('item.project_id !== projectId || item.status !== "active"', APP)
-        self.assertIn("function assertConversationRunList(value: unknown)", APP)
-        self.assertIn('typeof run.kind !== "string" || !run.kind.trim()', APP)
-        self.assertIn('(run.summary !== undefined && run.summary !== null && typeof run.summary !== "string")', APP)
-        self.assertIn('summary?: string | null', APP)
-        self.assertIn('function assertConversationRunDetail(value: unknown, runId: string, conversationId: string)', APP)
-        self.assertIn('value.id !== runId', APP)
-        self.assertIn('value.metadata.conversation_id !== conversationId', APP)
-        self.assertIn('new Set(value.events.map(event => (event as { id: number }).id)).size !== value.events.length', APP)
-        self.assertIn('new Set(value.background_events.map(event => (event as { id: number }).id)).size !== value.background_events.length', APP)
-        self.assertIn('assertConversationRunDetail(detail, run.id, active)', APP)
 
         send_start = APP.index("async function send()")
         send_end = APP.index("function openConversationDialog", send_start)
@@ -635,13 +621,6 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("shouldRefreshConversations = true", send)
         self.assertEqual(send.count("refreshConversations("), 1)
 
-        activity_start = APP.index('const rows = await request<unknown>(`/agents?')
-        activity_end = APP.index("setConversationRuns(detailed)", activity_start)
-        activity = APP[activity_start:activity_end]
-        self.assertIn("assertConversationRunList(rows)", activity)
-        self.assertIn("assertConversationRunDetail(detail, run.id, active)", activity)
-        self.assertIn('const detail = await request<unknown>(`/agents/${encodeURIComponent(run.id)}?${params.toString()}`)', activity)
-
         self.assertIn('request<unknown>("/projects?status=active")', APP)
         self.assertIn("assertProjectRegistry(result)", APP)
         self.assertIn('request<unknown>(`/workspaces?project_id=', APP)
@@ -651,8 +630,6 @@ class DesktopNavigationContractTests(unittest.TestCase):
     def test_conversation_mutations_and_export_validate_server_results(self):
         self.assertIn("function assertConversationRenameResult(value: unknown", APP)
         self.assertIn("function assertConversationArchiveResult(value: unknown", APP)
-        self.assertIn("function assertConversationApprovalResult(value: unknown", APP)
-        self.assertIn("assertConversationApprovalResult(result, approved)", APP)
         self.assertIn("assertConversationRenameResult(result, dialog.conversation.id, title)", APP)
         self.assertIn("assertConversationArchiveResult(result, conversation.id, archived)", APP)
         export_start = APP.index("async function exportActiveConversation()")
@@ -756,47 +733,6 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("result.revision.revision_number !== previousRevision.revision_number + 1", restore)
 
 
-    def test_agent_detail_responses_must_match_the_selected_run_and_plan(self):
-        refresh_start = AGENT_WORKSPACES.index("const refreshDetail = useCallback")
-        refresh_end = AGENT_WORKSPACES.index("useEffect(() => {", refresh_start)
-        refresh_detail = AGENT_WORKSPACES[refresh_start:refresh_end]
-        self.assertIn("selectedRunRef.current !== id", refresh_detail)
-        self.assertIn("isRunDetail(result, id)", refresh_detail)
-        self.assertIn("Agent run detail returned invalid or mismatched event evidence.", refresh_detail)
-        load_plan = AGENT_WORKSPACES[AGENT_WORKSPACES.index("const loadPlan = useCallback"):refresh_start]
-        self.assertIn("isAgentPlanDetail(result, id)", load_plan)
-        self.assertIn("Agent plan detail returned invalid or mismatched lifecycle evidence.", load_plan)
-
-    def test_task_workspace_inspection_invalidates_stale_run_requests(self):
-        self.assertIn("function resetTaskWorkspaceInspection()", AGENT_WORKSPACES)
-        reset = AGENT_WORKSPACES[AGENT_WORKSPACES.index("function resetTaskWorkspaceInspection()"):AGENT_WORKSPACES.index("const [registryWorkspaces", AGENT_WORKSPACES.index("function resetTaskWorkspaceInspection()"))]
-        self.assertIn("taskReviewGeneration.current += 1", reset)
-        self.assertIn("taskFileGeneration.current += 1", reset)
-        self.assertIn("taskFileChangesGeneration.current += 1", reset)
-        self.assertIn("resetTaskWorkspaceInspection();", AGENT_WORKSPACES[AGENT_WORKSPACES.index("useEffect(() => {\n    runsGeneration.current"):])
-        self.assertIn("selectedRunRef.current !== requestedRunId", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function loadTaskFiles"):])
-        self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function createTaskFile"):])
-        self.assertIn("taskFileGeneration.current !== requestGeneration", AGENT_WORKSPACES[AGENT_WORKSPACES.index("async function saveTaskFile"):])
-
-    def test_agent_start_and_plan_mutations_validate_returned_identities(self):
-        self.assertIn("Agent start returned invalid run or task workspace identity evidence.", AGENT_WORKSPACES)
-        self.assertIn("Agent plan proposal returned invalid lifecycle or step evidence.", AGENT_WORKSPACES)
-        self.assertIn("Agent plan execution returned invalid plan or run identity evidence.", AGENT_WORKSPACES)
-        self.assertIn('api<unknown>("/agents", json(', AGENT_WORKSPACES)
-        self.assertIn('api<unknown>("/agents/plans", json(', AGENT_WORKSPACES)
-        self.assertIn('result.plan_id !== plan.id', AGENT_WORKSPACES)
-
-    def test_task_workspace_review_evidence_is_validated_before_display(self):
-        self.assertIn("function isTaskWorkspaceReview(value: unknown, operationId: string)", AGENT_WORKSPACES)
-        self.assertIn("Task workspace review returned invalid or mismatched change evidence.", AGENT_WORKSPACES)
-        self.assertIn("(value.patch_bytes as number) !== new TextEncoder().encode(value.patch).length", AGENT_WORKSPACES)
-        self.assertIn("item.operation_id === operationId", AGENT_WORKSPACES)
-        review_start = AGENT_WORKSPACES.index("async function loadTaskReview")
-        review_end = AGENT_WORKSPACES.index("async function start(", review_start)
-        review = AGENT_WORKSPACES[review_start:review_end]
-        self.assertIn("api<unknown>", review)
-        self.assertIn("isTaskWorkspaceReview(result, operationId)", review)
-
     def test_task_workspace_review_validates_nested_execution_evidence(self):
         self.assertIn("summary.applied) + Number(summary.pending)", AGENT_WORKSPACES)
         self.assertIn("observedCounts.applied === summary.applied", AGENT_WORKSPACES)
@@ -809,337 +745,12 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("isManagedExecution(check.managed_execution, false)", AGENT_WORKSPACES)
         self.assertIn("check.workspace_snapshot_stable === null || typeof check.workspace_snapshot_stable === \"boolean\"", AGENT_WORKSPACES)
 
-    def test_agent_run_and_plan_detail_responses_validate_nested_evidence(self):
-        self.assertIn("function isRunDetail(value: unknown, runId: string)", AGENT_WORKSPACES)
-        self.assertIn("function isAgentPlanDetail(value: unknown, planId: string)", AGENT_WORKSPACES)
-        self.assertIn("Agent run detail returned invalid or mismatched event evidence.", AGENT_WORKSPACES)
-        self.assertIn("Agent plan detail returned invalid or mismatched lifecycle evidence.", AGENT_WORKSPACES)
-        self.assertIn("Number.isSafeInteger(event.id)", AGENT_WORKSPACES)
-        self.assertIn("const stepIds = new Set<string>()", AGENT_WORKSPACES)
-        self.assertIn("(step.position as number) < 0", AGENT_WORKSPACES)
-        self.assertIn("const eventIds = new Set<number>()", AGENT_WORKSPACES)
-        self.assertIn("api<unknown>(\"/agents/plans/\"", AGENT_WORKSPACES)
-        self.assertIn("api<unknown>(\"/agents/\"", AGENT_WORKSPACES)
-
-    def test_agent_run_and_plan_lists_validate_records_and_reject_duplicate_ids(self):
-        self.assertIn("function isRunRecord(value: unknown)", AGENT_WORKSPACES)
-        self.assertIn("function isRunList(value: unknown)", AGENT_WORKSPACES)
-        self.assertIn("function isAgentPlanSummary(value: unknown)", AGENT_WORKSPACES)
-        self.assertIn("function isAgentPlanSummaryList(value: unknown)", AGENT_WORKSPACES)
-        self.assertIn("Agent run list returned invalid or duplicate records.", AGENT_WORKSPACES)
-        self.assertIn("Agent plan list returned invalid or duplicate records.", AGENT_WORKSPACES)
-        self.assertIn("new Set(value.map(item => (item as Run).id)).size === value.length", AGENT_WORKSPACES)
-        self.assertIn("new Set(value.map(item => (item as AgentPlanSummary).id)).size === value.length", AGENT_WORKSPACES)
-
-    def test_task_workspace_lifecycle_records_are_validated_and_inspection_is_generation_safe(self):
-        self.assertIn("function isTaskWorkspaceOperation(value: unknown)", AGENT_WORKSPACES)
-        self.assertIn("function isTaskWorkspaceOperationList(value: unknown, projectId: string | null)", AGENT_WORKSPACES)
-        self.assertIn("function isTaskWorkspaceOperationDetail(value: unknown, operationId: string, expected: TaskWorkspaceOperation)", AGENT_WORKSPACES)
-        self.assertIn("value.destination_path !== expected.destination_path", AGENT_WORKSPACES)
-        self.assertIn("(expected.task_workspace_id !== null && value.task_workspace_id !== expected.task_workspace_id)", AGENT_WORKSPACES)
-        self.assertIn("(expected.checkout_id !== null && value.checkout_id !== expected.checkout_id)", AGENT_WORKSPACES)
-        self.assertIn("const expected = taskOperations.find(item => item.operation_id === operationId)", AGENT_WORKSPACES)
-        self.assertIn("Task workspace operation list returned invalid, duplicate, or cross-project records.", AGENT_WORKSPACES)
-        self.assertIn("Task workspace operation detail returned invalid, changed, or mismatched lifecycle evidence.", AGENT_WORKSPACES)
-        inspect_start = AGENT_WORKSPACES.index("async function inspectTaskOperation")
-        inspect_end = AGENT_WORKSPACES.index("async function loadTaskFiles", inspect_start)
-        inspect = AGENT_WORKSPACES[inspect_start:inspect_end]
-        self.assertIn("const token = ++taskOperationGeneration.current", inspect)
-        self.assertIn("token !== taskOperationGeneration.current", inspect)
-        self.assertIn("if (token === taskOperationGeneration.current) setTaskOperationBusy(false)", inspect)
-        scope_start = AGENT_WORKSPACES.index("useEffect(() => {\n    runsGeneration.current")
-        self.assertIn("taskOperationGeneration.current += 1", AGENT_WORKSPACES[scope_start:])
-
-    def test_task_workspace_file_responses_are_validated_before_use(self):
-        self.assertIn("function isTaskWorkspaceFileListing(value: unknown, operationId: string, path: string)", AGENT_WORKSPACES)
-        self.assertIn("function isTaskWorkspaceFileContent(value: unknown, operationId: string, path: string)", AGENT_WORKSPACES)
-        self.assertIn("function isTaskWorkspaceFileChange(value: unknown, operationId: string, path: string, expectedSourceRevision?: string)", AGENT_WORKSPACES)
-        self.assertIn("function isTaskWorkspaceFileChanges(value: unknown, operationId: string)", AGENT_WORKSPACES)
-        self.assertIn("source_revision?:string", AGENT_WORKSPACES)
-        self.assertIn("value.source_revision === undefined && expectedSourceRevision !== undefined", AGENT_WORKSPACES)
-        self.assertIn("isTaskWorkspaceFileChange(item, operationId, String(item.path), String(value.source_revision))", AGENT_WORKSPACES)
-        self.assertIn("new Set(value.items.map(item => (item as TaskWorkspaceFileChange).change_id)).size === value.items.length", AGENT_WORKSPACES)
-        self.assertIn("api<unknown>(\"/task-workspaces/\" + encodeURIComponent(operationId) + \"/files?\"", AGENT_WORKSPACES)
-        self.assertIn("Task workspace file listing returned invalid or mismatched data.", AGENT_WORKSPACES)
-        self.assertIn("Task workspace file content returned invalid or mismatched data.", AGENT_WORKSPACES)
-        self.assertIn("Task workspace file change history returned invalid or mismatched data.", AGENT_WORKSPACES)
-        self.assertIn("verify the workspace before retrying.", AGENT_WORKSPACES)
-
-    def test_task_file_listing_exposes_scan_budget_and_inexact_totals(self):
-        self.assertIn("total_exact:boolean;scan_truncated:boolean;scan_limit:number;omitted_unreadable:number", AGENT_WORKSPACES)
-        self.assertIn("At least \"+taskFiles.total+\" entries", AGENT_WORKSPACES)
-        self.assertIn("scan budget \"+taskFiles.scan_limit+\" reached", AGENT_WORKSPACES)
-        self.assertIn("unreadable entries omitted", AGENT_WORKSPACES)
-
-    def test_coding_work_starts_through_conversation_without_separate_launcher(self):
-        self.assertNotIn("ConversationTaskLauncher", APP)
-        self.assertNotIn("onStartTask=", APP)
-        self.assertIn("ConversationTaskReview", APP)
-        self.assertIn("onOpenWorkspaces: () => void", AGENT_WORKSPACES)
-        self.assertIn("Manage workspaces", AGENT_WORKSPACES)
-        self.assertIn('setView("workspaces")', APP)
-        self.assertIn("export function ConversationTaskReview", AGENT_WORKSPACES)
-        self.assertIn('"/task-workspaces/" + encodeURIComponent(operationId) + "/review"', AGENT_WORKSPACES)
-        self.assertIn("isTaskWorkspaceReview(result, operationId)", AGENT_WORKSPACES)
-        self.assertIn('"/task-workspaces/" + encodeURIComponent(operationId)', AGENT_WORKSPACES)
-        self.assertIn('operation.status !== "completed"', AGENT_WORKSPACES)
-        self.assertIn('operationStatus === "provisioning"', AGENT_WORKSPACES)
-        self.assertIn("window.setInterval(() => void refresh(), 5000)", AGENT_WORKSPACES)
-        self.assertIn("recovery_required", AGENT_WORKSPACES)
-        self.assertIn("Review changes · ", AGENT_WORKSPACES)
-        self.assertIn('review.status !== "ok"', AGENT_WORKSPACES)
-        self.assertIn("review.unstable", AGENT_WORKSPACES)
-        self.assertIn("review.excluded_files", AGENT_WORKSPACES)
-        self.assertIn("review.unreadable_files", AGENT_WORKSPACES)
-        self.assertIn("review.truncation_reason", AGENT_WORKSPACES)
-        self.assertIn("verification_evidence_summary", AGENT_WORKSPACES)
-        self.assertIn("run.managed_executions", AGENT_WORKSPACES)
-        self.assertIn("run.managed_executions_omitted", AGENT_WORKSPACES)
-        self.assertIn("JSON.stringify(execution.argv)", AGENT_WORKSPACES)
-        self.assertIn("execution.returncode", AGENT_WORKSPACES)
-        self.assertIn("execution.stdout_truncated", AGENT_WORKSPACES)
-        self.assertIn("execution.stderr_truncated", AGENT_WORKSPACES)
-        self.assertIn("execution.artifacts", AGENT_WORKSPACES)
-        self.assertIn("review.file_change_history", AGENT_WORKSPACES)
-        self.assertIn("change.before_sha256", AGENT_WORKSPACES)
-        self.assertIn("change.after_sha256", AGENT_WORKSPACES)
-        self.assertIn("change.error_code", AGENT_WORKSPACES)
-        self.assertIn("Inspect ", AGENT_WORKSPACES)
-        self.assertIn(".conversation-task-review-write-history", CSS)
-        self.assertIn("verification_evidence_summary.denied_checks", AGENT_WORKSPACES)
-        self.assertIn("verification_evidence_summary.timed_out_checks", AGENT_WORKSPACES)
-        self.assertIn(".conversation-task-review-commands", CSS)
-        self.assertIn(".conversation-task-review-evidence-summary", CSS)
-        self.assertIn("run.summary", APP)
-        self.assertIn("Finished", APP)
-        self.assertIn(".conversation-run-summary", CSS)
-        self.assertIn(".conversation-task-review-warning", CSS)
-        self.assertIn(".conversation-task-review", CSS)
-        self.assertNotIn("taskLauncherOpen", APP)
-        self.assertNotIn("setTaskLauncherOpen", APP)
-        self.assertIn("window.setInterval(() => void refresh(), 5000)", APP)
-        self.assertIn("setConversationRuns(detailed)", APP)
-        self.assertIn("export function ConversationTaskLauncher", AGENT_WORKSPACES)
-        self.assertIn('api<unknown>("/workspaces?status=active")', AGENT_WORKSPACES)
-        self.assertIn('api<unknown>("/configurations?status=active")', AGENT_WORKSPACES)
-        self.assertIn("current_revision_id", AGENT_WORKSPACES)
-        self.assertIn("configuration_revision_id", AGENT_WORKSPACES)
-        self.assertIn("configuration_name: string", AGENT_WORKSPACES)
-        self.assertIn("configuration_name: configurationNames.get(item.configuration_id)", AGENT_WORKSPACES)
-        self.assertIn("{item.name} · {item.configuration_name} — {item.checkout_path}", AGENT_WORKSPACES)
-        self.assertIn("identityMatchedProjectWorkspaces", AGENT_WORKSPACES)
-        self.assertIn("not its current revision", AGENT_WORKSPACES)
-        self.assertIn("readinessCheckFailed", AGENT_WORKSPACES)
-        self.assertIn("Retry readiness check", AGENT_WORKSPACES)
-        self.assertIn("setWorkspaces([])", AGENT_WORKSPACES)
-        self.assertIn("setSelectedWorkspaceId(\"\")", AGENT_WORKSPACES)
-        self.assertIn('"/checkouts/" + encodeURIComponent(id)', AGENT_WORKSPACES)
-        self.assertIn("conversation_id: conversationId", AGENT_WORKSPACES)
-        self.assertIn("isolate_workspace: isolateWorkspace", AGENT_WORKSPACES)
-        self.assertIn("onStarted(result.run_id)", AGENT_WORKSPACES)
-        self.assertIn('aria-label="Start a coding task"', AGENT_WORKSPACES)
-        self.assertIn(".conversation-task-launcher", CSS)
-
-    def test_chat_task_activity_exposes_scoped_cancellation_and_live_status(self):
-        self.assertIn("background_task?: { status: string; cancel_requested: boolean }", APP)
-        self.assertIn('"background_task" | "events" | "background_events"', APP)
-        self.assertIn('typeof value.background_task.cancel_requested !== "boolean"', APP)
-        self.assertIn("value.background_task !== null", APP)
-        self.assertIn("background_task: detail.background_task", APP)
-        self.assertIn("async function cancelConversationRun(runId: string)", APP)
-        self.assertIn('`/agents/${encodeURIComponent(runId)}/cancel${suffix}`', APP)
-        self.assertIn("cancellationScope", APP)
-        self.assertIn("result.cancelled !== \"boolean\"", APP)
-        self.assertIn("run.background_task?.status || run.status", APP)
-        self.assertIn('run.background_task.status === "cancel_requested"', APP)
-        self.assertIn('"Cancel task"', APP)
-        self.assertIn('"Cancellation requested"', APP)
-
-
-
-    def test_chat_task_history_does_not_repeat_expanded_older_entries(self):
-        self.assertIn("recentBackgroundEvents(run.background_events ?? []).slice(-8).map", APP)
-        self.assertIn("recentToolEvents(run.events ?? []).slice(-8).map", APP)
-        self.assertIn("recentBackgroundEvents(run.background_events ?? [], (run.background_events ?? []).length).slice(0, -8).map", APP)
-        self.assertIn("recentToolEvents(run.events ?? [], (run.events ?? []).length).slice(0, -8).map", APP)
-
-
-    def test_chat_task_progress_history_is_bounded_chronological_and_transparent(self):
-        self.assertIn("function recentBackgroundEvents(events:", APP)
-        self.assertIn(".sort((left, right) =>", APP)
-        self.assertIn(".slice(-limit)", APP)
-        self.assertIn("Showing the latest 8 updates;", APP)
-        self.assertIn("summary.length > 240", APP)
-        self.assertIn("function recentToolEvents(events:", APP)
-        self.assertIn("Showing the latest 8 recorded actions;", APP)
-        self.assertIn("Show {(run.background_events ?? []).length - 8} earlier updates", APP)
-        self.assertIn("Show {(run.events?.length ?? 0) - 8} earlier recorded actions", APP)
-        self.assertIn(".slice(0, -8)", APP)
-        self.assertIn(".conversation-run-older-events", CSS)
-
-
-    def test_conversation_activity_explains_terminal_task_outcomes(self):
-        self.assertIn("function terminalTaskOutcome(status: string)", APP)
-        self.assertIn('case "completed":', APP)
-        self.assertIn('case "failed":', APP)
-        self.assertIn('case "cancelled":', APP)
-        self.assertIn('case "interrupted":', APP)
-        self.assertIn("Outcome: {terminalTaskOutcome", APP)
-        self.assertIn('aria-label={`Task status:', APP)
-        self.assertIn(".conversation-run-outcome", CSS)
-
-
-    def test_conversation_task_detail_uses_latest_bounded_lifecycle_events(self):
-        self.assertIn("background_events_omitted?: number", APP)
-        self.assertIn("value.background_events_omitted", APP)
-        self.assertIn("detail.background_events_omitted ?? 0", APP)
-        self.assertIn("outside the detail response limit", APP)
-        self.assertIn("background_agent.recent_events", API)
-        self.assertIn("background_agent.event_count", API)
-        self.assertIn("background_events_omitted", API)
-
-
-    def test_agent_task_inspection_can_return_to_originating_conversation(self):
-        self.assertIn("onOpenConversation?: (projectId: string, conversationId: string) => void", AGENT_WORKSPACES)
-        self.assertIn("Open originating conversation", AGENT_WORKSPACES)
-        self.assertIn("onOpenConversation(projectId, detail.metadata.conversation_id)", AGENT_WORKSPACES)
-        self.assertIn("async function openOriginatingConversation(projectId: string, conversationId: string)", APP)
-        self.assertIn("/workspaces?project_id=", APP)
-        self.assertIn("assertConversationList(items, { projectId, workspaceId })", APP)
-        self.assertIn("Promise.allSettled(workspaceIds.map", APP)
-        self.assertIn("matches.length > 1", APP)
-        self.assertIn("refusing to guess its owner", APP)
-        self.assertIn("new Set(workspaceItems.map", APP)
-        self.assertIn('include_archived: "true"', APP)
-        self.assertIn("Wait for the current chat response to finish", APP)
-        self.assertIn("onOpenConversation={openOriginatingConversation}", APP)
-
-
-    def test_task_launcher_reports_specific_missing_prerequisites(self):
-        self.assertIn("activeProjectWorkspaces.length === 0", AGENT_WORKSPACES)
-        self.assertIn("configurations.length === 0", AGENT_WORKSPACES)
-        self.assertIn("configuredProjectWorkspaces.length === 0", AGENT_WORKSPACES)
-        self.assertIn("scopedWorkspaces.length === 0 && conversationWorkspaceId", AGENT_WORKSPACES)
-        self.assertIn("No registered checkout is attached", AGENT_WORKSPACES)
-        self.assertIn("not confirmed available", AGENT_WORKSPACES)
-        self.assertIn("{readinessMessage ||", AGENT_WORKSPACES)
-
-
-    def test_conversation_activity_auto_opens_for_approval_without_forcing_closed_state(self):
-        self.assertIn('open={conversationRuns.some(run => Boolean(run.pending_approval)) || undefined}', APP)
-
-
-    def test_collapsed_task_activity_summary_reports_active_state(self):
-        self.assertIn("function conversationActivitySummary(runs: ConversationRun[])", APP)
-        self.assertIn("Action needs approval", APP)
-        self.assertIn("Tasks in progress", APP)
-        self.assertIn("Recent task activity", APP)
-        self.assertIn("const latestEvent = events.reduce", APP)
-        self.assertIn("lifecycleEventSummary(latestEvent.payload)", APP)
-        self.assertIn("conversationActivitySummary(conversationRuns)", APP)
-        self.assertIn("Task activity unavailable", APP)
-
-
-    def test_conversation_task_activity_is_inside_the_transcript(self):
-        self.assertLess(APP.index('className="conversation-activity"'), APP.index("<div ref={endRef}/>"))
-        self.assertIn('id="conversation-transcript"', APP)
-        self.assertIn('aria-label="Conversation transcript"', APP)
-
-
-    def test_conversation_task_review_surfaces_verification_outcomes_when_collapsed(self):
-        self.assertIn("function taskReviewVerificationLabel(review: TaskWorkspaceReview)", AGENT_WORKSPACES)
-        self.assertIn("verification not recorded", AGENT_WORKSPACES)
-        self.assertIn("check outcomes unavailable", AGENT_WORKSPACES)
-        self.assertIn("invalid_checks", AGENT_WORKSPACES)
-        self.assertIn("denied_checks", AGENT_WORKSPACES)
-        self.assertIn("timed_out_checks", AGENT_WORKSPACES)
-        self.assertIn("Verification: ${passed} passed · ${failed} failed · ${otherIssues} other evidence flags · ${notRun} not run/unrecorded", AGENT_WORKSPACES)
-        self.assertIn("taskReviewVerificationLabel(review)", AGENT_WORKSPACES)
-
-
-    def test_task_review_exposes_read_only_recovery_filesystem_evidence(self):
-        self.assertIn("function isTaskWorkspaceOperationStatusDetail", AGENT_WORKSPACES)
-        self.assertIn("setOperationDetail(operation)", AGENT_WORKSPACES)
-        self.assertIn('operationDetail.status === "recovery_required"', AGENT_WORKSPACES)
-        self.assertIn('operationDetail.status === "completed" && !review', AGENT_WORKSPACES)
-        self.assertIn("Workspace created; review evidence unavailable", AGENT_WORKSPACES)
-        self.assertIn("operationDetail.recovery_guidance", AGENT_WORKSPACES)
-        self.assertIn("operationDetail.filesystem.path_is_symlink", AGENT_WORKSPACES)
-        self.assertIn("operationDetail.filesystem.path_is_directory", AGENT_WORKSPACES)
-        self.assertIn("operationDetail.error_recorded", AGENT_WORKSPACES)
-        self.assertIn("conversation-task-review-recovery", AGENT_WORKSPACES)
-        self.assertIn(".conversation-task-review-recovery", CSS)
-
-
-    def test_task_review_exposes_failed_workspace_destination_evidence(self):
-        self.assertIn("function taskWorkspaceDestinationObservation", AGENT_WORKSPACES)
-        self.assertIn('operationDetail.status === "failed"', AGENT_WORKSPACES)
-        self.assertIn("Workspace creation failed; inspect destination before retrying", AGENT_WORKSPACES)
-        self.assertIn("taskWorkspaceDestinationObservation(operationDetail)", AGENT_WORKSPACES)
-        self.assertIn("operationDetail.error_recorded", AGENT_WORKSPACES)
-
-
-    def test_task_review_summary_discloses_partial_verification_evidence(self):
-        self.assertIn("verification_evidence_summary?.passed_checks ?? run.verification_summary?.passed", AGENT_WORKSPACES)
-        self.assertIn("verification_evidence_summary?.failed_checks ?? run.verification_summary?.failed", AGENT_WORKSPACES)
-        self.assertIn("unavailableRuns = evidence.filter", AGENT_WORKSPACES)
-        self.assertIn("execution records without check summaries", AGENT_WORKSPACES)
-        self.assertIn("Verification check outcomes were not recorded for this execution.", AGENT_WORKSPACES)
-
-
-    def test_task_review_marks_previous_evidence_when_refresh_fails(self):
-        self.assertIn("const [reviewRefreshFailed, setReviewRefreshFailed] = useState(false)", AGENT_WORKSPACES)
-        self.assertIn("setReviewRefreshFailed(true)", AGENT_WORKSPACES)
-        self.assertIn("setReviewRefreshFailed(false)", AGENT_WORKSPACES)
-        self.assertIn("earlier snapshot", AGENT_WORKSPACES)
-        self.assertIn("Showing previously loaded review evidence; the latest refresh failed.", AGENT_WORKSPACES)
-
-
-    def test_task_review_polling_pauses_while_a_refresh_is_in_flight(self):
-        self.assertIn('if (refreshing || review || operationStatus === "completed"', AGENT_WORKSPACES)
-        self.assertIn("}, [refresh, review, operationStatus, refreshing]);", AGENT_WORKSPACES)
-
-
-    def test_task_review_refresh_disables_duplicate_manual_requests(self):
-        self.assertIn("const [refreshing, setRefreshing] = useState(false)", AGENT_WORKSPACES)
-        self.assertIn("setRefreshing(true)", AGENT_WORKSPACES)
-        self.assertIn("disabled={refreshing}", AGENT_WORKSPACES)
-        self.assertIn('{refreshing ? "Refreshing…" : "Refresh review"}', AGENT_WORKSPACES)
-
-
-    def test_task_review_empty_file_state_requires_no_omitted_paths(self):
-        self.assertIn("review.changed_files.length === 0 && review.changed_files_omitted === 0", AGENT_WORKSPACES)
-
-
-    def test_task_review_discloses_client_collapsed_changed_files(self):
-        self.assertIn("review.changed_files.length > 12", AGENT_WORKSPACES)
-        self.assertIn("Show {review.changed_files.length - 12} more changed files", AGENT_WORKSPACES)
-        self.assertIn("aria-label=\"Additional changed files\"", AGENT_WORKSPACES)
-        self.assertIn("review.changed_files_omitted > 0", AGENT_WORKSPACES)
-
-
-    def test_task_review_evidence_groups_have_accessible_list_semantics(self):
-        self.assertIn('role="list" aria-label="Changed files"', AGENT_WORKSPACES)
-        self.assertIn('role="listitem"><span>{file.status}', AGENT_WORKSPACES)
-        self.assertIn('role="list" aria-label="Recorded file writes"', AGENT_WORKSPACES)
-        self.assertIn('aria-label={"Verification evidence for " + run.kind}', AGENT_WORKSPACES)
-        self.assertIn('role="list" aria-label="Command executions"', AGENT_WORKSPACES)
-        self.assertIn('role="list" aria-label="Execution artifacts"', AGENT_WORKSPACES)
-
-
-    def test_agent_plan_and_execution_details_preserve_exact_argv(self):
-        self.assertIn("JSON.stringify(command)", AGENT_WORKSPACES)
-        self.assertIn("JSON.stringify(check.command)", AGENT_WORKSPACES)
-        self.assertIn("JSON.stringify(execution.argv)", AGENT_WORKSPACES)
-        self.assertNotIn('command.join(" ")', AGENT_WORKSPACES)
-        self.assertNotIn('check.command.join(" ")', AGENT_WORKSPACES)
-        self.assertNotIn('execution.argv.join(" ")', AGENT_WORKSPACES)
-
-
     def test_execution_evidence_preserves_exact_argv_boundaries(self):
-        self.assertIn("JSON.stringify(execution.argv)", AGENT_WORKSPACES)
-        self.assertNotIn('execution.argv.join(" ")', AGENT_WORKSPACES)
+        # The managed-execution history (WorkloadSchedulerPanel) renders each
+        # command's argv as JSON so array boundaries stay exact. The removed
+        # task-review execution-evidence surface no longer exists (D-038).
         self.assertIn("JSON.stringify(item.argv)", AGENT_WORKSPACES)
+        self.assertNotIn('item.argv.join(" ")', AGENT_WORKSPACES)
 
 
     def test_task_review_details_remain_readable_and_responsive(self):
@@ -1149,62 +760,6 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("@media(max-width:620px){\n  .conversation-task-review-toolbar", CSS)
         self.assertIn(".conversation-task-review-toolbar .quiet-button{width:100%;min-height:38px}", CSS)
 
-
-    def test_task_file_navigation_confirms_before_discarding_unsaved_edits(self):
-        self.assertIn("function confirmTaskFileNavigation(): boolean", AGENT_WORKSPACES)
-        self.assertIn('window.confirm("Discard unsaved edits to " + taskFileContent.path + " and continue?")', AGENT_WORKSPACES)
-        self.assertIn("function navigateTaskFileDirectory(operationId: string, path = \"\")", AGENT_WORKSPACES)
-        self.assertIn("function inspectTaskFile(operationId: string, path: string)", AGENT_WORKSPACES)
-        self.assertIn("if (!confirmTaskFileNavigation()) return;", AGENT_WORKSPACES)
-        self.assertIn("disabled={taskFileBusy||taskFileSaving}", AGENT_WORKSPACES)
-        self.assertIn("disabled={taskFileSaving||taskFileBusy||!newTaskFilePath.trim()}", AGENT_WORKSPACES)
-        self.assertIn("disabled={taskFileSaving||taskFileBusy} placeholder=", AGENT_WORKSPACES)
-        self.assertIn("if(!confirmTaskFileNavigation())return;void loadTaskFiles", AGENT_WORKSPACES)
-        self.assertIn("navigateTaskFileDirectory(String(detail.metadata.task_workspace_operation_id),item.path)", AGENT_WORKSPACES)
-        self.assertIn("inspectTaskFile(String(detail.metadata.task_workspace_operation_id),item.path)", AGENT_WORKSPACES)
-
-
-    def test_task_file_write_busy_state_is_scoped_to_the_active_request(self):
-        self.assertIn("const taskFileWriteGeneration = useRef(0)", AGENT_WORKSPACES)
-        self.assertIn("taskFileWriteGeneration.current += 1", AGENT_WORKSPACES)
-        self.assertEqual(AGENT_WORKSPACES.count("if (taskFileWriteGeneration.current === writeToken) setTaskFileSaving(false)"), 2)
-        self.assertGreaterEqual(AGENT_WORKSPACES.count("const writeToken = ++taskFileWriteGeneration.current"), 2)
-        self.assertLess(AGENT_WORKSPACES.index("if (!path || taskFileSaving) return;"), AGENT_WORKSPACES.index("const writeToken = ++taskFileWriteGeneration.current"))
-        self.assertLess(AGENT_WORKSPACES.index("if (!taskFileContent || taskFileContent.operation_id !== operationId || taskFileSaving) return;"), AGENT_WORKSPACES.index("const writeToken = ++taskFileWriteGeneration.current", AGENT_WORKSPACES.index("async function saveTaskFile")))
-
-
-    def test_task_file_editor_refuses_to_save_truncated_previews(self):
-        self.assertIn("typeof value.truncated !== \"boolean\"", AGENT_WORKSPACES)
-        self.assertIn("const contentBytes = new TextEncoder().encode(value.content).length", AGENT_WORKSPACES)
-        self.assertIn("contentBytes < (value.size_bytes as number)", AGENT_WORKSPACES)
-        self.assertIn("contentBytes === value.size_bytes", AGENT_WORKSPACES)
-        self.assertIn("if (taskFileContent.truncated)", AGENT_WORKSPACES)
-        self.assertIn("Saving a partial preview could destroy content", AGENT_WORKSPACES)
-        self.assertIn("taskFileContent.truncated&&<p className=\"failed-note\" role=\"alert\">", AGENT_WORKSPACES)
-        self.assertIn("readOnly={taskFileContent.truncated}", AGENT_WORKSPACES)
-        self.assertIn("disabled={taskFileSaving}", AGENT_WORKSPACES)
-        self.assertIn("disabled={taskFileContent.truncated||taskFileSaving", AGENT_WORKSPACES)
-
-
-    def test_task_review_polling_stops_after_terminal_workspace_state(self):
-        self.assertIn('if (refreshing || review || operationStatus === "completed" || operationStatus === "failed" || operationStatus === "recovery_required") return;', AGENT_WORKSPACES)
-        self.assertIn('"Review artifact unavailable"', AGENT_WORKSPACES)
-        self.assertIn('"Refresh review"', AGENT_WORKSPACES)
-
-
-    def test_agent_task_inspection_uses_human_readable_lifecycle_labels(self):
-        self.assertIn("function taskStatusLabel(status: string)", AGENT_WORKSPACES)
-        self.assertIn('case "awaiting_approval": return "Waiting for approval"', AGENT_WORKSPACES)
-        self.assertIn('case "cancel_requested": return "Cancellation requested"', AGENT_WORKSPACES)
-        self.assertIn("aria-label={`Task status: ${taskStatusLabel(detail.background_task?.status || detail.status)}`}", AGENT_WORKSPACES)
-        self.assertIn("taskStatusLabel(run.status)", AGENT_WORKSPACES)
-
-
-    def test_conversation_task_statuses_use_human_readable_labels(self):
-        self.assertIn("function taskStatusLabel(status: string)", APP)
-        self.assertIn('case "awaiting_approval": return "Waiting for approval"', APP)
-        self.assertIn('case "cancel_requested": return "Cancellation requested"', APP)
-        self.assertIn("taskStatusLabel(run.background_task?.status || run.status)", APP)
 
     def test_intermediate_width_shell_uses_compact_rail_with_overlay_navigation(self):
         self.assertIn("@media(min-width:621px) and (max-width:850px){", CSS)
@@ -1245,15 +800,6 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn(".code-copy-button:disabled", CSS)
 
 
-    def test_conversation_task_status_transitions_are_announced_without_repeating_unchanged_polling(self):
-        self.assertIn("taskStatusSnapshotRef", APP)
-        self.assertIn("previousStatus !== undefined && previousStatus !== currentStatus", APP)
-        self.assertIn('role="status" aria-live="polite" aria-atomic="true">{taskStatusAnnouncement}', APP)
-        self.assertIn(".sr-only{", CSS)
-        self.assertIn("clip:rect(0,0,0,0)", CSS)
-
-
-
     def test_keyboard_focus_indicator_is_available_across_interactive_controls(self):
         self.assertIn(":where(button,a,input,select,textarea,summary,[tabindex]):focus-visible", CSS)
         self.assertIn("outline:2px solid #83a9d2", CSS)
@@ -1287,10 +833,12 @@ class DesktopNavigationContractTests(unittest.TestCase):
         # B1: the empty SYSTEM eyebrow was removed (it rendered no content and
         # was hidden by positional CSS); LOCAL AI is the single honest group
         # header for the local-model views. Grouping and order stay contracted.
+        # D-038 removed the Agents nav item; Memory is now the sole CAPABILITIES
+        # entry, so it anchors the group-before-items ordering contract.
         self.assertIn('<div className="nav-label">CAPABILITIES</div>', APP)
         self.assertIn('<div className="nav-label">LOCAL AI</div>', APP)
         self.assertNotIn('<div className="nav-label">SYSTEM</div>', APP)
-        self.assertLess(APP.index('<div className="nav-label">CAPABILITIES</div>'), APP.index('title="Agents"'))
+        self.assertLess(APP.index('<div className="nav-label">CAPABILITIES</div>'), APP.index('title="Memory"'))
         self.assertLess(APP.index('title="Memory"'), APP.index('<div className="nav-label">LOCAL AI</div>'))
         self.assertLess(APP.index('<div className="nav-label">LOCAL AI</div>'), APP.index('title="Models"'))
         self.assertLess(APP.index('title="Hardware"'), APP.index('<details className="sidebar-more-tools"'))

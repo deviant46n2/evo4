@@ -33,9 +33,10 @@ class DesktopChatContractTests(unittest.TestCase):
         self.assertIn(".error-banner{max-width:900px;border-radius:9px;border:1px solid var(--evo-danger-border);background:var(--evo-danger-bg);", CSS)
 
     def test_live_regions_preserved(self):
-        # B2 must not regress turn-status or task-status announcements.
+        # B2: the composer turn-status live region must not regress. The
+        # task-status announcement was removed with the chat task-activity
+        # surface (D-038), so only the turn-status region is contracted here.
         self.assertIn('className="composer-turn-status" role="status" aria-live="polite"', APP)
-        self.assertIn('<div className="sr-only" role="status" aria-live="polite"', APP)
 
     def test_mobile_footer_live_region_reachable(self):
         # B2: the dead <=620 generation (.composer-footer span:last-child{display:none})
