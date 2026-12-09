@@ -419,10 +419,12 @@ export default function App() {
   const transcriptRef = useRef<HTMLDivElement>(null);
   const transcriptAnchorRef = useRef<{ scrollTop: number; scrollHeight: number } | null>(null);
   const shouldAutoScrollRef = useRef(true);
+  const transcriptScrollTopRef = useRef(0);
   const [draft, setDraft] = useState("");
   const [initialDraftCache] = useState(() => loadPersistedDrafts());
   const draftsByKeyRef = useRef<Record<string, string>>(initialDraftCache);
   const [busy, setBusy] = useState(false);
+  const prevBusyRef = useRef(false);
   const [turnPhase, setTurnPhase] = useState<"idle" | "sending" | "waiting" | "streaming">("idle");
   const [turnRecoveryConversationIds, setTurnRecoveryConversationIds] = useState<Record<string, number>>(() => loadInterruptedTurns());
   const [turnRecoveryBusy, setTurnRecoveryBusy] = useState(false);
@@ -1278,9 +1280,21 @@ export default function App() {
       return;
     }
     if (shouldAutoScrollRef.current) {
-      endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+      // Instant, not smooth: streamed tokens can outpace a smooth
+      // animation, and lagging behind would trip the follow detector.
+      endRef.current?.scrollIntoView({ block: "end" });
     }
   }, [messages, busy]);
+
+  // The composer is disabled while a turn is in flight, which drops the
+  // cursor; put it back between turns unless the user focused something
+  // else in the meantime.
+  useEffect(() => {
+    if (prevBusyRef.current && !busy && document.activeElement === document.body) {
+      draftRef.current?.focus();
+    }
+    prevBusyRef.current = busy;
+  }, [busy]);
 
   useEffect(() => {
     if (!conversationDialogOpen) return;
@@ -2123,8 +2137,18 @@ export default function App() {
         </div> : <div className="message-list" id="conversation-transcript" role="region" aria-label="Conversation transcript" tabIndex={0} ref={transcriptRef} onScroll={event => {
           const element = event.currentTarget;
           const following = element.scrollHeight - element.scrollTop - element.clientHeight < 96;
-          shouldAutoScrollRef.current = following;
-          setShowJumpToLatest(!following);
+          // Only upward movement away from the bottom cancels follow: the
+          // follow scroll itself only moves toward the bottom, so fast
+          // token bursts growing the transcript cannot trip the detector
+          // mid-stream. The jump button mirrors the follow state.
+          const movedUp = element.scrollTop < transcriptScrollTopRef.current;
+          transcriptScrollTopRef.current = element.scrollTop;
+          if (following) {
+            shouldAutoScrollRef.current = true;
+          } else if (movedUp) {
+            shouldAutoScrollRef.current = false;
+          }
+          setShowJumpToLatest(!shouldAutoScrollRef.current);
         }}>
           {hasMoreMessages && <button type="button" className="history-load-more transcript-load-older" onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages} aria-controls="conversation-transcript" aria-busy={loadingOlderMessages} aria-live="polite">{loadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}</button>}
           {messages.map((message, index) => <article key={messageKey(message, index)} className={`message ${message.role}`}>
