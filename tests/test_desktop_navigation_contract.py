@@ -169,7 +169,10 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('const following = element.scrollHeight - element.scrollTop - element.clientHeight < 96', APP)
         self.assertIn('if (shouldAutoScrollRef.current)', APP)
         self.assertIn('↓ Jump to latest', APP)
-        self.assertIn('setShowJumpToLatest(!following)', APP)
+        # The jump button mirrors the follow state rather than the raw
+        # distance: follow is only cancelled by upward movement away from
+        # the bottom, so the button appears exactly when follow is off.
+        self.assertIn('setShowJumpToLatest(!shouldAutoScrollRef.current)', APP)
         self.assertIn('.jump-to-latest{', CSS)
         self.assertIn('overflow-anchor:none', CSS)
         self.assertIn('function messageKey(message: Message, index: number): string', APP)
@@ -179,6 +182,28 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('copyMessage(messageKey(message, index), message.content)', APP)
         self.assertIn('new Set(ids).size !== ids.length', APP)
         self.assertIn('id <= ids[index - 1]', APP)
+
+    def test_transcript_follow_scroll_survives_fast_output_and_composer_keeps_focus(self):
+        # Chat UX: the transcript must keep following streamed output, and
+        # the cursor must stay in the composer between turns.
+        # Fast token bursts grow the transcript faster than a smooth
+        # animation can chase, and the animation's own scroll events would
+        # trip a distance-only detector; the follow scroll therefore pins
+        # to the bottom instantly, and only upward movement away from the
+        # bottom may cancel follow (the follow scroll itself only moves
+        # toward the bottom, so a burst cannot disable it mid-stream).
+        self.assertIn('const transcriptScrollTopRef = useRef(0)', APP)
+        self.assertIn('const movedUp = element.scrollTop < transcriptScrollTopRef.current', APP)
+        self.assertIn('transcriptScrollTopRef.current = element.scrollTop', APP)
+        self.assertIn('endRef.current?.scrollIntoView({ block: "end" });', APP)
+        # The jump button keeps its smooth motion.
+        self.assertIn('endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });', APP)
+        # The composer is disabled while a turn is in flight, which drops
+        # focus; between turns the cursor returns unless the user focused
+        # something else in the meantime.
+        self.assertIn('const prevBusyRef = useRef(false)', APP)
+        self.assertIn('if (prevBusyRef.current && !busy && document.activeElement === document.body)', APP)
+        self.assertIn('prevBusyRef.current = busy;', APP)
 
     def test_conversation_history_supports_incremental_pagination(self):
         self.assertIn('offset: int = 0', API)
