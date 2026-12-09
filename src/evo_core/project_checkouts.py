@@ -124,6 +124,114 @@ def _canonical_directory(path):
         raise CheckoutPathError(f"checkout directory cannot be validated: {exc}") from exc
 
 
+def _case_tolerant_walk(root, parts):
+    """Walk path parts under root, adopting unique case-insensitive matches.
+
+    Returns (resolved, corrections, ambiguous): resolved is a Path only when
+    every part resolved (exactly or via a unique case-variant directory
+    match); corrections are human-readable disclosures; ambiguous lists
+    candidate paths when more than one case-variant match blocked the walk.
+    """
+    current = root
+    completed = True
+    corrections = []
+    ambiguous = []
+    for part in parts:
+        exact = current / part
+        if exact.is_dir():
+            current = exact
+            continue
+        if exact.exists():
+            completed = False
+            break
+        try:
+            with os.scandir(current) as entries:
+                matches = sorted(
+                    entry.name for entry in entries
+                    if entry.name != part
+                    and entry.name.casefold() == part.casefold()
+                    and entry.is_dir()
+                )
+        except OSError:
+            matches = []
+        if len(matches) == 1:
+            corrections.append(f"'{part}' matched '{matches[0]}' under '{current}'")
+            current = current / matches[0]
+        else:
+            if matches:
+                ambiguous.extend(str(current / name) for name in matches)
+            completed = False
+            break
+    return (current if completed else None), corrections, ambiguous
+
+
+def resolve_project_directory(path, *, notes=None):
+    """Validate a user-supplied directory path with bounded near-miss tolerance.
+
+    Exact, existing paths behave exactly like _canonical_directory. When the
+    supplied path does not exist, bounded near-miss resolution may adopt a
+    unique case-insensitive variant (per component) or, for relative input,
+    the absolute interpretation of the same parts. A resolution is adopted
+    only when exactly one candidate exists across interpretations; every
+    deviation is disclosed through `notes`. Ambiguous near-misses raise with
+    candidate suggestions; when no candidate is found, the original strict
+    error is preserved. Callers that require strictness (task workspaces)
+    keep using _canonical_directory directly.
+    """
+    if not isinstance(path, (str, os.PathLike)):
+        raise CheckoutPathError("checkout path must be a filesystem path")
+    if isinstance(path, str) and not path.strip():
+        raise CheckoutPathError("checkout path must not be empty")
+    supplied = Path(path).expanduser()
+    if not str(supplied).strip():
+        raise CheckoutPathError("checkout path must not be empty")
+    try:
+        return _canonical_directory(supplied)
+    except CheckoutPathError as exc:
+        # The `as` target is unbound at block end; keep the object explicitly
+        # so it can be re-raised when near-miss analysis finds no candidate.
+        strict_error = exc
+
+    if supplied.is_absolute():
+        interpretations = [(Path(supplied.anchor), list(supplied.parts)[1:], False)]
+    else:
+        interpretations = [
+            (Path.cwd(), list(supplied.parts), False),
+            (Path("/"), list(supplied.parts), True),
+        ]
+
+    resolutions = {}
+    ambiguous = []
+    for root, parts, reinterpreted in interpretations:
+        resolved, corrections, candidates = _case_tolerant_walk(root, parts)
+        ambiguous.extend(candidates)
+        if resolved is None:
+            continue
+        pieces = list(corrections)
+        if reinterpreted:
+            pieces.append("relative input interpreted as absolute")
+        resolutions.setdefault(str(resolved), pieces)
+    unique = sorted(resolutions)
+    if len(unique) == 1:
+        canonical = _canonical_directory(Path(unique[0]))
+        pieces = resolutions[unique[0]]
+        detail = f" ({'; '.join(pieces)})" if pieces else ""
+        if notes is not None:
+            notes.append(f"resolved '{path}' to '{canonical}'{detail}")
+        return canonical
+    if len(unique) > 1:
+        raise CheckoutPathError(
+            "checkout directory does not exist; multiple near-miss candidates: "
+            + ", ".join(unique[:5])
+        )
+    if ambiguous:
+        raise CheckoutPathError(
+            "checkout directory does not exist; ambiguous case-insensitive matches: "
+            + ", ".join(sorted(set(ambiguous))[:5])
+        )
+    raise strict_error
+
+
 def _availability(path):
     try:
         target = Path(path)
@@ -409,8 +517,9 @@ def register_checkout(
     *,
     branch_or_ref=None,
     last_known_commit=None,
+    path_notes=None,
 ):
-    canonical_path = _canonical_directory(path)
+    canonical_path = resolve_project_directory(path, notes=path_notes)
     branch_or_ref = _text(branch_or_ref, "branch_or_ref")
     last_known_commit = _text(last_known_commit, "last_known_commit")
     checkout_id = str(uuid.uuid4())
@@ -454,6 +563,7 @@ def register_project_and_checkout(
     project_type=None,
     branch_or_ref=None,
     last_known_commit=None,
+    path_notes=None,
 ):
     name = _text(name, "name", required=True)
     description = _text(description, "description")
@@ -462,7 +572,7 @@ def register_project_and_checkout(
     project_type = _text(project_type, "project_type")
     branch_or_ref = _text(branch_or_ref, "branch_or_ref")
     last_known_commit = _text(last_known_commit, "last_known_commit")
-    canonical_path = _canonical_directory(path)
+    canonical_path = resolve_project_directory(path, notes=path_notes)
     project_id = str(uuid.uuid4())
     checkout_id = str(uuid.uuid4())
     now = utc_now()

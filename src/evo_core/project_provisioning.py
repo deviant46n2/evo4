@@ -24,6 +24,7 @@ from .project_checkouts import (
     get_project,
     list_all_checkouts,
     register_project_and_checkout,
+    resolve_project_directory,
 )
 from .store import utc_now
 from .workspaces import (create_workspace, WorkspaceConflictError, WorkspaceNotFoundError,
@@ -258,8 +259,11 @@ def provision_project(
             raise ProvisioningValidationError("configuration_revision_id must be a non-empty string")
         configuration_revision_id = configuration_revision_id.strip()
 
+    # Bounded near-miss tolerance (unique case/slash variants) with disclosure;
+    # the strict provisioning machinery below still runs on the resolved path.
+    path_resolution = []
     try:
-        canonical_parent = _canonical_directory(parent_path)
+        canonical_parent = resolve_project_directory(parent_path, notes=path_resolution)
     except CheckoutPathError as exc:
         raise ProvisioningValidationError(str(exc)) from exc
     parent = Path(canonical_parent)
@@ -397,6 +401,7 @@ def provision_project(
                 "workspace": workspace,
                 "canonical_path": canonical_target,
                 "workspace_bound": True,
+                "path_resolution": path_resolution,
             }
 
         _write_operation(
@@ -416,6 +421,7 @@ def provision_project(
             "workspace": None,
             "canonical_path": canonical_target,
             "workspace_bound": False,
+            "path_resolution": path_resolution,
         }
     except Exception as exc:
         status = "recovery_required" if registry_created else "failed"
