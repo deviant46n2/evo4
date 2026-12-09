@@ -43,7 +43,7 @@ def control_tools():
          "description": "List active Evo projects. Read-only.",
          "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
         {"type": "function", "function": {"name": "create_project",
-         "description": "Create/register a project only when the user explicitly requests it. For an existing folder, provide its exact path; Evo validates and registers it. To create a new local project, provide parent_path; this provisions a new directory and starter files, so first obtain explicit confirmation of the name and parent directory. Git remote metadata is not a clone/import operation.",
+         "description": "Create/register a project only when the user explicitly requests it. For an existing folder, provide its exact path; Evo validates and registers it. To create a new local project, provide parent_path; this provisions a new directory and starter files, so first obtain explicit confirmation of the name and parent directory. A path near-miss (for example letter casing or a missing leading slash) resolves to the unique existing match and is reported under path_resolution; relay any path_resolution to the user. Git remote metadata is not a clone/import operation.",
          "parameters": {"type": "object", "properties": {
              "name": {"type": "string", "minLength": 1, "maxLength": 200},
              "description": {"type": "string", "maxLength": 4000},
@@ -53,7 +53,7 @@ def control_tools():
              "default_ref": {"type": "string", "maxLength": 512}},
              "required": ["name"], "additionalProperties": False}}},
         {"type": "function", "function": {"name": "register_project_checkout",
-         "description": "Register an existing local directory as a checkout of a project. Use the current project when one is selected, or provide project_id. Requires the exact user-supplied path. Registration validates the directory and does not copy, move, or modify its files.",
+         "description": "Register an existing local directory as a checkout of a project. Use the current project when one is selected, or provide project_id. Provide the user-supplied path; Evo validates the directory, and a unique near-miss (for example letter casing) resolves to the existing match and is reported under path_resolution, which you must relay to the user. Registration does not copy, move, or modify files.",
          "parameters": {"type": "object", "properties": {
              "project_id": {"type": "string", "maxLength": 128},
              "path": {"type": "string", "minLength": 1, "maxLength": 4096}},
@@ -187,22 +187,30 @@ def execute_control_tool(store, assistant, name, arguments, *, conversation_id,
         if path:
             if not isinstance(path, str) or not path.strip() or len(path) > 4096:
                 raise ValueError("path must be a directory path of at most 4096 characters")
+            path_notes = []
             project, checkout = project_checkouts.register_project_and_checkout(
                 store, name_value.strip(), path=path.strip(), description=description,
                 git_remote=arguments.get("git_remote"),
-                default_ref=arguments.get("default_ref"))
-            return {"created": True, "project": {"project_id": project["project_id"],
-                    "name": project["name"], "path": checkout["canonical_path"]},
-                    "client_action": {"type": "select_project", "project_id": project["project_id"]}}
+                default_ref=arguments.get("default_ref"),
+                path_notes=path_notes)
+            result = {"created": True, "project": {"project_id": project["project_id"],
+                      "name": project["name"], "path": checkout["canonical_path"]}}
+            if path_notes:
+                result["path_resolution"] = path_notes
+            result["client_action"] = {"type": "select_project", "project_id": project["project_id"]}
+            return result
         if not isinstance(parent_path, str) or not parent_path.strip() or len(parent_path) > 4096:
             raise ValueError("parent_path must be a directory path of at most 4096 characters")
         if arguments.get("git_remote") or arguments.get("default_ref"):
             raise ValueError("Git remote metadata is not accepted for new local project provisioning; use an existing checkout or a supported import workflow")
         result = project_provisioning.provision_project(store, name_value.strip(), parent_path.strip(),
                                                         description=description)
-        return {"created": True, "project": {"project_id": result["project"]["project_id"],
-                "name": result["project"]["name"], "path": result["canonical_path"]},
-                "client_action": {"type": "select_project", "project_id": result["project"]["project_id"]}}
+        payload = {"created": True, "project": {"project_id": result["project"]["project_id"],
+                   "name": result["project"]["name"], "path": result["canonical_path"]}}
+        if result.get("path_resolution"):
+            payload["path_resolution"] = result["path_resolution"]
+        payload["client_action"] = {"type": "select_project", "project_id": result["project"]["project_id"]}
+        return payload
     if name == "register_project_checkout":
         if set(arguments) - {"project_id", "path"} or not isinstance(arguments.get("path"), str) or not arguments["path"].strip():
             raise ValueError("Provide an exact existing directory path and optional project_id")
@@ -212,10 +220,15 @@ def execute_control_tool(store, assistant, name, arguments, *, conversation_id,
         project = project_checkouts.get_project(store, target_id)
         if project["status"] != "active":
             raise ValueError("The target project is not active")
-        checkout = project_checkouts.register_checkout(store, target_id, arguments["path"].strip())
-        return {"connected": True, "project_id": target_id, "project_name": project["name"],
-                "checkout_id": checkout["checkout_id"], "path": checkout["canonical_path"],
-                "message": "Existing folder registered. No files were copied, moved, or modified."}
+        path_notes = []
+        checkout = project_checkouts.register_checkout(store, target_id, arguments["path"].strip(),
+                                                       path_notes=path_notes)
+        result = {"connected": True, "project_id": target_id, "project_name": project["name"],
+                  "checkout_id": checkout["checkout_id"], "path": checkout["canonical_path"],
+                  "message": "Existing folder registered. No files were copied, moved, or modified."}
+        if path_notes:
+            result["path_resolution"] = path_notes
+        return result
     if name == "connect_project_github":
         if set(arguments) - {"project_id", "git_remote", "default_ref"}:
             raise ValueError("Unsupported connect_project_github arguments")
