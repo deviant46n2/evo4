@@ -17,7 +17,13 @@ import urllib.parse
 import urllib.request
 
 HF_API = "https://huggingface.co/api/models/"
-DEFAULT_REPOSITORIES = ("Qwen/Qwen4-35B-A3B", "ggml-org/Qwen4-35B-A3B-GGUF")
+DEFAULT_REPOSITORIES = (
+    "Qwen/Qwen4-35B-A3B", "ggml-org/Qwen4-35B-A3B-GGUF",
+    # Evo-reviewed GGUF acquisition repository (user directive 2026-12-09):
+    # discovery covers it so acquisition cards can present its actual
+    # quantization sets instead of static guesses.
+    "unsloth/Inkling-2-Mini-GGUF",
+)
 DEFAULT_DESTINATION = "/mnt/evo-ssd/evo/models"
 DEFAULT_DISK_RESERVE_BYTES = 20 * 1024 ** 3
 MAX_METADATA_BYTES = 8 * 1024 * 1024
@@ -107,11 +113,17 @@ def fetch_repository_metadata(repository, *, request_json=None, timeout=8.0):
             lfs_size = None
         if size is None:
             size = lfs_size
+        # The live Hub reports LFS identity under lfs.sha256; legacy
+        # responses use lfs.oid. Both carry the same digest — reading only
+        # the legacy key silently blanks every checksum.
+        lfs_sha = lfs.get("sha256")
+        if not isinstance(lfs_sha, str) or not lfs_sha:
+            lfs_sha = lfs.get("oid")
         normalized.append({
             "path": path,
             "size_bytes": size,
             "blob_id": item.get("blobId") if isinstance(item.get("blobId"), str) else None,
-            "lfs_sha256": lfs.get("oid") if isinstance(lfs.get("oid"), str) else None,
+            "lfs_sha256": lfs_sha if isinstance(lfs_sha, str) else None,
             "lfs_size_bytes": lfs_size,
             "evidence": "verified_fact" if size is not None else "unknown",
         })

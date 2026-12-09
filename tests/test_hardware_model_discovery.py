@@ -29,6 +29,22 @@ class ModelDiscoveryTests(unittest.TestCase):
         self.assertEqual(result["artifacts"][0]["size_bytes"], 36000000000)
         self.assertEqual(result["artifacts"][0]["lfs_sha256"], "sha256:deadbeef")
 
+    def test_live_hub_lfs_sha256_key_is_read_as_the_artifact_identity(self):
+        # The live Hugging Face API reports LFS identity under lfs.sha256,
+        # not the legacy lfs.oid key. Reading only the legacy key silently
+        # blanked every checksum and made every manifest fail the
+        # verified-identity boundary — found by probing the real
+        # unsloth/Inkling-2-Mini-GGUF repository during Inkling wiring.
+        digest = "78fcedcf93c5d1bfe83e225513b71392bb52259be0eaa5f8899c856a2e5834ae"
+        payload = {"sha": "abc123", "siblings": [
+            {"rfilename": "Inkling-2-Mini-UD-Q4_K_M.gguf", "size": 16610544608,
+             "lfs": {"sha256": digest, "size": 16610544608, "pointerSize": 136}},
+        ]}
+        result = fetch_repository_metadata(
+            "unsloth/Inkling-2-Mini-GGUF", request_json=lambda url: (payload, None)
+        )
+        self.assertEqual(result["artifacts"][0]["lfs_sha256"], digest)
+
     def test_lfs_size_is_used_when_top_level_size_is_missing(self):
         payload = {"sha": "abc", "siblings": [
             {"rfilename": "model.gguf", "lfs": {"oid": "sha256:abc", "size": 1234}},

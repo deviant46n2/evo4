@@ -131,12 +131,65 @@ class ModelAcquisitionApiTests(unittest.TestCase):
             patch("evo_core.api.build_acquisition_manifest", return_value=manifest),
         ):
             result = self._route("/api/v1/hardware/model-acquisitions/preview", "POST")(
-                type("Request", (), {"destination": destination, "quantization": "Q4_K_M"})()
+                type("Request", (), {"destination": destination, "quantization": "Q4_K_M",
+                                     "repository": None})()
             )
         self.assertEqual(result["status"], "previewed")
         self.assertEqual(result["manifest_sha256"], manifest["manifest_sha256"])
         self.assertEqual(result["manifest"], manifest)
         self.assertFalse(Path(destination).exists())
+
+    def test_preview_scopes_discovery_and_manifest_to_the_requested_repository(self):
+        # User directive 2026-12-09: the acquisition flow serves Evo-reviewed
+        # repositories beyond Qwen4 (Inkling-2-Mini GGUF is the testing
+        # target). An explicit repository scopes discovery to that repo and
+        # reaches the manifest builder; the allowlist is the server boundary.
+        manifest = _manifest()
+        from evo_experiments.artifact_acquisition import manifest_digest
+        manifest["manifest_sha256"] = manifest_digest(manifest)
+        destination = str(Path(self.temp.name) / "not-created")
+        captured = {}
+
+        def fake_discovery(**kwargs):
+            captured["discovery"] = kwargs
+            return {"discovery": "fixture"}
+
+        def fake_manifest(report, *, quantization, repository):
+            captured["quantization"] = quantization
+            captured["repository"] = repository
+            return manifest
+
+        with (
+            patch("evo_core.api.sample_nvidia_smi", return_value={}),
+            patch("evo_core.api.build_discovery_report", side_effect=fake_discovery),
+            patch("evo_core.api.build_acquisition_manifest", side_effect=fake_manifest),
+        ):
+            result = self._route("/api/v1/hardware/model-acquisitions/preview", "POST")(
+                type("Request", (), {"destination": destination, "quantization": "Q4_K_M",
+                                     "repository": "unsloth/Inkling-2-Mini-GGUF"})()
+            )
+        self.assertEqual(captured["discovery"].get("repositories"),
+                         ("unsloth/Inkling-2-Mini-GGUF",))
+        self.assertEqual(captured["quantization"], "Q4_K_M")
+        self.assertEqual(captured["repository"], "unsloth/Inkling-2-Mini-GGUF")
+        self.assertEqual(result["status"], "previewed")
+        self.assertFalse(Path(destination).exists())
+
+    def test_preview_rejects_repositories_outside_the_allowlist_before_any_network_call(self):
+        from fastapi import HTTPException
+        request = type("Request", (), {
+            "destination": str(Path(self.temp.name) / "x"),
+            "quantization": "Q4_K_M",
+            "repository": "someone/random-repo",
+        })()
+        with (
+            patch("evo_core.api.sample_nvidia_smi", return_value={}),
+            patch("evo_core.api.build_discovery_report") as discovery,
+        ):
+            with self.assertRaises(HTTPException) as ctx:
+                self._route("/api/v1/hardware/model-acquisitions/preview", "POST")(request)
+        self.assertEqual(ctx.exception.status_code, 422)
+        discovery.assert_not_called()
 
     def test_status_endpoint_returns_durable_preview(self):
         from evo_experiments.acquisition_workflow import create_acquisition_preview

@@ -16,11 +16,17 @@ import urllib.parse
 import urllib.request
 
 MODEL_REPOSITORY = "ggml-org/Qwen4-35B-A3B-GGUF"
-# The Basalt native Qwen4 pack is the second Evo-reviewed artifact repository.
-# Acquisition manifests for either reviewed pack are allowlisted; GGUF
-# acquisition continues to require MODEL_REPOSITORY.
+# Inkling-2-Mini GGUF (user directive 2026-12-09): the second Evo-reviewed
+# GGUF acquisition repository — the user's acquisition testing target.
+INKLING_GGUF_REPOSITORY = "unsloth/Inkling-2-Mini-GGUF"
+# Evo-reviewed GGUF acquisition repositories. Extending this tuple is a
+# deliberate, reviewed decision: it is the server-side trust boundary for
+# what the acquisition worker may download, independent of catalog wiring.
+GGUF_ACQUISITION_REPOSITORIES = frozenset((MODEL_REPOSITORY, INKLING_GGUF_REPOSITORY))
+# The Basalt native Qwen4 pack is also Evo-reviewed (separate native flow);
+# the worker allowlist covers every reviewed repository.
 BASALT_MODEL_REPOSITORY = "jesdga/Qwen4-35B-A3B-Basalt"
-_ALLOWED_MODEL_REPOSITORIES = frozenset((MODEL_REPOSITORY, BASALT_MODEL_REPOSITORY))
+_ALLOWED_MODEL_REPOSITORIES = frozenset(GGUF_ACQUISITION_REPOSITORIES | {BASALT_MODEL_REPOSITORY})
 HF_HOST = "huggingface.co"
 MAX_ARTIFACTS = 128
 MAX_ARTIFACT_BYTES = 200 * 1024 ** 3
@@ -89,8 +95,8 @@ def build_acquisition_manifest(report, *, quantization="Q4_K_M",
     Completeness is proven from numbered shard filenames; every artifact must
     have a positive size and a SHA-256 supplied by the Hub's LFS metadata.
     """
-    if repository != MODEL_REPOSITORY:
-        raise AcquisitionError("Repository is not in the Phase 6 model allowlist")
+    if repository not in GGUF_ACQUISITION_REPOSITORIES:
+        raise AcquisitionError("Repository is not in the Evo-reviewed acquisition allowlist")
     if not isinstance(report, dict):
         raise AcquisitionError("Discovery report must be an object")
     sets = [

@@ -76,6 +76,48 @@ class ArtifactAcquisitionTests(unittest.TestCase):
         self.assertEqual(manifest["total_size_bytes"], sum(len(data) for _, data in files))
         self.assertTrue(validate_manifest(manifest))
 
+    def test_builds_manifest_for_the_inkling_gguf_repository(self):
+        # User directive 2026-12-09: acquisition must work for Evo-reviewed
+        # repositories beyond Qwen4 — Inkling-2-Mini GGUF is the testing
+        # target. The manifest boundary stays identical: pinned revision,
+        # numbered shard sequence, LFS checksums.
+        files = [
+            ("Inkling-2-Mini-Q4_K_M-00001-of-00002.gguf", b"inkling-first"),
+            ("Inkling-2-Mini-Q4_K_M-00002-of-00002.gguf", b"inkling-second"),
+        ]
+        report = {
+            "repositories": [{
+                "repository": "unsloth/Inkling-2-Mini-GGUF",
+                "revision": REVISION,
+                "artifacts": [
+                    {"path": name, "size_bytes": len(data),
+                     "lfs_sha256": "sha256:" + _sha(data)}
+                    for name, data in files
+                ],
+            }],
+            "quantization_sets": [{
+                "repository": "unsloth/Inkling-2-Mini-GGUF",
+                "revision": REVISION,
+                "quantization": "Q4_K_M",
+                "shard_paths": [name for name, _ in files],
+                "total_size_bytes": sum(len(data) for _, data in files),
+                "set_completeness": "unknown",
+                "disk_assessment": "disk_candidate",
+                "disk_reserve_bytes": 0,
+            }],
+        }
+        manifest = build_acquisition_manifest(
+            report, quantization="Q4_K_M", repository="unsloth/Inkling-2-Mini-GGUF")
+        self.assertEqual(manifest["repository"], "unsloth/Inkling-2-Mini-GGUF")
+        self.assertEqual(manifest["artifact_count"], 2)
+        self.assertTrue(validate_manifest(manifest))
+
+    def test_manifest_rejects_repositories_outside_the_allowlist(self):
+        report, _ = _report()
+        with self.assertRaises(AcquisitionError):
+            build_acquisition_manifest(report, quantization="Q4_K_M",
+                                       repository="someone/random-repo")
+
     def test_accepts_prefixed_and_bare_sha256_lfs_identifiers(self):
         report, _ = _report()
         manifest = build_acquisition_manifest(report)
