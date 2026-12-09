@@ -335,3 +335,13 @@ This log records decisions specific to this redesign. General product priorities
 **Known residue:** inert `AgentPlan`/`TaskWorkspaceReview` type definitions and asserter chains in `Workspaces.tsx` (interleaved with live types) — separate hygiene pass. `check-f2-orchestration.mjs` targets the removed surface and cannot pass against HEAD.
 
 **Validation:** `tsc -b && vite build` clean; HMR-served code verified free of dead references. The companion coding-tools branch and the test integration carry their own validation records (1773 / 1840 tests OK; `evo-validate.sh` green).
+
+## D-039 — In-app start/stop of model servers and AI configurations; deployment-UX requirement adopted; orphan branch retired
+
+**Date:** 2026-12-09
+
+**Decision (user directive):** The user does not want to depend on a third-party app to start or stop Qwen4 with Basalt: Evo must be able to start and stop AI configurations / model servers in-app. The M4 model console (approval-pinned launch; confirmed exact-PID stop) is the baseline capability and lands on main with the ui-recovery lineage. The next hardening targets, in order: (1) supervised console launches that survive or honestly report a backend restart instead of silently orphaning (the live :8000 process, pid 4035335, launched 2026-12-08, is currently PPID 1); (2) a start/stop surface tied to AI configurations, so a configuration backed by a launchable local runtime can be started and stopped from its own view rather than only from the Models console.
+
+**Adopted requirement (was orphan-branch-only):** The user-approved 2026-12-05 deployment-experience requirement now lives in `ROADMAP.md` (Phase 6): the normal workflow is one model selection plus one approval; users must never be required to fill backend selectors, executable paths, launch arguments, GPU-layer counts, KV-cache types, or context fields in the ordinary path; advanced controls are optional; a model is never reported ready merely because files downloaded or a process started.
+
+**Orphan branch disposition:** `fix/model-identity-verification-closure` @ `959f0d74` (2026-12-05, unmerged, +3512 lines: model identity verification with /proc evidence plus the automated model-library deployment orchestrator) is retired without merge. Its approved requirement is preserved above and in the ROADMAP; its model-identity-verification work is a cherry-pick/review candidate if the Phase 6 Evo-managed gate resumes. The main-repo worktree carrying that branch holds another session's uncommitted change and was left untouched.
