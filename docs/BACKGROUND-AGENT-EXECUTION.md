@@ -1,5 +1,7 @@
 # Background Agent Execution v1
 
+**Status note (2026-12-09):** the desktop Agents/Activity surface was removed (`ac3b7cf1`, D-038); background-task launch and inspection are API-only. Interactive coding work in the product now happens inline in chat via built-in chat tools (allowlisted `run_command` there is auto-approved per a logged product decision; per-action approval is a separate boundary).
+
 ## What this milestone adds
 
 Evo's existing approval-gated coding agent now runs as a durable background task. The task lifecycle is recorded separately from the existing agent/tool-event history:

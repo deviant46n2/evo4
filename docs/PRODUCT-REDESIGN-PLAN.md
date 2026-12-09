@@ -1,6 +1,6 @@
 # Evo — UI/UX Design Brief
 
-**Status:** Approved product vision; first visual/interaction consolidation pass implemented on the accepted Phase 4 baseline; verification pending
+**Status:** Approved product vision. The ui-recovery line (2026-12-08/09) implemented and user-reviewed violet accents, project delete, the three-level Memory explorer, Models browser/console, and the model-connections dropdown; the 2026-12-09 directive established chat as the coding surface and removed the Activity tab.
 **Purpose:** Define Evo's intended user experience, interaction model, and product behavior.
 **Detailed interaction design:** See `docs/UI-UX-INTERACTION-SPEC.md` for screen-by-screen behavior and the recommended UX implementation slice.
 
@@ -71,9 +71,10 @@ The sidebar provides access to:
 - New conversations.
 - Search.
 - Memory.
-- Agents and activity.
+- Models.
 - Hardware and runtime information.
 - Experiments.
+- Workspaces.
 - Settings and AI configuration.
 
 These sections are windows into Evo's capabilities, not unrelated applications. The conversation remains the primary interaction surface.
@@ -127,6 +128,8 @@ The normal experience should be:
 - Expanding the activity reveals useful details.
 - Questions and required approvals appear inline.
 - Completion produces a concise summary with access to detailed evidence.
+
+Since 2026-12-09 this activity is the chat tool transcript itself: Evo's file and command operations appear inline in the conversation as they run.
 
 Expandable activity can show:
 
@@ -434,7 +437,7 @@ The user can return later, open the same conversation, and continue without reco
 **The defining experience is simple: talk to Evo, let it do the work, and retain the ability to understand and control what happens.**
 
 
-## 14. Interactive implementation target (2026-12-08)
+## 16. Interactive implementation target (2026-12-08)
 
 The approved redesign is to be delivered as a **working, interactive version of the existing Evo React/Vite desktop application**. A static Figma file, screenshot set, or nonfunctional mockup is not an acceptable implementation outcome. The user expects to navigate and use the screens, test controls, inspect and edit memory, and refine the design through hands-on browser feedback.
 

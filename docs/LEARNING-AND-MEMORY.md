@@ -16,6 +16,11 @@ This document distinguishes implemented behavior from future design goals. The c
 - Related history is injected into assistant context when either record or its older wording is relevant. Contradictions are surfaced, not automatically resolved.
 - Superseded records are retained; they are not silently deleted or presented as current facts.
 
+### Memory exploration (F1/M1)
+- The Memory workspace offers a three-level explorer (categories → tags → records) and a plotted memory graph with supersedes lineage edges; untagged records group under an honest "Unsorted" bubble.
+- Tags are writable through the API and CLI with bounded, de-duplicated values (max 12 tags, 80 chars each); superseding inherits the prior record's tags unless an explicit list is given, keeping lineage stable.
+- `GET /api/v1/memories` exposes supersession lineage (prior record id, reason, resolved prior summary) so continuity is navigable, not just narrated.
+
 ### Experiential learning
 - Coding-agent runs and tool events are stored in SQLite.
 - After successful file writes, the coding agent reports whether a recognized verification command ran after the latest write and exited with code zero.

@@ -14,7 +14,7 @@ Keep comparisons reproducible and prevent noisy measurements from being mistaken
 6. Warm up the model consistently before collecting comparison runs.
 7. Do not run two model benchmarks concurrently on the single GPU.
 
-The current MVP stores a manually supplied runtime manifest with each experiment. It does not introspect the running llama.cpp process, so verify every value against the actual launch command and server configuration.
+The current MVP stores a manually supplied runtime manifest with each experiment plus, when the endpoint supports it, an allowlisted `/props` snapshot (build info, model path/type, context/batch sizes, parallelism, slot count) captured once per batch. The snapshot is a partial fingerprint, not the launch command; verify manifest values against the actual launch configuration.
 
 ## Recommended first sequence
 
@@ -55,7 +55,7 @@ The optional `[run]` table in config.toml is copied into each experiment's confi
 - `context_size`, `kv_cache_k`, `kv_cache_v`, `gpu_layers`, `batch_size`, `ubatch_size`, `flash_attention`: inference settings.
 - `notes`: desktop/background conditions or other relevant observations.
 
-The harness does not inspect your running process to infer these values. Fill them from the actual launch command and runtime output. Blank or unknown values should remain blank.
+The harness does not read your process table or launch flags to infer these values; it stores what you supplied plus the bounded `/props` snapshot. Fill them from the actual launch command and runtime output. Blank or unknown values should remain blank.
 
 ## Deterministic task checks
 

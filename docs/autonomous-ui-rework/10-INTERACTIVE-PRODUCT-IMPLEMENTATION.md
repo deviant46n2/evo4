@@ -4,6 +4,8 @@
 **Date:** 2026-12-08
 **Authority:** `ROADMAP.md` remains authoritative for sequencing and acceptance. This document clarifies the product experience and implementation deliverable for this UI/UX mission.
 
+**Superseded in part (2026-12-09, `ac3b7cf1`; D-038):** chat is the coding surface. The Activity tab, the agent-run UI (in-chat activity panel, task launcher), and the §4 Orchestration workflow-editor surface were removed; §3's "inline task/activity/approval presentation" no longer describes shipped product. This brief remains the historical record of the approved direction, not a current-state description.
+
 ## 1. What Qwen is being asked to build
 
 Build a **working, interactive redesign of the existing Evo desktop application**. The deliverable is the application running in a browser, not a static Figma file, a set of screenshots, or a nonfunctional visual mockup.

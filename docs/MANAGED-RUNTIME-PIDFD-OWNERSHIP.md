@@ -1,8 +1,8 @@
 # Managed Runtime: pidfd Guardian Ownership Protocol
 
-Status: pidfd guardian ownership protocol implemented and validated as part of accepted Phase 5 (2026-12-04). Adversarial/runtime validation evidence is recorded in ROADMAP.md.
+Status: pidfd guardian ownership protocol implemented and validated as part of accepted Phase 5 (2026-12-04). Adversarial/runtime validation evidence is recorded in the Phase 5 block of ROADMAP.md and in the guardian/lifecycle test modules (`tests/test_hardware_runtime_guardian.py`, `tests/test_hardware_runtime_lifecycle.py`).
 
-This document defines the next lifecycle architecture. It is deliberately narrower than a general supervisor framework: one Evo API supervisor, one isolated guardian, and one managed workload process tree.
+This document records the lifecycle architecture as implemented: it is deliberately narrower than a general supervisor framework: one Evo API supervisor, one isolated guardian, and one managed workload process tree.
 
 ## Goals and invariants
 
@@ -65,14 +65,14 @@ be released on its basis.
 
 If the guardian dies while Evo is also unavailable, and no separate keeper retains the guardian pidfd, a later Evo restart cannot safely obtain a pidfd for the already-dead guardian. Persisted PID/PGID values are not authority to signal. Evo must fail closed, retain the reservation, and require intervention. Do not add a keeper in this implementation unless later evidence justifies the extra lifecycle.
 
-## Implementation sequence
+## Implementation sequence (as built)
 
-1. Add a standalone guardian entrypoint and bounded socket/SCM_RIGHTS protocol with focused unit and real-process tests. No lifecycle integration yet.
-2. Integrate guardian launch and child-start reporting into `ManagedRuntimeLifecycle.create()`; remove Evo-side workload Popen.
-3. Add pidfd acquisition/verification and pidfd-only group signaling to stop, startup-failure cleanup, and recovery. Remove all `killpg()` use from this lifecycle.
-4. Update health monitoring to retain/open pidfds and clean up guardian-loss groups while Evo is alive.
-5. Add integrated failure-injection tests: supervisor death, guardian death while supervisor alive, API restart with live guardian, crash between each durable transition, concurrent stop, and reservation reconciliation.
-6. Run focused tests, full unittest suite, compileall, frontend build, and diff checks. Do not merge or change services as part of this work.
+1. Added a standalone guardian entrypoint and bounded socket/SCM_RIGHTS protocol with focused unit and real-process tests, before lifecycle integration.
+2. Integrated guardian launch and child-start reporting into `ManagedRuntimeLifecycle.create()`; removed the Evo-side workload Popen.
+3. Added pidfd acquisition/verification and pidfd-only group signaling to stop, startup-failure cleanup, and recovery; removed all `killpg()` use from this lifecycle.
+4. Updated health monitoring to retain/open pidfds and clean up guardian-loss groups while Evo is alive.
+5. Added integrated failure-injection tests: supervisor death, guardian death while supervisor alive, API restart with live guardian, crash between each durable transition, concurrent stop, and reservation reconciliation.
+6. Ran focused tests, full unittest suite, compileall, frontend build, and diff checks; merging and service changes were excluded from this work.
 
 ## Non-goals
 

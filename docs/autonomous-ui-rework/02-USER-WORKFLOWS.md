@@ -86,14 +86,13 @@ The user should not need to manually curate memory after every conversation.
 - Provide an at-a-glance explanation of what Evo currently understands about a project.
 - Reconstruct task/project state when returning after a long break.
 
-## 7. Activity and background work
+## 7. Coding work in chat (2026-12-09 directive; replaces "Activity and background work")
 
-- Keep activity summaries compact in the conversation.
-- Allow expansion to inspect model/backend/tool, current step, files, commands, approvals, resource usage, and evidence.
-- Allow the user to continue chatting while work proceeds when backend capabilities permit.
+- Chat is the coding surface. File and command work happens through chat tool calls (list/read/write files, run commands), and results, files, and command output return to the conversation with disclosure of what was done.
+- There is no Activity tab, in-chat activity panel, or task launcher (removed by `ac3b7cf1`, D-038).
+- Commands matching the workspace allowlist (`workspace.allowed_commands`) are auto-approved; per-command interactive approval is the named upgrade path and is not built.
 - Interrupt only for a genuine blocker, required approval, or material decision.
-- Show honest status: queued, running, waiting, completed, failed, cancelled, or unknown.
-- Do not expose controls for cancellation or pause unless the backend actually supports them safely.
+- Show honest status: what ran, its real exit code and output, and what failed.
 
 ## 8. Hardware and runtime
 

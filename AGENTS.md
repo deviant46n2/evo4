@@ -43,7 +43,7 @@ A code change is not complete merely because tests pass. Rebuild the affected ru
 - Preserve provenance, confidence, timestamps, and supersession/contradiction history.
 - Tentative candidates are not trusted memories until user approval.
 - Optional cloud providers remain optional; local operation must remain supported.
-- Hardware observation is read-only. The separate managed worker may launch only an explicitly user-confirmed argv command matching workspace.allowed_commands; it may supervise only its own child process group and must never attach to or signal unrelated processes.
+- Hardware observation is read-only. The separate managed worker may launch only an explicitly user-confirmed argv command matching workspace.allowed_commands; it may supervise only its own child process group and must never attach to or signal unrelated processes. Two logged exceptions: (1) 2026-12-09 product decision (`feat/chat-coding-tools`, D-038): the chat `run_command` coding tool auto-approves argv matching `workspace.allowed_commands` without per-command confirmation; per-command interactive approval is the named upgrade path. (2) 2026-12-08 model-console decision (D-036): Evo may stop a model server it did not start only through the narrow exact-PID path (verified socket ownership + HTTP model identity + recognized server command line + explicit confirmation + SIGTERM to that one PID only); it never signals a foreign server's process group.
 - Autonomous self-modification and live self-deployment remain out of scope until isolated workspaces, verification, rollback, and explicit approval exist.
 
 ## Collaboration workflow

@@ -1,5 +1,7 @@
 # Agent Intelligence & Orchestration v1
 
+**Status note (2026-12-09):** the desktop orchestration UI (plan authoring, Agents workspace, run review) was removed per the chat-is-the-coding-surface directive (`ac3b7cf1`, D-038). The plan/approval/execution/review APIs described here remain and are tested, but are currently API-only; chat does not yet surface plan approval.
+
 ## Purpose
 
 Move from a single open-ended coding-agent loop to a user-reviewable plan with durable sequential steps. The model proposes a plan; the user decides whether it may run. The existing coding-agent policy remains the execution boundary.
@@ -62,4 +64,4 @@ Command-level review summaries also report configured versus recorded checks, mi
 
 ## Validation expectations
 
-Run the full Python unit suite, compileall, frontend production build, and `git diff --check`. Add tests for plan validation, approval gates, sequential step order, failure/skip behavior, event persistence, restart recovery, and API integration. Browser and live-model tests are separate and must be reported as unperformed unless actually run.
+Run `bash scripts/evo-validate.sh` (unittest suite, compilation, shell-script syntax, desktop production build, whitespace checks). Add tests for plan validation, approval gates, sequential step order, failure/skip behavior, event persistence, restart recovery, and API integration. Browser and live-model tests are separate and must be reported as unperformed unless actually run.

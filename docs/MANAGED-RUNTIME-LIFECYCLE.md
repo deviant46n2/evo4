@@ -8,6 +8,8 @@ Evo may launch and control only long-running processes that it explicitly create
 
 The first supported target is a user-configured local inference runtime. This feature must not attach to, adopt, restart, or stop an existing runtime merely because its executable name or endpoint matches a known server.
 
+**Model console launch path (D-036).** The model console deliberately does not launch through this lifecycle service. The lifecycle's seccomp filter blocks the Basalt wrapper's engine child, so console launches run as directly supervised Evo child process groups (`start_new_session=True`, no seccomp containment, no scheduler reservation, durable log in `results/model-console-<port>.log`) with preview → fingerprint → approval, and console stops use the confirmed exact-PID path. The invariants below therefore do not cover console launches. See `docs/autonomous-ui-rework/09-DECISIONS.md` (D-036). The live :8000 Qwen4-35B-A3B server is such a console launch (2026-12-08, pid 4035335); it is now orphaned (PPID 1) with no Evo backend supervising it, and it is not a managed-runtime lifecycle launch.
+
 ## Ownership and lifecycle invariants
 
 - A managed runtime receives a dedicated process group with a guardian whose PID, process start time, and executable device/inode are persisted before any child is launched. The workload is exec'd through `runtime_containment.py`, which installs Linux seccomp with `no_new_privs` and denies `setsid(2)` and `setpgid(2)` (including supported compatibility ABIs) before untrusted workload code runs. The filter is inherited by forked descendants and across exec.
@@ -84,7 +86,7 @@ The Hardware area should distinguish:
 - Evo-managed runtimes (owned lifecycle state and available actions);
 - configured runtime profiles (estimates/configuration, not proof of a running process).
 
-Managed runtime rows should show name, configured runtime/model label, lifecycle status, bounded resource estimate, last update, and recovery warnings. Start requires reviewing and confirming a proposal. Stop requires a separate confirmation. Recovery is explicit and must explain when identity cannot be verified. The UI must never offer a stop action for externally discovered processes.
+Managed runtime rows should show name, configured runtime/model label, lifecycle status, bounded resource estimate, last update, and recovery warnings. Start requires reviewing and confirming a proposal. Stop requires a separate confirmation. Recovery is explicit and must explain when identity cannot be verified. The Hardware runtime area must never offer a stop action for externally discovered processes. The model console is the one exception, under D-036 (`docs/autonomous-ui-rework/09-DECISIONS.md`): it may stop a server Evo did not start only through the exact-PID override (verified port ownership + HTTP model identity + recognized model-server command line + explicit confirmation + SIGTERM to that single PID; no process-group or pattern signalling).
 
 ## Readiness and diagnostics
 
@@ -107,7 +109,7 @@ Readiness is a separate bounded startup phase after process creation. The curren
 
 ## Explicit non-goals
 
-- Managing, adopting, or stopping the user's already-running inference server.
+- Managing, adopting, or restarting the user's already-running inference server through this lifecycle service. The model console (D-036, `docs/autonomous-ui-rework/09-DECISIONS.md`) provides the single bounded exception: an approval-pinned launch as a directly supervised Evo child (no seccomp containment, no scheduler reservation, durable log in `results/model-console-<port>.log`) and an exact-PID confirmed stop that may also target a server Evo did not start. The lifecycle service itself never adopts, restarts, or stops foreign runtimes.
 - Automatic model downloads or model-file mutation.
 - GPU clock, power, driver, kernel, or OS scheduling changes.
 - Arbitrary shell execution.
