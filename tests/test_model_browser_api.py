@@ -178,6 +178,26 @@ class HfSearchTests(unittest.TestCase):
         self.assertEqual(gguf_row["fit_estimate"]["verdict"], "unknown")
         self.assertIn("GGUF", gguf_row["fit_estimate"]["note"])
 
+    def test_wired_repositories_keep_their_acquisition_wiring_in_search(self):
+        # User directive 2026-12-09: the acquisition search covers all of
+        # Hugging Face. When a search result is a repository Evo has an
+        # approval-gated acquisition flow for, the result must carry that
+        # wiring — sourced from the curated catalog table, never a second
+        # hardcoded list in the frontend.
+        payload = json.dumps([
+            {"id": "Qwen/Qwen4-35B-A3B", "downloads": 10, "likes": 1, "tags": []},
+            {"id": "ggml-org/Qwen4-35B-A3B-GGUF", "downloads": 1, "likes": 0,
+             "tags": ["gguf"]},
+            {"id": "someone/random-model", "downloads": 2, "likes": 0, "tags": []},
+        ]).encode()
+        result = fetch_huggingface_search(
+            "qwen", limit=5, request_json=_opener_factory(payload),
+            hardware=dict(self._HARDWARE))
+        wiring = {row["id"]: row["wiring"] for row in result["results"]}
+        self.assertEqual(wiring["Qwen/Qwen4-35B-A3B"], "basalt_native")
+        self.assertEqual(wiring["ggml-org/Qwen4-35B-A3B-GGUF"], "gguf")
+        self.assertIsNone(wiring["someone/random-model"])
+
     def test_unreachable_network_is_an_explicit_error_not_an_empty_list(self):
         def failing(url, timeout=0):
             raise OSError("network down")
