@@ -603,6 +603,23 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('disabled={saving} placeholder="e.g. Local coding agent"', CONFIGURATIONS)
 
 
+    def test_configuration_runtime_surface_reuses_the_console_safety_contract(self):
+        # D-039 batch 2: the configurations view starts/stops the local
+        # runtime its configuration points at, reusing the model console's
+        # exact safety contract — approval-pinned launch, confirmed
+        # exact-PID stop, explicit per-action confirmation, and honest
+        # ownership disclosure. A process start is never reported "ready".
+        self.assertIn('/configurations/${encodeURIComponent(id)}/runtime', CONFIGURATIONS)
+        self.assertIn('Start the runtime backing this configuration?', CONFIGURATIONS)
+        self.assertIn('Stop the server backing this configuration?', CONFIGURATIONS)
+        self.assertIn('fingerprint: plan.fingerprint, approved: true', CONFIGURATIONS)
+        self.assertIn('confirmed: true', CONFIGURATIONS)
+        self.assertIn('· loading on ', CONFIGURATIONS)
+        self.assertIn('aria-label="Backing runtime"', CONFIGURATIONS)
+        self.assertIn('running · not started by Evo', CONFIGURATIONS)
+        self.assertIn('running · supervised by Evo', CONFIGURATIONS)
+
+
     def test_chat_shell_validates_remaining_api_responses_and_avoids_duplicate_history_refreshes(self):
         self.assertIn('typeof conversation.title !== "string" || !conversation.title.trim()', APP)
         self.assertIn("function isTimestamp(value: unknown): value is string", APP)
