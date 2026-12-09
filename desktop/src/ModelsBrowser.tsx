@@ -403,10 +403,30 @@ function GgufModelCard({discovery,discoveryError,repository,name}:GgufModelCardP
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
-  const sets=(discovery?.quantization_sets||[]).filter(s=>s.repository===repository);
-  const ggufRepo=discovery?.repositories.find(r=>r.repository===repository);
+  const [fetched,setFetched]=useState<DiscoveryReport|null>(null);
+  const [fetching,setFetching]=useState(false);
+  const tried=useRef<Set<string>>(new Set());
+  const shared=!!discovery?.repositories.some(r=>r.repository===repository);
+  // Owner decision 2026-12-09: any GGUF repository is acquirable. Repos
+  // outside the shared discovery report are discovered on demand when the
+  // card opens, so the catalog stays curated without bloating refreshes.
+  useEffect(()=>{
+    if(!open||shared||fetched||tried.current.has(repository))return;
+    tried.current.add(repository);
+    setFetching(true);
+    api<DiscoveryReport>("/hardware/model-discovery?repository="+encodeURIComponent(repository))
+      .then(r=>{
+        if(!r||!Array.isArray(r.repositories))throw new Error("Repository discovery returned an invalid snapshot.");
+        setFetched(r);
+      })
+      .catch(e=>{tried.current.delete(repository);setError(e instanceof Error?e.message:String(e));})
+      .finally(()=>setFetching(false));
+  },[open,shared,fetched,repository]);
+  const report=shared?discovery:fetched;
+  const sets=(report?.quantization_sets||[]).filter(s=>s.repository===repository);
+  const ggufRepo=report?.repositories.find(r=>r.repository===repository);
   const repoTotal=ggufRepo?ggufRepo.artifacts.reduce((sum,a)=>sum+(a.size_bytes??a.lfs_size_bytes??0),0):null;
-  const aux=(discovery?.auxiliary_gguf_artifacts||[]).filter(a=>a.repository===repository);
+  const aux=(report?.auxiliary_gguf_artifacts||[]).filter(a=>a.repository===repository);
   useEffect(()=>{
     if(!job||job.status!=="acquiring")return;
     const id=window.setInterval(()=>{
@@ -480,6 +500,7 @@ function GgufModelCard({discovery,discoveryError,repository,name}:GgufModelCardP
         {label:"Approve & verify",state:job?.status==="completed"?"done":job?.status==="acquiring"?"active":job?"active":"todo",hint:"Download verifies every artifact at the destination; activation is separate"},
       ]} />
       {discoveryError&&<div className="workspace-error" role="alert">{discoveryError}</div>}
+      {fetching&&<div className="empty-state" role="status">Discovering this repository's quantization sets…</div>}
       <div className="runtime-details">
         <label>Model destination<input aria-label="Model destination" value={destination} onChange={e=>setDestination(e.target.value)} disabled={busy}/></label>
         <label>Quantization<select aria-label="Model quantization" value={quantization} onChange={e=>setQuantization(e.target.value)} disabled={busy||!sets.length}>
@@ -487,7 +508,7 @@ function GgufModelCard({discovery,discoveryError,repository,name}:GgufModelCardP
           {sets.map(q=><option key={q.quantization} value={q.quantization}>{q.quantization} · {q.shard_count} shards · {bytesLabel(q.total_size_bytes)}</option>)}
         </select></label>
       </div>
-      {discovery&&<p className="policy-note">Disk fit and sizes were assessed by discovery against {discovery.destination.requested_path}. Set completeness is reported per quantization above.</p>}
+      {report&&<p className="policy-note">Disk fit and sizes were assessed by discovery against {report.destination.requested_path}. Set completeness is reported per quantization above.</p>}
       <div className="inline-actions"><button className="quiet-button" disabled={busy||!destination.trim()} onClick={()=>void preview()}>Prepare acquisition preview</button></div>
       {error&&<div className="workspace-error" role="alert">{error}</div>}
       {notice&&<div className="policy-note" role="status">{notice}</div>}
@@ -671,13 +692,18 @@ function LlamacppBackendCard() {
 // (approximate model-card counts) and live Hugging Face results (published
 // safetensors counts, downloads/likes). The fit chip, Q4 chip, and wiring
 // behave identically in both modes.
-type CatalogRowData = {id:string;name:string;meta:string;q4Label:string|null;fit:CatalogFitEstimate;wiring:string|null};
+// `gguf` marks rows the GGUF acquisition flow can serve: catalog wiring is
+// authoritative, and for search results the repository's own signals (id /
+// tags) offer the same approval-gated flow — owner decision 2026-12-09
+// opened acquisition to any well-formed Hugging Face repository. The card's
+// on-demand discovery is what actually proves a repo ships GGUF sets.
+type CatalogRowData = {id:string;name:string;meta:string;q4Label:string|null;fit:CatalogFitEstimate;wiring:string|null;gguf:boolean};
 const compactCount=(v:number)=>v>=1e6?(v/1e6).toFixed(1)+"M":v>=1e3?Math.round(v/1e3)+"k":String(v);
 function curatedRow(m:CatalogEntry):CatalogRowData{
   return {id:m.id,name:m.name,
     meta:m.id+" · ~"+billions(m.params_total)+"B"+(m.params_active!=null?" · ~"+billions(m.params_active)+"B active":"")+" · approximate · "+m.family+(m.note?" · "+m.note:""),
     q4Label:"~"+bytesLabel(m.fit_estimate.q4_weight_bytes)+" Q4 weights",
-    fit:m.fit_estimate,wiring:m.wiring};
+    fit:m.fit_estimate,wiring:m.wiring,gguf:m.wiring==="gguf"};
 }
 function hfRow(m:HfSearchResult):CatalogRowData{
   const parts=[m.id];
@@ -686,24 +712,26 @@ function hfRow(m:HfSearchResult):CatalogRowData{
   if(m.likes!=null)parts.push(compactCount(m.likes)+" likes");
   return {id:m.id,name:m.id.split("/").pop()||m.id,meta:parts.join(" · "),
     q4Label:m.fit_estimate.q4_weight_bytes!=null?"~"+bytesLabel(m.fit_estimate.q4_weight_bytes)+" Q4 weights":null,
-    fit:m.fit_estimate,wiring:m.wiring};
+    fit:m.fit_estimate,wiring:m.wiring,
+    gguf:m.wiring==="gguf"||/gguf/i.test(m.id)||(m.tags||[]).includes("gguf")};
 }
 function CatalogEntryRow({row,flow,discovery,discoveryError}:{row:CatalogRowData;flow:BasaltFlow;discovery:DiscoveryReport|null;discoveryError:string}){
   const [open,setOpen]=useState(false);
   const chip=FIT_CHIP[row.fit.verdict]||{tone:"idle" as const,label:"Fit unknown"};
+  const canAcquire=row.wiring==="basalt_native"||row.gguf;
   return <li className="catalog-entry">
-    <BrowserMark kind={row.wiring==="gguf"?"gguf":"qwen"}/>
+    <BrowserMark kind={row.gguf?"gguf":"qwen"}/>
     <div className="catalog-entry-id">
       <strong>{row.name}</strong>
       <small>{row.meta}</small>
     </div>
     <InfoChip>{row.q4Label||"Weights size unpublished"}</InfoChip>
     <span title={row.fit.note||undefined}><StatusChip tone={chip.tone}>{chip.label}</StatusChip></span>
-    {row.wiring?
+    {canAcquire?
       <button type="button" className="quiet-button" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?"Close":"Acquire…"}</button>:
-      <small className="catalog-browse-note">Browse only — acquisition not wired yet</small>}
-    {row.wiring&&open&&<div className="catalog-entry-detail">
-      {row.wiring==="basalt_native"?<NativeModelCard flow={flow}/>:row.wiring==="gguf"?<GgufModelCard discovery={discovery} discoveryError={discoveryError} repository={row.id} name={row.name}/>:null}
+      <small className="catalog-browse-note">Browse only — acquisition downloads GGUF weights</small>}
+    {canAcquire&&open&&<div className="catalog-entry-detail">
+      {row.wiring==="basalt_native"?<NativeModelCard flow={flow}/>:<GgufModelCard discovery={discovery} discoveryError={discoveryError} repository={row.id} name={row.name}/>}
     </div>}
   </li>;
 }

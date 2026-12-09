@@ -954,6 +954,17 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertNotIn('badge="GGUF · llama.cpp" title="Qwen4-35B-A3B"', MODELS_BROWSER)
         self.assertEqual(MODELS_BROWSER.count("35B params · A3B active"), 1)
 
+    def test_acquisition_covers_any_gguf_repository_from_search(self):
+        # Owner decision 2026-12-09: acquisition is not limited to a
+        # reviewed shortlist. Search rows that look like GGUF repositories
+        # offer the same approval-gated flow; the card discovers a repo's
+        # own quantization sets on demand when the shared discovery report
+        # does not cover it. Repos without GGUF weights stay honestly
+        # browse-only — the flow downloads GGUF quantizations.
+        self.assertIn("/hardware/model-discovery?repository=", MODELS_BROWSER)
+        self.assertIn("Browse only — acquisition downloads GGUF weights", MODELS_BROWSER)
+        self.assertNotIn("acquisition not wired yet", MODELS_BROWSER)
+
     def test_backend_installations_are_listed_as_verified_managed_inventory(self):
         self.assertIn('@router.get("/api/v1/hardware/backend-installations")', BACKEND_INSTALL_API)
         self.assertIn("WHERE status='completed' ORDER BY updated_at DESC LIMIT 100", BACKEND_INSTALL_API)
