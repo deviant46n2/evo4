@@ -390,8 +390,12 @@ function NativeModelCard({flow}:NativeModelCardProps) {
     </div>}
   </article>;
 }
-type GgufModelCardProps = {discovery:DiscoveryReport|null;discoveryError:string};
-function GgufModelCard({discovery,discoveryError}:GgufModelCardProps) {
+// Repo-scoped (user directive 2026-12-09): the card presents the repository
+// being acquired — its own discovered quantization sets, license, and
+// revision — so any Evo-reviewed GGUF repository (Inkling-2-Mini GGUF is
+// the testing target) gets an honest acquisition flow, not Qwen4 copy.
+type GgufModelCardProps = {discovery:DiscoveryReport|null;discoveryError:string;repository:string;name:string};
+function GgufModelCard({discovery,discoveryError,repository,name}:GgufModelCardProps) {
   const [open,setOpen]=useState(false);
   const [destination,setDestination]=useState("/mnt/evo-ssd/evo/models");
   const [quantization,setQuantization]=useState("Q4_K_M");
@@ -399,10 +403,10 @@ function GgufModelCard({discovery,discoveryError}:GgufModelCardProps) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
-  const sets=discovery?.quantization_sets||[];
-  const ggufRepo=discovery?.repositories.find(r=>r.repository.includes("GGUF"));
+  const sets=(discovery?.quantization_sets||[]).filter(s=>s.repository===repository);
+  const ggufRepo=discovery?.repositories.find(r=>r.repository===repository);
   const repoTotal=ggufRepo?ggufRepo.artifacts.reduce((sum,a)=>sum+(a.size_bytes??a.lfs_size_bytes??0),0):null;
-  const aux=discovery?.auxiliary_gguf_artifacts||[];
+  const aux=(discovery?.auxiliary_gguf_artifacts||[]).filter(a=>a.repository===repository);
   useEffect(()=>{
     if(!job||job.status!=="acquiring")return;
     const id=window.setInterval(()=>{
@@ -419,7 +423,7 @@ function GgufModelCard({discovery,discoveryError}:GgufModelCardProps) {
   async function preview() {
     setBusy(true);setError("");setNotice("");setJob(null);
     try {
-      const result=await api<ModelAcquisitionJob>("/hardware/model-acquisitions/preview",json({destination,quantization}));
+      const result=await api<ModelAcquisitionJob>("/hardware/model-acquisitions/preview",json({destination,quantization,repository}));
       setJob(result);setNotice("Preview stored. No model files have been downloaded and the destination has not been created.");
     } catch(e){setError(e instanceof Error?e.message:String(e));}
     finally {setBusy(false);}
@@ -453,10 +457,9 @@ function GgufModelCard({discovery,discoveryError}:GgufModelCardProps) {
     finally {setBusy(false);}
   }
   return <article className="browser-card" data-format="gguf">
-    <CardHead kind="qwen" badge="GGUF · llama.cpp" title="Qwen4-35B-A3B"
+    <CardHead kind="qwen" badge="GGUF · llama.cpp" title={name}
       sub="GGUF quantizations for llama.cpp-family runtimes. Discover the shipped sets, preview the exact manifest, then explicitly authorize download."
       chips={<>
-        <InfoChip>35B params · A3B active</InfoChip>
         {ggufRepo&&<InfoChip>{ggufRepo.license||"license unknown"} · {ggufRepo.revision?.slice(0,8)}</InfoChip>}
         {repoTotal!=null&&<InfoChip>{bytesLabel(repoTotal)} across all sets</InfoChip>}
         <StatusChip tone={job?.status==="completed"?"done":job?.status==="acquiring"?"active":"idle"}>{job?.status==="completed"?"Downloaded":job?.status==="acquiring"?"Downloading":job?.status==="previewed"?"Previewed":"Not downloaded"}</StatusChip>
@@ -700,7 +703,7 @@ function CatalogEntryRow({row,flow,discovery,discoveryError}:{row:CatalogRowData
       <button type="button" className="quiet-button" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?"Close":"Acquire…"}</button>:
       <small className="catalog-browse-note">Browse only — acquisition not wired yet</small>}
     {row.wiring&&open&&<div className="catalog-entry-detail">
-      {row.wiring==="basalt_native"?<NativeModelCard flow={flow}/>:row.wiring==="gguf"?<GgufModelCard discovery={discovery} discoveryError={discoveryError}/>:null}
+      {row.wiring==="basalt_native"?<NativeModelCard flow={flow}/>:row.wiring==="gguf"?<GgufModelCard discovery={discovery} discoveryError={discoveryError} repository={row.id} name={row.name}/>:null}
     </div>}
   </li>;
 }

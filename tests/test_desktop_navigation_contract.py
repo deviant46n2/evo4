@@ -938,8 +938,21 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn("Browse only", MODELS_BROWSER)
         self.assertIn("approximate", MODELS_BROWSER)
         self.assertIn("<NativeModelCard flow={flow}/>", MODELS_BROWSER)
-        self.assertIn("<GgufModelCard discovery={discovery} discoveryError={discoveryError}/>", MODELS_BROWSER)
+        # The GGUF card is repo-scoped (see the dedicated pin below): it
+        # receives the catalog row's repository and display name.
+        self.assertIn("<GgufModelCard discovery={discovery} discoveryError={discoveryError} repository={row.id} name={row.name}/>", MODELS_BROWSER)
         self.assertIn(".catalog-list{", CSS)
+
+    def test_gguf_acquisition_card_is_repo_scoped_for_any_wired_repository(self):
+        # User directive 2026-12-09: the acquisition flow must present the
+        # repository being acquired (Inkling-2-Mini GGUF for testing), not
+        # Qwen4-hardcoded copy. The native Basalt card stays Qwen4-specific
+        # because the Basalt pack is Qwen4-only; its "35B params · A3B
+        # active" chip therefore remains the only such chip.
+        self.assertIn("repository={row.id}", MODELS_BROWSER)
+        self.assertIn("r.repository===repository", MODELS_BROWSER)
+        self.assertNotIn('badge="GGUF · llama.cpp" title="Qwen4-35B-A3B"', MODELS_BROWSER)
+        self.assertEqual(MODELS_BROWSER.count("35B params · A3B active"), 1)
 
     def test_backend_installations_are_listed_as_verified_managed_inventory(self):
         self.assertIn('@router.get("/api/v1/hardware/backend-installations")', BACKEND_INSTALL_API)
