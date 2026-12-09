@@ -261,13 +261,14 @@ def _cmdline(pid):
 
 
 def _proc_identity(pid):
-    """Read-only pid identity: start ticks (pid-reuse safety) and parent.
+    """Read-only pid identity: state, start ticks (pid-reuse safety), parent.
 
     Mirrors the runtime_lifecycle proc-stat parsing without importing a private
     name across the package boundary. ``start_ticks`` distinguishes the launched
     process from a later pid reuse; ``ppid`` distinguishes a server this backend
     is still parent to (supervised) from one reparented to init (orphaned by a
-    backend restart). Returns None when the pid is gone or unreadable.
+    backend restart); ``state`` exposes a zombie awaiting reap. Returns None
+    when the pid is gone or unreadable.
     """
     try:
         raw = (Path("/proc") / str(int(pid)) / "stat").read_text(encoding="ascii")
@@ -280,8 +281,9 @@ def _proc_identity(pid):
     if len(fields) < 20:
         return None
     try:
-        return {"start_ticks": int(fields[19]), "ppid": int(fields[1]),
-                "session": int(fields[3]), "pgrp": int(fields[2])}
+        return {"state": fields[0], "start_ticks": int(fields[19]),
+                "ppid": int(fields[1]), "session": int(fields[3]),
+                "pgrp": int(fields[2])}
     except ValueError:
         return None
 
@@ -314,6 +316,80 @@ def _record_launch(connection, lock, plan, launched, fingerprint):
         return True
     except sqlite3.Error:
         return False
+
+
+def _reconcile_record(*, port, pid, start_ticks, backend, model_path,
+                      model_name, context_size, launched_at):
+    """Reconcile one durable launch record against reality.
+
+    Read-only: /proc reads only, never a signal. Honest statuses —
+    supervised (this backend session is still its parent), orphaned (alive
+    but reparented: the launching backend restarted), or stopped (the
+    recorded process is gone, a zombie, or its pid was reused and now
+    belongs to someone else, which Evo never claims).
+    """
+    base = {"port": int(port), "pid": int(pid), "backend": backend,
+            "model_path": model_path, "model_name": model_name,
+            "context_size": context_size, "launched_at": launched_at}
+    identity = _proc_identity(pid)
+    if identity is None:
+        base.update(status="stopped", listening=False, port_owners=[],
+                    note="The recorded process no longer exists.")
+        return base
+    if identity["state"] == "Z":
+        base.update(status="stopped", listening=False, port_owners=[],
+                    note=("The recorded process exited; its pid is a zombie "
+                          "awaiting reap."))
+        return base
+    if start_ticks is not None and identity["start_ticks"] != int(start_ticks):
+        # ponytail: pid reuse detected by start-ticks mismatch; the recorded
+        # process is gone and this pid belongs to someone else — never claim it.
+        base.update(status="stopped", listening=False, port_owners=[],
+                    note=("The recorded process exited; its pid was reused by "
+                          "another process, which Evo does not claim."))
+        return base
+    # ponytail: one full /proc scan per live record; fine for a handful of
+    # model servers — share the inode scan if record counts ever grow.
+    owners = _pids_for_port(int(port))
+    base.update(listening=bool(owners), port_owners=owners)
+    if identity["ppid"] == os.getpid():
+        base.update(status="supervised",
+                    note=("Running under this Evo backend session; Evo can stop "
+                          "its exact pid with confirmation."))
+    else:
+        base.update(status="orphaned",
+                    note=("Running, but the launching Evo backend session ended "
+                          "and the process was reparented; stopping it requires "
+                          "the explicit foreign-server override."))
+    if start_ticks is None:
+        base["note"] += (" Pid identity is unverified: start ticks were not "
+                         "recorded at launch.")
+    return base
+
+
+def reconcile_launch_records(connection, lock):
+    """Read-only: reconcile every durable launch record against reality.
+
+    Returns None when no durable store is wired, so the caller can report
+    that honestly instead of implying nothing is running.
+    """
+    if connection is None:
+        return None
+    try:
+        with lock:
+            rows = connection.execute(
+                "SELECT port, pid, pid_start_ticks, backend, model_path,"
+                " model_name, context_size, launched_at"
+                " FROM model_server_launches ORDER BY port").fetchall()
+    except sqlite3.OperationalError:
+        # The store was never initialized on this connection; treat it as
+        # unwired rather than failing a status surface.
+        return None
+    return [_reconcile_record(port=row[0], pid=row[1], start_ticks=row[2],
+                              backend=row[3], model_path=row[4],
+                              model_name=row[5], context_size=row[6],
+                              launched_at=row[7])
+            for row in rows]
 
 
 def _port_closed(port, timeout=8.0):
@@ -451,6 +527,15 @@ def build_console_router(runtime_service, *, stack=None, root=None, results_dir=
                          "durably, and can stop its exact PID." if durable else
                          "Evo started this process group under your approval and can stop its "
                          "exact PID, but could not durably record the launch.")}
+
+    @router.get("/api/v1/hardware/model-console/launches")
+    def console_launches():
+        entries = reconcile_launch_records(_connection, _lock)
+        if entries is None:
+            return {"launches": [], "checked_at": _now(),
+                    "note": ("Durable launch tracking is not wired into this "
+                             "Evo instance; no launches are recorded.")}
+        return {"launches": entries, "checked_at": _now()}
 
     @router.post("/api/v1/hardware/model-console/stop")
     def console_stop(

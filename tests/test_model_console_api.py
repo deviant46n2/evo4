@@ -29,9 +29,23 @@ from evo_core.model_console_api import (
     build_connection_router,
     build_console_router,
     build_launch_plan,
+    initialize_model_console_store,
     resolve_basalt_stack,
     stop_model_server,
 )
+
+
+def _proc_stat(pid):
+    """Independent /proc stat parse for reconciliation tests.
+
+    Deliberately self-contained (state, ppid, start_ticks) so the tests do
+    not lean on the implementation's own parser.
+    """
+    raw = (Path("/proc") / str(int(pid)) / "stat").read_text(encoding="ascii")
+    close = raw.rfind(")")
+    fields = raw[close + 2:].split()
+    return {"state": fields[0], "ppid": int(fields[1]),
+            "start_ticks": int(fields[19])}
 
 
 def _basalt_fixture(root: Path):
@@ -323,6 +337,197 @@ class DurableLaunchTrackingTests(unittest.TestCase):
                     model_path=str(model), backend="basalt", context_size=262144,
                     port=8000, fingerprint=plan["fingerprint"], approved=True)
             self.assertEqual(result["pid"], 4343)
+
+
+class LaunchReconciliationTests(unittest.TestCase):
+    """Batch 1 (D-039): honest reconciliation of durable launch records.
+
+    Red-first. Every status is computed from REAL /proc state: a live child
+    this process spawned (supervised), a genuinely reparented grandchild
+    (orphaned), an exited or zombie pid (stopped), and a start-ticks
+    mismatch (pid reuse — the recorded server must never be claimed by its
+    reused pid). Reconciliation is read-only; nothing here signals anything.
+    """
+
+    LAUNCHES = "/api/v1/hardware/model-console/launches"
+
+    def _endpoints(self, tmp, connection=None, lock=None):
+        stack = _basalt_fixture(Path(tmp))
+        router = build_console_router(None, stack=stack,
+                                      results_dir=str(Path(tmp) / "results"),
+                                      connection=connection, lock=lock)
+        return {route.path: route.endpoint for route in router.routes}
+
+    @staticmethod
+    def _free_port():
+        probe = socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+        probe.close()
+        return port
+
+    @staticmethod
+    def _record(connection, pid, port, start_ticks):
+        connection.execute(
+            "INSERT INTO model_server_launches"
+            " (port, pid, pid_start_ticks, backend, model_path, model_name,"
+            "  context_size, argv_fingerprint, approved_fingerprint,"
+            "  log_path, status, launched_at, updated_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,'starting',?,?)",
+            (port, pid, start_ticks, "basalt", "/models/Qwen4.basalt",
+             "Qwen4-35B-A3B", 262144, "fp-argv", "fp-approved",
+             "/logs/qwen4.log", "2026-12-09T00:00:00+00:00",
+             "2026-12-09T00:00:00+00:00"))
+        connection.commit()
+
+    def test_live_child_of_this_session_is_reported_supervised(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            connection = sqlite3.connect(str(Path(tmp) / "lab.db"))
+            lock = threading.RLock()
+            initialize_model_console_store(connection, lock)
+            endpoints = self._endpoints(tmp, connection, lock)
+            port = self._free_port()
+            child = subprocess.Popen([sys.executable, "-c",
+                                      "import time; time.sleep(120)"])
+            try:
+                self._record(connection, child.pid, port,
+                             _proc_stat(child.pid)["start_ticks"])
+                result = endpoints[self.LAUNCHES]()
+                self.assertIsInstance(result["checked_at"], str)
+                self.assertEqual(len(result["launches"]), 1)
+                entry = result["launches"][0]
+                self.assertEqual(entry["status"], "supervised")
+                self.assertEqual(entry["pid"], child.pid)
+                self.assertEqual(entry["port"], port)
+                self.assertEqual(entry["backend"], "basalt")
+                self.assertFalse(entry["listening"])
+                self.assertEqual(entry["port_owners"], [])
+            finally:
+                child.terminate()
+                child.wait(timeout=10)
+                connection.close()
+
+    def test_reparented_server_is_reported_orphaned_not_supervised(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            connection = sqlite3.connect(str(Path(tmp) / "lab.db"))
+            lock = threading.RLock()
+            initialize_model_console_store(connection, lock)
+            endpoints = self._endpoints(tmp, connection, lock)
+            port = self._free_port()
+            # A parent that spawns a session-leader grandchild and exits:
+            # the grandchild is genuinely reparented, exactly the backend-
+            # restart failure mode this batch must report honestly.
+            parent = subprocess.Popen(
+                [sys.executable, "-c",
+                 "import subprocess, sys;"
+                 "child = subprocess.Popen([sys.executable, '-c',"
+                 " 'import time; time.sleep(120)'], start_new_session=True);"
+                 "print(child.pid, flush=True)"],
+                stdout=subprocess.PIPE, text=True)
+            grandchild = int(parent.stdout.readline().strip())
+            parent.stdout.close()
+            parent.wait(timeout=10)
+            try:
+                deadline = time.time() + 2.0
+                while time.time() < deadline:
+                    if _proc_stat(grandchild)["ppid"] != os.getpid():
+                        break
+                    time.sleep(0.05)
+                self.assertNotEqual(_proc_stat(grandchild)["ppid"], os.getpid())
+                self._record(connection, grandchild, port,
+                             _proc_stat(grandchild)["start_ticks"])
+                entry = endpoints[self.LAUNCHES]()["launches"][0]
+                self.assertEqual(entry["status"], "orphaned")
+                self.assertEqual(entry["pid"], grandchild)
+            finally:
+                try:
+                    os.kill(grandchild, signal.SIGKILL)
+                except OSError:
+                    pass
+                connection.close()
+
+    def test_exited_server_is_reported_stopped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            connection = sqlite3.connect(str(Path(tmp) / "lab.db"))
+            lock = threading.RLock()
+            initialize_model_console_store(connection, lock)
+            endpoints = self._endpoints(tmp, connection, lock)
+            port = self._free_port()
+            child = subprocess.Popen([sys.executable, "-c", "pass"])
+            ticks = _proc_stat(child.pid)["start_ticks"]
+            child.wait(timeout=10)
+            self._record(connection, child.pid, port, ticks)
+            entry = endpoints[self.LAUNCHES]()["launches"][0]
+            self.assertEqual(entry["status"], "stopped")
+            self.assertIn("no longer exists", entry["note"].lower())
+            connection.close()
+
+    def test_zombie_launch_is_reported_stopped_not_supervised(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            connection = sqlite3.connect(str(Path(tmp) / "lab.db"))
+            lock = threading.RLock()
+            initialize_model_console_store(connection, lock)
+            endpoints = self._endpoints(tmp, connection, lock)
+            port = self._free_port()
+            # The console never reaps its children, so an exited server can
+            # linger as a zombie; a zombie must not report as supervised.
+            child = subprocess.Popen([sys.executable, "-c", "pass"])
+            deadline = time.time() + 5.0
+            while time.time() < deadline:
+                if _proc_stat(child.pid)["state"] == "Z":
+                    break
+                time.sleep(0.05)
+            else:
+                child.wait(timeout=10)
+                self.fail("child never became a zombie")
+            try:
+                self._record(connection, child.pid, port,
+                             _proc_stat(child.pid)["start_ticks"])
+                entry = endpoints[self.LAUNCHES]()["launches"][0]
+                self.assertEqual(entry["status"], "stopped")
+                self.assertIn("zombie", entry["note"].lower())
+            finally:
+                child.wait(timeout=10)
+                connection.close()
+
+    def test_pid_reuse_is_not_claimed_as_the_recorded_server(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            connection = sqlite3.connect(str(Path(tmp) / "lab.db"))
+            lock = threading.RLock()
+            initialize_model_console_store(connection, lock)
+            endpoints = self._endpoints(tmp, connection, lock)
+            port = self._free_port()
+            child = subprocess.Popen([sys.executable, "-c",
+                                      "import time; time.sleep(120)"])
+            try:
+                real_ticks = _proc_stat(child.pid)["start_ticks"]
+                # Record ticks that cannot match: the recorded process is
+                # gone and this pid belongs to someone else. Evo must say so,
+                # never claim the live process.
+                self._record(connection, child.pid, port, real_ticks + 1)
+                entry = endpoints[self.LAUNCHES]()["launches"][0]
+                self.assertEqual(entry["status"], "stopped")
+                self.assertIn("reus", entry["note"].lower())
+            finally:
+                child.terminate()
+                child.wait(timeout=10)
+                connection.close()
+
+    def test_endpoint_is_honest_without_a_durable_store(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # Pre-wiring deployment: no connection at all.
+            endpoints = self._endpoints(tmp)
+            result = endpoints[self.LAUNCHES]()
+            self.assertEqual(result["launches"], [])
+            self.assertIn("not wired", result["note"])
+            # Wired store, zero records: honestly empty, never a crash.
+            connection = sqlite3.connect(str(Path(tmp) / "lab.db"))
+            lock = threading.RLock()
+            initialize_model_console_store(connection, lock)
+            endpoints = self._endpoints(tmp, connection, lock)
+            result = endpoints[self.LAUNCHES]()
+            self.assertEqual(result["launches"], [])
+            connection.close()
 
 
 if __name__ == "__main__":
