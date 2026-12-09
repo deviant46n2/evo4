@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import "./style.css";
-import { AgentsWorkspace, ConversationTaskReview, MemoryWorkspace, HardwareWorkspace, ExperimentsWorkspace, ModelManagementWorkspace } from "./Workspaces";
+import { MemoryWorkspace, HardwareWorkspace, ExperimentsWorkspace, ModelManagementWorkspace } from "./Workspaces";
 import { SettingsWorkspace } from "./SettingsWorkspace";
 import { ConfigurationsWorkspace } from "./ConfigurationsWorkspace";
 import { WorkspaceRegistryWorkspace } from "./WorkspaceRegistryWorkspace";
@@ -18,7 +18,6 @@ type Message = { id?: number; client_id?: string; role: "user" | "assistant"; co
 function messageKey(message: Message, index: number): string {
   return message.id !== undefined ? `message:${message.id}` : message.client_id ? `client:${message.client_id}` : `fallback:${message.created_at || "unknown"}:${index}`;
 }
-type ConversationRun = { id: string; kind: string; status: string; started_at: string; finished_at?: string | null; summary?: string | null; metadata: Record<string, unknown>; pending_approval?: { id: string; tool_name: string; arguments: Record<string, unknown> } | null; background_task?: { status: string; cancel_requested: boolean } | null; events?: Array<{ id: number; tool_name: string; output: string | null; status: string; created_at: string }>; background_events?: Array<{ id: number; type: string; payload: Record<string, unknown>; created_at: string }>; background_events_omitted?: number };
 type Health = { status: string; provider: string; model: string; endpoint: string; backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null; build?: { backend_started_at?: string; backend_revision?: string; backend_build_id?: string | null; backend_dirty?: boolean | null } };
 type ModelConnections = {active:{provider:string;model:string;endpoint:string};candidates:Array<{endpoint:string;model_id:string;label:string;source:string;owned:boolean;kind:string;note:string}>;scope:string;note:string};
 type StreamEvent = { event: string; data: unknown };
@@ -95,43 +94,6 @@ function assertWorkspaceRegistry(value: unknown, projectId: string): asserts val
   }
 }
 
-function assertConversationRunList(value: unknown): asserts value is ConversationRun[] {
-  if (!Array.isArray(value) || value.some(run => !isRecord(run) ||
-    typeof run.id !== "string" || !run.id.trim() || typeof run.kind !== "string" || !run.kind.trim() ||
-    typeof run.status !== "string" || !run.status.trim() || !isTimestamp(run.started_at) || !isRecord(run.metadata) ||
-    (run.finished_at !== undefined && run.finished_at !== null && !isTimestamp(run.finished_at)) ||
-    (run.summary !== undefined && run.summary !== null && typeof run.summary !== "string")
-  ) || new Set(value.map(run => (run as ConversationRun).id)).size !== value.length) {
-    throw new Error("Conversation task activity returned invalid or duplicate runs.");
-  }
-}
-
-type ConversationRunDetail = Pick<ConversationRun, "id" | "metadata" | "pending_approval" | "background_task" | "events" | "background_events" | "background_events_omitted">;
-
-function assertConversationRunDetail(value: unknown, runId: string, conversationId: string): asserts value is ConversationRunDetail {
-  if (!isRecord(value) || value.id !== runId || !isRecord(value.metadata) ||
-    value.metadata.conversation_id !== conversationId ||
-    (value.background_events_omitted !== undefined &&
-      (!Number.isInteger(value.background_events_omitted) || (value.background_events_omitted as number) < 0)) ||
-    (value.events !== undefined && (!Array.isArray(value.events) || value.events.some(event =>
-      !isRecord(event) || !Number.isInteger(event.id) || typeof event.tool_name !== "string" || !event.tool_name.trim() ||
-      (typeof event.output !== "string" && event.output !== null) || typeof event.status !== "string" || !event.status.trim() || !isTimestamp(event.created_at)
-    ) || new Set(value.events.map(event => (event as { id: number }).id)).size !== value.events.length)) ||
-    (value.background_events !== undefined && (!Array.isArray(value.background_events) || value.background_events.some(event =>
-      !isRecord(event) || !Number.isInteger(event.id) || typeof event.type !== "string" || !event.type.trim() ||
-      !isRecord(event.payload) || !isTimestamp(event.created_at)
-    ) || new Set(value.background_events.map(event => (event as { id: number }).id)).size !== value.background_events.length)) ||
-    (value.pending_approval !== undefined && value.pending_approval !== null &&
-      (!isRecord(value.pending_approval) || typeof value.pending_approval.id !== "string" || !value.pending_approval.id.trim() ||
-        typeof value.pending_approval.tool_name !== "string" || !value.pending_approval.tool_name.trim() || !isRecord(value.pending_approval.arguments))) ||
-    (value.background_task !== undefined && value.background_task !== null && (!isRecord(value.background_task) ||
-      typeof value.background_task.status !== "string" || !value.background_task.status.trim() ||
-      typeof value.background_task.cancel_requested !== "boolean"))
-  ) {
-    throw new Error("Conversation task detail returned invalid approval or event data.");
-  }
-}
-
 function assertConversationRenameResult(value: unknown, conversationId: string, title: string): void {
   if (!isRecord(value) || value.id !== conversationId || value.title !== title) {
     throw new Error("Conversation rename returned an unexpected identity or title.");
@@ -144,11 +106,6 @@ function assertConversationArchiveResult(value: unknown, conversationId: string,
   }
 }
 
-function assertConversationApprovalResult(value: unknown, approved: boolean): void {
-  if (!isRecord(value) || value.decided !== true || value.approved !== approved) {
-    throw new Error("Conversation approval returned an unexpected decision.");
-  }
-}
 const API = (import.meta.env.VITE_EVO_API_BASE || "http://127.0.0.1:8765/api/v1").replace(/\/$/, "");
 const FRONTEND_BUILD_TIME = __BUILD_TIME__;
 const FRONTEND_BUILD_COMMIT = __BUILD_COMMIT__;
@@ -299,88 +256,6 @@ function parseSseFrame(frame: string): StreamEvent | null {
 }
 
 
-function lifecycleEventSummary(payload: Record<string, unknown>): string {
-  const preferred = ["message", "title", "step", "stage", "description", "reason", "error", "tool_name", "path", "outcome", "status"];
-  const entries = Object.entries(payload || {});
-  const selected = preferred
-    .map(key => entries.find(([name]) => name === key))
-    .filter((entry): entry is [string, unknown] => Boolean(entry))
-    .filter(([, value]) => ["string", "number", "boolean"].includes(typeof value))
-    .slice(0, 2);
-  if (!selected.length) return entries.length ? `${entries.length} additional detail fields` : "No additional details recorded";
-  const summary = selected.map(([key, value]) => `${key.replaceAll("_", " ")}: ${String(value)}`).join(" · ");
-  return summary.length > 240 ? `${summary.slice(0, 237)}…` : summary;
-}
-
-function recentBackgroundEvents(events: NonNullable<ConversationRun["background_events"]>, limit = 8) {
-  return [...events]
-    .sort((left, right) => {
-      const timeOrder = Date.parse(left.created_at) - Date.parse(right.created_at);
-      return timeOrder || left.id - right.id;
-    })
-    .slice(-limit);
-}
-
-function recentToolEvents(events: NonNullable<ConversationRun["events"]>, limit = 8) {
-  return [...events]
-    .sort((left, right) => {
-      const timeOrder = Date.parse(left.created_at) - Date.parse(right.created_at);
-      return timeOrder || left.id - right.id;
-    })
-    .slice(-limit);
-}
-
-function terminalTaskOutcome(status: string): { label: string; description: string } | null {
-  switch (status) {
-    case "completed":
-      return { label: "Completed", description: "The task recorded a completed terminal outcome." };
-    case "failed":
-      return { label: "Failed", description: "The task recorded a failed terminal outcome. Inspect its execution evidence for the reported cause." };
-    case "cancelled":
-      return { label: "Cancelled", description: "The task reached a cancelled terminal outcome." };
-    case "interrupted":
-      return { label: "Interrupted", description: "The task stopped without recording a completed outcome. Review its lifecycle and execution evidence before retrying." };
-    default:
-      return null;
-  }
-}
-
-function taskStatusLabel(status: string): string {
-  switch (status) {
-    case "queued": return "Queued";
-    case "running": return "Running";
-    case "awaiting_approval": return "Waiting for approval";
-    case "cancel_requested": return "Cancellation requested";
-    case "completed": return "Completed";
-    case "failed": return "Failed";
-    case "cancelled": return "Cancelled";
-    case "interrupted": return "Interrupted";
-    default: return status.replaceAll("_", " ");
-  }
-}
-
-function conversationActivitySummary(runs: ConversationRun[]): string {
-  const statuses = runs.map(run => run.background_task?.status || run.status);
-  const approvals = runs.filter((run, index) =>
-    Boolean(run.pending_approval) || statuses[index] === "awaiting_approval",
-  ).length;
-  const active = statuses.filter(status =>
-    ["queued", "running", "awaiting_approval", "cancel_requested"].includes(status),
-  ).length;
-  const label = approvals > 0
-    ? `Action needs approval · ${approvals}`
-    : active > 0
-      ? `Tasks in progress · ${active}`
-      : `Recent task activity · ${runs.length}`;
-  const events = runs.flatMap(run => run.background_events ?? []);
-  const latestEvent = events.reduce((latest, event) =>
-    !latest || Date.parse(event.created_at) > Date.parse(latest.created_at) ||
-      (event.created_at === latest.created_at && event.id > latest.id) ? event : latest,
-  null as (typeof events)[number] | null);
-  const progress = latestEvent ? lifecycleEventSummary(latestEvent.payload) : "";
-  return progress ? `${label} · ${progress}` : label;
-}
-
 function formatConversationTime(value?: string): string {
   if (!value) return "Recently updated";
   const timestamp = new Date(value).getTime();
@@ -436,7 +311,7 @@ function Markdown({ content }: { content: string }) {
 }
 
 export default function App() {
-  const [view, setView] = useState<"chat" | "agents" | "memory" | "models" | "hardware" | "experiments" | "configurations" | "workspaces" | "settings">("chat");
+  const [view, setView] = useState<"chat" | "memory" | "models" | "hardware" | "experiments" | "configurations" | "workspaces" | "settings">("chat");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try { return localStorage.getItem("evo.desktop.sidebar-collapsed.v1") === "true"; }
@@ -544,17 +419,6 @@ export default function App() {
   const transcriptRef = useRef<HTMLDivElement>(null);
   const transcriptAnchorRef = useRef<{ scrollTop: number; scrollHeight: number } | null>(null);
   const shouldAutoScrollRef = useRef(true);
-  const [conversationRuns, setConversationRuns] = useState<ConversationRun[]>([]);
-  const [activityError, setActivityError] = useState("");
-  const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
-  const [cancellingRunId, setCancellingRunId] = useState<string | null>(null);
-  const [focusedAgentRun, setFocusedAgentRun] = useState<string | null>(null);
-  const [taskStatusAnnouncement, setTaskStatusAnnouncement] = useState("");
-  const taskStatusSnapshotRef = useRef<{ conversationId: string | null; statuses: Map<string, string> }>({
-    conversationId: null,
-    statuses: new Map(),
-  });
-  const resolvedApprovalIds = useRef(new Set<string>());
   const [draft, setDraft] = useState("");
   const [initialDraftCache] = useState(() => loadPersistedDrafts());
   const draftsByKeyRef = useRef<Record<string, string>>(initialDraftCache);
@@ -818,140 +682,6 @@ export default function App() {
       }
     }
   }, [hasMoreMessages, oldestMessageId, scopeParamsFor]);
-
-  useEffect(() => {
-    if (view !== "chat" || !active) {
-      setConversationRuns([]);
-      setActivityError("");
-      return;
-    }
-    let alive = true;
-    let refreshing = false;
-    const refresh = async () => {
-      if (refreshing) return;
-      refreshing = true;
-      try {
-        const conversationScope = activeConversationScope || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
-        const params = new URLSearchParams({ limit: "100" });
-        if (conversationScope.projectId) params.set("project_id", conversationScope.projectId);
-        // Fetch the full project scope: isolated runs belong to child workspaces,
-        // while their originating conversation may remain in the parent scope.
-        const rows = await request<unknown>(`/agents?${params.toString()}`);
-        assertConversationRunList(rows);
-        if (!alive) return;
-        const linked = rows.filter(run => run.metadata.conversation_id === active).slice(0, 20);
-        const detailed = await Promise.all(linked.map(async run => {
-          const detail = await request<unknown>(`/agents/${encodeURIComponent(run.id)}?${params.toString()}`);
-          assertConversationRunDetail(detail, run.id, active);
-          const pending = detail.pending_approval || null;
-          return { ...run, pending_approval: pending && resolvedApprovalIds.current.has(pending.id) ? null : pending, background_task: detail.background_task, events: detail.events || [], background_events: detail.background_events || [], background_events_omitted: detail.background_events_omitted ?? 0 };
-        }));
-        if (!alive) return;
-        setConversationRuns(detailed);
-        setActivityError("");
-      } catch (e) {
-        if (alive) setActivityError(e instanceof Error ? e.message : String(e));
-      } finally {
-        refreshing = false;
-      }
-    };
-    void refresh();
-    const interval = window.setInterval(() => void refresh(), 5000);
-    return () => {
-      alive = false;
-      window.clearInterval(interval);
-    };
-  }, [view, active, activeConversationScope, scopeProjectId, scopeWorkspaceId]);
-
-  // Announce only real task-state transitions. The five-second activity refresh
-  // must not repeatedly speak unchanged status to assistive-technology users.
-  useEffect(() => {
-    if (!active) {
-      taskStatusSnapshotRef.current = { conversationId: null, statuses: new Map() };
-      setTaskStatusAnnouncement("");
-      return;
-    }
-    const currentStatuses = new Map(conversationRuns.map(run => [
-      run.id,
-      run.background_task?.status || run.status,
-    ]));
-    const previous = taskStatusSnapshotRef.current;
-    if (previous.conversationId !== active) {
-      taskStatusSnapshotRef.current = { conversationId: active, statuses: currentStatuses };
-      setTaskStatusAnnouncement("");
-      return;
-    }
-    const changes = conversationRuns.filter(run => {
-      const previousStatus = previous.statuses.get(run.id);
-      const currentStatus = run.background_task?.status || run.status;
-      return previousStatus !== undefined && previousStatus !== currentStatus;
-    }).slice(0, 3);
-    if (changes.length) {
-      const messages = changes.map(run => {
-        const requestLabel = String(run.metadata.request || run.summary || run.kind).trim().slice(0, 100);
-        const status = taskStatusLabel(run.background_task?.status || run.status);
-        return requestLabel ? `Task ${requestLabel}: ${status}.` : `Task status: ${status}.`;
-      });
-      setTaskStatusAnnouncement(messages.join(" "));
-    }
-    taskStatusSnapshotRef.current = { conversationId: active, statuses: currentStatuses };
-  }, [active, conversationRuns]);
-
-  async function cancelConversationRun(runId: string) {
-    const run = conversationRuns.find(item => item.id === runId);
-    const task = run?.background_task;
-    if (!task || !["queued", "running", "awaiting_approval", "cancel_requested"].includes(task.status) || cancellingRunId) return;
-    if (!window.confirm("Request cancellation? Evo will stop at the next safe boundary. An active model request or tool action may need to finish or time out first.")) return;
-    const conversationAtAction = activeRef.current;
-    setCancellingRunId(runId);
-    setActivityError("");
-    try {
-      const cancellationScope = activeConversationScopeRef.current || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
-      const params = scopeParamsFor(cancellationScope);
-      const suffix = params.toString() ? `?${params.toString()}` : "";
-      const result = await request<unknown>(`/agents/${encodeURIComponent(runId)}/cancel${suffix}`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}),
-      });
-      if (!isRecord(result) || typeof result.cancelled !== "boolean" || typeof result.status !== "string" || !result.status.trim()) {
-        throw new Error("Task cancellation returned invalid status evidence.");
-      }
-      if (activeRef.current === conversationAtAction) {
-        setConversationRuns(current => current.map(item => item.id === runId
-          ? { ...item, background_task: { status: result.status as string, cancel_requested: result.status === "cancel_requested" } }
-          : item));
-      }
-    } catch (e) {
-      if (activeRef.current === conversationAtAction) setActivityError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setCancellingRunId(null);
-    }
-  }
-
-  async function resolveConversationApproval(runId: string, approved: boolean) {
-    const run = conversationRuns.find(item => item.id === runId);
-    const approval = run?.pending_approval;
-    if (!approval || approvalBusy) return;
-    const conversationAtAction = activeRef.current;
-    setApprovalBusy(runId);
-    setActivityError("");
-    try {
-      const approvalScope = activeConversationScopeRef.current || { projectId: scopeProjectId, workspaceId: scopeWorkspaceId };
-      const params = scopeParamsFor(approvalScope);
-      const suffix = params.toString() ? `?${params.toString()}` : "";
-      const result = await request<unknown>(`/agents/${encodeURIComponent(runId)}/approval${suffix}`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approved }),
-      });
-      assertConversationApprovalResult(result, approved);
-      resolvedApprovalIds.current.add(approval.id);
-      if (activeRef.current === conversationAtAction) {
-        setConversationRuns(current => current.map(item => item.id === runId ? { ...item, pending_approval: null } : item));
-      }
-    } catch (e) {
-      if (activeRef.current === conversationAtAction) setActivityError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setApprovalBusy(null);
-    }
-  }
 
   function openProjectAction(project: Project, kind: "folder" | "github") {
     setProjectActionDialog({ projectId: project.project_id, projectName: project.name, kind, path: "", remote: "", busy: false, error: "" });
@@ -1235,29 +965,6 @@ export default function App() {
     }
   }
 
-  function openProjectRun(projectId: string, runId: string) {
-    setMobileNavOpen(false);
-    conversationOpenRequestRef.current += 1;
-    conversationListRequestRef.current += 1;
-    activeScopeKeyRef.current = `${projectId}:`;
-    activeRef.current = null;
-    setActive(null);
-    setActiveConversation(null);
-    setConversationScope(null);
-    setMessages([]);
-    setHasMoreMessages(false);
-    setLoadingMessages(false);
-    setLoadingOlderMessages(false);
-    setScopeProjectId(projectId);
-    setScopeWorkspaceId(null);
-    setDraft(draftsByKeyRef.current[`scope:${projectId}:`] || "");
-    setConversations([]);
-    setLoadingMoreConversations(false);
-    setShowArchived(false);
-    setFocusedAgentRun(runId);
-    setView("agents");
-  }
-
   async function openProjectConversation(projectId: string, projectName: string, conversation: { id: string; title: string; updated_at?: string; workspace_id?: string | null }) {
     setMobileNavOpen(false);
     if (busy) return;
@@ -1389,54 +1096,6 @@ export default function App() {
       } finally {
         if (requestId === conversationOpenRequestRef.current && activeScopeKeyRef.current === requestedScope) setLoadingMessages(false);
       }
-    }
-  }
-
-  async function openOriginatingConversation(projectId: string, conversationId: string) {
-    if (busy) {
-      setError("Wait for the current chat response to finish before returning to its originating conversation.");
-      return;
-    }
-    try {
-      const workspaceResult = await request<unknown>(`/workspaces?project_id=${encodeURIComponent(projectId)}`);
-      const workspaceItems = workspaceResult && typeof workspaceResult === "object" && !Array.isArray(workspaceResult)
-        ? (workspaceResult as Record<string, unknown>).items
-        : null;
-      if (!Array.isArray(workspaceItems) || workspaceItems.some(item =>
-        !item || typeof item !== "object" || Array.isArray(item) ||
-        typeof (item as Record<string, unknown>).workspace_id !== "string" ||
-        (item as Record<string, unknown>).project_id !== projectId) ||
-        new Set(workspaceItems.map(item => (item as Record<string, unknown>).workspace_id)).size !== workspaceItems.length) {
-        throw new Error("Project workspace lookup returned invalid, duplicate, or out-of-scope records.");
-      }
-      const workspaceIds: Array<string | null> = [
-        null,
-        ...workspaceItems.map(item => (item as Record<string, string>).workspace_id),
-      ];
-      const conversationResults = await Promise.allSettled(workspaceIds.map(async workspaceId => {
-        const query = new URLSearchParams({ limit: "100", project_id: projectId, include_archived: "true" });
-        if (workspaceId) query.set("workspace_id", workspaceId);
-        const items = await request<Conversation[]>(`/conversations?${query.toString()}`);
-        assertConversationList(items, { projectId, workspaceId });
-        return items;
-      }));
-      const matches = conversationResults.flatMap(result =>
-        result.status === "fulfilled" ? result.value.filter(item => item.id === conversationId) : [],
-      );
-      if (matches.length > 1) {
-        throw new Error("The originating conversation appeared in multiple project scopes; refusing to guess its owner.");
-      }
-      if (matches.length === 0) {
-        const failedScopes = conversationResults.filter(result => result.status === "rejected").length;
-        throw new Error(failedScopes > 0
-          ? "The originating conversation could not be resolved because one or more project scopes could not be loaded."
-          : "The originating conversation is not available in the project's current conversation history.");
-      }
-      const conversation = matches[0];
-      const projectName = projectNames[projectId] || projects.find(item => item.project_id === projectId)?.name || "Project";
-      await openProjectConversation(projectId, projectName, conversation);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
     }
   }
 
@@ -2159,7 +1818,7 @@ export default function App() {
 
   // Breadcrumb scope honesty: only chat, agents, and memory consume project or
   // workspace scope (see the view wiring below); other views must not claim one.
-  const headerScopeAware = view === "chat" || view === "agents" || view === "memory";
+  const headerScopeAware = view === "chat" || view === "memory";
   const headerProjectId = view === "chat" && active ? activeConversationScope?.projectId ?? null : headerScopeAware ? scopeProjectId : null;
   const headerWorkspaceId = view === "chat" && active ? activeConversationScope?.workspaceId ?? null : headerScopeAware ? scopeWorkspaceId : null;
   const headerIsGlobal = view === "chat" && (active ? activeConversationScope !== null && !activeConversationScope.projectId : !scopeProjectId);
@@ -2250,7 +1909,7 @@ export default function App() {
       </section>
       <section className="conversations-navigation" aria-label="Conversations">
         <div className="conversations-navigation-heading">
-          <button type="button" title="Conversations" aria-label="Conversations" aria-current={view === "chat" ? "page" : undefined} className={view === "chat" && scopeProjectId === null ? "selected" : ""} onClick={() => { setMobileNavOpen(false); switchScope(null, null); setExpandedProjectId(null); setView("chat"); setFocusedAgentRun(null); }}>CONVERSATIONS</button>
+          <button type="button" title="Conversations" aria-label="Conversations" aria-current={view === "chat" ? "page" : undefined} className={view === "chat" && scopeProjectId === null ? "selected" : ""} onClick={() => { setMobileNavOpen(false); switchScope(null, null); setExpandedProjectId(null); setView("chat"); }}>CONVERSATIONS</button>
           <button ref={newConversationButtonRef} type="button" title="New conversation" aria-label="New conversation" disabled={busy || creatingConversation} onClick={() => { switchScope(null, null); setExpandedProjectId(null); setView("chat"); void createConversation({ projectId: null, workspaceId: null }); }}>＋</button>
         </div>
         <div className="conversation-history-toolbar">
@@ -2355,7 +2014,6 @@ export default function App() {
         </div>
       </section>
       <div className="nav-label">CAPABILITIES</div>
-      <button className={"nav-item " + (view === "agents" ? "selected" : "")} title="Agents" aria-label="Agents and activity" aria-current={view === "agents" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setFocusedAgentRun(null); setView("agents"); }}><span className="nav-icon">⌘</span> Activity {view === "agents" && <span className="nav-current">OPEN</span>}</button>
       <button className={"nav-item " + (view === "memory" ? "selected" : "")} title="Memory" aria-label="Memory" aria-current={view === "memory" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("memory"); }}><span className="nav-icon">◈</span> Memory {view === "memory" && <span className="nav-current">OPEN</span>}</button>
       <div className="nav-label">LOCAL AI</div>
       <button className={"nav-item " + (view === "models" ? "selected" : "")} title="Models" aria-label="Models" aria-current={view === "models" ? "page" : undefined} onClick={() => { setMobileNavOpen(false); setView("models"); }}><span className="nav-icon">◉</span> Models {view === "models" && <span className="nav-current">OPEN</span>}</button>
@@ -2420,7 +2078,7 @@ export default function App() {
       <header className="topbar">
         <button type="button" className="desktop-sidebar-toggle" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-controls="primary-navigation" aria-expanded={!sidebarCollapsed} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setSidebarCollapsed(value => !value)}>{sidebarCollapsed ? "☰" : "⇤"}</button>
         <button type="button" className="mobile-nav-toggle" ref={mobileNavToggleRef} aria-label={mobileNavOpen ? "Close navigation" : "Open navigation"} aria-controls="primary-navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(open => !open)}>{mobileNavOpen ? "×" : "☰"}</button>
-        <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "agents" ? "Agents" : view === "memory" ? "Memory" : view === "models" ? "Models" : view === "hardware" ? "Hardware" : view === "configurations" ? "AI Configurations" : view === "settings" ? "Settings" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{view === "chat" && <span className="conversation-header-title" title={activeConversation?.title || "New conversation"}>{activeConversation?.title || "New conversation"}</span>}{headerProjectId && <><b>/</b><span className="breadcrumb-project">{projectNames[headerProjectId] || projects.find(project => project.project_id === headerProjectId)?.name || "Project"}</span></>}{headerWorkspaceId && <><b>/</b><span className="breadcrumb-project">{headerWorkspaceName}</span></>}{headerIsGlobal && <><b>/</b><span className="breadcrumb-project">Global</span></>}</div>
+        <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{view === "chat" ? "Chat" : view === "memory" ? "Memory" : view === "models" ? "Models" : view === "hardware" ? "Hardware" : view === "configurations" ? "AI Configurations" : view === "settings" ? "Settings" : view === "workspaces" ? "Workspaces" : "Experiments"}</strong>{view === "chat" && <span className="conversation-header-title" title={activeConversation?.title || "New conversation"}>{activeConversation?.title || "New conversation"}</span>}{headerProjectId && <><b>/</b><span className="breadcrumb-project">{projectNames[headerProjectId] || projects.find(project => project.project_id === headerProjectId)?.name || "Project"}</span></>}{headerWorkspaceId && <><b>/</b><span className="breadcrumb-project">{headerWorkspaceName}</span></>}{headerIsGlobal && <><b>/</b><span className="breadcrumb-project">Global</span></>}</div>
       <div className="topbar-right">
           {view === "chat" && active && activeConversation && <button type="button" className="quiet-button" onClick={() => void setConversationArchived(activeConversation, !activeConversation.archived_at)} disabled={conversationActionBusy || busy || exportingConversation} aria-label={activeConversation.archived_at ? "Restore active conversation" : "Archive active conversation"}>{activeConversation.archived_at ? "Restore chat" : "Archive chat"}</button>}
           {view === "chat" && active && <button type="button" className="quiet-button" onClick={() => void exportActiveConversation()} disabled={exportingConversation || busy} aria-busy={exportingConversation}>{exportingConversation ? "Exporting…" : "Export chat"}</button>}
@@ -2492,81 +2150,6 @@ export default function App() {
               </div>}
             </div>
           </article>)}
-          {active && (conversationRuns.length > 0 || activityError) && <details className="conversation-activity" open={conversationRuns.some(run => Boolean(run.pending_approval)) || undefined}>
-          <summary>{conversationRuns.length > 0 ? conversationActivitySummary(conversationRuns) : "Task activity unavailable"}</summary>
-          <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{taskStatusAnnouncement}</div>
-          {activityError && <p className="activity-error" role="status">{activityError}</p>}
-          {conversationRuns.map(run => <div className="conversation-activity-row" key={run.id}>
-            <span className={`run-status ${run.background_task?.status || run.status}`} aria-label={`Task status: ${taskStatusLabel(run.background_task?.status || run.status)}`}>{taskStatusLabel(run.background_task?.status || run.status)}</span>
-            <span>{String(run.metadata.request || run.summary || run.kind)}</span>
-            <small>Started {new Date(run.started_at).toLocaleString()}{run.finished_at ? ` · Finished ${new Date(run.finished_at).toLocaleString()}` : ""}</small>
-            {terminalTaskOutcome(run.background_task?.status || run.status) && <div className={`conversation-run-outcome ${run.background_task?.status || run.status}`} role="status">
-              <strong>Outcome: {terminalTaskOutcome(run.background_task?.status || run.status)?.label}</strong>
-              <p>{terminalTaskOutcome(run.background_task?.status || run.status)?.description}</p>
-            </div>}
-            {run.summary && <p className="conversation-run-summary">{run.summary}</p>}
-            {typeof run.metadata.task_workspace_operation_id === "string" && <ConversationTaskReview operationId={run.metadata.task_workspace_operation_id}/>}
-            <button className="quiet-button" onClick={() => { setFocusedAgentRun(run.id); setView("agents"); }}>Inspect</button>
-            {run.background_task && ["queued", "running", "awaiting_approval", "cancel_requested"].includes(run.background_task.status) &&
-              <button className="quiet-button danger" disabled={cancellingRunId !== null || run.background_task.cancel_requested || run.background_task.status === "cancel_requested"} onClick={() => void cancelConversationRun(run.id)}>
-                {cancellingRunId === run.id ? "Requesting…" : run.background_task.cancel_requested || run.background_task.status === "cancel_requested" ? "Cancellation requested" : "Cancel task"}
-              </button>}
-            {run.pending_approval && <div className="approval-card conversation-approval-card">
-              <div className="approval-title">Approval required · {run.pending_approval.tool_name}</div>
-              <p>This action is paused until you approve or deny it.</p>
-              <pre>{JSON.stringify(run.pending_approval.arguments, null, 2)}</pre>
-              <div className="inline-actions">
-                <button className="quiet-button" disabled={approvalBusy === run.id || approvalBusy !== null} onClick={() => void resolveConversationApproval(run.id, false)}>{approvalBusy === run.id ? "Sending…" : "Deny"}</button>
-                <button disabled={approvalBusy !== null} onClick={() => void resolveConversationApproval(run.id, true)}>Approve action</button>
-              </div>
-            </div>}
-            {(run.background_events ?? []).length > 0 && <details className="conversation-run-events">
-              <summary>Task progress · {(run.background_events ?? []).length + (run.background_events_omitted ?? 0)} events</summary>
-              {(run.background_events_omitted ?? 0) > 0 && <p className="conversation-run-events-note">Showing the latest {(run.background_events ?? []).length} lifecycle events; {run.background_events_omitted} earlier events are outside the detail response limit.</p>}
-              {(run.background_events ?? []).length > 8 && <>
-                <p className="conversation-run-events-note">Showing the latest 8 updates; {(run.background_events ?? []).length - 8} earlier updates are available below.</p>
-                <details className="conversation-run-older-events">
-                  <summary>Show {(run.background_events ?? []).length - 8} earlier updates</summary>
-                  {recentBackgroundEvents(run.background_events ?? [], (run.background_events ?? []).length).slice(0, -8).map(event => <div className="conversation-run-event" key={event.id}>
-                    <span><strong>{event.type.replaceAll("_", " ")}</strong><small><time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time></small></span>
-                    <p>{lifecycleEventSummary(event.payload)}</p>
-                    {Object.keys(event.payload || {}).length > 0 && <details>
-                      <summary>Event details</summary>
-                      <pre>{JSON.stringify(event.payload, null, 2)}</pre>
-                    </details>}
-                  </div>)}
-                </details>
-              </>}
-              {recentBackgroundEvents(run.background_events ?? []).slice(-8).map(event => <div className="conversation-run-event" key={event.id}>
-                <span><strong>{event.type.replaceAll("_", " ")}</strong><small><time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time></small></span>
-                <p>{lifecycleEventSummary(event.payload)}</p>
-                {Object.keys(event.payload || {}).length > 0 && <details>
-                  <summary>Event details</summary>
-                  <pre>{JSON.stringify(event.payload, null, 2)}</pre>
-                </details>}
-              </div>)}
-            </details>}
-            {Boolean(run.events?.length) && <details className="conversation-run-events">
-              <summary>Recorded actions · {run.events?.length}</summary>
-              {(run.events?.length ?? 0) > 8 && <>
-                <p className="conversation-run-events-note">Showing the latest 8 recorded actions; {(run.events?.length ?? 0) - 8} earlier actions are available below.</p>
-                <details className="conversation-run-older-events">
-                  <summary>Show {(run.events?.length ?? 0) - 8} earlier recorded actions</summary>
-                  {recentToolEvents(run.events ?? [], (run.events ?? []).length).slice(0, -8).map(event => <div className="conversation-run-event" key={event.id}>
-                    <span><strong>{event.tool_name}</strong><small><time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time></small></span>
-                    <span className={`run-status ${event.status}`}>{event.status.replaceAll("_", " ")}</span>
-                    {event.output && <p>{event.output}</p>}
-                  </div>)}
-                </details>
-              </>}
-              {recentToolEvents(run.events ?? []).slice(-8).map(event => <div className="conversation-run-event" key={event.id}>
-                <span><strong>{event.tool_name}</strong><small><time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time></small></span>
-                <span className={`run-status ${event.status}`}>{event.status.replaceAll("_", " ")}</span>
-                {event.output && <p>{event.output}</p>}
-              </div>)}
-            </details>}
-          </div>)}
-        </details>}
           <div ref={endRef}/>
         </div>}
         {showJumpToLatest && <button type="button" className="jump-to-latest" aria-controls="conversation-transcript" onClick={() => {
@@ -2580,7 +2163,7 @@ export default function App() {
           </div>
           <div className="composer-footer"><span>Enter to send <b>·</b> Shift + Enter for a new line</span><span className="composer-turn-status" role="status" aria-live="polite" aria-atomic="true">{turnPhase === "sending" ? "Sending message…" : turnPhase === "waiting" ? "Waiting for model response…" : turnPhase === "streaming" ? "Generating response…" : ""}</span>{busy && <span className="composer-limit-note">This response cannot be stopped yet</span>}</div>
         </div>
-      </section> : view === "agents" ? <AgentsWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId} conversationId={active} focusRunId={focusedAgentRun} onScopeChange={switchScope} onOpenConversation={openOriginatingConversation}/> : view === "memory" ? <MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/> : view === "models" ? <ModelManagementWorkspace/> : view === "hardware" ? <HardwareWorkspace/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "settings" ? <SettingsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
+      </section> : view === "memory" ? <MemoryWorkspace projectId={active ? activeConversationScope?.projectId ?? null : scopeProjectId} workspaceId={active ? activeConversationScope?.workspaceId ?? null : scopeWorkspaceId}/> : view === "models" ? <ModelManagementWorkspace/> : view === "hardware" ? <HardwareWorkspace/> : view === "configurations" ? <ConfigurationsWorkspace/> : view === "settings" ? <SettingsWorkspace/> : view === "workspaces" ? <WorkspaceRegistryWorkspace/> : <ExperimentsWorkspace/>}
     </main>
       {projectActionDialog && <div className="project-wizard-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !projectActionDialog.busy) setProjectActionDialog(null); }}>
         <section className="project-wizard" role="dialog" aria-modal="true" aria-labelledby="project-action-title">
