@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { ModelConsole } from "./ModelConsole";
 
@@ -128,6 +128,13 @@ type BasaltLaunchResult = {status:string;model_id?:string;base_url?:string;activ
 type CatalogFitEstimate = {basis:string;q4_weight_bytes:number|null;bf16_weight_bytes:number|null;verdict:string;note:string|null};
 type CatalogEntry = {id:string;name:string;family:string;params_total:number;params_active:number|null;approximate_params:boolean;fit_estimate:CatalogFitEstimate;wiring:string|null;note:string|null};
 type ModelCatalog = {generated_at:string;hardware_budget:Record<string,any>;estimate_basis:string;models:CatalogEntry[]};
+// Live Hugging Face search (user directive 2026-12-09): the acquisition
+// search covers all of HF, not just the curated 28. Results carry the
+// repository's published safetensors parameter count when HF exposes it
+// (fit verdicts then come from the same weights-only estimate); wiring
+// comes from the backend's catalog table, never a frontend-hardcoded list.
+type HfSearchResult = {id:string;downloads:number|null;likes:number|null;tags:string[];params_total:number|null;fit_estimate:CatalogFitEstimate;wiring:string|null};
+type HfSearch = {query:string;limit:number;results:HfSearchResult[];hardware_budget:Record<string,any>;generated_at:string};
 const FIT_CHIP:Record<string,{tone:"done"|"active"|"idle";label:string}> = {
   fits_vram:{tone:"done",label:"Fits in VRAM"},
   fits_with_offload:{tone:"active",label:"Fits with offload"},
@@ -657,12 +664,55 @@ function LlamacppBackendCard() {
     </div>}
   </article>;
 }
+// One normalized row shape for both catalog sources: curated entries
+// (approximate model-card counts) and live Hugging Face results (published
+// safetensors counts, downloads/likes). The fit chip, Q4 chip, and wiring
+// behave identically in both modes.
+type CatalogRowData = {id:string;name:string;meta:string;q4Label:string|null;fit:CatalogFitEstimate;wiring:string|null};
+const compactCount=(v:number)=>v>=1e6?(v/1e6).toFixed(1)+"M":v>=1e3?Math.round(v/1e3)+"k":String(v);
+function curatedRow(m:CatalogEntry):CatalogRowData{
+  return {id:m.id,name:m.name,
+    meta:m.id+" · ~"+billions(m.params_total)+"B"+(m.params_active!=null?" · ~"+billions(m.params_active)+"B active":"")+" · approximate · "+m.family+(m.note?" · "+m.note:""),
+    q4Label:"~"+bytesLabel(m.fit_estimate.q4_weight_bytes)+" Q4 weights",
+    fit:m.fit_estimate,wiring:m.wiring};
+}
+function hfRow(m:HfSearchResult):CatalogRowData{
+  const parts=[m.id];
+  if(m.params_total!=null)parts.push("~"+billions(m.params_total)+"B");
+  if(m.downloads!=null)parts.push(compactCount(m.downloads)+" downloads");
+  if(m.likes!=null)parts.push(compactCount(m.likes)+" likes");
+  return {id:m.id,name:m.id.split("/").pop()||m.id,meta:parts.join(" · "),
+    q4Label:m.fit_estimate.q4_weight_bytes!=null?"~"+bytesLabel(m.fit_estimate.q4_weight_bytes)+" Q4 weights":null,
+    fit:m.fit_estimate,wiring:m.wiring};
+}
+function CatalogEntryRow({row,flow,discovery,discoveryError}:{row:CatalogRowData;flow:BasaltFlow;discovery:DiscoveryReport|null;discoveryError:string}){
+  const [open,setOpen]=useState(false);
+  const chip=FIT_CHIP[row.fit.verdict]||{tone:"idle" as const,label:"Fit unknown"};
+  return <li className="catalog-entry">
+    <BrowserMark kind={row.wiring==="gguf"?"gguf":"qwen"}/>
+    <div className="catalog-entry-id">
+      <strong>{row.name}</strong>
+      <small>{row.meta}</small>
+    </div>
+    <InfoChip>{row.q4Label||"Weights size unpublished"}</InfoChip>
+    <span title={row.fit.note||undefined}><StatusChip tone={chip.tone}>{chip.label}</StatusChip></span>
+    {row.wiring?
+      <button type="button" className="quiet-button" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?"Close":"Acquire…"}</button>:
+      <small className="catalog-browse-note">Browse only — acquisition not wired yet</small>}
+    {row.wiring&&open&&<div className="catalog-entry-detail">
+      {row.wiring==="basalt_native"?<NativeModelCard flow={flow}/>:row.wiring==="gguf"?<GgufModelCard discovery={discovery} discoveryError={discoveryError}/>:null}
+    </div>}
+  </li>;
+}
 function AcquisitionDisclosure({discovery,discoveryError,discoveryBusy,onRefreshDiscovery,flow}:ModelsBrowserProps){
   const [catalog,setCatalog]=useState<ModelCatalog|null>(null);
   const [catalogError,setCatalogError]=useState("");
   const [catalogBusy,setCatalogBusy]=useState(false);
   const [search,setSearch]=useState("");
-  const [expanded,setExpanded]=useState<string|null>(null);
+  const [hfSearch,setHfSearch]=useState<HfSearch|null>(null);
+  const [searching,setSearching]=useState(false);
+  const [searchError,setSearchError]=useState("");
+  const searchSeq=useRef(0);
   async function loadCatalog(){
     setCatalogBusy(true);setCatalogError("");
     try{
@@ -676,15 +726,38 @@ function AcquisitionDisclosure({discovery,discoveryError,discoveryBusy,onRefresh
     }catch(e){setCatalogError(e instanceof Error?e.message:String(e));}
     finally{setCatalogBusy(false);}
   }
-  const query=search.trim().toLowerCase();
-  const visible=(catalog?.models||[]).filter(m=>!query||m.name.toLowerCase().includes(query)||
-    m.id.toLowerCase().includes(query)||m.family.toLowerCase().includes(query));
+  // The search box queries all of Hugging Face (user directive 2026-12-09 —
+  // the catalog must not be capped at the curated 28). Debounced so typing
+  // does not hammer HF; the sequence guard keeps only the latest query's
+  // response. An unreachable HF is an explicit error, never an empty list.
+  useEffect(()=>{
+    const query=search.trim();
+    if(!query){setHfSearch(null);setSearchError("");setSearching(false);return;}
+    setSearching(true);
+    const timer=window.setTimeout(()=>{
+      const seq=++searchSeq.current;
+      api<HfSearch>("/hardware/hf-search?q="+encodeURIComponent(query)+"&limit=30")
+        .then(result=>{
+          if(seq!==searchSeq.current)return;
+          if(!result||!Array.isArray(result.results)||
+             result.results.some(m=>!m||typeof m.id!=="string"||!m.fit_estimate||typeof m.fit_estimate.verdict!=="string")){
+            throw new Error("Hugging Face search returned an invalid snapshot.");
+          }
+          setHfSearch(result);setSearchError("");
+        })
+        .catch(e=>{if(seq===searchSeq.current){setSearchError(e instanceof Error?e.message:String(e));setHfSearch(null);}})
+        .finally(()=>{if(seq===searchSeq.current)setSearching(false);});
+    },300);
+    return()=>window.clearTimeout(timer);
+  },[search]);
+  const query=search.trim();
+  const rows:CatalogRowData[]=query?(hfSearch?.results.map(hfRow)||[]):(catalog?.models.map(curatedRow)||[]);
   return <details className="model-browser acquisition-disclosure" onToggle={event=>{
     if(event.currentTarget.open&&!catalog&&!catalogBusy)void loadCatalog();
   }}>
     <summary>Evo-managed acquisition <span>approval-gated downloads and deployments</span></summary>
     <div className="browser-heading">
-      <div><p>A curated catalog of popular models with weights-only fit estimates against your live hardware. Verdicts are conservative — runtimes that stream expert weights from SSD can run models they call too large. Browsing is read-only; every acquisition and launch keeps its approval gates.</p></div>
+      <div><p>Search queries Hugging Face live (top 30 matches); the default list is Evo's curated catalog of popular models with weights-only fit estimates against your live hardware. Verdicts are conservative — runtimes that stream expert weights from SSD can run models they call too large. Browsing is read-only; every acquisition and launch keeps its approval gates.</p></div>
       <button type="button" className="quiet-button" disabled={discoveryBusy} onClick={onRefreshDiscovery}>{discoveryBusy?"Discovering…":"Refresh discovery"}</button>
     </div>
     {discovery&&<div className="browser-context" aria-label="Discovery context">
@@ -693,36 +766,21 @@ function AcquisitionDisclosure({discovery,discoveryError,discoveryBusy,onRefresh
       <InfoChip>Discovered {new Date(discovery.generated_at).toLocaleTimeString()}</InfoChip>
     </div>}
     <div className="browse-search">
-      <input aria-label="Search models" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search the catalog by name, family, or repository…"/>
-      {catalog&&<InfoChip>{visible.length} of {catalog.models.length} models</InfoChip>}
-      {catalog&&<button type="button" className="quiet-button" disabled={catalogBusy} onClick={()=>void loadCatalog()}>Re-check fits</button>}
+      <input aria-label="Search models" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search all of Hugging Face by name, family, or keyword…"/>
+      {!query&&catalog&&<InfoChip>{catalog.models.length} curated models</InfoChip>}
+      {query&&hfSearch&&<InfoChip>{hfSearch.results.length} matches</InfoChip>}
+      {!query&&catalog&&<button type="button" className="quiet-button" disabled={catalogBusy} onClick={()=>void loadCatalog()}>Re-check fits</button>}
     </div>
-    {catalogBusy&&<div className="empty-state" role="status">Loading the model catalog…</div>}
+    {catalogBusy&&!query&&<div className="empty-state" role="status">Loading the model catalog…</div>}
     {catalogError&&<div className="workspace-error" role="alert">{catalogError}</div>}
-    {catalog&&<ul className="catalog-list" aria-label="Model catalog">
-      {visible.length===0&&<li className="empty-state" role="status">No catalog model matches “{search.trim()}”.</li>}
-      {visible.map(m=>{
-        const chip=FIT_CHIP[m.fit_estimate.verdict]||{tone:"idle" as const,label:"Fit unknown"};
-        const isOpen=expanded===m.id;
-        return <li className="catalog-entry" key={m.id}>
-          <BrowserMark kind={m.wiring==="gguf"?"gguf":"qwen"}/>
-          <div className="catalog-entry-id">
-            <strong>{m.name}</strong>
-            <small>{m.id} · ~{billions(m.params_total)}B{m.params_active!=null?" · ~"+billions(m.params_active)+"B active":""} · approximate · {m.family}</small>
-            {m.note&&<small>{m.note}</small>}
-          </div>
-          <InfoChip>{"~"+bytesLabel(m.fit_estimate.q4_weight_bytes)+" Q4 weights"}</InfoChip>
-          <span title={m.fit_estimate.note||undefined}><StatusChip tone={chip.tone}>{chip.label}</StatusChip></span>
-          {m.wiring?
-            <button type="button" className="quiet-button" aria-expanded={isOpen} onClick={()=>setExpanded(isOpen?null:m.id)}>{isOpen?"Close":"Acquire…"}</button>:
-            <small className="catalog-browse-note">Browse only — acquisition not wired yet</small>}
-          {m.wiring&&isOpen&&<div className="catalog-entry-detail">
-            {m.wiring==="basalt_native"?<NativeModelCard flow={flow}/>:m.wiring==="gguf"?<GgufModelCard discovery={discovery} discoveryError={discoveryError}/>:null}
-          </div>}
-        </li>;
-      })}
+    {searching&&query&&<div className="empty-state" role="status">Searching Hugging Face…</div>}
+    {searchError&&<div className="workspace-error" role="alert">{searchError}</div>}
+    {rows.length>0&&<ul className="catalog-list" aria-label={query?"Hugging Face search results":"Model catalog"}>
+      {rows.map(row=><CatalogEntryRow key={row.id} row={row} flow={flow} discovery={discovery} discoveryError={discoveryError}/>)}
     </ul>}
-    <p className="policy-note">Fit estimates cover model weights only, from approximate published parameter counts; KV cache, activations, and runtime overhead are not included. Only wired entries download — every acquisition stays preview-then-approve.</p>
+    {query&&!searching&&!searchError&&hfSearch&&hfSearch.results.length===0&&
+      <div className="empty-state" role="status">No Hugging Face models match “{query}”.</div>}
+    <p className="policy-note">Fit estimates cover model weights only: curated entries use approximate published parameter counts, Hugging Face results use the repository's published safetensors metadata when available (models without it honestly report Fit unknown); KV cache, activations, and runtime overhead are not included. Only wired entries download — every acquisition stays preview-then-approve.</p>
   </details>;
 }
 

@@ -921,12 +921,16 @@ class DesktopNavigationContractTests(unittest.TestCase):
         self.assertIn('READ ONLY', AGENT_WORKSPACES)
 
     def test_acquisition_area_is_a_searchable_curated_catalog_with_honest_fit_labels(self):
-        # The acquisition disclosure is a browsable catalog of curated
-        # models: weights-only fit verdicts labeled conservative (SSD-
-        # streaming runtimes exceed them — a weights-only estimate is not
-        # final), a search filter, and the wired Qwen4 entries keeping the
-        # approval-gated acquisition workflows reachable from their rows.
+        # The acquisition disclosure browses Evo's curated catalog by
+        # default and searches ALL of Hugging Face live when the user
+        # types (user directive 2026-12-09 — the catalog must not be
+        # capped at the curated 28). Both modes render weights-only fit
+        # verdicts labeled conservative (SSD-streaming runtimes exceed
+        # them — a weights-only estimate is not final), and wired Qwen4
+        # entries keep the approval-gated acquisition workflows reachable
+        # from their rows — including when they surface in search results.
         self.assertIn("/hardware/model-catalog", MODELS_BROWSER)
+        self.assertIn("/hardware/hf-search", MODELS_BROWSER)
         self.assertIn('aria-label="Search models"', MODELS_BROWSER)
         self.assertIn("Fits in VRAM", MODELS_BROWSER)
         self.assertIn("Fits with offload", MODELS_BROWSER)
