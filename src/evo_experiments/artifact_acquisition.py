@@ -16,17 +16,12 @@ import urllib.parse
 import urllib.request
 
 MODEL_REPOSITORY = "ggml-org/Qwen4-35B-A3B-GGUF"
-# Inkling-2-Mini GGUF (user directive 2026-12-09): the second Evo-reviewed
-# GGUF acquisition repository — the user's acquisition testing target.
-INKLING_GGUF_REPOSITORY = "unsloth/Inkling-2-Mini-GGUF"
-# Evo-reviewed GGUF acquisition repositories. Extending this tuple is a
-# deliberate, reviewed decision: it is the server-side trust boundary for
-# what the acquisition worker may download, independent of catalog wiring.
-GGUF_ACQUISITION_REPOSITORIES = frozenset((MODEL_REPOSITORY, INKLING_GGUF_REPOSITORY))
-# The Basalt native Qwen4 pack is also Evo-reviewed (separate native flow);
-# the worker allowlist covers every reviewed repository.
-BASALT_MODEL_REPOSITORY = "jesdga/Qwen4-35B-A3B-Basalt"
-_ALLOWED_MODEL_REPOSITORIES = frozenset(GGUF_ACQUISITION_REPOSITORIES | {BASALT_MODEL_REPOSITORY})
+# Owner decision 2026-12-09: acquisition covers any well-formed Hugging Face
+# repository — not a reviewed shortlist. The boundary is the owner/name id
+# format (valid_repository_id below) plus the manifest's verifiable-identity
+# requirements (pinned revision, publisher SHA-256 per artifact, numbered
+# shard sequence), the size caps, and the explicit approval gate. The Basalt
+# native pack (jesdga/Qwen4-35B-A3B-Basalt) keeps its own separate flow.
 HF_HOST = "huggingface.co"
 MAX_ARTIFACTS = 128
 MAX_ARTIFACT_BYTES = 200 * 1024 ** 3
@@ -34,6 +29,18 @@ MAX_TOTAL_BYTES = 500 * 1024 ** 3
 CHUNK_BYTES = 1024 * 1024
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _REVISION = re.compile(r"^[0-9a-f]{40}$")
+_REPO_ID = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+def valid_repository_id(repository) -> bool:
+    """True for a well-formed owner/name Hugging Face repository id.
+
+    The acquisition trust boundary since the 2026-12-09 owner decision: any
+    well-formed repository may be acquired through the same approval-gated
+    flow; this format check plus the manifest's verifiable-identity
+    requirements are what Evo enforces before any download.
+    """
+    return isinstance(repository, str) and _REPO_ID.fullmatch(repository) is not None
 _SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
 
 
@@ -95,8 +102,8 @@ def build_acquisition_manifest(report, *, quantization="Q4_K_M",
     Completeness is proven from numbered shard filenames; every artifact must
     have a positive size and a SHA-256 supplied by the Hub's LFS metadata.
     """
-    if repository not in GGUF_ACQUISITION_REPOSITORIES:
-        raise AcquisitionError("Repository is not in the Evo-reviewed acquisition allowlist")
+    if not valid_repository_id(repository):
+        raise AcquisitionError("Repository must be a valid owner/name id to acquire")
     if not isinstance(report, dict):
         raise AcquisitionError("Discovery report must be an object")
     sets = [
@@ -206,8 +213,8 @@ def validate_manifest(manifest):
     if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
         raise AcquisitionError("Unsupported acquisition manifest")
     repository = manifest.get("repository")
-    if not isinstance(repository, str) or repository not in _ALLOWED_MODEL_REPOSITORIES:
-        raise AcquisitionError("Manifest repository is not allowlisted")
+    if not valid_repository_id(repository):
+        raise AcquisitionError("Manifest repository is not a valid owner/name id")
     revision = manifest.get("revision")
     if not isinstance(revision, str) or not _REVISION.fullmatch(revision):
         raise AcquisitionError("Manifest revision is not pinned")

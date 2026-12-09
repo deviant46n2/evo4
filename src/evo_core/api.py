@@ -59,8 +59,8 @@ from evo_experiments.model_discovery import build_discovery_report
 from evo_experiments.deployment_planner import build_deployment_plan
 from evo_experiments.deployment_experiments import build_configuration_candidates
 from evo_experiments.artifact_acquisition import (
-    GGUF_ACQUISITION_REPOSITORIES, MODEL_REPOSITORY, AcquisitionError,
-    build_acquisition_manifest,
+    MODEL_REPOSITORY, AcquisitionError, build_acquisition_manifest,
+    valid_repository_id,
 )
 from evo_experiments.acquisition_workflow import (
     initialize_acquisition_store, create_acquisition_preview,
@@ -288,9 +288,9 @@ class AgentPlanCreate(BaseModel):
 class ModelAcquisitionPreviewInput(BaseModel):
     destination: str = Field(default="/mnt/evo-ssd/evo/models", min_length=1, max_length=4096)
     quantization: str = Field(default="Q4_K_M", min_length=1, max_length=32)
-    # Evo-reviewed GGUF acquisition repository (user directive 2026-12-09).
-    # None keeps the Qwen4 default flow; the allowlist in
-    # evo_experiments.artifact_acquisition is the server-side boundary.
+    # Acquisition repository (owner decision 2026-12-09): any well-formed
+    # owner/name Hugging Face id. None keeps the Qwen4 default flow; the
+    # format + verifiable-manifest boundary lives in artifact_acquisition.
     repository: str | None = Field(default=None, min_length=1, max_length=256)
 
 
@@ -1028,15 +1028,21 @@ def create_app(config_path="config.toml", provider_name=None):
             return clear_demo_data(store, lab_db)
 
     @app.get("/api/v1/hardware/model-discovery")
-    def hardware_model_discovery(destination: str = "/mnt/evo-ssd/evo/models"):
-        """Read-only artifact, disk, hardware, and backend discovery for Evo's pinned model families."""
+    def hardware_model_discovery(destination: str = "/mnt/evo-ssd/evo/models",
+                                 repository: str | None = None):
+        """Read-only discovery; optionally scoped to one repository on demand."""
+        if repository is not None and not valid_repository_id(repository):
+            raise HTTPException(status_code=422,
+                                detail="Repository must be a valid owner/name id")
         try:
             sample = sample_nvidia_smi()
         except Exception:
             sample = {}
+        discovery_kwargs = {"repositories": (repository,)} if repository else {}
         return build_discovery_report(
             destination_path=destination,
             hardware_sample=sample,
+            **discovery_kwargs,
         )
 
     @app.get("/api/v1/hardware/model-deployment-plan")
@@ -1059,9 +1065,9 @@ def create_app(config_path="config.toml", provider_name=None):
     def hardware_model_acquisition_preview(request: ModelAcquisitionPreviewInput):
         """Create a durable preview; this route never downloads or creates the destination."""
         repository = request.repository
-        if repository is not None and repository not in GGUF_ACQUISITION_REPOSITORIES:
+        if repository is not None and not valid_repository_id(repository):
             raise HTTPException(status_code=422,
-                                detail="Repository is not in the Evo-reviewed acquisition allowlist")
+                                detail="Repository must be a valid owner/name id")
         try:
             sample = sample_nvidia_smi()
         except Exception:
