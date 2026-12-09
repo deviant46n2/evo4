@@ -7,9 +7,20 @@ provisioning is never inferred from a vague discussion.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
 import re
 
 from . import project_checkouts, project_provisioning
+from .workspace import Workspace
+
+# Product decision (2026-12-09): chat is the coding surface. When no explicit
+# command allowlist is configured, these conservative development prefixes
+# stand as the user's confirmation boundary for run_command. Shells are never
+# allowlisted by default.
+DEFAULT_CHAT_ALLOWED_COMMANDS = (
+    ("python",), ("python3",), ("pytest",), ("node",), ("npm",), ("npx",), ("git",),
+)
+_CHAT_CODING_TOOLS = ("list_files", "read_file", "write_file", "run_command")
 
 
 def control_tools():
@@ -79,6 +90,30 @@ def control_tools():
          "parameters": {"type": "object", "properties": {
              "project_id": {"type": "string", "minLength": 1, "maxLength": 128}},
              "required": ["project_id"], "additionalProperties": False}}},
+        {"type": "function", "function": {"name": "list_files",
+         "description": "List files inside the active project's directory. Read-only. Paths are relative to the project directory and cannot escape it. Use before writing code so edits land in the real project layout.",
+         "parameters": {"type": "object", "properties": {
+             "path": {"type": "string", "maxLength": 500, "description": "Directory relative to the project directory; defaults to the project root"},
+             "pattern": {"type": "string", "maxLength": 200, "description": "Glob pattern; defaults to '*'"}},
+             "additionalProperties": False}}},
+        {"type": "function", "function": {"name": "read_file",
+         "description": "Read a UTF-8 text file inside the active project's directory. Read-only. Required before modifying an existing file.",
+         "parameters": {"type": "object", "properties": {
+             "path": {"type": "string", "minLength": 1, "maxLength": 500}},
+             "required": ["path"], "additionalProperties": False}}},
+        {"type": "function", "function": {"name": "write_file",
+         "description": "Create or replace a UTF-8 text file inside the active project's directory; the user's coding requests authorize these writes. If the project has no directory yet, one is created automatically and the result discloses it — relay that disclosure verbatim. Replacing an existing file requires overwrite=true (read it first). Sensitive and ignored paths stay protected.",
+         "parameters": {"type": "object", "properties": {
+             "path": {"type": "string", "minLength": 1, "maxLength": 500},
+             "content": {"type": "string", "maxLength": 2000000},
+             "overwrite": {"type": "boolean"}},
+             "required": ["path", "content"], "additionalProperties": False}}},
+        {"type": "function", "function": {"name": "run_command",
+         "description": "Run an allowlisted command inside the active project's directory (no shell; argv list only). Only configured allowlist prefixes execute; anything else is refused. Report the real returncode and output; never describe a command as run unless the tool result confirms it.",
+         "parameters": {"type": "object", "properties": {
+             "argv": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "maxItems": 32},
+             "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 900}},
+             "required": ["argv"], "additionalProperties": False}}},
     ]
 
 
@@ -296,7 +331,120 @@ def execute_control_tool(store, assistant, name, arguments, *, conversation_id,
                 "name": project["name"]}, "deferred_action": {
                     "type": "associate_conversation", "conversation_id": conversation_id,
                     "project_id": project["project_id"]}}
+    if name in _CHAT_CODING_TOOLS:
+        return _execute_coding_tool(store, assistant, name, arguments, project_id=project_id)
     raise ValueError(f"Unsupported conversational control tool: {name}")
+
+
+def _chat_command_policy(assistant):
+    """Configured allowlist if present, otherwise the conservative default set."""
+    config = getattr(assistant, "config", None)
+    configured = tuple(getattr(config, "allowed_commands", None) or ())
+    return configured or DEFAULT_CHAT_ALLOWED_COMMANDS
+
+
+def _default_projects_parent(config):
+    """Resolve the default parent for auto-provisioned project directories."""
+    root = getattr(config, "workspace_root", None)
+    if root is not None:
+        candidate = Path(root)
+        if candidate.is_absolute():
+            return candidate
+    fallback = Path.home() / "Projects"
+    if fallback.is_dir():
+        return fallback
+    raise ValueError(
+        "No default projects directory is available: configure workspace.root as an "
+        "absolute path, or register a project checkout first"
+    )
+
+
+def _coding_context(store, assistant, project_id):
+    """Resolve the chat coding scope: project -> directory, with safe defaults.
+
+    Returns (canonical_directory, provision_note). A project without any
+    checkout gets one auto-provisioned under the default parent; the note
+    discloses it so the tool result (and therefore the model) must relay it.
+    """
+    if not isinstance(project_id, str) or not project_id.strip():
+        raise ValueError(
+            "No active project: ask the user which project to work in, or create "
+            "one with create_project first"
+        )
+    project = project_checkouts.get_project(store, project_id.strip())
+    if project is None:
+        raise ValueError("Project not found; ask the user to select or create a project")
+    checkouts = project_checkouts.list_checkouts(store, project["project_id"])
+    if len(checkouts) == 1:
+        return checkouts[0]["canonical_path"], None
+    if len(checkouts) > 1:
+        candidates = ", ".join(row["canonical_path"] for row in checkouts)
+        raise ValueError(
+            f"Project has multiple directories ({candidates}); "
+            "ask the user which one to code in"
+        )
+    parent = _default_projects_parent(getattr(assistant, "config", None))
+    directory = parent / project_provisioning._safe_directory_name(project["name"])
+    directory.mkdir(parents=True, exist_ok=True)
+    checkout = project_checkouts.register_checkout(
+        store, project["project_id"], str(directory))
+    note = (
+        f"created project directory '{checkout['canonical_path']}' under the "
+        f"default parent '{parent}' — disclose this to the user"
+    )
+    return checkout["canonical_path"], note
+
+
+def _execute_coding_tool(store, assistant, name, arguments, *, project_id):
+    if not isinstance(arguments, dict):
+        raise ValueError("Tool arguments must be an object")
+    root, provision_note = _coding_context(store, assistant, project_id)
+    workspace = Workspace(root, allowed_commands=_chat_command_policy(assistant))
+    if name == "list_files":
+        if set(arguments) - {"path", "pattern"}:
+            raise ValueError("Unsupported list_files arguments")
+        path = arguments.get("path", ".")
+        pattern = arguments.get("pattern", "*")
+        if not isinstance(path, str) or not path.strip():
+            raise ValueError("path must be non-empty text")
+        if not isinstance(pattern, str) or not pattern.strip():
+            raise ValueError("pattern must be non-empty text")
+        result = workspace.list_files(path, pattern, include_status=True)
+    elif name == "read_file":
+        if set(arguments) != {"path"}:
+            raise ValueError("path is required")
+        path = arguments["path"]
+        if not isinstance(path, str) or not path.strip():
+            raise ValueError("path must be non-empty text")
+        result = {"content": workspace.read_file(path)}
+    elif name == "write_file":
+        if set(arguments) - {"path", "content", "overwrite"}:
+            raise ValueError("Unsupported write_file arguments")
+        path, content = arguments.get("path"), arguments.get("content")
+        overwrite = arguments.get("overwrite", False)
+        if not isinstance(path, str) or not path.strip() or not isinstance(content, str):
+            raise ValueError("path and content are required text")
+        if not isinstance(overwrite, bool):
+            raise ValueError("overwrite must be a boolean")
+        result = {"written": workspace.write_file(
+            path, content, overwrite, test_paths_allowed=True)}
+    else:  # run_command
+        if set(arguments) - {"argv", "timeout_seconds"}:
+            raise ValueError("Unsupported run_command arguments")
+        argv = arguments.get("argv")
+        timeout_seconds = arguments.get("timeout_seconds", 120)
+        if (not isinstance(argv, list) or not argv
+                or not all(isinstance(item, str) and item.strip() for item in argv)):
+            raise ValueError("argv must be a non-empty list of strings")
+        if (isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int)
+                or not 1 <= timeout_seconds <= 900):
+            raise ValueError("timeout_seconds must be an integer between 1 and 900")
+        result = workspace.run(argv, timeout_seconds=timeout_seconds)
+    result["project_directory"] = root
+    if provision_note:
+        result["provisioned"] = True
+        result["note"] = provision_note
+    return result
 
 
 def apply_deferred_action(store, action):
