@@ -243,6 +243,11 @@ def _http_identity(port):
         if not isinstance(payload, dict):
             continue
         models = payload.get("data") if isinstance(payload.get("data"), list) else None
+        if isinstance(models, list):
+            # OpenAI-style {"data": [{"id": ...}]}: report model ids, not
+            # stringified dictionaries (same semantics as the ollama branch).
+            models = [item.get("id") or item.get("name") if isinstance(item, dict)
+                      else item for item in models]
         if models is None and isinstance(payload.get("models"), list):
             models = [item.get("name") for item in payload["models"] if isinstance(item, dict)]
         if models is None and isinstance(payload.get("model_path"), str):
@@ -392,6 +397,42 @@ def reconcile_launch_records(connection, lock):
             for row in rows]
 
 
+def describe_port(port):
+    """Read-only: who, if anyone, listens on this port, and whether it
+    answers as a model API. Never signals anything."""
+    port = int(port)
+    pids = _pids_for_port(port)
+    identity = _http_identity(port) if pids else None
+    return {"port": port, "listening": bool(pids), "pids": pids,
+            "identity": identity}
+
+
+def describe_backends(connection, lock, stack):
+    """Backend availability for launches: Basalt when a stack resolves,
+    plus any verified Evo-managed llama.cpp installation."""
+    llama = None
+    with lock:
+        try:
+            rows = connection.execute(
+                "SELECT result_json FROM backend_installations WHERE status='completed'"
+            ).fetchall()
+            for row in rows:
+                result = json.loads(row[0] or "{}")
+                candidate = result.get("executable_path")
+                if candidate and Path(candidate).is_file():
+                    llama = candidate
+                    break
+        except Exception:
+            llama = None
+    return {"items": [
+        {"id": "basalt", "name": "Basalt", "available": bool(stack),
+         "detail": stack["engine_bin"] if stack else "No Basalt server stack found"},
+        {"id": "llamacpp", "name": "llama.cpp", "available": bool(llama),
+         "detail": llama or "No Evo-managed llama-server installation found",
+         "executable_path": llama},
+    ]}
+
+
 def _port_closed(port, timeout=8.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -464,28 +505,7 @@ def build_console_router(runtime_service, *, stack=None, root=None, results_dir=
 
     @router.get("/api/v1/hardware/model-console/backends")
     def console_backends():
-        basalt = effective_stack
-        llama = None
-        with _lock:
-            try:
-                rows = _connection.execute(
-                    "SELECT result_json FROM backend_installations WHERE status='completed'"
-                ).fetchall()
-                for row in rows:
-                    result = json.loads(row[0] or "{}")
-                    candidate = result.get("executable_path")
-                    if candidate and Path(candidate).is_file():
-                        llama = candidate
-                        break
-            except Exception:
-                llama = None
-        return {"items": [
-            {"id": "basalt", "name": "Basalt", "available": bool(basalt),
-             "detail": basalt["engine_bin"] if basalt else "No Basalt server stack found"},
-            {"id": "llamacpp", "name": "llama.cpp", "available": bool(llama),
-             "detail": llama or "No Evo-managed llama-server installation found",
-             "executable_path": llama},
-        ]}
+        return describe_backends(_connection, _lock, effective_stack)
 
     @router.post("/api/v1/hardware/model-console/preview")
     def console_preview(
