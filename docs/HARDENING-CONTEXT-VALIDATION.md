@@ -1,5 +1,7 @@
 # Hardening and context-budget validation handoff
 
+**Status:** Historical handoff record (audit-fixes-v1 era). The review completed, the hardening stack is integrated into `main` (see `ROADMAP.md`), and the mechanisms below remain in current code (spot-checked 2026-12-09).
+
 Target branch: `audit-fixes-v1` (based on audited commit `80d96a465a44dc3e4ecdf178c1171f8b7ae7cfc8`)
 
 This pass builds on `learning-feedback-v1`. It is intentionally additive and does not modify `main`.

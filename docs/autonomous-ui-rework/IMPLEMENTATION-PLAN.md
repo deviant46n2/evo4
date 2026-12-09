@@ -4,6 +4,7 @@
 **Branch:** `experiment/qwen-autonomous-ui-recovery` (branched from `experiment/qwen-autonomous-ui-recovery-docs` @ `317114b9`). The head moves with each batch; `08-PROGRESS.md` records the exact batch heads. Batches B1–B8 are implemented and validated; the B8 review corrections follow the B8 closing head.
 **Inputs:** `IMPLEMENTATION-AUDIT.md` (findings F-01…F-10), `01-PRODUCT-VISION.md`, `03-DESIGN-PRINCIPLES.md`, `docs/UI-UX-INTERACTION-SPEC.md`, `docs/PRODUCT-REDESIGN-PLAN.md`.
 **Constraints:** frontend-focused per decision D-006; every API contract, safety gate (CSRF, origin allowlist, approval flows, compare-and-swap revisions), and truthful-state pattern preserved; no merge/deploy; running instance untouched.
+**Postscript (2026-12-09):** frozen historical record. Partially superseded by D-038 / `ac3b7cf1`: the Activity nav item (§1), the task-launcher chrome, and the F2 orchestration surface (below) were removed from the desktop; the plan APIs remain.
 
 ---
 

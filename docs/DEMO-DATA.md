@@ -20,7 +20,7 @@ Every inserted record has a stable demo marker:
 - experiment `config_json` contains `demo_seed: true`;
 - resource samples inherit demo provenance through their experiment foreign key.
 
-The records are written into the same configured SQLite database used by the corresponding real workspaces. This lets the user inspect how normal UI browsing, candidate review, archive/supersession, agent-event history, experiment aggregation, and hardware-history views operate against persisted records.
+The records are written into the same configured SQLite database used by the corresponding real workspaces. This lets the user inspect how normal UI browsing, candidate review, archive/supersession, experiment aggregation, and hardware-history views operate against persisted records. Seeded agent runs and their tool-event rows remain in SQLite with demo provenance and are inspectable through the API/database, but the 2026-12-09 directive made chat the coding surface and removed the agent-run browsing UI (`docs/autonomous-ui-rework/09-DECISIONS.md`, D-038); no desktop view presents them.
 
 Seeding is idempotent: repeated requests do not create duplicates. Clearing deletes only marked demo rows, their associated tool events, memory relations/FTS entries, and telemetry samples. It does not delete user-created records or real experiment runs. If a user accepts a demo memory candidate, it remains marked with the demo source and is removed by the demo cleanup operation.
 

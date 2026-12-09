@@ -57,6 +57,13 @@ exist and must not overlap any registered checkout. The parent Git checkout
 must be clean. Isolation is currently explicit opt-in for API compatibility;
 non-isolated runs retain their existing behavior.
 
+Note (2026-12-09): the agent-run browsing UI (Activity tab and agents
+workspace) was removed — chat is the coding surface
+(`docs/autonomous-ui-rework/09-DECISIONS.md`, D-038). The isolation
+contract, operation records, and Workspace primitives are unchanged and
+still serve the API/CLI paths; the stacked chat-coding-tools branch reuses
+the same Workspace primitives.
+
 ## Failure and recovery
 
 The operation record is created before Git mutates worktree metadata. Failures
@@ -66,9 +73,7 @@ but Registry registration or workspace binding fails, the record remains
 automatically remove the worktree: an operator can inspect the exact path and
 reconcile the incomplete Registry state.
 
-This v1 operation does not merge, push, deploy, or clean up task worktrees. It
-does not claim an OS-level sandbox; it provides revision and checkout
-isolation within Evo's Registry model.
+This v1 operation does not merge, push, deploy, or clean up task worktrees. Project deletion (D-031/D-032) is the one exception: deleting a clean project cascades its task-workspace rows and file-change journal (never the folders on disk); provenance-tied projects are archived as tombstones instead. The create operation itself still never cleans up. It does not claim an OS-level sandbox; it provides revision and checkout isolation within Evo's Registry model.
 
 ## Validation
 

@@ -1,5 +1,7 @@
 # Gemini Audit Ledger
 
+> **Historical record.** This ledger records the Gemini audit findings and dispositions from the development-hardening period (the ledger file was last updated 2026-11-22; the hardening initiative's disposition was recorded 2026-12-03). It is a provenance record, not a current status report: phase status and priorities are governed by `ROADMAP.md` (Phases 2–5 accepted; Phase 6 in progress). The "Open status" section reflects hardening-era governance only and is superseded by the ROADMAP's current disposition. Source references reflect the code at audit time (e.g., `AgentsWorkspace` in `desktop/src/Workspaces.tsx`, since removed). The intended cross-referencing from active docs has not materialized.
+
 Canonical, version-controlled record of the Gemini audit findings for Evo4. This is the single authoritative audit source. Other documents link here rather than duplicating the full audit.
 
 Status values: `confirmed`, `partially confirmed`, `false positive`, `inconclusive`.

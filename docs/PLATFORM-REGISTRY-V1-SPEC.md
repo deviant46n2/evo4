@@ -1,6 +1,6 @@
 # Evo — Platform Registry v1 Technical Specification
 
-**Status:** Approved engineering baseline for implementation planning — not authorization to implement
+**Status:** Approved engineering baseline for implementation planning — not authorization to implement. Historical planning record; the v1 registry is implemented (see `docs/ARCHITECTURE.md` and `ROADMAP.md`).
 **Version:** 0.1  
 **Scope:** Persistent management of AI configurations, software projects, local checkouts, and workspaces.
 

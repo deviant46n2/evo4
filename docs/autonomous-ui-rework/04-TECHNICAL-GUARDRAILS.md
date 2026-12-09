@@ -59,6 +59,7 @@ A control is not complete because it looks interactive. It must perform the adve
 - Installation, activation, and execution are separate operations.
 - Keep secrets out of logs, screenshots, browser state, and commits.
 - User approval remains required for destructive/irreversible operations, privilege escalation, external publication, merging, deployment, and changes to unrelated runtime services.
+  - Exception (2026-12-09 product decision, logged on `feat/chat-coding-tools`; D-038): the chat `run_command` coding tool auto-approves argv matching `workspace.allowed_commands` without per-command confirmation; per-command interactive approval is the named upgrade path (not built).
 
 ## Quality
 

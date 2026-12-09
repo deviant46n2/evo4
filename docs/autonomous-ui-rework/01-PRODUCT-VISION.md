@@ -30,7 +30,7 @@ Advanced users can inspect and control the full system:
 - Hardware-aware deployment planning and runtime configuration.
 - Fine-grained settings, profiles, overrides, and history.
 - Memory inspection, search, sources, confidence, corrections, and retrieval controls.
-- Workflow/orchestration configuration and runtime state.
+- Workflow/orchestration configuration and runtime state (the orchestration UI was removed by the 2026-12-09 directive, D-038; the plan APIs remain).
 - Permissions, autonomy, resource budgets, and concurrency.
 - Diagnostics, experiments, measurements, and reproducible deployment records.
 

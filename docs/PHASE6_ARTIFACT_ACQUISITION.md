@@ -45,21 +45,25 @@ database is changed, and no existing service is touched.
 
 ## Durable API workflow
 
-The API integration adds three endpoints while keeping the existing discovery
+The API integration adds five endpoints while keeping the existing discovery
 and planning GET routes strictly read-only:
 
 - `POST /api/v1/hardware/model-acquisitions/preview` performs fresh discovery,
   builds and validates the exact manifest, and stores a durable preview in
   Evo's primary SQLite database. It does not create the destination or start
   a transfer.
+- `GET /api/v1/hardware/model-acquisitions` returns a bounded list of
+  completed jobs.
 - `GET /api/v1/hardware/model-acquisitions/{job_id}` returns the stored
   manifest, digest, destination, and durable state.
-- `POST /api/v1/hardware/model-acquisitions/{job_id}/approve` starts transfer
-  only when the request explicitly sets `approved=true` and repeats the exact
-  stored manifest digest and normalized destination.
+- `POST /api/v1/hardware/model-acquisitions/{job_id}/approve` queues the
+  transfer only when the request explicitly sets `approved=true` and repeats
+  the exact stored manifest digest and normalized destination.
+- `POST /api/v1/hardware/model-acquisitions/{job_id}/cancel` requests
+  cooperative cancellation; the worker stops at a safe transfer boundary.
 
 The SQLite record is authoritative. States are `previewed`, `acquiring`,
-`completed`, `failed`, and `interrupted`. Startup recovery checks any
+`completed`, `failed`, `interrupted`, and `cancelled`. Startup recovery checks any
 orphaned `acquiring` record against the revision-pinned final directory. If
 the complete expected artifact set is present, every file matches its pinned
 size and SHA-256, and no unexpected files or symlinks are present, recovery
@@ -67,12 +71,14 @@ records the verified installation as `completed`. This covers a process crash
 after atomic filesystem promotion but before the SQLite completion commit.
 If the final directory is absent or cannot be verified, the job remains
 `interrupted`; recovery never replays a download, deletes files, or overwrites
-an existing revision. A failed or interrupted acquisition can be retried only
-with a fresh explicit approval for the same immutable manifest and
-destination. Completed records cannot be approved again.
+an existing revision. A failed, interrupted, or cancelled acquisition can be
+retried only with a fresh explicit approval for the same immutable manifest
+and destination. Completed records cannot be approved again.
 
-The current API performs acquisition in the synchronous request worker and
-returns the terminal result. Durable status can be queried after the request,
-but per-shard progress streaming, user cancellation, and a desktop approval
-surface are not yet implemented. Those are integration requirements before
-this workflow is considered complete. No GET route triggers a download.
+The current API queues acquisition on a background worker
+(`app.state.acquisition_executor`) from the approval route and returns the
+durable job state immediately. Per-artifact byte progress is persisted
+durably, and `POST /api/v1/hardware/model-acquisitions/{job_id}/cancel`
+requests cooperative cancellation that the worker observes at safe transfer
+boundaries, retaining resumable partial files. The desktop exposes approval
+and cancellation surfaces. No GET route triggers a download.

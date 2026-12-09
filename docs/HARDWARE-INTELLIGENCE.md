@@ -5,11 +5,11 @@ This milestone adds an advisory resource-intelligence layer, not a process manag
 - Runtime discovery: `GET /api/v1/hardware/runtimes` recognizes selected inference process names without reading arguments or environment variables. The configured endpoint is reported separately; ownership is not inferred.
 - Runtime profiles: `GET/POST /api/v1/hardware/profiles` persists named runtime settings in the experiment database. Saving never launches or changes a runtime.
 - Resource estimate: `POST /api/v1/hardware/estimate` reports model-file size and KV cache only when architecture dimensions are supplied. KV cache is context × layers × KV heads × head dimension × (K bytes + V bytes), with a 15% margin. Runtime buffers, CUDA allocations, fragmentation, offload and overhead are excluded. Fit remains unknown rather than guessed.
-- Workload admission: `POST /api/v1/hardware/admission` returns allow/defer/unknown advice using live telemetry, a 1 GiB VRAM reserve and 2 GiB RAM reserve. Background work requires an explicit RAM estimate and available-RAM telemetry; GPU-heavy work (the default unless explicitly declared CPU-only) also requires a VRAM estimate and GPU telemetry. Missing requirements return unknown rather than allow. Interactive work has higher advisory priority; nothing is preempted. Unknown GPU capacity or demand fails closed for GPU-heavy work.
+- Workload admission: `POST /api/v1/hardware/admission` returns allow/defer/unknown advice using live telemetry, a 1 GiB VRAM reserve and 2 GiB RAM reserve. Background work requires an explicit RAM estimate and available-RAM telemetry; GPU-heavy work (the default unless explicitly declared CPU-only) also requires a VRAM estimate and GPU telemetry. Missing requirements return unknown rather than allow. Background work is also deferred when GPU temperature reaches 85 °C, host RAM use reaches 90%, or the 10-second full PSI stall average reaches 1% (v20). Interactive work has higher advisory priority; nothing is preempted. Unknown GPU capacity or demand fails closed for GPU-heavy work.
 
 ## Safety
 
-Runtime discovery and resource estimates are read-only. Runtime profiles and scheduler queue/lifecycle records are persisted in SQLite. Evo does not signal PIDs, kill processes, start/stop services, alter GPU clocks/power, or edit runtime launch settings. The standalone admission endpoint is advisory and does not reserve capacity; the scheduler serializes its own unstarted reservations, but estimates can still differ from actual consumption. A workload marked CPU-only is trusted as declared; Evo does not inspect its code to verify that it avoids GPU use.
+Runtime discovery and resource estimates are read-only. Runtime profiles and scheduler queue/lifecycle records are persisted in SQLite. Evo does not signal PIDs, kill processes, start/stop services, alter GPU clocks/power, or edit runtime launch settings by default. The one bounded exception is the model console (D-036, `docs/autonomous-ui-rework/09-DECISIONS.md`): an approval-pinned launch creates an Evo-owned child process group that Evo may stop, and an explicitly confirmed stop may SIGTERM exactly one verified PID that owns a listening model-server port even when the current Evo session did not start it — never a process group, never pattern-matched, never without confirmation. Discovered servers outside that confirmed path are probed read-only only, and the model-connections probe discloses when the current session did not start a server. The standalone admission endpoint is advisory and does not reserve capacity; the scheduler serializes its own unstarted reservations, but estimates can still differ from actual consumption. A workload marked CPU-only is trusted as declared; Evo does not inspect its code to verify that it avoids GPU use.
 
 ## Limitations
 
@@ -73,7 +73,7 @@ Managed execution telemetry now keeps two distinct measurement scopes:
 
 Attribution is intentionally narrow. It covers only NVIDIA-reported GPU processes still visible in the same owned process group. A child that detaches into another process group may be missed. The keeper process group is an execution ownership boundary, not proof that every descendant remains attached. Host RAM and CPU are still system-wide; no process-level RAM/CPU accounting is claimed.
 
-This remains observational only. Evo does not attach to, signal, terminate, or reconfigure unrelated processes or the user's existing inference server. The scheduler and runtime profiles are unchanged.
+This remains observational only: telemetry attribution never attaches to, signals, terminates, or reconfigures processes. The model console's confirmed exact-PID stop (D-036) is a separate, explicitly confirmed exception outside attribution. The scheduler and runtime profiles are unchanged.
 
 
 ## Hardware Intelligence v5: managed process-group RAM attribution
@@ -207,3 +207,15 @@ Linux swap activity is measured from /proc/vmstat page counters (pswpin and pswp
 ## Hardware Intelligence v22: explicit runtime fit assessment
 
 Saved runtime profiles now receive a three-state memory fit assessment when sufficient inputs exist. Evo combines the user-supplied resident VRAM estimate with the architecture-derived KV-cache projection, compares that demand with observed free VRAM, and compares the user-supplied RAM estimate with observed available RAM. The assessment preserves 1,024 MiB of VRAM and 2,048 MiB of RAM as protected reserves. It reports either fits configured estimates, insufficient headroom, or unknown when any required estimate or telemetry is missing. This is a planning aid, not a guarantee of successful loading: actual runtime buffers, allocations, fragmentation, and offload behavior remain outside the model, and Evo never launches or changes a runtime as part of this check.
+
+
+## Model surface (M2–M5, Phase 6)
+
+The Hardware API also serves the model surface: `model-inventory`, `hf-search`, and `local-model-servers` (M3); `model-console/backends|preview|launch|stop` (M4); `model-connections` and `model-connections/connect` (M5); and the Phase 6 `model-discovery` and `model-acquisitions` endpoints (see `PHASE6_ARTIFACT_ACQUISITION.md` and `docs/autonomous-ui-rework/09-DECISIONS.md`).
+
+Three boundaries hold across it:
+- Loopback probes disclose ownership honestly: a server the current Evo session did not start is reported with `owned:false` and the note that Evo did not start it. The only signalling exception is the D-036 console stop (verified exact PID + HTTP model identity + explicit confirmation).
+- M5 connections are session-scoped: they re-point the session's provider and never write `config.toml`.
+- The console launch path is a directly supervised Evo child process group (no seccomp containment, no scheduler reservation; see `MANAGED-RUNTIME-LIFECYCLE.md`), not a managed-runtime lifecycle launch.
+
+Current reality (verified 2026-12-09): the live Qwen4-35B-A3B server on :8000 (n_ctx 262144) is the process the M4 console launched on 2026-12-08 (pid 4035335). It is now orphaned (PPID 1) — no Evo backend supervises it — so the model-connections probe discloses that the current session did not start it. "Qwen4 35B live at 256k" is that console launch, not an Evo-managed runtime launch; the Phase 6 acceptance gate (Evo-driven discovery → acquisition → deployment → benchmark on an Evo-managed runtime) remains undemonstrated.

@@ -4,8 +4,11 @@ This register records external software considered for Evo, why it is being cons
 
 **Authority:** `ROADMAP.md` remains the sole authority for development sequence, dependencies, phase status, and acceptance gates. This register records component-level adoption decisions and evidence. `docs/ARCHITECTURE.md` defines the architectural ownership boundaries that every integration must preserve.
 
-**Last reviewed:** 2026-11-30  
+**Last reviewed:** 2026-12-09 (sequence framing and scope note refreshed; candidate audits remain the 2026-11-30 screening)
+
 **Review status:** Initial source-level screening plus a focused OpenHands SDK source audit. No external candidate is approved as a production dependency.
+
+**Scope note (2026-12-09):** This register tracks imported code dependencies. User-directed external runtimes are a separate category: per D-036 (`docs/autonomous-ui-rework/09-DECISIONS.md`) the user directed the Basalt server stack as the model console's launch backend for the Qwen4-35B-A3B profile. Evo owns the processes it launches; the stack is not an Evo Python dependency.
 
 ## Adopt-before-build policy
 
@@ -103,9 +106,9 @@ No candidate becomes an adopted dependency merely by appearing in this register.
 
 ## Next evaluation sequence
 
-The initial technical sequence is:
+The initial technical sequence, as framed at the 2026-11-30 review (historical ordering; `ROADMAP.md` remains the sole authority):
 
-1. With the chat-first interface now an accepted working baseline, make Phase 5 hardware/runtime management the next capability focus. First validate the new persistent runtime-profile API/UI and existing resource admission/scheduler contracts. Then prototype llama.cpp router mode only in a disposable environment, keeping all user-owned inference services untouched.
+1. Phase 5 hardware/runtime management is accepted (2026-12-04); Phase 6 model acquisition/deployment is the current focus. The llama.cpp router-mode and llama-swap prototypes remain unstarted; if evaluated, keep them in a disposable environment with every user-owned inference service untouched.
 2. Keep MCP as the interoperability standard; defer implementation until a real external tool/server integration is selected.
 3. After profile and admission validation, prototype native llama.cpp router mode in a disposable environment; evaluate llama-swap only if a cross-runtime manager is justified. Never attach either to unmanaged runtimes.
 4. Map Evo's existing memory implementation before comparing Mem0 on a shared, locally runnable evaluation set.

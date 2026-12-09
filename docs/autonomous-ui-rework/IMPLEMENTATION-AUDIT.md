@@ -126,6 +126,7 @@ Evidence: screenshot `07-memory-1440.png`; `Workspaces.tsx` MemoryWorkspace. Cat
 
 **Branch:** `experiment/qwen-autonomous-ui-recovery` @ `91fce29b` (handoff docs merged, `main` @ `4ace6a6c` merged in).
 **Trigger:** `10-INTERACTIVE-PRODUCT-IMPLEMENTATION.md` + decisions D-022..D-025. The B-phase audit above (§1–§6) remains the historical record; findings F-01..F-09 were fixed in batches B1–B8 and merged. This section audits the codebase against the new interactive-product requirements.
+**Note (2026-12-09):** §B describes the IA at `91fce29b`. `ac3b7cf1` (D-038) subsequently removed the Activity view, `AgentsWorkspace`, the task launcher, and the plan/workflow surfaces; the backend API facts below remain accurate. Superseded: see D-038.
 
 ## A. Runtime state (observed)
 

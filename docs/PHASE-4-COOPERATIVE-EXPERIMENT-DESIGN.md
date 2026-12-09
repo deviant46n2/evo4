@@ -1,6 +1,6 @@
 # Phase 4 — Cooperative Experiment Design (proposal)
 
-**Status:** Historical cooperative-experiment proposal. Its accounting and experiment-record foundations have been implemented and validated, but the live cooperative benchmark is deferred to Phase 10 by the current `ROADMAP.md`. This document preserves the proposed methodology; it does not authorize dispatch or define the current next phase.
+**Status:** Historical cooperative-experiment proposal. Its accounting and experiment-record foundations have been implemented and validated, but the live cooperative benchmark is deferred to Phase 11 (Cooperative intelligence and advanced orchestration) by the current `ROADMAP.md`. This document preserves the proposed methodology; it does not authorize dispatch or define the current next phase.
 **Owner:** GPT-6, technical lead  
 **User role:** Vision Officer / scope authority  
 **Prerequisite:** Phase 3 formally accepted on 2026-11-25  
@@ -8,7 +8,7 @@
 
 ## 1. Purpose and falsifiable question
 
-When resumed under Phase 10 of the current roadmap, this experiment will determine whether Evo's coordination policy produces better task outcomes than a strong single-participant strategy under a comparable resource budget.
+When resumed under Phase 11 of the current roadmap, this experiment will determine whether Evo's coordination policy produces better task outcomes than a strong single-participant strategy under a comparable resource budget.
 
 The established premise is that additional inference-time compute can improve some model outputs. Phase 4 does **not** attempt to prove that premise. It tests Evo's distinct contribution:
 
@@ -119,7 +119,7 @@ For an evaluation set:
 - Preserve failed, truncated, denied, cancelled, and incomplete runs. Never silently drop them from operational reporting.
 - Do not claim statistical significance from a handful of pilot tasks. Choose sample size after pilot variance and practical effect size are observed.
 
-A later, broader Phase 7 evaluation system may generalize this harness. Phase 4 should use the smallest reproducible protocol that can answer the first question.
+A later, broader Phase 7 evaluation system may generalize this harness (now Phase 10 in current roadmap numbering). Phase 4 should use the smallest reproducible protocol that can answer the first question.
 
 ## 7. Required Evo runtime capabilities
 
