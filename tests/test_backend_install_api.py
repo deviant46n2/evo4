@@ -276,6 +276,264 @@ class BackendInstallWorkerTests(unittest.TestCase):
         download.assert_not_called()
         self.assertFalse(self.destination.exists())
 
+    def test_worker_cancellation_during_extraction_aborts_and_cleans_stage(self):
+        event = threading.Event()
+        archive_bytes = self._release_zip_bytes()
+
+        def fake_download(_url, target, _size, **_kwargs):
+            Path(target).write_bytes(archive_bytes)
+            return "b" * 64
+
+        real_extract = _extract_archive
+
+        def extract_then_cancel(archive, payload, *, cancelled=None):
+            # Cancellation becomes visible to the per-member checks inside
+            # the real extraction loop; this exercises that path, not the
+            # worker's pre/post-extraction gates.
+            event.set()
+            return real_extract(archive, payload, cancelled=cancelled)
+
+        with patch("evo_core.backend_install_api._download", side_effect=fake_download), patch(
+            "evo_core.backend_install_api._extract_archive", side_effect=extract_then_cancel
+        ):
+            _install_backend_job(
+                self.connection, self.lock, "job-1", self.manifest, "a" * 64, event,
+            )
+
+        row = self.connection.execute(
+            "SELECT status,current_stage,error,staging_path FROM backend_install_jobs "
+            "WHERE id='job-1'"
+        ).fetchone()
+        self.assertEqual(row["status"], "cancelled")
+        self.assertEqual(row["current_stage"], "cancelled")
+        self.assertIn("cancelled during extraction", row["error"])
+        self.assertIsNone(row["staging_path"])
+        self.assertFalse(self.destination.exists())
+        leftovers = list(self.root.glob(".backend-install-*")) if self.root.exists() else []
+        self.assertEqual(leftovers, [])
+
+    def test_worker_cancellation_before_atomic_promotion_is_durable(self):
+        event = threading.Event()
+        archive_bytes = self._release_zip_bytes()
+
+        def fake_download(_url, target, _size, **_kwargs):
+            Path(target).write_bytes(archive_bytes)
+            return "b" * 64
+
+        def fake_extract(_archive, payload, *, cancelled=None):
+            payload.mkdir()
+            binary = payload / "bin" / "llama-server"
+            binary.parent.mkdir()
+            binary.write_bytes(ELF_X86_64)
+            binary.chmod(0o755)
+            return "bin/llama-server", len(ELF_X86_64), 1
+
+        real_marker = _write_promotion_marker
+
+        def marker_then_cancel(*args, **kwargs):
+            marker_sha = real_marker(*args, **kwargs)
+            # The event flips after the post-extraction gate passed but
+            # before the pre-promotion gate at the atomic replace.
+            event.set()
+            return marker_sha
+
+        with patch("evo_core.backend_install_api._download", side_effect=fake_download), patch(
+            "evo_core.backend_install_api._extract_archive", side_effect=fake_extract
+        ), patch(
+            "evo_core.backend_install_api._write_promotion_marker", side_effect=marker_then_cancel
+        ):
+            _install_backend_job(
+                self.connection, self.lock, "job-1", self.manifest, "a" * 64, event,
+            )
+
+        row = self.connection.execute(
+            "SELECT status,current_stage,error,staging_path FROM backend_install_jobs "
+            "WHERE id='job-1'"
+        ).fetchone()
+        self.assertEqual(row["status"], "cancelled")
+        self.assertEqual(row["current_stage"], "cancelled")
+        self.assertIn("before atomic promotion", row["error"])
+        self.assertIsNone(row["staging_path"])
+        # The destination must never appear: the atomic replace was refused.
+        self.assertFalse(self.destination.exists())
+        leftovers = list(self.root.glob(".backend-install-*")) if self.root.exists() else []
+        self.assertEqual(leftovers, [])
+
+    @staticmethod
+    def _release_zip_bytes():
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as bundle:
+            info = zipfile.ZipInfo("bin/llama-server")
+            info.external_attr = (stat.S_IFREG | 0o755) << 16
+            bundle.writestr(info, ELF_X86_64)
+        return buffer.getvalue()
+
+    @unittest.skipUnless(sys.platform == "linux", "hard process-exit recovery test requires Linux")
+    def test_real_process_crash_during_extraction_marks_interrupted_and_cleans_stage(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database = root / "backend-installs.sqlite3"
+            destination_root = root / "managed-backends"
+            destination = destination_root / "ggml-org--llama.cpp" / "test-release"
+            manifest = dict(self.manifest)
+            manifest["destination_root"] = str(destination_root)
+            manifest["destination"] = str(destination)
+            script = r'''
+import json, os, sqlite3, sys, threading
+from pathlib import Path
+from types import SimpleNamespace
+import evo_core.backend_install_api as api
+
+database, manifest_json = sys.argv[1], sys.argv[2]
+manifest = json.loads(manifest_json)
+connection = sqlite3.connect(database)
+connection.row_factory = sqlite3.Row
+lock = threading.RLock()
+api.initialize_backend_install_store(connection, lock)
+connection.execute(
+    """INSERT INTO backend_install_jobs
+       (id,manifest_json,manifest_sha256,status,created_at,updated_at,total_bytes)
+       VALUES(?,?,?,?,?,?,?)""",
+    ("crash-job", json.dumps(manifest, sort_keys=True), "a" * 64,
+     "installing", "now", "now", manifest["size_bytes"]),
+)
+connection.commit()
+api.shutil.disk_usage = lambda _path: SimpleNamespace(free=10**12)
+
+def fake_download(_url, target, _size, **_kwargs):
+    Path(target).write_bytes(b"fake backend archive")
+    return "b" * 64
+
+def fake_extract(_archive, payload, *, cancelled=None):
+    # Partial extraction state, then a hard process exit: the durable
+    # evidence is a recorded staging path with an incomplete payload.
+    payload.mkdir()
+    partial = payload / "bin" / "llama-server"
+    partial.parent.mkdir()
+    partial.write_bytes(b"\x7fELF" + bytes([2, 1]) + bytes(12) + (62).to_bytes(2, "little"))
+    os._exit(75)
+
+api._download = fake_download
+api._extract_archive = fake_extract
+api._install_backend_job(connection, lock, "crash-job", manifest, "a" * 64)
+'''
+            process = subprocess.run(
+                [sys.executable, "-c", script, str(database), json.dumps(manifest)],
+                capture_output=True, text=True, timeout=20,
+            )
+            self.assertEqual(process.returncode, 75, process.stderr)
+            connection = sqlite3.connect(database)
+            connection.row_factory = sqlite3.Row
+            self.addCleanup(connection.close)
+            crashed = connection.execute(
+                "SELECT status,staging_path FROM backend_install_jobs WHERE id='crash-job'"
+            ).fetchone()
+            self.assertEqual(crashed["status"], "installing")
+            staging = Path(crashed["staging_path"])
+            self.assertTrue(staging.is_dir())
+            self.assertTrue((staging / "backend-asset").is_file())
+            self.assertTrue((staging / "payload" / "bin" / "llama-server").is_file())
+            self.assertFalse(destination.exists())
+
+            initialize_backend_install_store(connection, threading.RLock())
+            recovered = connection.execute(
+                "SELECT status,staging_path,error FROM backend_install_jobs WHERE id='crash-job'"
+            ).fetchone()
+            self.assertEqual(recovered["status"], "interrupted")
+            self.assertIn("Process stopped during backend installation", recovered["error"])
+            self.assertIsNone(recovered["staging_path"])
+            self.assertFalse(staging.exists())
+            self.assertFalse(destination.exists())
+
+    @unittest.skipUnless(sys.platform == "linux", "hard process-exit recovery test requires Linux")
+    def test_real_process_crash_between_marker_write_and_promotion_is_not_adopted(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database = root / "backend-installs.sqlite3"
+            destination_root = root / "managed-backends"
+            destination = destination_root / "ggml-org--llama.cpp" / "test-release"
+            manifest = dict(self.manifest)
+            manifest["destination_root"] = str(destination_root)
+            manifest["destination"] = str(destination)
+            script = r'''
+import json, os, sqlite3, sys, threading
+from pathlib import Path
+from types import SimpleNamespace
+import evo_core.backend_install_api as api
+
+database, manifest_json = sys.argv[1], sys.argv[2]
+manifest = json.loads(manifest_json)
+connection = sqlite3.connect(database)
+connection.row_factory = sqlite3.Row
+lock = threading.RLock()
+api.initialize_backend_install_store(connection, lock)
+connection.execute(
+    """INSERT INTO backend_install_jobs
+       (id,manifest_json,manifest_sha256,status,created_at,updated_at,total_bytes)
+       VALUES(?,?,?,?,?,?,?)""",
+    ("crash-job", json.dumps(manifest, sort_keys=True), "a" * 64,
+     "installing", "now", "now", manifest["size_bytes"]),
+)
+connection.commit()
+api.shutil.disk_usage = lambda _path: SimpleNamespace(free=10**12)
+
+def fake_download(_url, target, _size, **_kwargs):
+    Path(target).write_bytes(b"fake backend archive")
+    return "b" * 64
+
+def fake_extract(_archive, payload, *, cancelled=None):
+    payload.mkdir()
+    binary = payload / "bin" / "llama-server"
+    binary.parent.mkdir()
+    binary.write_bytes(b"\x7fELF" + bytes([2, 1]) + bytes(12) + (62).to_bytes(2, "little"))
+    binary.chmod(0o755)
+    return "bin/llama-server", binary.stat().st_size, 1
+
+api._download = fake_download
+api._extract_archive = fake_extract
+real_replace = os.replace
+
+def exit_before_atomic_promotion(source, target):
+    # The marker is already written and the result row persisted, but the
+    # atomic promotion never happened: exit inside that window.
+    os._exit(76)
+
+api.os.replace = exit_before_atomic_promotion
+api._install_backend_job(connection, lock, "crash-job", manifest, "a" * 64)
+'''
+            process = subprocess.run(
+                [sys.executable, "-c", script, str(database), json.dumps(manifest)],
+                capture_output=True, text=True, timeout=20,
+            )
+            self.assertEqual(process.returncode, 76, process.stderr)
+            connection = sqlite3.connect(database)
+            connection.row_factory = sqlite3.Row
+            self.addCleanup(connection.close)
+            crashed = connection.execute(
+                "SELECT status,current_stage,staging_path,result_json,"
+                "promotion_marker_sha256 FROM backend_install_jobs WHERE id='crash-job'"
+            ).fetchone()
+            self.assertEqual(crashed["status"], "installing")
+            self.assertEqual(crashed["current_stage"], "promoting")
+            self.assertTrue(crashed["result_json"])
+            self.assertTrue(crashed["promotion_marker_sha256"])
+            staging = Path(crashed["staging_path"])
+            self.assertTrue(staging.is_dir())
+            self.assertFalse(destination.exists())
+
+            initialize_backend_install_store(connection, threading.RLock())
+            recovered = connection.execute(
+                "SELECT status,staging_path,error FROM backend_install_jobs WHERE id='crash-job'"
+            ).fetchone()
+            # Fail-closed: an un-promoted marker/result pair is never adopted
+            # as a completed installation; the stage is cleaned and the job
+            # stays recoverable as interrupted.
+            self.assertEqual(recovered["status"], "interrupted")
+            self.assertIn("Process stopped during backend installation", recovered["error"])
+            self.assertIsNone(recovered["staging_path"])
+            self.assertFalse(staging.exists())
+            self.assertFalse(destination.exists())
+
     def test_startup_reconciles_atomic_promotion_completed_before_sqlite_commit(self):
         self.destination.mkdir(parents=True)
         binary = self.destination / "bin" / "llama-server"
