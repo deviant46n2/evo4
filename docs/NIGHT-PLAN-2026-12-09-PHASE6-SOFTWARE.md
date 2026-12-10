@@ -53,24 +53,23 @@ Each batch records its merge SHA and validation result here as it completes. Aut
 - Progress: 4 tests added to `tests/test_backend_install_api.py` — (1) cancellation observed during extraction (real per-member cancel path in `_extract_archive`); (2) cancellation at the pre-promotion gate (destination never appears); (3) real-subprocess `os._exit(75)` mid-extraction → startup reconciliation marks interrupted + cleans recorded stage; (4) real-subprocess `os._exit(76)` between marker write and `os.replace` → fail-closed: the un-promoted marker/result pair is never adopted, stage cleaned, job stays recoverable as interrupted. Behavior already implemented — tests validate + regression-lock it (green by design; red would mean a defect). Full file 25/25 (21 pre-existing untouched + 4 new). Reconciliation expectations for scenario 4 verified against `initialize_backend_install_store` source before writing (`_verify_promoted_installation` returns None on absent marker → no adoption path).
 - Merge: `e70eaffd` (full `evo-validate.sh` green in-sync; CI run `48441955159` in-progress at merge time). Build staged at `e70eaffd`; running instance untouched.
 
-### B4 — Stability-validation harness (software contract) — hold
-- Reassessment after B2/B3: the context-pressure sweep is live (`runtime_sweep_api.py`); a longer-duration stability contract may be redundant with the benchmark/snapshot surfaces. Decide after B2 lands; skip if redundant (YAGNI) rather than build for its own sake.
-- Merge: pending
+### B4 — Stability-validation harness (software contract) — SKIPPED (ruling recorded)
+- Decision: not built tonight. ROADMAP line 227 lists longer-duration stability validation as outstanding, but it is exercised through the hardware benchmark path, which is gated on the owner decision about the orphaned `:8000` server (host gate cannot pass while it holds ~26 GiB RAM / ~15 GiB VRAM). The software surface (benchmark, context sweep, immutable snapshots, B2 comparison endpoint) is complete; a harness that cannot be exercised against a real runtime tonight would be unverifiable (repo DoD). Revisit after the morning deployment decision.
 
 ### B5 — Qwen4-35B-A3B managed-deployment approval plan (documentation)
 - Branch: `docs/qwen4-deploy-plan`
 - Status: facts pre-collected read-only tonight — pinned pack already on disk (exact size match, revision-pinned, Apache-2.0 provenance via HF API), Evo-managed v0.7.0 backend installed and never executed, 597 G free, orphaned `:8000` server blocks the RAM host gate (owner decision: stop it yourself / D-036 exact-PID console path / defer). Document: `docs/QWEN4-MANAGED-DEPLOY-PLAN-2026-12-09.md`.
 - Acceptance: every fact sourced (URL or command output); no download executed; documentation-only merge.
-- Merge: pending
+- Merge: `18abeef` (documentation-only; full validation green in-sync; CI run `48443454404` in-progress at merge time). Build staged at `18abeef`.
 
-### B6 — Second-model/backend software preparation
-- Reassess after B1–B5: the live deployment path is the pinned Basalt line; a second-model demo needs either the GGUF line (blocked on the Finding-2 decision) or a new pinned pack decision. Software prep value is uncertain — decide with evidence, don't build speculatively.
-- Merge: pending
+### B6 — Second-model/backend software preparation — SKIPPED (ruling recorded)
+- Decision: no speculative code tonight. The generalization check (ROADMAP: a second supported model/backend combination after the first target passes) is hardware-gated and needs a model decision; the GGUF line is additionally blocked on the audit Finding-2 decision (orphaned router: retire / rewire / keep dormant). The decision gates are mapped in `docs/PHASE6-IDENTITY-AUDIT-2026-12-09.md` and the deployment plan's scope exclusions.
+- Merge: n/a (skipped)
 
 ### B7 — Evidence reconciliation + morning report
 - Branch: `docs/night-report-2026-12-09`
-- Scope: reconcile `ROADMAP.md` and `docs/DEVELOPMENT-CONTINUITY.md` with observed outcomes (including the orphaned GGUF launch router and the stale `evo-update-build.sh` delivery-worktree default); record architecture-guard counts if cheap (open note: Kilo's 123 eager/164 total vs the PR's 134/178 — retain both until reproducible reconciliation); morning report with per-batch SHAs, merge commits, test counts, staging status, limitations, and pending decisions.
-- Merge: pending
+- Scope: reconcile `ROADMAP.md` (dated night-pass update note; acceptance-gate language untouched) and `docs/DEVELOPMENT-CONTINUITY.md` (session record) with observed outcomes; `docs/NIGHT-REPORT-2026-12-09.md` carries the full ledger: per-batch SHAs, CI runs, test counts, staging status, B4/B6 rulings, pending decisions, limitations. Architecture counts measured at `18abeef`: 79 modules, 150 eager / 200 total edges, zero cycles/violations — recorded as a third observation; the 123/164 vs 134/178 discrepancy stays open per the roadmap's own instruction.
+- Merge: pending (final batch)
 
 ## Blocker protocol
 
@@ -78,4 +77,5 @@ If a batch hits a genuine decision or design blocker: record it here and in `doc
 
 ## Morning report
 
-(to be completed at B7)
+Completed at B7: `docs/NIGHT-REPORT-2026-12-09.md` (batch ledger, evidence,
+B4/B6 rulings, pending decisions, limitations, next deliverables).

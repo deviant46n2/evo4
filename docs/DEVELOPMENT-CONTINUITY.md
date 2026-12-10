@@ -130,3 +130,36 @@ Fixed forward by converting hard breaks to paragraph breaks and stripping
 trailing whitespace in both files; no application code changed, so the running
 build is unaffected. Lesson: for documentation-heavy branches, reproduce the
 CI gate locally before merging (`EVO_DIFF_BASE=<target> bash scripts/evo-validate.sh`).
+
+## Delegated overnight Phase 6 software pass (2026-12-09 → 2026-12-10)
+
+The Vision Officer directed an overnight (~12 h) autonomous batch pass on the
+Phase 6 software side in the 2026-12-09 session, with the full delegated loop
+(branch → tests → `evo-validate.sh` → `evo-sync-main.sh` merge → build
+staging without `--restart`) executed by Qwen4-35B-A3B (Basalt) via OpenCode
+in the dedicated worktree `/home/deviant/Projects/evo4-night-phase6`.
+Software-only boundary: no model downloads, no GPU workloads, no signalling
+or attaching to the orphaned `:8000` inference server, no restart of the
+running instance, no destructive git, no user-data/config changes. Hardware
+steps were prepared as approval-ready plans only.
+
+Landed on `main` (each merge gated by the canonical validation): B0 night
+plan + roadmap reconciliation (`cfbeb42c`); B1 Basalt launch-chain behavioral
+tests (14, real-OS-boundary happy path) + identity audit (`a7f7f5be`); B2
+deployment-snapshot DB-level immutability + read-only comparison endpoint
+(13 tests, red→green) (`a0eb1041`); B3 four installer interruption scenarios
+including two real-subprocess `os._exit` crash tests (file 25/25)
+(`e70eaffd`); B5 Qwen4 managed-deployment approval plan (`18abeef`).
+Longer-duration stability validation and the second-model generalization
+check were deliberately skipped as hardware-gated (recorded with evidence in
+the night report rather than built unverifiable). Build staged after every
+merge into `/home/deviant/Projects/evo4` via the `EVO_DELIVERY_WORKTREE`
+override; the running instance was never touched.
+
+Pending owner decisions recorded in `docs/NIGHT-REPORT-2026-12-09.md`:
+the orphaned `:8000` server (gates the Qwen4 benchmark), the orphaned GGUF
+launch router (retire / rewire / keep dormant), Basalt installer recovery
+weaknesses, the desktop snapshot-comparison UI slice, and the stale
+`EVO_DELIVERY_WORKTREE` default in `scripts/evo-update-build.sh`.
+Independent review (GPT-6/Kilo) of `cfbeb42c`..`18abeef` has not occurred;
+CI runs for the B2/B3/B5 merges were in progress at their merge outputs.
