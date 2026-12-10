@@ -10,10 +10,10 @@
 
 - `main` at `95e4e689`, synced with `origin/main`; working tree clean.
 - `experiment/qwen-autonomous-ui-recovery` (tip `33aebf8d`) and `feat/chat-coding-tools` (tip `7cd4da54`) are fully contained in `main` (`git merge-base --is-ancestor` verified). The prior "pending merge / being delivered" roadmap notes were stale; corrected in batch B0.
-- Retired lineage `fix/model-identity-verification-{closure,v1,v2,v3,final}` exists locally and on `origin`; the roadmap names its model-identity-verification work a cherry-pick/review candidate.
+- Retired lineage `fix/model-identity-verification-{closure,v1,v2,v3,final}` exists locally and on `origin`; B1's audit resolves its status (superseded — see below).
 - Delivery checkout: the running Evo instance (`evo serve` on :8765, `vite preview` on :4173) launches from `/home/deviant/Projects/evo4`. The `scripts/evo-update-build.sh` default `EVO_DELIVERY_WORKTREE` (`$HOME/Projects/evo4-basalt-qwen4-recovery-integrate`) does not exist on this machine; tonight's staging uses the environment override. The stale default is reported in the morning report, not changed unattended.
-- Orphaned inference process identified (read-only, not touched): PID 28603/28636 serves `Qwen4-35B-A3B-NVFP4.basalt` from `/mnt/evo-ssd/evo/models/jesdga--Qwen4-35B-A3B-Basalt/...` via basalt-v0.7.1 on `:8000` at 256k context, with no Evo backend supervision. The pre-existing local artifact is recorded for the B5 acquisition plan.
-- Night-worktree validation environment: dedicated `.venv` (Python 3.14.10, `.[desktop]` extras) plus `desktop/node_modules` via `npm ci --ignore-scripts --no-audit --no-fund`. Tests run with `PYTHONPATH=src`; no editable-install path leakage.
+- Orphaned inference process identified (read-only, not touched): PID 28603/28636 serves `Qwen4-35B-A3B-NVFP4.basalt` from `/home/deviant/basalt` (custom **v0.7.1** backend, separate from the Evo-managed v0.7.0 install) on `:8000` at 256k context, with no Evo backend supervision. Point-in-time resources tonight: MemAvailable 4.1 GiB of 30.7 GiB; GPU 15,068/16,303 MiB used — the live deployment host gate (≥18,500 MiB free RAM) cannot pass while it runs. Owner decision recorded in the B5 plan.
+- Night-worktree validation environment: dedicated `.venv` (Python 3.14.10, `.[desktop]` extras, matching CI's install shape) plus `desktop/node_modules` via `npm ci --ignore-scripts --no-audit --no-fund`. Tests run with `PYTHONPATH=src`; no editable-install path leakage.
 
 ## Hard boundaries (tonight, no exceptions)
 
@@ -21,54 +21,53 @@
 - No attaching to, signalling, stopping, or restarting the `:8000` basalt process or any inference server; no `--restart` of the running Evo instance.
 - No destructive Git operations (`reset --hard`, `clean -fd`, force-push, shared-history rewrite); no touching user data, local configuration, or other worktrees.
 - No system-level software, driver, or package-manager changes outside the night worktree.
-- Hardware-side Phase 6 steps (Qwen4 acquisition/deployment, second-model execution) are prepared as exact plans for morning approval.
+- Hardware-side Phase 6 steps (Qwen4 deployment benchmark, second-model execution) are prepared as exact plans for morning approval.
 
 ## Batch queue
 
 Each batch records its merge SHA and validation result here as it completes. Author validation is **not** independent review; the independent-review gate (GPT-6/Kilo) remains open for every revision landed tonight.
 
-### B0 — Night plan + roadmap reconciliation
-- Branch: `docs/night-plan-2026-12-09`
+### B0 — Night plan + roadmap reconciliation — MERGED
+- Branch: `docs/night-plan-2026-12-09` (`da9e85d7`)
 - Scope: this plan document; correct the stale merge-status notes in `ROADMAP.md`.
-- Acceptance: documentation-only diff; full `evo-validate.sh` green — establishes the night-worktree validation pipeline baseline including the desktop build.
+- Result: full `evo-validate.sh` green (unittest suite, compileall, architecture guard, 6 shell scripts, desktop production build, whitespace) — establishes the night-worktree pipeline baseline. Merged at `cfbeb42c`; CI run `48435227292` Python-tests success (2m24s). Build staged into `/home/deviant/Projects/evo4` (build-info `cfbeb42c`); running instance untouched, restart pending at the predictable point.
+
+### B1 — Deployment identity-line audit + Basalt launch-chain tests (re-scoped from evidence)
+- Branch: `test/basalt-launch-verification`
+- Scope change: reconnaissance found the retired `fix/model-identity-verification-*` lineage is **superseded** — the live `basalt_deployment_api.py` launch flow already implements (and exceeds) its identity design — and the GGUF launch router (`model_deployment_api.py`) is **orphaned** (not mounted in `api.py`, no importers, no tests). B1 therefore delivers: (1) `docs/PHASE6-IDENTITY-AUDIT-2026-12-09.md` recording supersession evidence, the orphaned-router finding (owner decision pending: retire / rewire to the live identity standard / keep dormant with marker), the console-line conformance note, and the no-allowlist-expansion path (public `verify_runtime_process_identity` / `verify_guardian_identity` wrappers exist); (2) `tests/test_basalt_deployment_launch.py` — behavioral coverage of the launch gates that previously had only a route-registration assertion.
+- Test design: the happy path exercises the real OS boundary (real workload process verified through real `/proc`; real provider SSE streaming against a loopback fixture). Failure paths cover identity drift at the gate, live-cmdline model-path mismatch, process death during startup, pre-final-activation re-check, smoke failure, tail-integrity failure, GPU-attribution gate, post-preview hash change, host-gate regression, and approval/expiry/fingerprint/claim guards.
+- Note: the first full-file run showed one flake (transient spawn/cmdline anomaly surfacing as a misleading model-path mismatch). The fake runtime service now enforces a deterministic-spawn contract (bounded `/proc` cmdline readback with `poll()` diagnostics). Evidence: 20/20 consecutive full-file runs green after hardening (runs pre-hardening: 1 fail, 1 pass).
 - Merge: pending
 
-### B1 — Model/API identity verification closure
-- Branch: `fix/model-identity-verification-night` (name finalized after review)
-- Scope: review the retired `fix/model-identity-verification-closure` lineage against current `main`; land whatever is missing so model/API identity is read from `/v1/models` only from a verified ready Evo-owned loopback runtime, and identifiers are never guessed or written into profiles (ROADMAP Phase 6 remaining work).
-- Acceptance: focused regression tests red-first; no identity write without verified ready-runtime evidence; `evo-validate.sh` green; flagged for GPT-6 adversarial review (security/persistence-adjacent).
+### B2 — Deployment-snapshot integrity + comparison (re-scoped from mapping)
+- Branch: `feat/deployment-snapshot-integrity`
+- Scope change: surface mapping found the candidate→draft→save-as→expiring-proposal→launch→benchmark→stop chain is **already live** (candidates: `GET /api/v1/hardware/profiles/{id}/experiment-candidates` at `api.py:1355-1391` via `deployment_experiments.py`; proposals/confirm/benchmark/stop: `managed_runtime_api.py`; client-side candidate load: `Workspaces.tsx:1188-1202`). The real gaps are: (1) `deployment_profile_snapshots` immutability is convention-only — no DB triggers, unlike `runtime_invocation_snapshots.py` which has no-update/no-delete triggers; (2) no snapshot comparison surface exists (roadmap: "compare immutable deployment snapshots"); the desktop shows only recent snapshots and raw JSON.
+- Acceptance: snapshot immutability enforced (triggers) with tests proving update/delete are refused; a read-only comparison endpoint over two snapshots with a deterministic diff of config + measurements; tests green; no unattended launch introduced; `evo-validate.sh` green.
 - Merge: pending
 
-### B2 — Candidate-execution workflow (software side)
-- Branch: `feat/candidate-execution-workflow`
-- Scope: complete the documented user-mediated chain up to the approval boundary: reviewed candidate → separate profile draft → save without overwriting the baseline → launch through the expiring exact-profile managed-runtime proposal → bounded benchmark → stop → immutable deployment-snapshot comparison. The implementation snapshot records "configuration-candidate execution and longer-duration stability validation remain outstanding".
-- Acceptance: chain implemented with tests for baseline non-overwrite, proposal expiry, and snapshot immutability; no unattended launch; desktop exposure only where existing patterns allow; `evo-validate.sh` green.
-- Merge: pending
-
-### B3 — Installer crash-reconciliation test gaps
+### B3 — Backend-installer interruption test gaps (re-scoped from mapping)
 - Branch: `test/installer-crash-reconciliation`
-- Scope: forced-interruption coverage per the roadmap, including corrupted and unexpected files and cancellation at safe boundaries; recovery must remain fail-closed. Post-promotion interruption plus staging cleanup already has a Linux subprocess test; extend, do not weaken it.
-- Acceptance: new tests red-first against real failure modes; existing tests unweakened; `evo-validate.sh` green.
+- Scope change: mapping confirmed the curated llama.cpp installer (`backend_install_api.py`, mounted) already has real-subprocess crash tests (download, post-promotion) and corrupted/unexpected-file fail-closed coverage. Missing scenarios to add: forced real-process interruption **during extraction**; crash in the **marker-write → `os.replace`** window; **cancellation during extraction** (implemented, untested); **cancellation before promotion** (implemented, untested). The Basalt installer's weaker recovery (staging path not persisted, no post-promotion verification) is recorded for the audit trail, not changed tonight without an owner decision.
+- Acceptance: new tests exercise real failure modes (real subprocess `os._exit` where the roadmap mandates forced interruption); existing tests unweakened; `evo-validate.sh` green.
 - Merge: pending
 
-### B4 — Stability-validation harness (software contract)
-- Branch: `feat/stability-validation-harness`
-- Scope: bounded longer-duration stability-validation contract (budgets, terminal states, evidence records) complementing the context-pressure sweep; hardware execution deferred. Fold into B2 if the designs substantially overlap.
+### B4 — Stability-validation harness (software contract) — hold
+- Reassessment after B2/B3: the context-pressure sweep is live (`runtime_sweep_api.py`); a longer-duration stability contract may be redundant with the benchmark/snapshot surfaces. Decide after B2 lands; skip if redundant (YAGNI) rather than build for its own sake.
 - Merge: pending
 
-### B5 — Qwen4-35B-A3B acquisition plan (documentation, read-only research)
-- Branch: `docs/qwen4-acquisition-plan`
-- Scope: exact approval-ready plan — official release and community GGUF quantizations (provenance, sizes, checksums, licenses), comparison against the machine budget (RTX 5070 Ti 16 GB VRAM, 30 GiB system RAM, protected desktop headroom), read-only local disk/artifact state including the pre-existing `.basalt` NVFP4 artifact, exact destination and disk margin, MoE expert-placement notes. Morning approval should be one decision.
+### B5 — Qwen4-35B-A3B managed-deployment approval plan (documentation)
+- Branch: `docs/qwen4-deploy-plan`
+- Status: facts pre-collected read-only tonight — pinned pack already on disk (exact size match, revision-pinned, Apache-2.0 provenance via HF API), Evo-managed v0.7.0 backend installed and never executed, 597 G free, orphaned `:8000` server blocks the RAM host gate (owner decision: stop it yourself / D-036 exact-PID console path / defer). Draft: `docs/QWEN4-MANAGED-DEPLOY-PLAN-2026-12-09.md`.
 - Acceptance: every fact sourced (URL or command output); no download executed; documentation-only merge.
 - Merge: pending
 
 ### B6 — Second-model/backend software preparation
-- Branch: TBD after B1–B5 findings (candidates: catalog generality, repo-scoped acquisition-card validation for a non-Qwen4 repository, compatibility-assessment plumbing).
+- Reassess after B1–B5: the live deployment path is the pinned Basalt line; a second-model demo needs either the GGUF line (blocked on the Finding-2 decision) or a new pinned pack decision. Software prep value is uncertain — decide with evidence, don't build speculatively.
 - Merge: pending
 
 ### B7 — Evidence reconciliation + morning report
 - Branch: `docs/night-report-2026-12-09`
-- Scope: reconcile `ROADMAP.md` and `docs/DEVELOPMENT-CONTINUITY.md` with observed outcomes; record architecture-guard counts if cheap (open note: Kilo's 123 eager/164 total vs the PR's 134/178 — retain both until reproducible reconciliation); morning report with per-batch SHAs, merge commits, test counts, staging status, limitations, and pending decisions.
+- Scope: reconcile `ROADMAP.md` and `docs/DEVELOPMENT-CONTINUITY.md` with observed outcomes (including the orphaned GGUF launch router and the stale `evo-update-build.sh` delivery-worktree default); record architecture-guard counts if cheap (open note: Kilo's 123 eager/164 total vs the PR's 134/178 — retain both until reproducible reconciliation); morning report with per-batch SHAs, merge commits, test counts, staging status, limitations, and pending decisions.
 - Merge: pending
 
 ## Blocker protocol
