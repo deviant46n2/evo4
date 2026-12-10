@@ -242,7 +242,107 @@ def initialize_deployment_profile_store(connection, lock):
                 created_at TEXT NOT NULL
             )"""
         )
+        # Deployment evidence snapshots are immutable by contract: the
+        # benchmark and context-sweep writers only insert. Enforce that at
+        # the database level (same pattern as runtime_invocation_snapshots)
+        # so a future code path cannot silently rewrite recorded evidence.
+        # Triggers are idempotent and also apply when an existing database
+        # is upgraded by this initializer.
+        connection.execute(
+            """CREATE TRIGGER IF NOT EXISTS deployment_snapshot_no_update
+               BEFORE UPDATE ON deployment_profile_snapshots
+               BEGIN
+                 SELECT RAISE(ABORT, 'deployment profile snapshots are immutable');
+               END"""
+        )
+        connection.execute(
+            """CREATE TRIGGER IF NOT EXISTS deployment_snapshot_no_delete
+               BEFORE DELETE ON deployment_profile_snapshots
+               BEGIN
+                 SELECT RAISE(ABORT, 'deployment profile snapshots cannot be deleted');
+               END"""
+        )
         connection.commit()
+
+
+_MEASUREMENT_AGGREGATE_FIELDS = (
+    "tokens_per_second",
+    "time_to_first_token_seconds",
+    "elapsed_seconds",
+)
+
+
+def _measurement_aggregates(measurements):
+    """Deterministic aggregates over completed runs; None when none exist."""
+    completed = [item for item in measurements
+                 if isinstance(item, dict) and item.get("status") == "completed"]
+    if not completed:
+        return None
+    aggregates = {"completed_runs": len(completed)}
+    for field in _MEASUREMENT_AGGREGATE_FIELDS:
+        values = [item[field] for item in completed
+                  if isinstance(item.get(field), (int, float))
+                  and not isinstance(item.get(field), bool)]
+        if values:
+            aggregates[field] = {
+                "min": min(values), "max": max(values),
+                "avg": sum(values) / len(values),
+            }
+    return aggregates
+
+
+def _compare_snapshot_rows(left, right):
+    """Read-only deterministic comparison of two deployment snapshots.
+
+    Compares top-level configuration keys (sorted, stable) and aggregate
+    measurement statistics. Nested evidence blobs are intentionally not
+    diffed field-by-field; callers needing full detail use the two
+    per-snapshot detail endpoints.
+    """
+    left_config = left.get("config") or {}
+    right_config = right.get("config") or {}
+    config_changes = []
+    for key in sorted(set(left_config) | set(right_config)):
+        left_value = left_config.get(key)
+        right_value = right_config.get(key)
+        if left_value != right_value:
+            config_changes.append({
+                "field": key, "left": left_value, "right": right_value,
+            })
+    left_aggregates = _measurement_aggregates(left.get("measurements") or [])
+    right_aggregates = _measurement_aggregates(right.get("measurements") or [])
+    aggregate_changes = []
+    aggregate_fields = sorted(set(left_aggregates or {}) | set(right_aggregates or {}))
+    for field in aggregate_fields:
+        left_value = (left_aggregates or {}).get(field)
+        right_value = (right_aggregates or {}).get(field)
+        if left_value != right_value:
+            aggregate_changes.append({
+                "field": field, "left": left_value, "right": right_value,
+            })
+    return {
+        "schema_version": 1,
+        "left": {
+            "id": left.get("id"),
+            "source_profile_id": left.get("source_profile_id"),
+            "source_profile_fingerprint": left.get("source_profile_fingerprint"),
+            "runtime_id": left.get("runtime_id"),
+            "status": left.get("status"),
+            "created_at": left.get("created_at"),
+        },
+        "right": {
+            "id": right.get("id"),
+            "source_profile_id": right.get("source_profile_id"),
+            "source_profile_fingerprint": right.get("source_profile_fingerprint"),
+            "runtime_id": right.get("runtime_id"),
+            "status": right.get("status"),
+            "created_at": right.get("created_at"),
+        },
+        "identical": not config_changes and not aggregate_changes,
+        "config_changes": config_changes,
+        "measurement_aggregates": {"left": left_aggregates, "right": right_aggregates},
+        "aggregate_changes": aggregate_changes,
+    }
 
 
 def build_managed_runtime_router(connection, lock):
@@ -766,6 +866,33 @@ def build_managed_runtime_router(connection, lock):
                 (bounded,),
             ).fetchall()
         return {"items":[dict(row) for row in rows]}
+
+    @router.get("/api/v1/hardware/deployment-profiles/compare")
+    def deployment_profile_compare(left_id: str, right_id: str):
+        # Registered before the {profile_id} detail route so the literal
+        # "compare" path is never shadowed by snapshot-id matching.
+        with lock:
+            left_row = connection.execute(
+                "SELECT * FROM deployment_profile_snapshots WHERE id=?",
+                (left_id,),
+            ).fetchone()
+            right_row = connection.execute(
+                "SELECT * FROM deployment_profile_snapshots WHERE id=?",
+                (right_id,),
+            ).fetchone()
+        if left_row is None:
+            raise HTTPException(status_code=404,
+                                detail="Left snapshot not found: %s" % left_id)
+        if right_row is None:
+            raise HTTPException(status_code=404,
+                                detail="Right snapshot not found: %s" % right_id)
+        left = dict(left_row)
+        left["config"] = json.loads(left.pop("config_json"))
+        left["measurements"] = json.loads(left.pop("measurements_json"))
+        right = dict(right_row)
+        right["config"] = json.loads(right.pop("config_json"))
+        right["measurements"] = json.loads(right.pop("measurements_json"))
+        return _compare_snapshot_rows(left, right)
 
     @router.get("/api/v1/hardware/deployment-profiles/{profile_id}")
     def deployment_profile_detail(profile_id: str):
