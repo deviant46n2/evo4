@@ -51,7 +51,7 @@ Each batch records its merge SHA and validation result here as it completes. Aut
 - Scope change: mapping confirmed the curated llama.cpp installer (`backend_install_api.py`, mounted) already has real-subprocess crash tests (download, post-promotion) and corrupted/unexpected-file fail-closed coverage. Missing scenarios to add: forced real-process interruption **during extraction**; crash in the **marker-write → `os.replace`** window; **cancellation during extraction** (implemented, untested); **cancellation before promotion** (implemented, untested). The Basalt installer's weaker recovery (staging path not persisted, no post-promotion verification) is recorded for the audit trail, not changed tonight without an owner decision.
 - Acceptance: new tests exercise real failure modes (real subprocess `os._exit` where the roadmap mandates forced interruption); existing tests unweakened; `evo-validate.sh` green.
 - Progress: 4 tests added to `tests/test_backend_install_api.py` — (1) cancellation observed during extraction (real per-member cancel path in `_extract_archive`); (2) cancellation at the pre-promotion gate (destination never appears); (3) real-subprocess `os._exit(75)` mid-extraction → startup reconciliation marks interrupted + cleans recorded stage; (4) real-subprocess `os._exit(76)` between marker write and `os.replace` → fail-closed: the un-promoted marker/result pair is never adopted, stage cleaned, job stays recoverable as interrupted. Behavior already implemented — tests validate + regression-lock it (green by design; red would mean a defect). Full file 25/25 (21 pre-existing untouched + 4 new). Reconciliation expectations for scenario 4 verified against `initialize_backend_install_store` source before writing (`_verify_promoted_installation` returns None on absent marker → no adoption path).
-- Merge: pending
+- Merge: `e70eaffd` (full `evo-validate.sh` green in-sync; CI run `48441955159` in-progress at merge time). Build staged at `e70eaffd`; running instance untouched.
 
 ### B4 — Stability-validation harness (software contract) — hold
 - Reassessment after B2/B3: the context-pressure sweep is live (`runtime_sweep_api.py`); a longer-duration stability contract may be redundant with the benchmark/snapshot surfaces. Decide after B2 lands; skip if redundant (YAGNI) rather than build for its own sake.
@@ -59,7 +59,7 @@ Each batch records its merge SHA and validation result here as it completes. Aut
 
 ### B5 — Qwen4-35B-A3B managed-deployment approval plan (documentation)
 - Branch: `docs/qwen4-deploy-plan`
-- Status: facts pre-collected read-only tonight — pinned pack already on disk (exact size match, revision-pinned, Apache-2.0 provenance via HF API), Evo-managed v0.7.0 backend installed and never executed, 597 G free, orphaned `:8000` server blocks the RAM host gate (owner decision: stop it yourself / D-036 exact-PID console path / defer). Draft: `docs/QWEN4-MANAGED-DEPLOY-PLAN-2026-12-09.md`.
+- Status: facts pre-collected read-only tonight — pinned pack already on disk (exact size match, revision-pinned, Apache-2.0 provenance via HF API), Evo-managed v0.7.0 backend installed and never executed, 597 G free, orphaned `:8000` server blocks the RAM host gate (owner decision: stop it yourself / D-036 exact-PID console path / defer). Document: `docs/QWEN4-MANAGED-DEPLOY-PLAN-2026-12-09.md`.
 - Acceptance: every fact sourced (URL or command output); no download executed; documentation-only merge.
 - Merge: pending
 
